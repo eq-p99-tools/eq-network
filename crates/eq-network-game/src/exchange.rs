@@ -104,14 +104,17 @@ pub enum PlayerTrade {
 pub enum Refusal {
     /// The normal availability checks refused.
     Busy,
-    /// The recipient takes no incoming trades.
+    /// The recipient takes no incoming trades. Titanium's handler at
+    /// `0x454217` writes `0x62` for No one at `0x454223`.
     NoOne,
-    /// The recipient takes incoming trades only from their group.
+    /// The recipient takes incoming trades only from their group. The same
+    /// Titanium handler writes `0x63` for Party members only at `0x454234`.
     PartyOnly,
 }
 
 impl Refusal {
-    /// The byte put in the refusal packet.
+    /// The reason byte at body offset 8 in Titanium's `OP_TradeBusy`.
+    /// The separate `EQMac` `OP_TradeRefused` codec uses body offset 4.
     #[must_use]
     pub const fn wire(self) -> u8 {
         match self {
