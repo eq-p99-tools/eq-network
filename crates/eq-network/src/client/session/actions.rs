@@ -867,9 +867,9 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             reason,
             string_id: None,
         },
-        ClientCommand::PointPurchase { .. } => WorldEvent::PointPurchases {
-            session_id: command.session_id().unwrap_or_default(),
-            update: eq_network_game::purchases::Update::Refused(reason.to_owned()),
+        ClientCommand::PointPurchase { action, .. } => WorldEvent::PointPurchases {
+            session_id,
+            update: eq_network_game::purchases::Update::Refused(*action, reason),
         },
         ClientCommand::SetCorpseAutoConsent { .. }
         | ClientCommand::Consent { .. }

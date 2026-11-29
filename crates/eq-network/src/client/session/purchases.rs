@@ -99,8 +99,8 @@ impl Purchases {
             }
             Update::AdventureCatalog(_)
             | Update::AdventureReceived(_)
-            | Update::NoAnswer
-            | Update::Refused(_) => {}
+            | Update::NoAnswer(_)
+            | Update::Refused(..) => {}
         }
     }
 
@@ -313,13 +313,16 @@ impl Feature for Purchases {
     }
 
     fn tick(&mut self, now: Instant, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
-        if self
+        if let Some((merchant, _)) = self
             .pending_catalog
-            .is_some_and(|(_, sent)| now.duration_since(sent) >= WAIT)
+            .take_if(|(_, sent)| now.saturating_duration_since(*sent) >= WAIT)
         {
-            self.pending_catalog = None;
             self.answering_old_catalog = true;
-            publish(world, Update::NoAnswer, out)?;
+            publish(
+                world,
+                Update::NoAnswer(Action::OpenAdventure { merchant }),
+                out,
+            )?;
         }
         if self
             .catalog
@@ -329,20 +332,15 @@ impl Feature for Purchases {
             self.catalog = None;
             publish(world, Update::AdventureCatalog(None), out)?;
         }
-        if self
+        if let Some(purchase) = self
             .pending
-            .is_some_and(|purchase| now.duration_since(purchase.at) >= WAIT)
+            .take_if(|purchase| now.saturating_duration_since(purchase.at) >= WAIT)
         {
-            if let Some(Purchase {
-                action: Action::BuyAdventure { .. },
-                ..
-            }) = self.pending.take()
-            {
+            if matches!(purchase.action, Action::BuyAdventure { .. }) {
                 self.catalog = None;
                 publish(world, Update::AdventureCatalog(None), out)?;
             }
-            self.pending = None;
-            publish(world, Update::NoAnswer, out)?;
+            publish(world, Update::NoAnswer(purchase.action), out)?;
         }
         Ok(())
     }

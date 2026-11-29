@@ -775,7 +775,7 @@ pub enum Capability {
     BardRefreshTimers,
     /// Change the server's group, raid and guild corpse auto-consent preferences.
     CorpseAutoConsent,
-    /// Stock Titanium EQEmu adventure and leadership purchases.
+    /// Stock Titanium `EQEmu` adventure and leadership purchases.
     PointPurchases,
 }
 

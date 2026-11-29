@@ -1,4 +1,4 @@
-//! Stock Titanium EQEmu point-purchase messages. A catalog and a balance
+//! Stock Titanium `EQEmu` point-purchase messages. A catalog and a balance
 //! update carry no transaction identifier, so neither is a purchase receipt.
 use std::collections::BTreeSet;
 
@@ -24,7 +24,7 @@ pub const LEADERSHIP_POINTS: u16 = 0x596e;
 /// Clears owned ranks.
 pub const LEADERSHIP_CLEAR: u16 = 0x7416;
 
-/// Spawn class reserved for LDoN point merchants.
+/// Spawn class reserved for `LDoN` point merchants.
 pub const ADVENTURE_MERCHANT_CLASS: u8 = 61;
 
 /// One server-listed adventure purchase.
@@ -56,6 +56,7 @@ pub struct AdventureCatalog {
 pub struct AdventurePoints(pub [u32; 6]);
 
 impl AdventurePoints {
+    /// Checks both the total and, when required, the offer's theme balance.
     #[must_use]
     pub fn covers(self, offer: &AdventureOffer) -> bool {
         self.0[0] >= offer.cost
@@ -90,9 +91,9 @@ pub enum Update {
     /// Received the selected item and the matching new point balance.
     AdventureReceived(u32),
     /// The named request produced no trustworthy completion facts.
-    NoAnswer,
+    NoAnswer(Action),
     /// The worker refused a request before putting it on the wire.
-    Refused(String),
+    Refused(Action, String),
 }
 
 /// Parsed wire facts awaiting admission or correlation.
@@ -134,21 +135,20 @@ pub enum Action {
     },
 }
 
-/// The next-cost table for the stock Titanium EQEmu backend. Reserved and
+/// The next-cost table for the stock Titanium `EQEmu` backend. Reserved and
 /// cross-client alias slots are excluded from the interactive Titanium list.
 #[must_use]
 pub fn leadership_cost(ability: u8, rank: u8) -> Option<u8> {
     let costs: &[u8] = match ability {
         0 => &[1, 2, 3],
         1 => &[2],
-        2 | 4 | 13 => &[4],
+        2 | 4 | 13 | 17 => &[4],
         6 => &[4, 6],
         8 => &[6],
         9 => &[4, 5, 6, 7, 8],
         10..=12 => &[4, 6, 8],
         14 => &[7],
         16 => &[5, 6, 7],
-        17 => &[4],
         18 => &[6, 7, 8],
         20 => &[6, 6, 6],
         23 => &[8],
@@ -200,7 +200,7 @@ pub fn titanium_profile(body: &[u8]) -> [Update; 3] {
     ]
 }
 
-/// The retained stock EQEmu writer NUL-terminates after the last emitted
+/// The retained stock `EQEmu` writer NUL-terminates after the last emitted
 /// byte and may truncate the final classes field. Classes and races are
 /// display metadata, not purchase authority; the server checks eligibility.
 fn catalog(body: &[u8]) -> Option<Vec<AdventureOffer>> {
