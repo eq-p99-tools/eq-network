@@ -6,6 +6,7 @@ use super::{
     servers, CharacterSession, ClientCommand, ClientEvent, ConnectionStage, ConnectionState,
     DecodeError, Duration, Events, Instant, RecordEvent, Result, Shield, ZoneExit,
 };
+use eq_network_game::{spells::SpellbookCommand, stamp::Stamped};
 
 use super::admission::{Handshake, HandshakeComplete, Zone};
 use super::coverage::{Stage, Unheard};
@@ -187,7 +188,11 @@ impl Features {
     const fn is_departure(command: &ClientCommand) -> bool {
         matches!(
             command,
-            ClientCommand::SetMovementOptions { .. } | ClientCommand::SetBookOptions { .. }
+            ClientCommand::SetMovementOptions { .. }
+                | ClientCommand::Spellbook(Stamped {
+                    command: SpellbookCommand::SetOptions { .. },
+                    ..
+                })
         )
     }
 
@@ -1094,17 +1099,35 @@ mod tests {
             ClientCommand::SetServerFilters { .. } => 114,
             ClientCommand::DeleteCharacter(_) => 75,
             ClientCommand::CreateCharacter { .. } | ClientCommand::GenerateName { .. } => 1,
-            ClientCommand::SwapSpell { .. } => 2,
+            ClientCommand::Spellbook(Stamped {
+                command: SpellbookCommand::Swap { .. },
+                ..
+            }) => 2,
             ClientCommand::UseItem(_) => 3,
             ClientCommand::ClickDoor { .. } => 4,
             ClientCommand::PickUp { .. } => 5,
             ClientCommand::CrossZoneLine { .. } => 6,
             ClientCommand::FinishLocalPad { .. } => 151,
-            ClientCommand::ScribeSpell { .. } => 7,
-            ClientCommand::DeleteSpell { .. } => 8,
-            ClientCommand::ForgetSpell { .. } => 9,
-            ClientCommand::MemorizeSpell { .. } => 10,
-            ClientCommand::PollSpellbook { .. } => 154,
+            ClientCommand::Spellbook(Stamped {
+                command: SpellbookCommand::Scribe { .. },
+                ..
+            }) => 7,
+            ClientCommand::Spellbook(Stamped {
+                command: SpellbookCommand::Delete { .. },
+                ..
+            }) => 8,
+            ClientCommand::Spellbook(Stamped {
+                command: SpellbookCommand::Forget { .. },
+                ..
+            }) => 9,
+            ClientCommand::Spellbook(Stamped {
+                command: SpellbookCommand::Memorize { .. },
+                ..
+            }) => 10,
+            ClientCommand::Spellbook(Stamped {
+                command: SpellbookCommand::Poll,
+                ..
+            }) => 154,
             ClientCommand::CastSpell { .. } => 11,
             ClientCommand::UseKnightAbility { .. } => 87,
             ClientCommand::UseDiscipline { .. } => 88,
@@ -1218,7 +1241,10 @@ mod tests {
             ClientCommand::PoisonWait { .. } => 147,
             ClientCommand::AnswerListPolls { .. } => 76,
             ClientCommand::SetMovementOptions { .. } => 77,
-            ClientCommand::SetBookOptions { .. } => 78,
+            ClientCommand::Spellbook(Stamped {
+                command: SpellbookCommand::SetOptions { .. },
+                ..
+            }) => 78,
             ClientCommand::ExitAtOnce { .. } => 79,
             ClientCommand::Training { .. } => 42,
             ClientCommand::AnswerResurrection { .. } => 43,
@@ -1437,14 +1463,18 @@ mod tests {
                 created,
                 placement: eq_network_game::buffs::cancel::Placement::Received,
             }),
-            ClientCommand::SwapSpell {
-                session_id,
-                from: 0,
-                to: 1,
-                from_spell: 202,
-                to_spell: None,
-                created,
-            },
+            ClientCommand::Spellbook(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(SpellbookCommand::Swap {
+                    from: 0,
+                    to: 1,
+                    from_spell: 202,
+                    to_spell: None,
+                }),
+            ),
             ClientCommand::UseItem(ItemUse {
                 installed_class_spell: None,
                 request_id: 1,
@@ -1491,36 +1521,55 @@ mod tests {
                 },
                 created,
             },
-            ClientCommand::ScribeSpell {
-                session_id,
-                revision: 1,
-                slot: 0,
-                spell_id: 202,
-                created,
-            },
-            ClientCommand::DeleteSpell {
-                session_id,
-                slot: 0,
-                spell_id: 202,
-                created,
-            },
-            ClientCommand::ForgetSpell {
-                session_id,
-                gem: 0,
-                spell_id: 202,
-                created,
-            },
-            ClientCommand::MemorizeSpell {
-                preparation: None,
-                session_id,
-                gem: 0,
-                spell_id: 202,
-                created,
-            },
-            ClientCommand::PollSpellbook {
-                session_id,
-                created,
-            },
+            ClientCommand::Spellbook(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(SpellbookCommand::Scribe {
+                    revision: 1,
+                    slot: 0,
+                    spell_id: 202,
+                }),
+            ),
+            ClientCommand::Spellbook(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(SpellbookCommand::Delete {
+                    slot: 0,
+                    spell_id: 202,
+                }),
+            ),
+            ClientCommand::Spellbook(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(SpellbookCommand::Forget {
+                    gem: 0,
+                    spell_id: 202,
+                }),
+            ),
+            ClientCommand::Spellbook(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(SpellbookCommand::Memorize {
+                    preparation: None,
+                    gem: 0,
+                    spell_id: 202,
+                }),
+            ),
+            ClientCommand::Spellbook(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(SpellbookCommand::Poll),
+            ),
             ClientCommand::UseDiscipline {
                 session_id,
                 spell_id: 4503,
@@ -1834,10 +1883,9 @@ mod tests {
                 options: eq_network_game::movement::MovementOptions::default(),
                 created,
             },
-            ClientCommand::SetBookOptions {
-                session_id,
+            ClientCommand::Spellbook(Stamp::now(session_id).on(SpellbookCommand::SetOptions {
                 memorize_without_sitting: false,
-            },
+            })),
             ClientCommand::ExitAtOnce {
                 session_id,
                 created,
@@ -2621,10 +2669,9 @@ mod tests {
             options: eq_network_game::movement::MovementOptions::default(),
             created: now,
         };
-        let book = ClientCommand::SetBookOptions {
-            session_id: 5,
+        let book = ClientCommand::Spellbook(Stamp::now(5).on(SpellbookCommand::SetOptions {
             memorize_without_sitting: true,
-        };
+        }));
         assert_eq!(options.capability(), Some(Capability::GameplayDepartures));
         assert_eq!(book.capability(), Some(Capability::GameplayDepartures));
         // Every checked server type offers them while the owner tests them.
@@ -2920,19 +2967,27 @@ mod tests {
             target_id: 7,
             created: Instant::now(),
         };
-        let forget = ClientCommand::ForgetSpell {
-            session_id: 5,
-            gem: 1,
-            spell_id: 203,
-            created: Instant::now(),
-        };
-        let memorize = ClientCommand::MemorizeSpell {
-            preparation: None,
-            session_id: 5,
-            gem: 2,
-            spell_id: 204,
-            created: Instant::now(),
-        };
+        let forget = ClientCommand::Spellbook(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(SpellbookCommand::Forget {
+                gem: 1,
+                spell_id: 203,
+            }),
+        );
+        let memorize = ClientCommand::Spellbook(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(SpellbookCommand::Memorize {
+                preparation: None,
+                gem: 2,
+                spell_id: 204,
+            }),
+        );
         let outcome = testing::run(|out| -> Result<()> {
             assert_eq!(features.refusal(&forget, &world, Instant::now()), None);
             apply_commands(

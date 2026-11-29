@@ -2,6 +2,7 @@
 mod consumption;
 use super::*;
 use eq_network_game::{command::Posture, inventory::InventorySlot, spells::SpellBook};
+use eq_network_game::{spells::SpellbookCommand, stamp::Stamp};
 
 /// An admitted character with an eight-gem bar and a 256-slot `EQMac` book.
 fn caster() -> (Features, World) {
@@ -180,13 +181,17 @@ fn casting_refuses_a_changed_gem_or_unavailable_target_without_sending() {
 fn memorizing_and_forgetting_wait_for_the_server_before_changing_the_gem() {
     let wire = servers::server_type(ServerProtocol::Quarm).wire();
     let (mut features, mut world) = caster();
-    let memorize = ClientCommand::MemorizeSpell {
-        preparation: None,
-        session_id: 5,
-        gem: 2,
-        spell_id: 202,
-        created: Instant::now(),
-    };
+    let memorize = ClientCommand::Spellbook(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(SpellbookCommand::Memorize {
+            preparation: None,
+            gem: 2,
+            spell_id: 202,
+        }),
+    );
     assert_eq!(
         send(&mut features, &mut world, &memorize),
         [eq_network_game::quarm::posture(7, Posture::Sitting).unwrap()]
@@ -207,12 +212,16 @@ fn memorizing_and_forgetting_wait_for_the_server_before_changing_the_gem() {
     let sent = send(
         &mut features,
         &mut world,
-        &ClientCommand::ForgetSpell {
-            session_id: 5,
-            gem: 2,
-            spell_id: 202,
-            created: Instant::now(),
-        },
+        &ClientCommand::Spellbook(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(SpellbookCommand::Forget {
+                gem: 2,
+                spell_id: 202,
+            }),
+        ),
     );
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].opcode, 0x8241);
@@ -237,13 +246,17 @@ fn standing_cancels_a_waiting_memorization() {
     send(
         &mut features,
         &mut world,
-        &ClientCommand::MemorizeSpell {
-            preparation: None,
-            session_id: 5,
-            gem: 2,
-            spell_id: 202,
-            created: Instant::now(),
-        },
+        &ClientCommand::Spellbook(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(SpellbookCommand::Memorize {
+                preparation: None,
+                gem: 2,
+                spell_id: 202,
+            }),
+        ),
     );
     send(
         &mut features,
@@ -286,13 +299,17 @@ fn scribing_uses_read_only_inventory_and_waits_for_authoritative_scroll_consumpt
     send(
         &mut features,
         &mut world,
-        &ClientCommand::ScribeSpell {
-            session_id: 5,
-            revision,
-            slot: 1,
-            spell_id: 73,
-            created: Instant::now(),
-        },
+        &ClientCommand::Spellbook(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(SpellbookCommand::Scribe {
+                revision,
+                slot: 1,
+                spell_id: 73,
+            }),
+        ),
     );
     let output = testing::run_on(wire, |out| {
         features.tick(Instant::now() + Duration::from_secs(6), &mut world, out)

@@ -2,6 +2,7 @@
 
 use crate::bandolier::BandolierCommand;
 use crate::corpses::CorpseCommand;
+use crate::spells::SpellbookCommand;
 use crate::{chat, chat::OutboundChat, GameDialect};
 use crate::{guild::GuildCommand, stamp::Stamp, stamp::Stamped};
 use anyhow::Result;
@@ -100,21 +101,8 @@ pub enum GameCommand {
         /// Male (0) or female (1).
         gender: u32,
     },
-    /// Exchange two book slots after checking both expected contents.
-    SwapSpell {
-        /// Current zone admission.
-        session_id: u64,
-        /// Populated source book slot.
-        from: u16,
-        /// Destination book slot, possibly empty.
-        to: u16,
-        /// Expected source spell.
-        from_spell: u32,
-        /// Expected destination spell or empty slot.
-        to_spell: Option<u32>,
-        /// Queued requests expire.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Spellbook(crate::stamp::Stamped<crate::spells::SpellbookCommand>),
     /// Activate the click effect on a current carried or equipped item.
     UseItem(crate::inventory::ItemUse),
     /// Use the item a potion belt slot names, as an item click from the
@@ -216,63 +204,6 @@ pub enum GameCommand {
         /// The single actual arrival-floor observation and body state.
         step: crate::zoning::PadArrivalStep,
         /// Host observation time; stale completions cannot move a new owner.
-        created: std::time::Instant,
-    },
-    /// Scribe the scroll held on the cursor into an empty book slot.
-    ScribeSpell {
-        /// Current zone admission.
-        session_id: u64,
-        /// Inventory revision observed when selecting the scroll.
-        revision: u64,
-        /// Empty spellbook slot, zero through 399.
-        slot: u16,
-        /// Spell taught by the current cursor scroll.
-        spell_id: u32,
-        /// Request creation time.
-        created: std::time::Instant,
-    },
-    /// Request deletion of a known book entry; applications should confirm this with the user.
-    DeleteSpell {
-        /// Current zone admission.
-        session_id: u64,
-        /// Book slot to delete, zero through 399.
-        slot: u16,
-        /// Expected spell; changed selections must not delete a replacement.
-        spell_id: u32,
-        /// Request creation time; queued deletions expire.
-        created: std::time::Instant,
-    },
-    /// Clear a memorized gem, preserving the spell in the book.
-    ForgetSpell {
-        /// Current zone admission.
-        session_id: u64,
-        /// Gem to clear, zero through seven.
-        gem: u8,
-        /// Spell expected in that gem; stale selections are rejected.
-        spell_id: u32,
-        /// Request creation time.
-        created: std::time::Instant,
-    },
-    /// Begin timed memorization from the admitted character's spellbook.
-    MemorizeSpell {
-        /// Current zone admission.
-        session_id: u64,
-        /// Destination gem, zero through seven.
-        gem: u8,
-        /// Spell already present in the server-provided book.
-        spell_id: u32,
-        /// Some opts into update-driven preparation using these installed
-        /// facts. None retains legacy library preparation for older callers.
-        preparation: Option<crate::spells::MemorizationInputs>,
-        /// Request creation time; queued actions expire.
-        created: std::time::Instant,
-    },
-    /// An ordinary client update opportunity during active memorization.
-    /// This emits no packet until the shared preparation reaches zero.
-    PollSpellbook {
-        /// Current zone admission.
-        session_id: u64,
-        /// Monotonic time of this update opportunity.
         created: std::time::Instant,
     },
     /// Cancel an explicit beneficial buff, with current provider classification.
@@ -692,13 +623,6 @@ pub enum GameCommand {
         options: crate::movement::MovementOptions,
         /// Caller stamp: subsequent same-frame movement keeps its elapsed budget.
         created: std::time::Instant,
-    },
-    /// Change the automatic sitting and local preparation delay for memorization.
-    SetBookOptions {
-        /// Current zone admission.
-        session_id: u64,
-        /// Memorize without automatic sitting or local delay; scribing is unchanged.
-        memorize_without_sitting: bool,
     },
     /// Send the ordinary logout without the camp preparation/countdown.
     /// Server acceptance is not implied; the ordinary reply lifecycle applies.
@@ -1355,7 +1279,7 @@ impl GameCommand {
             Self::DeleteCharacter(_) => "DeleteCharacter",
             Self::CreateCharacter { .. } => "CreateCharacter",
             Self::GenerateName { .. } => "GenerateName",
-            Self::SwapSpell { .. } => "SwapSpell",
+            Self::Spellbook(stamped) => stamped.command.name(),
             Self::UseItem(..) => "UseItem",
             Self::UseBeltItem(..) => "UseBeltItem",
             Self::ClickDoor { .. } => "ClickDoor",
@@ -1366,11 +1290,6 @@ impl GameCommand {
             Self::CloseContainer { .. } => "CloseContainer",
             Self::CrossZoneLine { .. } => "CrossZoneLine",
             Self::FinishLocalPad { .. } => "FinishLocalPad",
-            Self::ScribeSpell { .. } => "ScribeSpell",
-            Self::DeleteSpell { .. } => "DeleteSpell",
-            Self::ForgetSpell { .. } => "ForgetSpell",
-            Self::MemorizeSpell { .. } => "MemorizeSpell",
-            Self::PollSpellbook { .. } => "PollSpellbook",
             Self::CancelBuff(_) => "CancelBuff",
             Self::CastSpell { .. } => "CastSpell",
             Self::StopSong { .. } => "StopSong",
@@ -1416,7 +1335,6 @@ impl GameCommand {
             Self::PoisonWait { .. } => "PoisonWait",
             Self::AnswerListPolls { .. } => "AnswerListPolls",
             Self::SetMovementOptions { .. } => "SetMovementOptions",
-            Self::SetBookOptions { .. } => "SetBookOptions",
             Self::ExitAtOnce { .. } => "ExitAtOnce",
             Self::UseAbility { .. } => "UseAbility",
             Self::UseKnightAbility { .. } => "UseKnightAbility",
@@ -1514,7 +1432,10 @@ impl GameCommand {
             Self::Move(request)
             | Self::GroundFrame { request, .. }
             | Self::SwimFrame { request, .. } => Some(request.session_id),
-            Self::SwapSpell { session_id, .. }
+            Self::Spellbook(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::SendChatInAdmission { session_id, .. }
             | Self::BoatControl { session_id, .. }
             | Self::ArrivalPlacement { session_id, .. }
@@ -1524,11 +1445,6 @@ impl GameCommand {
             | Self::CloseContainer { session_id, .. }
             | Self::CrossZoneLine { session_id, .. }
             | Self::FinishLocalPad { session_id, .. }
-            | Self::ScribeSpell { session_id, .. }
-            | Self::DeleteSpell { session_id, .. }
-            | Self::ForgetSpell { session_id, .. }
-            | Self::MemorizeSpell { session_id, .. }
-            | Self::PollSpellbook { session_id, .. }
             | Self::CastSpell { session_id, .. }
             | Self::SetPosture { session_id, .. }
             | Self::FeignLanded { session_id, .. }
@@ -1561,7 +1477,6 @@ impl GameCommand {
             | Self::AnswerListPolls { session_id, .. }
             | Self::SetServerFilters { session_id, .. }
             | Self::SetMovementOptions { session_id, .. }
-            | Self::SetBookOptions { session_id, .. }
             | Self::ExitAtOnce { session_id, .. }
             | Self::UseAbility { session_id, .. }
             | Self::UseKnightAbility { session_id, .. }
@@ -1665,15 +1580,21 @@ impl GameCommand {
             | Self::GenerateName { .. }
             | Self::DeleteCharacter(_)
             | Self::CreateCharacter { .. } => return None,
-            Self::ScribeSpell { .. }
-            | Self::ForgetSpell { .. }
-            | Self::MemorizeSpell { .. }
-            | Self::PollSpellbook { .. } => Capability::Spellbook,
+            Self::Spellbook(Stamped {
+                command:
+                    SpellbookCommand::Scribe { .. }
+                    | SpellbookCommand::Forget { .. }
+                    | SpellbookCommand::Memorize { .. }
+                    | SpellbookCommand::Poll,
+                ..
+            }) => Capability::Spellbook,
             // Explicit departures from the official client's behaviour are
             // offered only where the server type permits them.
-            Self::SetMovementOptions { .. } | Self::SetBookOptions { .. } => {
-                Capability::GameplayDepartures
-            }
+            Self::SetMovementOptions { .. }
+            | Self::Spellbook(Stamped {
+                command: SpellbookCommand::SetOptions { .. },
+                ..
+            }) => Capability::GameplayDepartures,
             Self::CancelBuff(_) => Capability::CancellingBuffs,
             Self::RangedAttack(_) => Capability::RangedCombat,
             Self::StopSong { .. } => Capability::StoppingSongs,
@@ -1682,8 +1603,14 @@ impl GameCommand {
             Self::SendPetition { .. } => Capability::Petitioning,
             Self::ReportBug { .. } => Capability::ReportingBugs,
             Self::SendFeedback { .. } => Capability::SendingFeedback,
-            Self::DeleteSpell { .. } => Capability::DeletingSpells,
-            Self::SwapSpell { .. } => Capability::MovingSpells,
+            Self::Spellbook(Stamped {
+                command: SpellbookCommand::Delete { .. },
+                ..
+            }) => Capability::DeletingSpells,
+            Self::Spellbook(Stamped {
+                command: SpellbookCommand::Swap { .. },
+                ..
+            }) => Capability::MovingSpells,
             // An item's click effect is a cast.
             Self::CastSpell { .. } | Self::UseItem(_) | Self::DropInvisibility { .. } => {
                 Capability::Casting
@@ -1861,7 +1788,6 @@ impl GameCommand {
             | Self::AnswerListPolls { .. }
             | Self::SetServerFilters { .. }
             | Self::SetPlayerTrade { .. }
-            | Self::SetBookOptions { .. }
             | Self::EnvironmentalDamage { .. }
             // The latest report stands however long it waited.
             | Self::SpeedInputs { .. }
@@ -1915,8 +1841,14 @@ impl GameCommand {
             Self::DestroyItem(request) => Some(request.created),
             Self::DropItem(request) => Some(request.created),
             Self::Move(request) | Self::GroundFrame { request, .. } | Self::SwimFrame { request, .. } => Some(request.created),
-            Self::SwapSpell { created, .. }
-            | Self::RespondToPopup { created, .. }
+            Self::Spellbook(stamped) => {
+                if stamped.command.expires() {
+                    Some(stamped.stamp.created)
+                } else {
+                    None
+                }
+            }
+            Self::RespondToPopup { created, .. }
             | Self::InspectPlayer { created, .. }
             | Self::InspectSpawn { created, .. }
             | Self::BoatControl { created, .. }
@@ -1927,11 +1859,6 @@ impl GameCommand {
             | Self::CloseContainer { created, .. }
             | Self::CrossZoneLine { created, .. }
             | Self::FinishLocalPad { created, .. }
-            | Self::ScribeSpell { created, .. }
-            | Self::DeleteSpell { created, .. }
-            | Self::ForgetSpell { created, .. }
-            | Self::MemorizeSpell { created, .. }
-            | Self::PollSpellbook { created, .. }
             | Self::CastSpell { created, .. }
             | Self::StopSong { created, .. }
             | Self::StopCasting { created, .. }
@@ -2185,7 +2112,7 @@ pub fn encode(
         | GameCommand::AnswerListPolls { .. }
         | GameCommand::SetServerFilters { .. }
         | GameCommand::SetMovementOptions { .. }
-        | GameCommand::SetBookOptions { .. }
+        | GameCommand::Spellbook(_)
         | GameCommand::ExitAtOnce { .. }
         | GameCommand::UseAbility { .. }
         | GameCommand::UseKnightAbility { .. }
@@ -2253,12 +2180,6 @@ pub fn encode(
         | GameCommand::Corpse(_)
         | GameCommand::UseItem(_)
         | GameCommand::UseBeltItem(_)
-        | GameCommand::MemorizeSpell { .. }
-        | GameCommand::PollSpellbook { .. }
-        | GameCommand::ForgetSpell { .. }
-        | GameCommand::DeleteSpell { .. }
-        | GameCommand::SwapSpell { .. }
-        | GameCommand::ScribeSpell { .. }
         | GameCommand::Camp { .. }
         | GameCommand::BledOut { .. } => {
             anyhow::bail!("this command requires the admitted session controller")

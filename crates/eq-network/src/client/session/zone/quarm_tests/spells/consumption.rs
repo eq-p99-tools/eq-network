@@ -5,6 +5,7 @@ use eq_network_game::{
     movement::{SpeedInputState, SpeedInputs},
     GameDialect,
 };
+use eq_network_game::{spells::SpellbookCommand, stamp::Stamp};
 
 fn record(slot: u16, id: u16, spell: u16, weight: u8) -> Vec<u8> {
     let mut bytes = vec![0; 360];
@@ -115,13 +116,17 @@ fn prepare(
     output.result.unwrap();
     mirror(host, &output.events);
     assert_eq!(host, &**world.inventory);
-    let command = ClientCommand::ScribeSpell {
-        session_id: 5,
-        revision: world.inventory.revision(),
-        slot: book_slot,
-        spell_id,
-        created: Instant::now(),
-    };
+    let command = ClientCommand::Spellbook(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(SpellbookCommand::Scribe {
+            revision: world.inventory.revision(),
+            slot: book_slot,
+            spell_id,
+        }),
+    );
     send(features, world, &command);
     let output = testing::run_on(wire, |out| {
         features.tick(Instant::now() + Duration::from_secs(6), world, out)

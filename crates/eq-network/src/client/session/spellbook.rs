@@ -28,6 +28,7 @@ use eq_network_game::{
     },
     world::{PostureState, WorldEvent},
 };
+use eq_network_game::{spells::SpellbookCommand, stamp::Stamp, stamp::Stamped};
 use std::time::{Duration, Instant};
 
 /// How long the player sits before a memorization goes out, and a scribe on
@@ -114,17 +115,24 @@ fn edit_request(command: &ClientCommand, book: Option<&SpellBook>, busy: bool) -
     ensure!(!busy, "book edit is busy");
     let book = book.context("spellbook unavailable")?;
     Ok(match *command {
-        ClientCommand::DeleteSpell { slot, spell_id, .. } => {
+        ClientCommand::Spellbook(Stamped {
+            command: SpellbookCommand::Delete { slot, spell_id, .. },
+            ..
+        }) => {
             book.check_delete(slot, spell_id)?;
             Request::DeleteSpell { slot }
         }
-        ClientCommand::SwapSpell {
-            from,
-            to,
-            from_spell,
-            to_spell,
+        ClientCommand::Spellbook(Stamped {
+            command:
+                SpellbookCommand::Swap {
+                    from,
+                    to,
+                    from_spell,
+                    to_spell,
+                    ..
+                },
             ..
-        } => {
+        }) => {
             book.check_swap(from, to, from_spell, to_spell)?;
             Request::SwapSpells { from, to }
         }
@@ -312,7 +320,11 @@ impl Spellbook {
         world: &World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let ClientCommand::ForgetSpell { gem, spell_id, .. } = *command else {
+        let ClientCommand::Spellbook(Stamped {
+            command: SpellbookCommand::Forget { gem, spell_id, .. },
+            ..
+        }) = *command
+        else {
             return Ok(());
         };
         let checked = world
@@ -512,13 +524,23 @@ impl Feature for Spellbook {
     /// them checked; the zone session refuses them elsewhere.
     fn owns(&self, command: &ClientCommand) -> bool {
         match command {
-            ClientCommand::ScribeSpell { .. }
-            | ClientCommand::MemorizeSpell { .. }
-            | ClientCommand::ForgetSpell { .. }
-            | ClientCommand::SetBookOptions { .. }
-            | ClientCommand::PollSpellbook { .. } => true,
-            ClientCommand::DeleteSpell { .. } => self.edits.deleting,
-            ClientCommand::SwapSpell { .. } => self.edits.moving,
+            ClientCommand::Spellbook(Stamped {
+                command:
+                    SpellbookCommand::Scribe { .. }
+                    | SpellbookCommand::Memorize { .. }
+                    | SpellbookCommand::Forget { .. }
+                    | SpellbookCommand::SetOptions { .. }
+                    | SpellbookCommand::Poll,
+                ..
+            }) => true,
+            ClientCommand::Spellbook(Stamped {
+                command: SpellbookCommand::Delete { .. },
+                ..
+            }) => self.edits.deleting,
+            ClientCommand::Spellbook(Stamped {
+                command: SpellbookCommand::Swap { .. },
+                ..
+            }) => self.edits.moving,
             _ => false,
         }
     }
@@ -542,28 +564,37 @@ impl Feature for Spellbook {
                 command.name()
             ));
         }
-        if let ClientCommand::MemorizeSpell { created, .. }
-        | ClientCommand::ScribeSpell { created, .. } = command
+        if let ClientCommand::Spellbook(Stamped {
+            stamp: Stamp { created, .. },
+            command: SpellbookCommand::Memorize { .. } | SpellbookCommand::Scribe { .. },
+        }) = command
         {
             if let Some(reason) = world.control.input_refusal(*created) {
                 return report(BookActionStatus::Rejected(reason.into()), out);
             }
         }
         match *command {
-            ClientCommand::PollSpellbook {
-                session_id,
-                created,
-            } => {
+            ClientCommand::Spellbook(Stamped {
+                stamp:
+                    Stamp {
+                        session_id,
+                        created,
+                    },
+                command: SpellbookCommand::Poll,
+            }) => {
                 if session_id == world.session_id() {
                     self.poll(created, world, out)
                 } else {
                     Ok(())
                 }
             }
-            ClientCommand::SetBookOptions {
-                session_id,
-                memorize_without_sitting,
-            } => {
+            ClientCommand::Spellbook(Stamped {
+                stamp: Stamp { session_id, .. },
+                command:
+                    SpellbookCommand::SetOptions {
+                        memorize_without_sitting,
+                    },
+            }) => {
                 if session_id == world.session_id()
                     && self.memorize_without_sitting != memorize_without_sitting
                 {
@@ -572,12 +603,16 @@ impl Feature for Spellbook {
                 }
                 Ok(())
             }
-            ClientCommand::ScribeSpell {
-                revision,
-                slot,
-                spell_id,
+            ClientCommand::Spellbook(Stamped {
+                command:
+                    SpellbookCommand::Scribe {
+                        revision,
+                        slot,
+                        spell_id,
+                        ..
+                    },
                 ..
-            } => self.prepare(
+            }) => self.prepare(
                 BookIntent::Scribe {
                     revision,
                     slot,
@@ -587,18 +622,25 @@ impl Feature for Spellbook {
                 world,
                 out,
             ),
-            ClientCommand::MemorizeSpell {
-                gem,
-                spell_id,
-                preparation,
+            ClientCommand::Spellbook(Stamped {
+                command:
+                    SpellbookCommand::Memorize {
+                        gem,
+                        spell_id,
+                        preparation,
+                        ..
+                    },
                 ..
-            } => self.prepare(
+            }) => self.prepare(
                 BookIntent::Memorize { gem, spell_id },
                 preparation,
                 world,
                 out,
             ),
-            ClientCommand::ForgetSpell { .. } => self.forget(command, world, out),
+            ClientCommand::Spellbook(Stamped {
+                command: SpellbookCommand::Forget { .. },
+                ..
+            }) => self.forget(command, world, out),
             _ => self.edit(command, out),
         }
     }
@@ -690,16 +732,20 @@ mod tests {
         player.skills = Some(vec![0; 32]);
         player.skills.as_mut().unwrap()[31] = skill;
         world.player.admit(player);
-        let command = ClientCommand::MemorizeSpell {
-            preparation: Some(MemorizationInputs {
-                spell_level: Some(10),
-                bard: None,
+        let command = ClientCommand::Spellbook(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(SpellbookCommand::Memorize {
+                preparation: Some(MemorizationInputs {
+                    spell_level: Some(10),
+                    bard: None,
+                }),
+                gem: 2,
+                spell_id: 73,
             }),
-            session_id: 5,
-            gem: 2,
-            spell_id: 73,
-            created: Instant::now(),
-        };
+        );
         let output = testing::run(|out| book.handle(&command, &mut world, out));
         output.result.unwrap();
         assert_eq!(output.sent.len(), 1, "only the sitting packet is sent");
@@ -725,10 +771,13 @@ mod tests {
     ) -> testing::Outcome<Result<()>> {
         testing::run(|out| {
             book.handle(
-                &ClientCommand::PollSpellbook {
-                    session_id: 5,
-                    created: now,
-                },
+                &ClientCommand::Spellbook(
+                    Stamp {
+                        session_id: 5,
+                        created: now,
+                    }
+                    .on(SpellbookCommand::Poll),
+                ),
                 world,
                 out,
             )
@@ -841,13 +890,17 @@ mod tests {
     }
 
     fn memorize(gem: u8) -> ClientCommand {
-        ClientCommand::MemorizeSpell {
-            preparation: None,
-            session_id: 5,
-            gem,
-            spell_id: 73,
-            created: Instant::now(),
-        }
+        ClientCommand::Spellbook(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(SpellbookCommand::Memorize {
+                preparation: None,
+                gem,
+                spell_id: 73,
+            }),
+        )
     }
 
     /// Player 7 sitting to memorize spell 73 into gem 2.
@@ -877,20 +930,28 @@ mod tests {
     #[test]
     fn deleting_and_moving_are_taken_and_offered_only_where_the_server_type_has_them() {
         use crate::world::Capability;
-        let delete = ClientCommand::DeleteSpell {
-            session_id: 1,
-            slot: 0,
-            spell_id: 73,
-            created: Instant::now(),
-        };
-        let swap = ClientCommand::SwapSpell {
-            session_id: 1,
-            from: 0,
-            to: 1,
-            from_spell: 73,
-            to_spell: None,
-            created: Instant::now(),
-        };
+        let delete = ClientCommand::Spellbook(
+            Stamp {
+                session_id: 1,
+                created: Instant::now(),
+            }
+            .on(SpellbookCommand::Delete {
+                slot: 0,
+                spell_id: 73,
+            }),
+        );
+        let swap = ClientCommand::Spellbook(
+            Stamp {
+                session_id: 1,
+                created: Instant::now(),
+            }
+            .on(SpellbookCommand::Swap {
+                from: 0,
+                to: 1,
+                from_spell: 73,
+                to_spell: None,
+            }),
+        );
         let unchecked = Spellbook::new(Edits::default());
         assert!(!unchecked.owns(&delete));
         assert!(!unchecked.owns(&swap));
@@ -1195,13 +1256,17 @@ mod tests {
     fn a_scribed_scroll_holds_the_inventory_until_the_server_uses_it_up() {
         let (mut spellbook, mut world) = admitted(None);
         *world.inventory = consumption::tests::scroll_on_cursor().into();
-        let scribe = ClientCommand::ScribeSpell {
-            session_id: 5,
-            revision: world.inventory.revision(),
-            slot: 2,
-            spell_id: 73,
-            created: Instant::now(),
-        };
+        let scribe = ClientCommand::Spellbook(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(SpellbookCommand::Scribe {
+                revision: world.inventory.revision(),
+                slot: 2,
+                spell_id: 73,
+            }),
+        );
         testing::run(|out| spellbook.handle(&scribe, &mut world, out))
             .result
             .unwrap();
@@ -1253,13 +1318,17 @@ mod tests {
     fn an_unanswered_scribe_releases_the_book_and_the_cursor_and_a_late_answer_still_counts() {
         let (mut spellbook, mut world) = admitted(Some(42));
         *world.inventory = consumption::tests::scroll_on_cursor().into();
-        let scribe = ClientCommand::ScribeSpell {
-            session_id: 5,
-            revision: world.inventory.revision(),
-            slot: 2,
-            spell_id: 73,
-            created: Instant::now(),
-        };
+        let scribe = ClientCommand::Spellbook(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(SpellbookCommand::Scribe {
+                revision: world.inventory.revision(),
+                slot: 2,
+                spell_id: 73,
+            }),
+        );
         testing::run(|out| spellbook.handle(&scribe, &mut world, out))
             .result
             .unwrap();
@@ -1278,13 +1347,17 @@ mod tests {
         assert!(spellbook.answers.ambiguous(&scribe));
 
         spellbook.memorize_without_sitting = true;
-        let memorize = ClientCommand::MemorizeSpell {
-            preparation: None,
-            session_id: 5,
-            gem: 0,
-            spell_id: 42,
-            created: Instant::now(),
-        };
+        let memorize = ClientCommand::Spellbook(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(SpellbookCommand::Memorize {
+                preparation: None,
+                gem: 0,
+                spell_id: 42,
+            }),
+        );
         let output = testing::run(|out| spellbook.handle(&memorize, &mut world, out));
         output.result.unwrap();
         assert_eq!(output.sent.len(), 1);
@@ -1339,13 +1412,17 @@ mod tests {
     fn a_late_scribe_answer_after_the_player_moved_items_marks_the_inventory_stale() {
         let (mut spellbook, mut world) = admitted(None);
         *world.inventory = consumption::tests::scroll_on_cursor().into();
-        let scribe = ClientCommand::ScribeSpell {
-            session_id: 5,
-            revision: world.inventory.revision(),
-            slot: 2,
-            spell_id: 73,
-            created: Instant::now(),
-        };
+        let scribe = ClientCommand::Spellbook(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(SpellbookCommand::Scribe {
+                revision: world.inventory.revision(),
+                slot: 2,
+                spell_id: 73,
+            }),
+        );
         testing::run(|out| spellbook.handle(&scribe, &mut world, out))
             .result
             .unwrap();
@@ -1402,13 +1479,17 @@ mod tests {
     fn scribe_sent() -> (Spellbook, World, ClientCommand) {
         let (mut spellbook, mut world) = admitted(None);
         *world.inventory = consumption::tests::scroll_on_cursor().into();
-        let scribe = ClientCommand::ScribeSpell {
-            session_id: 5,
-            revision: world.inventory.revision(),
-            slot: 2,
-            spell_id: 73,
-            created: Instant::now(),
-        };
+        let scribe = ClientCommand::Spellbook(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(SpellbookCommand::Scribe {
+                revision: world.inventory.revision(),
+                slot: 2,
+                spell_id: 73,
+            }),
+        );
         testing::run(|out| spellbook.handle(&scribe, &mut world, out))
             .result
             .unwrap();
@@ -1525,20 +1606,28 @@ mod tests {
         let now = Instant::now();
         let book = book(Some(42));
         for command in [
-            ClientCommand::SwapSpell {
-                session_id: 7,
-                from: 0,
-                to: 1,
-                from_spell: 42,
-                to_spell: None,
-                created: now,
-            },
-            ClientCommand::DeleteSpell {
-                session_id: 7,
-                slot: 0,
-                spell_id: 42,
-                created: now,
-            },
+            ClientCommand::Spellbook(
+                Stamp {
+                    session_id: 7,
+                    created: now,
+                }
+                .on(SpellbookCommand::Swap {
+                    from: 0,
+                    to: 1,
+                    from_spell: 42,
+                    to_spell: None,
+                }),
+            ),
+            ClientCommand::Spellbook(
+                Stamp {
+                    session_id: 7,
+                    created: now,
+                }
+                .on(SpellbookCommand::Delete {
+                    slot: 0,
+                    spell_id: 42,
+                }),
+            ),
         ] {
             assert!(edit_request(&command, Some(&book), false).is_ok());
             assert!(edit_request(&command, Some(&book), true).is_err());
@@ -1549,10 +1638,9 @@ mod tests {
     #[test]
     fn fast_memorization_skips_local_delay_but_keeps_book_and_reply_authority() {
         let (mut spellbook, mut world) = admitted(Some(73));
-        let option = ClientCommand::SetBookOptions {
-            session_id: 5,
+        let option = ClientCommand::Spellbook(Stamp::now(5).on(SpellbookCommand::SetOptions {
             memorize_without_sitting: true,
-        };
+        }));
         let output = testing::run(|out| {
             spellbook.handle(&option, &mut world, out)?;
             spellbook.handle(&memorize(2), &mut world, out)
@@ -1585,10 +1673,9 @@ mod tests {
         spellbook.memorize_without_sitting = true;
         let output = testing::run(|out| {
             spellbook.handle(
-                &ClientCommand::SetBookOptions {
-                    session_id: 5,
+                &ClientCommand::Spellbook(Stamp::now(5).on(SpellbookCommand::SetOptions {
                     memorize_without_sitting: false,
-                },
+                })),
                 &mut world,
                 out,
             )?;
@@ -1602,10 +1689,9 @@ mod tests {
         assert_eq!(spellbook.pending.as_ref().unwrap().delay, SITTING);
         let output = testing::run(|out| {
             spellbook.handle(
-                &ClientCommand::SetBookOptions {
-                    session_id: 5,
+                &ClientCommand::Spellbook(Stamp::now(5).on(SpellbookCommand::SetOptions {
                     memorize_without_sitting: true,
-                },
+                })),
                 &mut world,
                 out,
             )
@@ -1616,13 +1702,17 @@ mod tests {
         let (mut spellbook, mut world) = admitted(None);
         spellbook.memorize_without_sitting = true;
         *world.inventory = consumption::tests::scroll_on_cursor().into();
-        let scribe = ClientCommand::ScribeSpell {
-            session_id: 5,
-            revision: world.inventory.revision(),
-            slot: 0,
-            spell_id: 73,
-            created: Instant::now(),
-        };
+        let scribe = ClientCommand::Spellbook(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(SpellbookCommand::Scribe {
+                revision: world.inventory.revision(),
+                slot: 0,
+                spell_id: 73,
+            }),
+        );
         let output = testing::run(|out| spellbook.handle(&scribe, &mut world, out));
         output.result.unwrap();
         assert_eq!(
@@ -1640,13 +1730,17 @@ mod tests {
         assert_eq!(titanium_scribe_wait(), Duration::from_secs(31) / 60);
         let (mut spellbook, mut world) = admitted(None);
         *world.inventory = consumption::tests::scroll_on_cursor().into();
-        let scribe = ClientCommand::ScribeSpell {
-            session_id: 5,
-            revision: world.inventory.revision(),
-            slot: 2,
-            spell_id: 73,
-            created: Instant::now(),
-        };
+        let scribe = ClientCommand::Spellbook(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(SpellbookCommand::Scribe {
+                revision: world.inventory.revision(),
+                slot: 2,
+                spell_id: 73,
+            }),
+        );
         testing::run(|out| spellbook.handle(&scribe, &mut world, out))
             .result
             .unwrap();
@@ -1679,11 +1773,14 @@ mod tests {
         let mut player = world.player.as_ref().unwrap().clone();
         player.memorized_spells[2] = Some(73);
         world.player.admit(player);
-        let forget = |spell_id| ClientCommand::ForgetSpell {
-            session_id: 5,
-            gem: 2,
-            spell_id,
-            created: Instant::now(),
+        let forget = |spell_id| {
+            ClientCommand::Spellbook(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(SpellbookCommand::Forget { gem: 2, spell_id }),
+            )
         };
         let output = testing::run(|out| spellbook.handle(&forget(73), &mut world, out));
         output.result.unwrap();
@@ -1752,12 +1849,16 @@ mod tests {
         for confirmation in [73, 0xffff] {
             let (mut spellbook, mut world) = admitted(Some(73));
             world.player.corrected().unwrap().memorized_spells[2] = Some(73);
-            let command = ClientCommand::ForgetSpell {
-                session_id: 5,
-                gem: 2,
-                spell_id: 73,
-                created: Instant::now(),
-            };
+            let command = ClientCommand::Spellbook(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(SpellbookCommand::Forget {
+                    gem: 2,
+                    spell_id: 73,
+                }),
+            );
             testing::run(|out| spellbook.handle(&command, &mut world, out))
                 .result
                 .unwrap();

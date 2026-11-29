@@ -618,6 +618,89 @@ pub(crate) fn interrupted(body: &[u8]) -> Result<SpellUpdate> {
     })
 }
 
+/// What the player asks of the spellbook and the spell gems. Each arrives
+/// under one [`Stamp`](crate::stamp::Stamp) in a
+/// [`Stamped`](crate::stamp::Stamped) envelope. Every one but the book's
+/// options grows stale with age.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SpellbookCommand {
+    /// Exchange two book slots after checking both expected contents.
+    Swap {
+        /// Populated source book slot.
+        from: u16,
+        /// Destination book slot, possibly empty.
+        to: u16,
+        /// Expected source spell.
+        from_spell: u32,
+        /// Expected destination spell or empty slot.
+        to_spell: Option<u32>,
+    },
+    /// Scribe the scroll held on the cursor into an empty book slot.
+    Scribe {
+        /// Inventory revision observed when selecting the scroll.
+        revision: u64,
+        /// Empty spellbook slot, zero through 399.
+        slot: u16,
+        /// Spell taught by the current cursor scroll.
+        spell_id: u32,
+    },
+    /// Request deletion of a known book entry; applications should confirm this with the user.
+    Delete {
+        /// Book slot to delete, zero through 399.
+        slot: u16,
+        /// Expected spell; changed selections must not delete a replacement.
+        spell_id: u32,
+    },
+    /// Clear a memorized gem, preserving the spell in the book.
+    Forget {
+        /// Gem to clear, zero through seven.
+        gem: u8,
+        /// Spell expected in that gem; stale selections are rejected.
+        spell_id: u32,
+    },
+    /// Begin timed memorization from the admitted character's spellbook.
+    Memorize {
+        /// Destination gem, zero through seven.
+        gem: u8,
+        /// Spell already present in the server-provided book.
+        spell_id: u32,
+        /// Some opts into update-driven preparation using these installed
+        /// facts. None retains legacy library preparation for older callers.
+        preparation: Option<MemorizationInputs>,
+    },
+    /// An ordinary client update opportunity during active memorization.
+    /// This emits no packet until the shared preparation reaches zero.
+    Poll,
+    /// Change the automatic sitting and local preparation delay for memorization.
+    SetOptions {
+        /// Memorize without automatic sitting or local delay; scribing is unchanged.
+        memorize_without_sitting: bool,
+    },
+}
+
+impl SpellbookCommand {
+    /// Whether the command grows stale with age: every one but the book's
+    /// options, which the session keeps whenever it hears them.
+    #[must_use]
+    pub const fn expires(&self) -> bool {
+        !matches!(self, Self::SetOptions { .. })
+    }
+
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Swap { .. } => "SwapSpell",
+            Self::Scribe { .. } => "ScribeSpell",
+            Self::Delete { .. } => "DeleteSpell",
+            Self::Forget { .. } => "ForgetSpell",
+            Self::Memorize { .. } => "MemorizeSpell",
+            Self::Poll => "PollSpellbook",
+            Self::SetOptions { .. } => "SetBookOptions",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

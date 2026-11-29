@@ -1376,6 +1376,7 @@ mod hit_interrupt_tests;
 mod tests {
     use super::super::feature::testing;
     use super::*;
+    use eq_network_game::{spells::SpellbookCommand, stamp::Stamp};
 
     #[test]
     fn a_received_interrupt_resolves_a_requested_song_stop() {
@@ -1962,38 +1963,54 @@ mod tests {
                 target_id: 12,
                 created,
             },
-            ClientCommand::MemorizeSpell {
-                preparation: None,
-                session_id: 1,
-                gem: 0,
-                spell_id: 73,
-                created,
-            },
-            ClientCommand::DeleteSpell {
-                session_id: 1,
-                slot: 0,
-                spell_id: 73,
-                created,
-            },
-            ClientCommand::ScribeSpell {
-                session_id: 1,
-                revision: 0,
-                slot: 0,
-                spell_id: 73,
-                created,
-            },
+            ClientCommand::Spellbook(
+                Stamp {
+                    session_id: 1,
+                    created,
+                }
+                .on(SpellbookCommand::Memorize {
+                    preparation: None,
+                    gem: 0,
+                    spell_id: 73,
+                }),
+            ),
+            ClientCommand::Spellbook(
+                Stamp {
+                    session_id: 1,
+                    created,
+                }
+                .on(SpellbookCommand::Delete {
+                    slot: 0,
+                    spell_id: 73,
+                }),
+            ),
+            ClientCommand::Spellbook(
+                Stamp {
+                    session_id: 1,
+                    created,
+                }
+                .on(SpellbookCommand::Scribe {
+                    revision: 0,
+                    slot: 0,
+                    spell_id: 73,
+                }),
+            ),
         ];
         let mut guard = CastGuard::default();
         assert!(commands.iter().all(|command| !guard.blocks(command)));
         guard.observe(12, &begin(12));
         assert!(commands.iter().all(|command| guard.blocks(command)));
         // A gem's forget goes mid-cast (read R49-34 d).
-        assert!(!guard.blocks(&ClientCommand::ForgetSpell {
-            session_id: 1,
-            gem: 0,
-            spell_id: 73,
-            created,
-        }));
+        assert!(!guard.blocks(&ClientCommand::Spellbook(
+            Stamp {
+                session_id: 1,
+                created
+            }
+            .on(SpellbookCommand::Forget {
+                gem: 0,
+                spell_id: 73
+            })
+        )));
         assert!(!guard.blocks(&ClientCommand::SetPosture {
             session_id: 1,
             spawn_id: 12,

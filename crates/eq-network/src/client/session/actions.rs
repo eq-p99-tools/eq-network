@@ -9,6 +9,7 @@
 use super::{casting, ClientCommand, ClientEvent, Events};
 use anyhow::Result;
 use eq_network_game::bandolier::BandolierCommand;
+use eq_network_game::spells::SpellbookCommand;
 use eq_network_game::{
     abilities::Ability,
     inventory::InventorySlot,
@@ -141,7 +142,7 @@ fn goes_during_song(command: &ClientCommand) -> bool {
         // [I] The answer leaves the song alone; the request's own gate is
         // unread (R49-48 a, 6.542). A forget waits on no cast at all, only
         // on a pending request (R49-34 d).
-        | ClientCommand::MemorizeSpell { .. } => true,
+        | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Memorize { .. }, .. }) => true,
         _ => false,
     }
 }
@@ -159,7 +160,10 @@ fn touches_cursor_or_station(command: &ClientCommand) -> bool {
         ClientCommand::DestroyItem(_)
         | ClientCommand::DropItem(_)
         | ClientCommand::PickUp { .. }
-        | ClientCommand::ScribeSpell { .. }
+        | ClientCommand::Spellbook(Stamped {
+            command: SpellbookCommand::Scribe { .. },
+            ..
+        })
         | ClientCommand::LootItem { .. }
         | ClientCommand::Buy { .. }
         | ClientCommand::AcceptTrade { .. }
@@ -198,14 +202,12 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // cast, a station and a trader's window as well (6.566, inferred
         // until R49-45 b).
         ClientCommand::Bandolier(Stamped { command: BandolierCommand::Swap { .. }, .. }) => &[Casting, Inventory, CursorAndStation, Shopping],
-        ClientCommand::ScribeSpell { .. } => &[Casting, Spellbook, Inventory],
+        ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Scribe { .. }, .. }) => &[Casting, Spellbook, Inventory],
         // A right click forgets a filled gem at once, even mid-cast, while
         // no request is pending (0x4eccc6, read R49-34 d: Titanium's; the
         // Mac-era and RoF2 programs are taken to match, inferred).
-        ClientCommand::ForgetSpell { .. } => &[PendingCast, Spellbook],
-        ClientCommand::MemorizeSpell { .. }
-        | ClientCommand::DeleteSpell { .. }
-        | ClientCommand::SwapSpell { .. } => &[Casting, Spellbook],
+        ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Forget { .. }, .. }) => &[PendingCast, Spellbook],
+        ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Memorize { .. } | SpellbookCommand::Delete { .. } | SpellbookCommand::Swap { .. }, .. }) => &[Casting, Spellbook],
         // `EQEmu` and TAKP disconnect a player who moves an item from anywhere
         // but the cursor during a cast that is not a bard song
         // (`Client::Handle_OP_MoveItem`, "Inventory desync"). A Bard's song
@@ -355,8 +357,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::ChooseServerFilters { .. }
         | ClientCommand::SetServerFilters { .. }
         | ClientCommand::SetMovementOptions { .. }
-        | ClientCommand::SetBookOptions { .. }
-        | ClientCommand::PollSpellbook { .. }
+        | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::SetOptions { .. } | SpellbookCommand::Poll, .. })
         | ClientCommand::BoatControl { .. }
         | ClientCommand::ArrivalPlacement { .. }
         | ClientCommand::Move(_) | ClientCommand::GroundFrame { .. } | ClientCommand::SwimFrame { .. } => &[],
@@ -607,11 +608,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
             state: None,
             reason: reason.into(),
         },
-        ClientCommand::ScribeSpell { .. }
-        | ClientCommand::MemorizeSpell { .. }
-        | ClientCommand::ForgetSpell { .. }
-        | ClientCommand::DeleteSpell { .. }
-        | ClientCommand::SwapSpell { .. } => {
+        ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Scribe { .. } | SpellbookCommand::Memorize { .. } | SpellbookCommand::Forget { .. } | SpellbookCommand::Delete { .. } | SpellbookCommand::Swap { .. }, .. }) => {
             WorldEvent::BookAction(BookActionStatus::Rejected(reason.into()))
         }
         ClientCommand::SelectServer { .. }
@@ -647,8 +644,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::AutoEat { .. }
         | ClientCommand::PoisonWait { .. }
         | ClientCommand::AnswerListPolls { .. }
-        | ClientCommand::SetBookOptions { .. }
-        | ClientCommand::PollSpellbook { .. }
+        | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::SetOptions { .. } | SpellbookCommand::Poll, .. })
         | ClientCommand::CloseContainer { .. }
         // The host sends a death report on its own; nobody waits on it.
         | ClientCommand::BledOut { .. } => return None,
@@ -959,13 +955,17 @@ mod tests {
     }
 
     fn memorize() -> ClientCommand {
-        ClientCommand::MemorizeSpell {
-            preparation: None,
-            session_id: 1,
-            gem: 0,
-            spell_id: 42,
-            created: Instant::now(),
-        }
+        ClientCommand::Spellbook(
+            Stamp {
+                session_id: 1,
+                created: Instant::now(),
+            }
+            .on(SpellbookCommand::Memorize {
+                preparation: None,
+                gem: 0,
+                spell_id: 42,
+            }),
+        )
     }
 
     #[test]
