@@ -1,5 +1,7 @@
 //! Typed client actions and their dialect-specific packet encoding.
 
+use crate::bandolier::BandolierCommand;
+use crate::corpses::CorpseCommand;
 use crate::{chat, chat::OutboundChat, GameDialect};
 use crate::{guild::GuildCommand, stamp::Stamp, stamp::Stamped};
 use anyhow::Result;
@@ -748,45 +750,8 @@ pub enum GameCommand {
         /// The specific offer or catalog to request.
         action: crate::purchases::Action,
     },
-    /// Request a change to a server-owned corpse auto-consent preference.
-    SetCorpseAutoConsent {
-        /// The current admission.
-        session_id: u64,
-        /// Which group of players may move the player's corpse.
-        audience: crate::corpses::ConsentAudience,
-        /// Whether to grant or withdraw automatic consent for this audience.
-        enabled: bool,
-    },
-    /// Grant or withdraw permission for a named character to move a corpse.
-    Consent {
-        /// Current zone admission.
-        session_id: u64,
-        /// The player, or `group`, `raid` or `guild`.
-        name: String,
-        /// Given, or taken back.
-        given: bool,
-    },
-    /// Summon a corpse lying close: `/corpse`.
-    SummonCorpse {
-        /// Current zone admission.
-        session_id: u64,
-        /// The corpse's spawn.
-        spawn_id: u16,
-    },
-    /// Start dragging a corpse: `/corpsedrag`.
-    DragCorpse {
-        /// Current zone admission.
-        session_id: u64,
-        /// The corpse's spawn.
-        spawn_id: u16,
-    },
-    /// Stop dragging a corpse, or every corpse: `/corpsedrop`.
-    DropCorpse {
-        /// Current zone admission.
-        session_id: u64,
-        /// The corpse's spawn; None for all of them.
-        spawn_id: Option<u16>,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Corpse(crate::stamp::Stamped<crate::corpses::CorpseCommand>),
     /// Command the player's pet: `/pet`, or the pet window's buttons.
     Pet {
         /// Current zone admission.
@@ -1064,54 +1029,8 @@ pub enum GameCommand {
         /// The trader's spawn.
         trader: u16,
     },
-    /// Save what is worn in the primary, secondary, range and ammo slots as
-    /// bandolier set `set` (0 to 3) under `name` (1 to 31 printable
-    /// bytes). The server answers nothing; the session tells its own copy
-    /// of the sets as [`crate::world::WorldEvent::Bandoliers`].
-    SaveBandolier {
-        /// Current zone admission.
-        session_id: u64,
-        /// The set, 0 to 3.
-        set: u8,
-        /// Its name.
-        name: String,
-    },
-    /// Clear bandolier set `set` (0 to 3).
-    ClearBandolier {
-        /// Current zone admission.
-        session_id: u64,
-        /// The set, 0 to 3.
-        set: u8,
-    },
-    /// Swap to bandolier set `set` (0 to 3): the server puts the set's
-    /// items in the weapon slots and returns what they held, telling the
-    /// client nothing; the session predicts every move or refuses
-    /// ([`crate::bandolier::swap()`]), whether from a click, a key, a social
-    /// or a script.
-    SwapBandolier {
-        /// Current zone admission.
-        session_id: u64,
-        /// The set, 0 to 3.
-        set: u8,
-    },
-    /// Put an item the player carries, a potion or one made for the belt,
-    /// in potion belt slot `slot` (0 to 3). The session tells its own copy
-    /// of the belt as [`crate::world::WorldEvent::PotionBelt`].
-    SetPotionBelt {
-        /// Current zone admission.
-        session_id: u64,
-        /// The belt slot, 0 to 3.
-        slot: u8,
-        /// The item's number.
-        item_id: u32,
-    },
-    /// Empty potion belt slot `slot` (0 to 3).
-    ClearPotionBelt {
-        /// Current zone admission.
-        session_id: u64,
-        /// The belt slot, 0 to 3.
-        slot: u8,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Bandolier(crate::stamp::Stamped<crate::bandolier::BandolierCommand>),
     /// End the browse of a trader; the session tells
     /// [`crate::bazaar::BazaarEvent::BrowseEnded`] at once, as the server
     /// answers nothing.
@@ -1511,11 +1430,7 @@ impl GameCommand {
             Self::ListTaskTimers { .. } => "ListTaskTimers",
             Self::UseDiscipline { .. } => "UseDiscipline",
             Self::PointPurchase { .. } => "PointPurchase",
-            Self::SetCorpseAutoConsent { .. } => "SetCorpseAutoConsent",
-            Self::Consent { .. } => "Consent",
-            Self::SummonCorpse { .. } => "SummonCorpse",
-            Self::DragCorpse { .. } => "DragCorpse",
-            Self::DropCorpse { .. } => "DropCorpse",
+            Self::Corpse(stamped) => stamped.command.name(),
             Self::Pet { .. } => "Pet",
             Self::Training { .. } => "Training",
             Self::ReadItem { .. } => "ReadItem",
@@ -1548,11 +1463,7 @@ impl GameCommand {
             Self::BazaarWelcome { .. } => "BazaarWelcome",
             Self::BrowseTrader { .. } => "BrowseTrader",
             Self::EndBrowse { .. } => "EndBrowse",
-            Self::SaveBandolier { .. } => "SaveBandolier",
-            Self::ClearBandolier { .. } => "ClearBandolier",
-            Self::SwapBandolier { .. } => "SwapBandolier",
-            Self::SetPotionBelt { .. } => "SetPotionBelt",
-            Self::ClearPotionBelt { .. } => "ClearPotionBelt",
+            Self::Bandolier(stamped) => stamped.command.name(),
             Self::Emote { .. } => "Emote",
             Self::Assist { .. } => "Assist",
             Self::Raid(stamped) => stamped.command.name(),
@@ -1705,11 +1616,10 @@ impl GameCommand {
             | Self::BazaarWelcome { session_id }
             | Self::BrowseTrader { session_id, .. }
             | Self::EndBrowse { session_id }
-            | Self::SaveBandolier { session_id, .. }
-            | Self::ClearBandolier { session_id, .. }
-            | Self::SwapBandolier { session_id, .. }
-            | Self::SetPotionBelt { session_id, .. }
-            | Self::ClearPotionBelt { session_id, .. }
+            | Self::Bandolier(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Emote { session_id, .. }
             | Self::Assist { session_id, .. }
             | Self::WhoFriends { session_id, .. }
@@ -1724,11 +1634,10 @@ impl GameCommand {
             | Self::ReadItem { session_id, .. }
             | Self::Combine { session_id, .. }
             | Self::PointPurchase { session_id, .. }
-            | Self::SetCorpseAutoConsent { session_id, .. }
-            | Self::Consent { session_id, .. }
-            | Self::SummonCorpse { session_id, .. }
-            | Self::DragCorpse { session_id, .. }
-            | Self::DropCorpse { session_id, .. }
+            | Self::Corpse(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::SelectTarget { session_id, .. }
             | Self::DepopLocalNpc { session_id, .. }
             | Self::ConfigureMotion { session_id, .. }
@@ -1890,9 +1799,18 @@ impl GameCommand {
             | Self::SetAlternateAdvancementSplit { .. } => Capability::AlternateAdvancement,
             Self::BazaarSearch { .. } | Self::BazaarWelcome { .. } => Capability::BazaarSearching,
             Self::BrowseTrader { .. } | Self::EndBrowse { .. } => Capability::BazaarBrowsing,
-            Self::SaveBandolier { .. } | Self::ClearBandolier { .. } => Capability::Bandoliers,
-            Self::SwapBandolier { .. } => Capability::BandolierSwap,
-            Self::SetPotionBelt { .. } | Self::ClearPotionBelt { .. } => Capability::PotionBelt,
+            Self::Bandolier(Stamped {
+                command: BandolierCommand::Save { .. } | BandolierCommand::Clear { .. },
+                ..
+            }) => Capability::Bandoliers,
+            Self::Bandolier(Stamped {
+                command: BandolierCommand::Swap { .. },
+                ..
+            }) => Capability::BandolierSwap,
+            Self::Bandolier(Stamped {
+                command: BandolierCommand::SetPotion { .. } | BandolierCommand::ClearPotion { .. },
+                ..
+            }) => Capability::PotionBelt,
             Self::Emote { .. } | Self::SocialEmote { .. } | Self::EmoteAnimation { .. } => {
                 Capability::Emoting
             }
@@ -1902,11 +1820,18 @@ impl GameCommand {
             Self::Combine { container, .. } => crate::tradeskills::combine_capability(*container),
             Self::OpenContainer { .. } | Self::CloseContainer { .. } => Capability::WorldContainers,
             Self::PointPurchase { .. } => Capability::PointPurchases,
-            Self::SetCorpseAutoConsent { .. } => Capability::CorpseAutoConsent,
-            Self::Consent { .. }
-            | Self::SummonCorpse { .. }
-            | Self::DragCorpse { .. }
-            | Self::DropCorpse { .. } => Capability::Corpses,
+            Self::Corpse(Stamped {
+                command: CorpseCommand::SetAutoConsent { .. },
+                ..
+            }) => Capability::CorpseAutoConsent,
+            Self::Corpse(Stamped {
+                command:
+                    CorpseCommand::Consent { .. }
+                    | CorpseCommand::Summon { .. }
+                    | CorpseCommand::Drag { .. }
+                    | CorpseCommand::Drop { .. },
+                ..
+            }) => Capability::Corpses,
         })
     }
 
@@ -1967,11 +1892,7 @@ impl GameCommand {
             | Self::BazaarWelcome { .. }
             | Self::BrowseTrader { .. }
             | Self::EndBrowse { .. }
-            | Self::SaveBandolier { .. }
-            | Self::ClearBandolier { .. }
-            | Self::SwapBandolier { .. }
-            | Self::SetPotionBelt { .. }
-            | Self::ClearPotionBelt { .. }
+            | Self::Bandolier(_)
             | Self::Emote { .. }
             | Self::SocialEmote { .. }
             | Self::Assist { .. }
@@ -1983,11 +1904,7 @@ impl GameCommand {
             | Self::Guild(_)
             | Self::Raid(_)
             | Self::PointPurchase { .. }
-            | Self::SetCorpseAutoConsent { .. }
-            | Self::Consent { .. }
-            | Self::SummonCorpse { .. }
-            | Self::DragCorpse { .. }
-            | Self::DropCorpse { .. }
+            | Self::Corpse(_)
             | Self::DeclineTasks { .. }
             | Self::SelectTarget { .. } => None,
             Self::CancelBuff(request) => Some(request.created),
@@ -2319,11 +2236,7 @@ pub fn encode(
         | GameCommand::BazaarWelcome { .. }
         | GameCommand::BrowseTrader { .. }
         | GameCommand::EndBrowse { .. }
-        | GameCommand::SaveBandolier { .. }
-        | GameCommand::ClearBandolier { .. }
-        | GameCommand::SwapBandolier { .. }
-        | GameCommand::SetPotionBelt { .. }
-        | GameCommand::ClearPotionBelt { .. }
+        | GameCommand::Bandolier(_)
         | GameCommand::Emote { .. }
         | GameCommand::SocialEmote { .. }
         | GameCommand::Assist { .. }
@@ -2337,11 +2250,7 @@ pub fn encode(
         | GameCommand::ReadItem { .. }
         | GameCommand::Combine { .. }
         | GameCommand::PointPurchase { .. }
-        | GameCommand::SetCorpseAutoConsent { .. }
-        | GameCommand::Consent { .. }
-        | GameCommand::SummonCorpse { .. }
-        | GameCommand::DragCorpse { .. }
-        | GameCommand::DropCorpse { .. }
+        | GameCommand::Corpse(_)
         | GameCommand::UseItem(_)
         | GameCommand::UseBeltItem(_)
         | GameCommand::MemorizeSpell { .. }

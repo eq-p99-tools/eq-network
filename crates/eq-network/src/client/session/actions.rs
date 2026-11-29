@@ -8,6 +8,7 @@
 //! too long ago, so these are decided in one place instead of by per-action guards.
 use super::{casting, ClientCommand, ClientEvent, Events};
 use anyhow::Result;
+use eq_network_game::bandolier::BandolierCommand;
 use eq_network_game::{
     abilities::Ability,
     inventory::InventorySlot,
@@ -192,11 +193,11 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         ClientCommand::UseItem(_)
         | ClientCommand::UseBeltItem(_)
         | ClientCommand::RangedAttack(_)
-        | ClientCommand::SaveBandolier { .. } => &[Casting, Inventory],
+        | ClientCommand::Bandolier(Stamped { command: BandolierCommand::Save { .. }, .. }) => &[Casting, Inventory],
         // A swap moves what the server never confirms: it waits for a
         // cast, a station and a trader's window as well (6.566, inferred
         // until R49-45 b).
-        ClientCommand::SwapBandolier { .. } => &[Casting, Inventory, CursorAndStation, Shopping],
+        ClientCommand::Bandolier(Stamped { command: BandolierCommand::Swap { .. }, .. }) => &[Casting, Inventory, CursorAndStation, Shopping],
         ClientCommand::ScribeSpell { .. } => &[Casting, Spellbook, Inventory],
         // A right click forgets a filled gem at once, even mid-cast, while
         // no request is pending (0x4eccc6, read R49-34 d: Titanium's; the
@@ -325,9 +326,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::BazaarWelcome { .. }
         | ClientCommand::BrowseTrader { .. }
         | ClientCommand::EndBrowse { .. }
-        | ClientCommand::ClearBandolier { .. }
-        | ClientCommand::SetPotionBelt { .. }
-        | ClientCommand::ClearPotionBelt { .. }
+        | ClientCommand::Bandolier(Stamped { command: BandolierCommand::Clear { .. } | BandolierCommand::SetPotion { .. } | BandolierCommand::ClearPotion { .. }, .. })
         | ClientCommand::Emote { .. }
         | ClientCommand::SocialEmote { .. }
         | ClientCommand::Assist { .. }
@@ -344,11 +343,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::OpenContainer { .. }
         | ClientCommand::CloseContainer { .. }
         | ClientCommand::PointPurchase { .. }
-        | ClientCommand::SetCorpseAutoConsent { .. }
-        | ClientCommand::Consent { .. }
-        | ClientCommand::SummonCorpse { .. }
-        | ClientCommand::DragCorpse { .. }
-        | ClientCommand::DropCorpse { .. }
+        | ClientCommand::Corpse(_)
         | ClientCommand::ConfigureMotion { .. }
         | ClientCommand::SpeedInputs { .. }
         | ClientCommand::ClimbReach { .. }
@@ -536,11 +531,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::BazaarWelcome { session_id }
         | ClientCommand::BrowseTrader { session_id, .. }
         | ClientCommand::EndBrowse { session_id }
-        | ClientCommand::SaveBandolier { session_id, .. }
-        | ClientCommand::ClearBandolier { session_id, .. }
-        | ClientCommand::SwapBandolier { session_id, .. }
-        | ClientCommand::SetPotionBelt { session_id, .. }
-        | ClientCommand::ClearPotionBelt { session_id, .. }
+        | ClientCommand::Bandolier(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::YellForHelp { session_id, .. }
         | ClientCommand::Shield { session_id, .. }
         | ClientCommand::AskDisciplineReuse { session_id, .. }
@@ -566,11 +557,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::ReadItem { session_id, .. }
         | ClientCommand::Combine { session_id, .. }
         | ClientCommand::PointPurchase { session_id, .. }
-        | ClientCommand::SetCorpseAutoConsent { session_id, .. }
-        | ClientCommand::Consent { session_id, .. }
-        | ClientCommand::SummonCorpse { session_id, .. }
-        | ClientCommand::DragCorpse { session_id, .. }
-        | ClientCommand::DropCorpse { session_id, .. }
+        | ClientCommand::Corpse(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::CrossZoneLine { session_id, .. }
         => {
             return reasoned(command, *session_id, reason.into());
@@ -815,13 +802,7 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
         | ClientCommand::BazaarWelcome { .. }
         | ClientCommand::BrowseTrader { .. }
         | ClientCommand::EndBrowse { .. } => WorldEvent::BazaarRefused { session_id, reason },
-        ClientCommand::SaveBandolier { .. }
-        | ClientCommand::ClearBandolier { .. }
-        | ClientCommand::SwapBandolier { .. }
-        | ClientCommand::SetPotionBelt { .. }
-        | ClientCommand::ClearPotionBelt { .. } => {
-            WorldEvent::BandolierRefused { session_id, reason }
-        }
+        ClientCommand::Bandolier(_) => WorldEvent::BandolierRefused { session_id, reason },
         ClientCommand::AcceptTask { .. }
         | ClientCommand::DeclineTasks { .. }
         | ClientCommand::CancelTask { .. }
@@ -836,11 +817,7 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             session_id,
             update: eq_network_game::purchases::Update::Refused(*action, reason),
         },
-        ClientCommand::SetCorpseAutoConsent { .. }
-        | ClientCommand::Consent { .. }
-        | ClientCommand::SummonCorpse { .. }
-        | ClientCommand::DragCorpse { .. }
-        | ClientCommand::DropCorpse { .. } => WorldEvent::CorpseRefused {
+        ClientCommand::Corpse(_) => WorldEvent::CorpseRefused {
             session_id,
             reason,
             string_id: None,

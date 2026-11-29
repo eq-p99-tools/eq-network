@@ -1,5 +1,6 @@
 use super::super::feature::testing;
 use super::*;
+use eq_network_game::{bandolier::BandolierCommand, stamp::Stamp};
 use eq_network_game::{
     inventory::{Inventory, InventoryUpdate},
     world::Capability,
@@ -77,40 +78,26 @@ fn admitted() -> Bandolier {
 }
 
 fn save(set: u8, name: &str) -> ClientCommand {
-    ClientCommand::SaveBandolier {
-        session_id: SESSION,
+    ClientCommand::Bandolier(Stamp::now(SESSION).on(BandolierCommand::Save {
         set,
         name: name.into(),
-    }
+    }))
 }
 
 fn clear(set: u8) -> ClientCommand {
-    ClientCommand::ClearBandolier {
-        session_id: SESSION,
-        set,
-    }
+    ClientCommand::Bandolier(Stamp::now(SESSION).on(BandolierCommand::Clear { set }))
 }
 
 fn set_belt(slot: u8, item_id: u32) -> ClientCommand {
-    ClientCommand::SetPotionBelt {
-        session_id: SESSION,
-        slot,
-        item_id,
-    }
+    ClientCommand::Bandolier(Stamp::now(SESSION).on(BandolierCommand::SetPotion { slot, item_id }))
 }
 
 fn swap(set: u8) -> ClientCommand {
-    ClientCommand::SwapBandolier {
-        session_id: SESSION,
-        set,
-    }
+    ClientCommand::Bandolier(Stamp::now(SESSION).on(BandolierCommand::Swap { set }))
 }
 
 fn clear_belt(slot: u8) -> ClientCommand {
-    ClientCommand::ClearPotionBelt {
-        session_id: SESSION,
-        slot,
-    }
+    ClientCommand::Bandolier(Stamp::now(SESSION).on(BandolierCommand::ClearPotion { slot }))
 }
 
 fn run(

@@ -1066,6 +1066,8 @@ fn admit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use eq_network_game::bandolier::BandolierCommand;
+    use eq_network_game::corpses::CorpseCommand;
     use eq_network_game::group::GroupCommand;
     use eq_network_game::{
         chat::OutboundChat,
@@ -1164,23 +1166,53 @@ mod tests {
             ClientCommand::SetAlternateAdvancementSplit { .. } => 136,
             ClientCommand::BrowseTrader { .. } => 137,
             ClientCommand::EndBrowse { .. } => 138,
-            ClientCommand::SaveBandolier { .. } => 139,
-            ClientCommand::ClearBandolier { .. } => 140,
-            ClientCommand::SetPotionBelt { .. } => 141,
-            ClientCommand::ClearPotionBelt { .. } => 142,
-            ClientCommand::SwapBandolier { .. } => 143,
+            ClientCommand::Bandolier(Stamped {
+                command: BandolierCommand::Save { .. },
+                ..
+            }) => 139,
+            ClientCommand::Bandolier(Stamped {
+                command: BandolierCommand::Clear { .. },
+                ..
+            }) => 140,
+            ClientCommand::Bandolier(Stamped {
+                command: BandolierCommand::SetPotion { .. },
+                ..
+            }) => 141,
+            ClientCommand::Bandolier(Stamped {
+                command: BandolierCommand::ClearPotion { .. },
+                ..
+            }) => 142,
+            ClientCommand::Bandolier(Stamped {
+                command: BandolierCommand::Swap { .. },
+                ..
+            }) => 143,
             ClientCommand::UseBeltItem(_) => 144,
             ClientCommand::AskDisciplineReuse { .. } => 145,
             ClientCommand::ToggleStance { .. } => 146,
             ClientCommand::UseAbility { .. } => 33,
             ClientCommand::Consume { .. } => 34,
             ClientCommand::WhoAll { .. } => 35,
-            ClientCommand::Consent { .. } => 36,
-            ClientCommand::SetCorpseAutoConsent { .. } => 158,
+            ClientCommand::Corpse(Stamped {
+                command: CorpseCommand::Consent { .. },
+                ..
+            }) => 36,
+            ClientCommand::Corpse(Stamped {
+                command: CorpseCommand::SetAutoConsent { .. },
+                ..
+            }) => 158,
             ClientCommand::PointPurchase { .. } => 159,
-            ClientCommand::SummonCorpse { .. } => 37,
-            ClientCommand::DragCorpse { .. } => 38,
-            ClientCommand::DropCorpse { .. } => 39,
+            ClientCommand::Corpse(Stamped {
+                command: CorpseCommand::Summon { .. },
+                ..
+            }) => 37,
+            ClientCommand::Corpse(Stamped {
+                command: CorpseCommand::Drag { .. },
+                ..
+            }) => 38,
+            ClientCommand::Corpse(Stamped {
+                command: CorpseCommand::Drop { .. },
+                ..
+            }) => 39,
             ClientCommand::Pet { .. } => 40,
             ClientCommand::AutoEat { .. } => 41,
             ClientCommand::PoisonWait { .. } => 147,
@@ -1822,32 +1854,23 @@ mod tests {
                 session_id,
                 filter: eq_network_game::who::WhoFilter::default(),
             },
-            ClientCommand::SetCorpseAutoConsent {
-                session_id,
+            ClientCommand::Corpse(Stamp::now(session_id).on(CorpseCommand::SetAutoConsent {
                 audience: eq_network_game::corpses::ConsentAudience::Group,
                 enabled: true,
-            },
+            })),
             ClientCommand::PointPurchase {
                 session_id,
                 action: eq_network_game::purchases::Action::OpenAdventure { merchant: 4 },
             },
-            ClientCommand::Consent {
-                session_id,
+            ClientCommand::Corpse(Stamp::now(session_id).on(CorpseCommand::Consent {
                 name: "Helper".into(),
                 given: true,
-            },
-            ClientCommand::SummonCorpse {
-                session_id,
-                spawn_id: 4,
-            },
-            ClientCommand::DragCorpse {
-                session_id,
-                spawn_id: 4,
-            },
-            ClientCommand::DropCorpse {
-                session_id,
-                spawn_id: None,
-            },
+            })),
+            ClientCommand::Corpse(Stamp::now(session_id).on(CorpseCommand::Summon { spawn_id: 4 })),
+            ClientCommand::Corpse(Stamp::now(session_id).on(CorpseCommand::Drag { spawn_id: 4 })),
+            ClientCommand::Corpse(
+                Stamp::now(session_id).on(CorpseCommand::Drop { spawn_id: None }),
+            ),
             ClientCommand::Pet {
                 session_id,
                 command: eq_network_game::pets::PetCommand::Follow,
@@ -1977,13 +2000,12 @@ mod tests {
                 trader: 40,
             },
             ClientCommand::EndBrowse { session_id },
-            ClientCommand::SaveBandolier {
-                session_id,
+            ClientCommand::Bandolier(Stamp::now(session_id).on(BandolierCommand::Save {
                 set: 0,
                 name: "Tank".into(),
-            },
-            ClientCommand::ClearBandolier { session_id, set: 0 },
-            ClientCommand::SwapBandolier { session_id, set: 0 },
+            })),
+            ClientCommand::Bandolier(Stamp::now(session_id).on(BandolierCommand::Clear { set: 0 })),
+            ClientCommand::Bandolier(Stamp::now(session_id).on(BandolierCommand::Swap { set: 0 })),
             ClientCommand::UseBeltItem(eq_network_game::bandolier::BeltUse {
                 request_id: 1,
                 session_id,
@@ -1992,15 +2014,13 @@ mod tests {
                 created,
                 installed_class_spell: None,
             }),
-            ClientCommand::SetPotionBelt {
-                session_id,
+            ClientCommand::Bandolier(Stamp::now(session_id).on(BandolierCommand::SetPotion {
                 slot: 0,
                 item_id: 1,
-            },
-            ClientCommand::ClearPotionBelt {
-                session_id,
-                slot: 0,
-            },
+            })),
+            ClientCommand::Bandolier(
+                Stamp::now(session_id).on(BandolierCommand::ClearPotion { slot: 0 }),
+            ),
             ClientCommand::Emote {
                 session_id,
                 text: "waves.".into(),

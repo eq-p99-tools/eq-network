@@ -324,6 +324,56 @@ pub fn eqmac_position(body: &[u8]) -> Result<(u16, [f32; 3])> {
     Ok((spawn_id, [x, y, z]))
 }
 
+/// What the player asks about corpses. Each arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope; none grows stale with age.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CorpseCommand {
+    /// Request a change to a server-owned corpse auto-consent preference.
+    SetAutoConsent {
+        /// Which group of players may move the player's corpse.
+        audience: ConsentAudience,
+        /// Whether to grant or withdraw automatic consent for this audience.
+        enabled: bool,
+    },
+    /// Grant or withdraw permission for a named character to move a corpse.
+    Consent {
+        /// The player, or `group`, `raid` or `guild`.
+        name: String,
+        /// Given, or taken back.
+        given: bool,
+    },
+    /// Summon a corpse lying close: `/corpse`.
+    Summon {
+        /// The corpse's spawn.
+        spawn_id: u16,
+    },
+    /// Start dragging a corpse: `/corpsedrag`.
+    Drag {
+        /// The corpse's spawn.
+        spawn_id: u16,
+    },
+    /// Stop dragging a corpse, or every corpse: `/corpsedrop`.
+    Drop {
+        /// The corpse's spawn; None for all of them.
+        spawn_id: Option<u16>,
+    },
+}
+
+impl CorpseCommand {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::SetAutoConsent { .. } => "SetCorpseAutoConsent",
+            Self::Consent { .. } => "Consent",
+            Self::Summon { .. } => "SummonCorpse",
+            Self::Drag { .. } => "DragCorpse",
+            Self::Drop { .. } => "DropCorpse",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

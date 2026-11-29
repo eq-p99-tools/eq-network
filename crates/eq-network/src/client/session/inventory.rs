@@ -26,6 +26,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::{Context, Result};
+use eq_network_game::{bandolier::BandolierCommand, stamp::Stamped};
 use eq_network_game::{
     exchange::ExchangeUpdate,
     inventory::{
@@ -1194,8 +1195,13 @@ impl Feature for Belongings {
         world: &mut World,
         _out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        if matches!(command, ClientCommand::SwapBandolier { .. })
-            && self.rules.settles_by_silence()
+        if matches!(
+            command,
+            ClientCommand::Bandolier(Stamped {
+                command: BandolierCommand::Swap { .. },
+                ..
+            })
+        ) && self.rules.settles_by_silence()
             && !world.inventory.predicted()
         {
             self.settlement.sent(Instant::now());
@@ -1597,6 +1603,7 @@ impl Belongings {
 mod tests {
     use super::super::{actions::Held, feature::testing};
     use super::*;
+    use eq_network_game::stamp::Stamp;
     use eq_network_game::{
         food::Shortage,
         inventory::{InventorySlot, MoveQuantity, MOVE_OPCODE},
@@ -3481,10 +3488,7 @@ mod tests {
     #[test]
     fn a_bandolier_swaps_prediction_settles_as_an_ordinary_moves_does() {
         let (mut belongings, mut world) = admitted();
-        let swap = ClientCommand::SwapBandolier {
-            session_id: 5,
-            set: 0,
-        };
+        let swap = ClientCommand::Bandolier(Stamp::now(5).on(BandolierCommand::Swap { set: 0 }));
         testing::run(|out| belongings.notice(&swap, &mut world, out))
             .result
             .unwrap();

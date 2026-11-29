@@ -29,6 +29,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::bandolier::BandolierCommand;
 use eq_network_game::{
     bandolier::{self, BandolierSet, BeltItem, BELT_SLOTS, SETS, WEAPON_SLOTS},
     inventory::{InventoryItem, InventoryUpdate},
@@ -369,15 +370,15 @@ impl Feature for Bandolier {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        match command {
-            ClientCommand::SaveBandolier { .. } | ClientCommand::ClearBandolier { .. } => {
-                self.offered.sets
-            }
-            ClientCommand::SwapBandolier { .. } => self.offered.swap,
-            ClientCommand::SetPotionBelt { .. } | ClientCommand::ClearPotionBelt { .. } => {
+        let ClientCommand::Bandolier(stamped) = command else {
+            return false;
+        };
+        match stamped.command {
+            BandolierCommand::Save { .. } | BandolierCommand::Clear { .. } => self.offered.sets,
+            BandolierCommand::Swap { .. } => self.offered.swap,
+            BandolierCommand::SetPotion { .. } | BandolierCommand::ClearPotion { .. } => {
                 self.offered.belt
             }
-            _ => false,
         }
     }
 
@@ -387,6 +388,9 @@ impl Feature for Bandolier {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
+        let ClientCommand::Bandolier(stamped) = command else {
+            return Ok(());
+        };
         let now = Instant::now();
         let Known::Read { sets, belt } = &mut self.known else {
             return actions::refuse(command, UNKNOWN, out.log);
@@ -397,30 +401,30 @@ impl Feature for Bandolier {
         {
             return actions::refuse(command, "You just changed your bandolier.", out.log);
         }
-        if let ClientCommand::SwapBandolier { set, .. } = command {
+        if let BandolierCommand::Swap { set, .. } = &stamped.command {
             if Self::swap(command, *set, sets, self.merchant, world, out)? {
                 self.sent = Some(now);
             }
             return Ok(());
         }
-        let (sent, event) = match command {
-            ClientCommand::SaveBandolier { set, name, .. } => (
+        let (sent, event) = match &stamped.command {
+            BandolierCommand::Save { set, name, .. } => (
                 Self::save(command, *set, name, sets, world, out)?,
                 WorldEvent::Bandoliers(sets.clone()),
             ),
-            ClientCommand::ClearBandolier { set, .. } => (
+            BandolierCommand::Clear { set, .. } => (
                 Self::clear(command, *set, sets, out)?,
                 WorldEvent::Bandoliers(sets.clone()),
             ),
-            ClientCommand::SetPotionBelt { slot, item_id, .. } => (
+            BandolierCommand::SetPotion { slot, item_id, .. } => (
                 Self::set_belt(command, (*slot, *item_id), belt, world, out)?,
                 WorldEvent::PotionBelt(belt.clone()),
             ),
-            ClientCommand::ClearPotionBelt { slot, .. } => (
+            BandolierCommand::ClearPotion { slot, .. } => (
                 Self::clear_belt(command, *slot, belt, out)?,
                 WorldEvent::PotionBelt(belt.clone()),
             ),
-            _ => return Ok(()),
+            BandolierCommand::Swap { .. } => return Ok(()),
         };
         if sent {
             self.sent = Some(now);
