@@ -35,6 +35,8 @@ pub enum Message {
     SplitRefused,
     /// Read-only Titanium AA facts, scoped and published by the server feature.
     AlternateAdvancement(crate::alternate_advancement::Update),
+    /// Point-purchase facts consumed by the admission worker.
+    PointPurchases(crate::purchases::Message),
     /// News the host hears about too.
     Event(WorldEvent),
     /// A decoded trainer reply that still needs session checks.
@@ -338,6 +340,9 @@ pub fn titanium(opcode: u16, body: &[u8]) -> Vec<Message> {
         Err(error) => messages.push(unreadable(Part::Spells, &error)),
     }
     let message = match opcode {
+        opcode if let Some(purchase) = crate::purchases::titanium(opcode, body) => {
+            Message::PointPurchases(purchase)
+        }
         opcode if crate::alternate_advancement::is_titanium(opcode) => {
             titanium_aa_message(opcode, body, &mut messages)
         }
@@ -499,6 +504,10 @@ fn titanium_profile_messages(body: &[u8], messages: &mut Vec<Message>) -> Messag
             );
         }
     }
+    messages.extend(
+        crate::purchases::titanium_profile(body)
+            .map(|update| Message::PointPurchases(crate::purchases::Message::Update(update))),
+    );
     messages.extend(crate::knights::titanium_profile(body).map(Message::KnightRefresh));
     messages.push(Message::VehicleName(
         crate::boats::riders::titanium_profile_name(body),
@@ -1184,6 +1193,9 @@ mod tests {
             [
                 Message::AlternateAdvancement(crate::alternate_advancement::Update::Selections(Some(_))),
                 Message::AlternateAdvancement(crate::alternate_advancement::Update::Points(Some(_))),
+                Message::PointPurchases(crate::purchases::Message::Update(crate::purchases::Update::AdventurePoints(_))),
+                Message::PointPurchases(crate::purchases::Message::Update(crate::purchases::Update::LeadershipPoints(_))),
+                Message::PointPurchases(crate::purchases::Message::Update(crate::purchases::Update::LeadershipRanks(_))),
                 Message::VehicleName(None),
                 Message::Event(WorldEvent::Group(crate::group::GroupUpdate::Disbanded)),
                 Message::Event(WorldEvent::GuildBank(
@@ -1213,6 +1225,15 @@ mod tests {
                     None
                 )),
                 Message::AlternateAdvancement(crate::alternate_advancement::Update::Points(None)),
+                Message::PointPurchases(crate::purchases::Message::Update(
+                    crate::purchases::Update::AdventurePoints(_)
+                )),
+                Message::PointPurchases(crate::purchases::Message::Update(
+                    crate::purchases::Update::LeadershipPoints(_)
+                )),
+                Message::PointPurchases(crate::purchases::Message::Update(
+                    crate::purchases::Update::LeadershipRanks(_)
+                )),
                 Message::VehicleName(None),
                 Message::Unreadable {
                     part: Part::World,

@@ -117,6 +117,8 @@ pub mod poisons;
 /// What the server puts on the player's screen outside the chat window:
 /// popups and marquees.
 pub mod popups;
+/// Received adventure and leadership offers and point-purchase requests.
+pub mod purchases;
 /// TAKP/`EQMac` player and entity presentation codecs.
 pub mod quarm;
 /// Raids: invitations, joining, leaving, and the server's word on the raid.

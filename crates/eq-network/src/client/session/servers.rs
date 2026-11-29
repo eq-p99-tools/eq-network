@@ -558,6 +558,11 @@ pub(super) trait ServerType: Sync {
         None
     }
 
+    /// Admission-scoped point purchases, where the wire and backend are known.
+    fn purchases(&self) -> Provided {
+        None
+    }
+
     /// The server's regeneration tick, learned from the packets the server
     /// sends at it, for a front end to show.
     fn ticks(&self, _setup: &Setup<'_>) -> Provided {
@@ -683,6 +688,7 @@ pub(super) trait ServerType: Sync {
             self.raids(setup),
             self.hazards(setup),
             self.environmental_aa(setup),
+            self.purchases(),
             self.ticks(setup),
             self.helm(setup),
             self.looking(setup),
@@ -1333,6 +1339,10 @@ impl ServerType for Project1999 {
 struct EqEmu;
 
 impl ServerType for EqEmu {
+    fn purchases(&self) -> Provided {
+        offer(Box::<super::purchases::Purchases>::default())
+    }
+
     /// `EQEmu`'s world offers its chat server (`ucs`) when one runs. Project
     /// 1999 keeps the default, no link: withheld until Adam has attended a
     /// session there (his choice, 11-23), and it is not known to offer one.
@@ -3282,7 +3292,7 @@ mod tests {
         // and both read the AA facts the air counter needs (6.491).
         for (protocol, count) in [
             (ServerProtocol::Project1999, 40),
-            (ServerProtocol::EqEmu, 54),
+            (ServerProtocol::EqEmu, 55),
         ] {
             let server = server_type(protocol);
             let setup = Setup::new("Tester", AutoEat::default());

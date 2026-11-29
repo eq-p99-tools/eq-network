@@ -236,6 +236,8 @@ pub enum Request {
     /// Train, activate or set the split of the player's AAs
     /// ([`crate::alternate_advancement::titanium_action`]).
     AlternateAdvancement(crate::alternate_advancement::Action),
+    /// A vetted admission-scoped point-purchase action.
+    PointPurchase(crate::purchases::Action),
     /// Search the Bazaar ([`crate::bazaar::search`]).
     BazaarSearch(crate::bazaar::BazaarCriteria),
     /// Ask how many traders and items the Bazaar has
@@ -754,6 +756,7 @@ pub fn titanium(request: &Request, sender: Sender<'_>) -> Result<EncodedCommand>
             opcode: crate::alternate_advancement::ACTION_OPCODE,
             body: crate::alternate_advancement::titanium_action(*action)?.to_vec(),
         },
+        Request::PointPurchase(action) => crate::purchases::titanium_request(*action)?,
         Request::Emote(text) => socials::emote(text)?,
         Request::SocialEmote(text) => socials::social_emote(text)?,
         Request::Assist(spawn_id) => socials::assist(*spawn_id),
