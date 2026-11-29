@@ -52,6 +52,79 @@ const MAKE_LEADER: u32 = 30;
 /// A move's parameter for no raid group: out of every group.
 const NO_GROUP: u32 = u32::MAX;
 
+/// What the player asks of raids. Each arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope; none grows stale with age.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RaidCommand {
+    /// Invite a player into the player's raid, by name: `/raidinvite`.
+    Invite {
+        /// Who is invited.
+        name: String,
+    },
+    /// Join the raid of whoever invited the player last: `/raidaccept`.
+    Accept,
+    /// Decline the raid invitation waiting for an answer: `/raiddecline`.
+    Decline,
+    /// Leave the player's raid: `/raiddisband`.
+    Leave,
+    /// Lock the player's raid, so that its leader may move members between
+    /// raid groups, or unlock it: the Raid window's Lock and Unlock.
+    Lock {
+        /// Lock (true) or unlock.
+        locked: bool,
+    },
+    /// Move a member of the player's raid into a raid group, 0 to 11, or
+    /// out of every group: the Raid window's group buttons.
+    Move {
+        /// Who moves.
+        name: String,
+        /// Where to: a raid group, or none.
+        group: Option<u8>,
+    },
+    /// Hand the lead of the player's raid to a member: `/makeraidleader`.
+    MakeLeader {
+        /// The new leader.
+        name: String,
+    },
+    /// Remove a member from the player's raid: the Raid window's Disband
+    /// with a member chosen.
+    Remove {
+        /// Who is removed; the player themself leaves.
+        name: String,
+    },
+}
+
+impl RaidCommand {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Invite { .. } => "RaidInvite",
+            Self::Accept => "RaidAccept",
+            Self::Decline => "RaidDecline",
+            Self::Leave => "RaidLeave",
+            Self::Lock { .. } => "RaidLock",
+            Self::Move { .. } => "RaidMove",
+            Self::MakeLeader { .. } => "RaidMakeLeader",
+            Self::Remove { .. } => "RaidRemove",
+        }
+    }
+}
+
+/// Why a raid request was not sent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RaidRefusal {
+    /// Why not.
+    pub reason: String,
+    /// The official client's own words for this refusal, as an
+    /// `eqstr_us.txt` string ID, for a host with the installed strings;
+    /// `reason` says the same in this library's words.
+    pub string_id: Option<u32>,
+    /// What the official string names, in its order: a member's name.
+    pub arguments: Vec<String>,
+}
+
 /// A member of the player's raid, as the server added them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct RaidMember {

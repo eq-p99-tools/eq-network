@@ -1,5 +1,26 @@
 # API and integration contracts
 
+## Stamped command groups and admitted answers
+
+A feature's commands are moving out of `GameCommand`'s flat list into a group
+of their own, carried under one stamp. `stamp::Stamp { session_id, created }`
+is what a host puts on everything it asks of one zone admission;
+`Stamp::on(command)` makes the `stamp::Stamped<C>` envelope a group's variant
+of `GameCommand` holds. The session judges the stamp once: a command for an
+earlier admission is refused before any feature sees it. `created` always
+travels, and whether a command grows stale with age stays the rule of its
+group (`GameCommand::created` is `None` for a group that never does).
+
+An answer to what the host asked travels the same way:
+`stamp::Admitted<E> { session_id, event }`. A front end compares the
+admission once and drops an answer meant for an earlier one.
+
+Raids are the first group: `GameCommand::Raid(Stamped<raid::RaidCommand>)`
+(`Invite`, `Accept`, `Decline`, `Leave`, `Lock`, `Move`, `MakeLeader`,
+`Remove`) and `WorldEvent::RaidRefused(Admitted<raid::RaidRefusal>)`. Their
+diagnostic names, capability, refusals and wire behaviour are unchanged.
+Commands not yet moved keep their own `session_id` and `created` fields.
+
 ## Incoming player trade and automatic corpse consent
 
 The host includes a character's incoming trade setting in `SelectCharacter`.

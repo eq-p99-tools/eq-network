@@ -2306,18 +2306,7 @@ pub enum WorldEvent {
     /// session sent or answered for the player.
     Raid(crate::raid::RaidUpdate),
     /// A raid request was not sent, and why.
-    RaidRefused {
-        /// Admission from the request.
-        session_id: u64,
-        /// Why not.
-        reason: String,
-        /// The official client's own words for this refusal, as an
-        /// `eqstr_us.txt` string ID, for a host with the installed strings;
-        /// `reason` says the same in this library's words.
-        string_id: Option<u32>,
-        /// What the official string names, in its order: a member's name.
-        arguments: Vec<String>,
-    },
+    RaidRefused(crate::stamp::Admitted<crate::raid::RaidRefusal>),
     /// A petition, bug report or feedback went to the server. The servers
     /// answer some of these themselves and not others; a host shows its own
     /// line only where the server sends none (recording checklist 6.511b).

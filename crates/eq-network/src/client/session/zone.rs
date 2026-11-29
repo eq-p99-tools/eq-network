@@ -1202,14 +1202,19 @@ mod tests {
             ClientCommand::Random { .. } => 55,
             ClientCommand::Emote { .. } => 56,
             ClientCommand::Assist { .. } => 57,
-            ClientCommand::RaidInvite { .. } => 58,
-            ClientCommand::RaidAccept { .. } => 59,
-            ClientCommand::RaidDecline { .. } => 60,
-            ClientCommand::RaidLeave { .. } => 61,
-            ClientCommand::RaidLock { .. } => 62,
-            ClientCommand::RaidMove { .. } => 63,
-            ClientCommand::RaidMakeLeader { .. } => 64,
-            ClientCommand::RaidRemove { .. } => 65,
+            ClientCommand::Raid(stamped) => {
+                use eq_network_game::raid::RaidCommand;
+                match stamped.command {
+                    RaidCommand::Invite { .. } => 58,
+                    RaidCommand::Accept => 59,
+                    RaidCommand::Decline => 60,
+                    RaidCommand::Leave => 61,
+                    RaidCommand::Lock { .. } => 62,
+                    RaidCommand::Move { .. } => 63,
+                    RaidCommand::MakeLeader { .. } => 64,
+                    RaidCommand::Remove { .. } => 65,
+                }
+            }
             ClientCommand::EnvironmentalDamage { .. } => 66,
             ClientCommand::BledOut { .. } => 67,
             ClientCommand::AnswerSacrifice { .. } => 68,
@@ -1255,7 +1260,13 @@ mod tests {
         reason = "one literal for each kind of command"
     )]
     fn zone_commands() -> Vec<ClientCommand> {
+        use eq_network_game::raid::RaidCommand;
         let (session_id, created) = (1, Instant::now());
+        let stamp = eq_network_game::stamp::Stamp {
+            session_id,
+            created,
+        };
+        let raid = |command| ClientCommand::Raid(stamp.on(command));
         let position = crate::world::Position::default();
         let inventory = super::super::combat::test_ranged_inventory(
             eq_network_game::combat::ranged::RangedKind::Archery,
@@ -1966,30 +1977,23 @@ mod tests {
                 session_id,
                 spawn_id: 300,
             },
-            ClientCommand::RaidInvite {
-                session_id,
+            raid(RaidCommand::Invite {
                 name: "Friend".into(),
-            },
-            ClientCommand::RaidAccept { session_id },
-            ClientCommand::RaidDecline { session_id },
-            ClientCommand::RaidLeave { session_id },
-            ClientCommand::RaidLock {
-                session_id,
-                locked: true,
-            },
-            ClientCommand::RaidMove {
-                session_id,
+            }),
+            raid(RaidCommand::Accept),
+            raid(RaidCommand::Decline),
+            raid(RaidCommand::Leave),
+            raid(RaidCommand::Lock { locked: true }),
+            raid(RaidCommand::Move {
                 name: "Friend".into(),
                 group: Some(0),
-            },
-            ClientCommand::RaidMakeLeader {
-                session_id,
+            }),
+            raid(RaidCommand::MakeLeader {
                 name: "Friend".into(),
-            },
-            ClientCommand::RaidRemove {
-                session_id,
+            }),
+            raid(RaidCommand::Remove {
                 name: "Friend".into(),
-            },
+            }),
             ClientCommand::ReadItem {
                 session_id,
                 revision: reading_inventory.revision(),
