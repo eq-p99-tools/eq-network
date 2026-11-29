@@ -19,6 +19,25 @@ Raids are the first group: `GameCommand::Raid(Stamped<raid::RaidCommand>)`
 (`Invite`, `Accept`, `Decline`, `Leave`, `Lock`, `Move`, `MakeLeader`,
 `Remove`) and `WorldEvent::RaidRefused(Admitted<raid::RaidRefusal>)`. Their
 diagnostic names, capability, refusals and wire behaviour are unchanged.
+
+Seven more groups follow them, each with the names, capabilities, refusals and
+wire behaviour its commands had:
+
+| Group | Sub-commands |
+| --- | --- |
+| `Guild(Stamped<guild::GuildCommand>)` | `RequestMotd`, `AnswerInvite`, `Invite`, `Remove`, `SetMotd`, `MakeLeader`, `Demote` |
+| `Group(Stamped<group::GroupCommand>)` | `Invite`, `Follow`, `Decline`, `Disband` |
+| `Bandolier(Stamped<bandolier::BandolierCommand>)` | `Save`, `Clear`, `Swap`, `SetPotion`, `ClearPotion` |
+| `Corpse(Stamped<corpses::CorpseCommand>)` | `SetAutoConsent`, `Consent`, `Summon`, `Drag`, `Drop` |
+| `Spellbook(Stamped<spells::SpellbookCommand>)` | `Swap`, `Scribe`, `Delete`, `Forget`, `Memorize`, `Poll`, `SetOptions` |
+| `Advancement(Stamped<alternate_advancement::AdvancementCommand>)` | `Train`, `Activate`, `SetSplit` |
+| `Listing(Stamped<listing::ListingCommand>)` | `ToggleAway`, `ToggleAnonymous`, `ToggleRoleplay` |
+
+The spellbook is the first group whose commands grow stale: the rule is
+`SpellbookCommand::expires`, true for every command but `SetOptions`, and
+`GameCommand::created` answers from it. `Stamp::now(session_id)` makes a stamp
+for a host that asks at once. Each sub-command keeps the diagnostic name its
+variant had (`GuildCommand::Invite` is still named `GuildInvite`).
 Commands not yet moved keep their own `session_id` and `created` fields.
 
 ## Incoming player trade and automatic corpse consent
