@@ -20,7 +20,7 @@ Raids are the first group: `GameCommand::Raid(Stamped<raid::RaidCommand>)`
 `Remove`) and `WorldEvent::RaidRefused(Admitted<raid::RaidRefusal>)`. Their
 diagnostic names, capability, refusals and wire behaviour are unchanged.
 
-Seven more groups follow them, each with the names, capabilities, refusals and
+Eleven more groups follow them, each with the names, capabilities, refusals and
 wire behaviour its commands had:
 
 | Group | Sub-commands |
@@ -32,10 +32,17 @@ wire behaviour its commands had:
 | `Spellbook(Stamped<spells::SpellbookCommand>)` | `Swap`, `Scribe`, `Delete`, `Forget`, `Memorize`, `Poll`, `SetOptions` |
 | `Advancement(Stamped<alternate_advancement::AdvancementCommand>)` | `Train`, `Activate`, `SetSplit` |
 | `Listing(Stamped<listing::ListingCommand>)` | `ToggleAway`, `ToggleAnonymous`, `ToggleRoleplay` |
+| `Looting(Stamped<loot::LootCommand>)` | `Open`, `Take`, `End` |
+| `Social(Stamped<socials::SocialCommand>)` | `Random`, `Emote`, `SocialEmote`, `Assist`, `YellForHelp`, `Animate`, `ToggleStance` |
+| `Task(Stamped<tasks::TaskCommand>)` | `Accept`, `DeclineAll`, `Cancel`, `AskHistory`, `ListTimers` |
+| `Report(Stamped<reports::ReportCommand>)` | `Petition`, `Bug`, `Feedback` |
 
-The spellbook is the first group whose commands grow stale: the rule is
-`SpellbookCommand::expires`, true for every command but `SetOptions`, and
-`GameCommand::created` answers from it. `Stamp::now(session_id)` makes a stamp
+Where only some of a group's commands grow stale, the group says which with
+`expires`, and `GameCommand::created` answers from it:
+`SpellbookCommand::expires` is true for every command but `SetOptions`,
+`LootCommand::expires` for every one but `End`, `TaskCommand::expires` for
+every one but `DeclineAll`, and `SocialCommand::expires` for `YellForHelp`,
+`Animate` and `ToggleStance` only. Every report grows stale. `Stamp::now(session_id)` makes a stamp
 for a host that asks at once. Each sub-command keeps the diagnostic name its
 variant had (`GuildCommand::Invite` is still named `GuildInvite`).
 Commands not yet moved keep their own `session_id` and `created` fields.
@@ -51,7 +58,7 @@ uses the received group roster for party-only requests. Outgoing offers and
 NPC hand-ins retain their established custody rules.
 
 On Titanium EQEmu, `CorpseAutoConsent` allows three scoped
-`SetCorpseAutoConsent` requests. `WorldEvent::CorpseAutoConsent` is reported by
+`CorpseCommand::SetAutoConsent` requests. `WorldEvent::CorpseAutoConsent` is reported by
 the profile. `WorldEvent::CorpseAutoConsentSent` reports a sent request scoped
 to its zone visit. Hosts must treat the two observations separately.
 
@@ -155,7 +162,7 @@ a Bard sings, that is, while the session keeps a song of the class's spell
 
 - **Nothing is held because of the song.** A strike, `UseItem`,
   `UseBeltItem`, any `MoveInventory`, `RangedAttack` (inferred),
-  `MemorizeSpell` and `ForgetSpell` (both inferred, R49-48 a) go at once.
+  `SpellbookCommand::Memorize` and `Forget` (both inferred, R49-48 a) go at once.
   The rest that wait on a cast still wait. Any other cast, including an
   item cast started alongside the song, holds as before.
 - **A gem cast (`CastSpell`) while singing stops the song** (the empty
@@ -243,9 +250,9 @@ servers read.
 
 ## Petitions, bug reports and feedback
 
-`GameCommand::SendPetition { session_id, text, created }`,
-`GameCommand::ReportBug { session_id, report, created }` and
-`GameCommand::SendFeedback { session_id, text, place, created }` send a report to
+`ReportCommand::Petition { text }`,
+`ReportCommand::Bug { report }` and
+`ReportCommand::Feedback { text, place }` send a report to
 the server's staff (`eq_network_game::reports`), under
 `Capability::Petitioning`, `Capability::ReportingBugs` and
 `Capability::SendingFeedback`. A person reads each one. A host may send one
@@ -553,17 +560,17 @@ Titanium program sends, and the server decides what it allows.
   one command per kind. No answer comes, so the worker takes the coins from
   the cursor at once and reports `CoinsElsewhere`. It waits, refused, while a
   banker's change is unanswered. The host asks the player first.
-- `GameCommand::RequestGuildMotd` names the player's guild; outside one it
+- `GuildCommand::RequestMotd` names the player's guild; outside one it
   is refused with the official string ID. The reply arrives as chat on
   `ChannelName::GuildMotdReply`, which the official client always shows.
   `ChannelName::GuildMotd` arrives unasked, and the official client shows
   it only when its text differs from the one shown last.
-- `GameCommand::AnswerGuildInvite` answers the invitation of the inviter it
+- `GuildCommand::AnswerInvite` answers the invitation of the inviter it
   names, once, with an `InviteAnswer`: accept, decline, or one of the
   official client's automatic answers (in another guild, another dialog
   open, the rank already held). The host decides which, as the official
-  client does from its dialog and its state. `GameCommand::GuildInvite`
-  says whether it offers an officer's rank. `SetGuildMotd` with 512 bytes or
+  client does from its dialog and its state. `GuildCommand::Invite`
+  says whether it offers an officer's rank. `GuildCommand::SetMotd` with 512 bytes or
   more sends an empty message, as the official client does. Guild removal, leader and demote requests name a member of the
   list the server sent, spelled as it spells them. The server decides who
   may do what and says so in its own lines.
@@ -864,9 +871,9 @@ live rows (6.556, 6.562) pass. Public `EQEmu`, P99, Quarm and RoF2 never
 list it, local or not, and there the three commands are refused as not
 offered. On a local TAKP session only the split goes (below): Train and
 Activate stay refused until the client's AA data is read (R49-41b).
-`ClientCommand::TrainAlternateAdvancement { rank_id }` buys a
-rank, `ActivateAlternateAdvancement { rank_id, target }` uses an owned
-rank's ability, and `SetAlternateAdvancementSplit { percentage }` sets the
+`AdvancementCommand::Train { rank_id }` buys a
+rank, `AdvancementCommand::Activate { rank_id, target }` uses an owned
+rank's ability, and `AdvancementCommand::SetSplit { percentage }` sets the
 share of experience that goes to AAs, each as one 16-byte `OP_AAAction`
 0x0681 {action, ability, target, exp}: train is action 3 with the rank id,
 activate action 0 with the owned rank id and the target's spawn or 0, a
@@ -1107,8 +1114,8 @@ session error policy.
 ## Titanium event saves
 
 On stock `EQEmu` Titanium, four existing actions now put one more packet on
-the wire, after their own: `ClientCommand::ToggleRoleplay` and
-`ClientCommand::ToggleAnonymous` (after the appearance update), the player's
+the wire, after their own: `ListingCommand::ToggleRoleplay` and
+`ListingCommand::ToggleAnonymous` (after the appearance update), the player's
 `ClientCommand::Shop` close of an open merchant's window (after the close),
 and the server's end of an open loot (`LootUpdate::Closed`). Each sends
 `OP_Save` (0x736b, 192 bytes): the zone save's body with the event's reason
@@ -1928,7 +1935,7 @@ The server decides ownership, consent and movement permission.
 Quarm and TAKP offer `Corpses` the same way (6.591), from Quarm fc75fcf and TAKP
 44afcbf.
 - **Consent.** A consent is the name and its NUL on 0xb740. It toggles on
-  these servers, and neither has a deny, so `ClientCommand::Consent { given:
+  these servers, and neither has a deny, so `CorpseCommand::Consent { given:
   false }` is refused (open row 6.591a). The answer on 0xd540 is the same
   161 bytes, read into `WorldEvent::Consent`, and only the player consented
   gets it.
@@ -2370,7 +2377,7 @@ Only diagnostic events are produced by this handler.
 `Capability::GameplayDepartures` gates every explicit departure from the
 official client's behaviour. Only a server type whose
 `ServerType::offers_gameplay_departures` is true offers it; `Capability::ALL`
-grows from 46 to 47. `SetMovementOptions` and `SetBookOptions` carry that
+grows from 46 to 47. `SetMovementOptions` and `SpellbookCommand::SetOptions` carry that
 capability, and a zone session that does not offer it refuses them with
 "Gameplay departures are not offered on this server" through the command's
 ordinary refusal event, before any owner sees them. A host greys the controls
@@ -2446,7 +2453,7 @@ Departures and unread cases:
 Sending 0 in the air was our departure until now, and the change applies on
 every Titanium server type, P99 included.
 
-`SetBookOptions { session_id, memorize_without_sitting }` is an explicit
+`SpellbookCommand::SetOptions { memorize_without_sitting }` is an explicit
 memorization departure. It bypasses automatic sitting and local preparation.
 For ordinary memorization, hosts supplying preparation inputs poll the worker
 and receive progress. Omitting the inputs retains the legacy worker delay.
@@ -2606,7 +2613,7 @@ sends, and a no stays local.
 
 Where the server type takes them (`Capability::WeaponStances`: stock
 `EQEmu`; not yet offered on P99, whose first use is attended, nor on the
-Mac servers, whose program forms are unread), `GameCommand::ToggleStance`
+Mac servers, whose program forms are unread), `SocialCommand::ToggleStance`
 is `/sheathe` (`Stance::Sheathed`, state bit 2) or `/aggressive`
 (`Stance::Aggressive`, bit 8). The session flips that bit in the player's
 state word and sends `OP_PlayerStateAdd` (0x63da) or
@@ -2719,9 +2726,9 @@ admission, after `Entered`. P99's era has no bandolier and its bytes
 there are unverified, so a host shows them only with the windows that come
 later. `EQMac` has neither, and RoF2's 20 sets and 5 slots are owed.
 
-Saving and clearing a set (`GameCommand::SaveBandolier`, `ClearBandolier`,
+Saving and clearing a set (`BandolierCommand::Save`, `Clear`,
 under `Capability::Bandoliers`) and setting and clearing a belt slot
-(`SetPotionBelt`, `ClearPotionBelt`, under `Capability::PotionBelt`) are
+(`SetPotion`, `ClearPotion`, under `Capability::PotionBelt`) are
 built and tested from stock `EQEmu`'s source (6.564), and no server type
 offers them until their local live rows pass; P99 never does. Sets and
 slots are numbered 0 to 3. Titanium sends `OP_Bandolier` (0x6f0c, 40
@@ -2741,7 +2748,7 @@ R49-45 b), a clear of a set or slot already empty, a belt item not carried
 or not for the belt, and a second send within 250 ms (ours, inferred). Using
 the belt is described below.
 
-Swapping to a set (`GameCommand::SwapBandolier`, under its own
+Swapping to a set (`BandolierCommand::Swap`, under its own
 `Capability::BandolierSwap`) is built and tested from source (6.566) and
 offered by no server type until its local live rows pass and read
 R49-45 d confirms the program's order; P99 never. It sends `OP_Bandolier`
@@ -3013,26 +3020,26 @@ stock `EQEmu` session until its live row passes, because a wrong
 acceptance can bring down a zone other players share. Each refusal is
 `WorldEvent::TaskRefused { reason }`, and nothing is sent:
 
-- `GameCommand::AcceptTask { task_id }` sends `OP_AcceptNewTask` (12 bytes:
+- `TaskCommand::Accept { task_id }` sends `OP_AcceptNewTask` (12 bytes:
   the kind as offered, the task and the giver) only for a task in the
   current offer, not already held, while the giver is an NPC spawn the
   session holds. `EQEmu`'s `CanAcceptNewTask` dereferences the giver
   without a null check, so a giver gone from the zone is refused here; one
   that leaves between this check and the server's read can't be guarded.
   One send ends the offer, as `EQEmu` clears its own.
-- `GameCommand::DeclineTasks` ends the offer and sends nothing, since
+- `TaskCommand::DeclineAll` ends the offer and sends nothing, since
   `EQEmu` ignores an acceptance of task 0 (inferred until read R49-38).
-- `GameCommand::CancelTask { at }` sends `OP_CancelTask` (8 bytes) only for
+- `TaskCommand::Cancel { at }` sends `OP_CancelTask` (8 bytes) only for
   a slot that exists and holds an entry, once until the server's removal or
   the zone's end. `EQEmu`'s `RemoveTask` doesn't check the slot, so a quest
   slot past 18 or a second cancel would corrupt its count of quests.
-- `GameCommand::AskTaskHistory { index }` sends `OP_TaskHistoryRequest`
-  for an index in the last finished list. `GameCommand::ListTaskTimers`
+- `TaskCommand::AskHistory { index }` sends `OP_TaskHistoryRequest`
+  for an index in the last finished list. `TaskCommand::ListTimers`
   sends `/tasktimers` with an empty body, which `EQEmu` doesn't read (the
   program's body is inferred until read R49-38); the server answers in
   chat. Each is paced at one per second, this library's floor (inferred).
 
-A host may send `AcceptTask` and `CancelTask` from a click, a social, a
+A host may send `TaskCommand::Accept` and `Cancel` from a click, a social, a
 hotbutton or a script, since a script may do whatever the player can. A
 cancel loses the entry's progress, so a host confirms a click first.
 

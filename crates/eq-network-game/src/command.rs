@@ -1060,6 +1060,15 @@ pub enum GameCommand {
     },
 }
 
+/// When a stamped command was made, if it is one that grows stale.
+const fn stale(expires: bool, stamp: Stamp) -> Option<std::time::Instant> {
+    if expires {
+        Some(stamp.created)
+    } else {
+        None
+    }
+}
+
 impl GameCommand {
     /// The command variant's name, without any payload, for diagnostics.
     /// Exhaustive so new commands cannot silently lose their diagnostic identity.
@@ -1569,27 +1578,9 @@ impl GameCommand {
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
             Self::Report(stamped) => Some(stamped.stamp.created),
-            Self::Task(stamped) => {
-                if stamped.command.expires() {
-                    Some(stamped.stamp.created)
-                } else {
-                    None
-                }
-            }
-            Self::Social(stamped) => {
-                if stamped.command.expires() {
-                    Some(stamped.stamp.created)
-                } else {
-                    None
-                }
-            }
-            Self::Looting(stamped) => {
-                if stamped.command.expires() {
-                    Some(stamped.stamp.created)
-                } else {
-                    None
-                }
-            }
+            Self::Task(stamped) => stale(stamped.command.expires(), stamped.stamp),
+            Self::Social(stamped) => stale(stamped.command.expires(), stamped.stamp),
+            Self::Looting(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::LiquidDamage { observation, .. } => Some(observation.sampled_at),
             Self::SelectServer { .. }
             | Self::SelectCharacter { .. }
@@ -1650,13 +1641,7 @@ impl GameCommand {
             Self::DestroyItem(request) => Some(request.created),
             Self::DropItem(request) => Some(request.created),
             Self::Move(request) | Self::GroundFrame { request, .. } | Self::SwimFrame { request, .. } => Some(request.created),
-            Self::Spellbook(stamped) => {
-                if stamped.command.expires() {
-                    Some(stamped.stamp.created)
-                } else {
-                    None
-                }
-            }
+            Self::Spellbook(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::RespondToPopup { created, .. }
             | Self::InspectPlayer { created, .. }
             | Self::InspectSpawn { created, .. }
