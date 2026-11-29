@@ -1067,7 +1067,7 @@ mod tests {
     };
 
     /// How many kinds of command there are.
-    const KINDS: usize = 159;
+    const KINDS: usize = 160;
 
     /// The kinds the login and world servers take, before any zone session.
     const BEFORE_ZONES: [usize; 5] = [0, 1, 70, 75, 113];
@@ -1169,6 +1169,7 @@ mod tests {
             ClientCommand::WhoAll { .. } => 35,
             ClientCommand::Consent { .. } => 36,
             ClientCommand::SetCorpseAutoConsent { .. } => 158,
+            ClientCommand::PointPurchase { .. } => 159,
             ClientCommand::SummonCorpse { .. } => 37,
             ClientCommand::DragCorpse { .. } => 38,
             ClientCommand::DropCorpse { .. } => 39,
@@ -1773,6 +1774,10 @@ mod tests {
                 session_id,
                 audience: eq_network_game::corpses::ConsentAudience::Group,
                 enabled: true,
+            },
+            ClientCommand::PointPurchase {
+                session_id,
+                action: eq_network_game::purchases::Action::OpenAdventure { merchant: 4 },
             },
             ClientCommand::Consent {
                 session_id,

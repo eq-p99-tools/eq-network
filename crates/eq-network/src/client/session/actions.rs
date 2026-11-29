@@ -356,6 +356,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // possible.
         | ClientCommand::OpenContainer { .. }
         | ClientCommand::CloseContainer { .. }
+        | ClientCommand::PointPurchase { .. }
         | ClientCommand::SetCorpseAutoConsent { .. }
         | ClientCommand::Consent { .. }
         | ClientCommand::SummonCorpse { .. }
@@ -588,6 +589,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::RaidRemove { session_id, .. }
         | ClientCommand::ReadItem { session_id, .. }
         | ClientCommand::Combine { session_id, .. }
+        | ClientCommand::PointPurchase { session_id, .. }
         | ClientCommand::SetCorpseAutoConsent { session_id, .. }
         | ClientCommand::Consent { session_id, .. }
         | ClientCommand::SummonCorpse { session_id, .. }
@@ -864,6 +866,10 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             session_id,
             reason,
             string_id: None,
+        },
+        ClientCommand::PointPurchase { action, .. } => WorldEvent::PointPurchases {
+            session_id,
+            update: eq_network_game::purchases::Update::Refused(*action, reason),
         },
         ClientCommand::SetCorpseAutoConsent { .. }
         | ClientCommand::Consent { .. }

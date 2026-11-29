@@ -775,12 +775,14 @@ pub enum Capability {
     BardRefreshTimers,
     /// Change the server's group, raid and guild corpse auto-consent preferences.
     CorpseAutoConsent,
+    /// Stock Titanium `EQEmu` adventure and leadership purchases.
+    PointPurchases,
 }
 
 impl Capability {
     /// Every capability, in order: what a session offers when its server and
     /// client generation support everything.
-    pub const ALL: [Self; 96] = [
+    pub const ALL: [Self; 97] = [
         Self::Casting,
         Self::Spellbook,
         Self::Inventory,
@@ -877,6 +879,7 @@ impl Capability {
         Self::DecliningDuels,
         Self::BardRefreshTimers,
         Self::CorpseAutoConsent,
+        Self::PointPurchases,
     ];
 }
 
@@ -1744,6 +1747,13 @@ pub enum WorldEvent {
     AutoSplit(bool),
     /// The three corpse auto-consent flags in the received Titanium profile.
     CorpseAutoConsent([Option<bool>; 3]),
+    /// An admission-scoped point-purchase update from the worker.
+    PointPurchases {
+        /// Zone admission this state belongs to.
+        session_id: u64,
+        /// The observed state or request outcome.
+        update: crate::purchases::Update,
+    },
     /// The worker sent a corpse auto-consent setting. This is not a server answer.
     CorpseAutoConsentSent {
         /// Admission in which the request went out.
@@ -3131,6 +3141,7 @@ mod tests {
             Capability::DecliningDuels => 93,
             Capability::BardRefreshTimers => 94,
             Capability::CorpseAutoConsent => 95,
+            Capability::PointPurchases => 96,
         };
         for (index, capability) in Capability::ALL.into_iter().enumerate() {
             assert_eq!(place(capability), index, "{capability:?}");

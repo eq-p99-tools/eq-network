@@ -1,0 +1,491 @@
+//! Admission custody for stock Titanium's point purchases.
+use std::time::{Duration, Instant};
+
+use anyhow::Result;
+use eq_network_game::{
+    inventory::InventoryUpdate,
+    message::Message,
+    purchases::{
+        leadership_cost, leadership_prerequisite, Action, AdventureCatalog, AdventurePoints,
+        Update, ADVENTURE_MERCHANT_CLASS,
+    },
+    request::Request,
+    world::{Capability, SpawnKind, WorldEvent},
+};
+
+use super::{
+    actions,
+    feature::{Feature, Out, World},
+};
+use crate::client::{ClientCommand, ClientEvent};
+
+const WAIT: Duration = Duration::from_secs(5);
+
+#[derive(Clone, Copy)]
+struct Purchase {
+    action: Action,
+    at: Instant,
+    expected_total: Option<u32>,
+    points_seen: bool,
+    item_seen: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Purchases {
+    staged: Vec<Update>,
+    next_catalog: u64,
+    pending_catalog: Option<(u16, Instant)>,
+    catalog: Option<AdventureCatalog>,
+    leadership: Option<[u8; 32]>,
+    leadership_points: Option<[u32; 2]>,
+    adventure_points: Option<AdventurePoints>,
+    pending: Option<Purchase>,
+    /// A late unkeyed response still belongs to its timed-out request.
+    answering_old_catalog: bool,
+}
+
+fn publish(world: &World, update: Update, out: &mut Out<'_, '_>) -> Result<()> {
+    out.log.send(ClientEvent::World(WorldEvent::PointPurchases {
+        session_id: world.session_id,
+        update,
+    }))
+}
+
+fn merchant_near(world: &World, merchant: u16) -> bool {
+    world.spawns.visible(merchant).is_some_and(|spawn| {
+        spawn.kind == SpawnKind::Npc
+            && spawn.class == Some(ADVENTURE_MERCHANT_CLASS)
+            && world.player_at().is_some_and(|(_, own)| {
+                let other = spawn.position;
+                let range_squared = (own.x - other.x).powi(2)
+                    + (own.y - other.y).powi(2)
+                    + (own.z - other.z).powi(2);
+                range_squared <= 40_000.0
+            })
+    })
+}
+
+impl Purchases {
+    fn record(&mut self, update: &Update) {
+        match *update {
+            Update::AdventurePoints(points) => {
+                self.adventure_points = points;
+                if let Some(pending) = &mut self.pending {
+                    pending.points_seen = pending.expected_total.is_some_and(|expected| {
+                        points.is_some_and(|points| points.0[0] == expected)
+                    });
+                }
+            }
+            Update::LeadershipRanks(ranks) => self.leadership = ranks,
+            Update::LeadershipPoints(points) => self.leadership_points = points,
+            Update::LeadershipRank {
+                ability,
+                rank,
+                remaining,
+            } => {
+                let ability = usize::from(ability);
+                if let Some(ranks) = &mut self.leadership {
+                    ranks[ability] = rank;
+                }
+                if let Some(points) = &mut self.leadership_points {
+                    points[ability / 16] = remaining;
+                }
+                if self.pending.is_some_and(|purchase| {
+                    matches!(purchase.action, Action::TrainLeadership { ability: id, rank: before, .. }
+                        if usize::from(id) == ability && before.checked_add(1) == Some(rank))
+                }) {
+                    self.pending = None;
+                }
+            }
+            Update::AdventureCatalog(_)
+            | Update::AdventureReceived(_)
+            | Update::NoAnswer(_)
+            | Update::Refused(..) => {}
+        }
+    }
+
+    fn buying(&self, action: Action, world: &World) -> Result<Option<u32>, &'static str> {
+        match action {
+            Action::OpenAdventure { .. } => Ok(None),
+            Action::BuyAdventure {
+                merchant,
+                revision,
+                item,
+                cost,
+            } => {
+                let offer = self
+                    .catalog
+                    .as_ref()
+                    .filter(|catalog| catalog.merchant == merchant && catalog.revision == revision)
+                    .and_then(|catalog| {
+                        catalog
+                            .offers
+                            .iter()
+                            .find(|offer| offer.item == item && offer.cost == cost)
+                    })
+                    .ok_or("That adventure offer is no longer current.")?;
+                if !merchant_near(world, merchant) {
+                    return Err("That adventure merchant is unavailable or out of reach.");
+                }
+                if world.exchange.is_some() || world.container.is_open() {
+                    return Err("Finish the open trade or container first.");
+                }
+                let points = self
+                    .adventure_points
+                    .filter(|points| points.covers(offer))
+                    .ok_or("You don't have the reported adventure points for that offer.")?;
+                Ok(points.0[0].checked_sub(cost))
+            }
+            Action::TrainLeadership {
+                ability,
+                rank,
+                cost,
+            } => {
+                if self
+                    .leadership
+                    .and_then(|ranks| ranks.get(usize::from(ability)).copied())
+                    != Some(rank)
+                    || leadership_cost(ability, rank) != Some(cost)
+                {
+                    return Err("That leadership rank or price is no longer current.");
+                }
+                if self
+                    .leadership
+                    .as_ref()
+                    .is_some_and(|ranks| !leadership_prerequisite(ability, ranks))
+                {
+                    return Err("Train Mark NPC in this leadership pool first.");
+                }
+                if self
+                    .leadership_points
+                    .is_none_or(|points| points[usize::from(ability / 16)] < u32::from(cost))
+                {
+                    return Err("You don't have the reported leadership points for that rank.");
+                }
+                Ok(None)
+            }
+        }
+    }
+
+    fn settle_adventure(&mut self, world: &World, out: &mut Out<'_, '_>) -> Result<()> {
+        let Some(Purchase {
+            action: Action::BuyAdventure { item, cost, .. },
+            item_seen: true,
+            points_seen,
+            ..
+        }) = self.pending
+        else {
+            return Ok(());
+        };
+        if points_seen || cost == 0 {
+            self.pending = None;
+            publish(world, Update::AdventureReceived(item), out)?;
+        }
+        Ok(())
+    }
+}
+
+impl Feature for Purchases {
+    fn capabilities(&self) -> Vec<Capability> {
+        vec![Capability::PointPurchases]
+    }
+
+    fn owns(&self, command: &ClientCommand) -> bool {
+        matches!(command, ClientCommand::PointPurchase { .. })
+    }
+
+    fn admit(&mut self, message: &Message, _world: &mut World) -> Result<()> {
+        if let Message::PointPurchases(eq_network_game::purchases::Message::Update(update)) =
+            message
+        {
+            if self.staged.len() < 32 {
+                self.staged.push(update.clone());
+            }
+        }
+        Ok(())
+    }
+
+    fn admitted(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
+        for update in std::mem::take(&mut self.staged) {
+            self.record(&update);
+            publish(world, update, out)?;
+        }
+        Ok(())
+    }
+
+    fn observe(
+        &mut self,
+        message: &Message,
+        world: &mut World,
+        out: &mut Out<'_, '_>,
+    ) -> Result<()> {
+        use eq_network_game::purchases::Message::{Catalog, Update as Received};
+        match message {
+            Message::PointPurchases(Received(update)) => {
+                self.record(update);
+                publish(world, update.clone(), out)?;
+                self.settle_adventure(world, out)
+            }
+            Message::PointPurchases(Catalog(offers)) => {
+                let Some((merchant, _)) = self.pending_catalog.take() else {
+                    self.answering_old_catalog = false;
+                    return Ok(());
+                };
+                self.catalog = offers
+                    .as_ref()
+                    .filter(|_| merchant_near(world, merchant))
+                    .map(|offers| {
+                        self.next_catalog = self.next_catalog.wrapping_add(1);
+                        AdventureCatalog {
+                            merchant,
+                            revision: self.next_catalog,
+                            offers: offers.clone(),
+                        }
+                    });
+                publish(world, Update::AdventureCatalog(self.catalog.clone()), out)
+            }
+            Message::Event(WorldEvent::Inventory(
+                InventoryUpdate::Set(items) | InventoryUpdate::Cursor(items),
+            )) => {
+                if let Some(Purchase {
+                    action: Action::BuyAdventure { item, .. },
+                    item_seen,
+                    ..
+                }) = &mut self.pending
+                {
+                    *item_seen |= items.iter().any(|row| row.details.id == *item);
+                }
+                self.settle_adventure(world, out)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn handle(
+        &mut self,
+        command: &ClientCommand,
+        world: &mut World,
+        out: &mut Out<'_, '_>,
+    ) -> Result<()> {
+        let ClientCommand::PointPurchase { session_id, action } = *command else {
+            return Ok(());
+        };
+        if session_id != world.session_id {
+            return actions::refuse(
+                command,
+                "That purchase belongs to another admission.",
+                out.log,
+            );
+        }
+        if self.pending.is_some() {
+            return actions::refuse(
+                command,
+                "Wait for the result of the previous purchase.",
+                out.log,
+            );
+        }
+        if let Action::OpenAdventure { merchant } = action {
+            if self.pending_catalog.is_some() || self.answering_old_catalog {
+                return actions::refuse(
+                    command,
+                    "The previous unkeyed merchant list has not arrived.",
+                    out.log,
+                );
+            }
+            if !merchant_near(world, merchant) {
+                return actions::refuse(
+                    command,
+                    "That adventure merchant is unavailable or out of reach.",
+                    out.log,
+                );
+            }
+            out.request(&Request::PointPurchase(action))?;
+            self.pending_catalog = Some((merchant, Instant::now()));
+            self.catalog = None;
+            return publish(world, Update::AdventureCatalog(None), out);
+        }
+        let expected_total = match self.buying(action, world) {
+            Ok(expected) => expected,
+            Err(reason) => return actions::refuse(command, reason, out.log),
+        };
+        out.request(&Request::PointPurchase(action))?;
+        self.pending = Some(Purchase {
+            action,
+            at: Instant::now(),
+            expected_total,
+            points_seen: false,
+            item_seen: false,
+        });
+        Ok(())
+    }
+
+    fn tick(&mut self, now: Instant, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
+        if let Some((merchant, _)) = self
+            .pending_catalog
+            .take_if(|(_, sent)| now.saturating_duration_since(*sent) >= WAIT)
+        {
+            self.answering_old_catalog = true;
+            publish(
+                world,
+                Update::NoAnswer(Action::OpenAdventure { merchant }),
+                out,
+            )?;
+        }
+        if self
+            .catalog
+            .as_ref()
+            .is_some_and(|catalog| !merchant_near(world, catalog.merchant))
+        {
+            self.catalog = None;
+            publish(world, Update::AdventureCatalog(None), out)?;
+        }
+        if let Some(purchase) = self
+            .pending
+            .take_if(|purchase| now.saturating_duration_since(purchase.at) >= WAIT)
+        {
+            if matches!(purchase.action, Action::BuyAdventure { .. }) {
+                self.catalog = None;
+                publish(world, Update::AdventureCatalog(None), out)?;
+            }
+            publish(world, Update::NoAnswer(purchase.action), out)?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::feature::testing;
+    use super::*;
+    use eq_network_game::purchases::{AdventureOffer, Message as PointMessage};
+
+    fn admitted() -> World {
+        let mut world = World::new(9);
+        world.player.admit(testing::player(7));
+        let mut merchant = testing::spawn(42, SpawnKind::Npc);
+        merchant.class = Some(ADVENTURE_MERCHANT_CLASS);
+        world.spawns.insert(merchant);
+        world
+    }
+
+    fn send(
+        purchases: &mut Purchases,
+        world: &mut World,
+        action: Action,
+    ) -> Vec<eq_network_game::command::EncodedCommand> {
+        let run = testing::run(|out| {
+            purchases.handle(
+                &ClientCommand::PointPurchase {
+                    session_id: 9,
+                    action,
+                },
+                world,
+                out,
+            )
+        });
+        run.result.unwrap();
+        run.sent
+    }
+
+    fn observe(
+        purchases: &mut Purchases,
+        world: &mut World,
+        message: &Message,
+    ) -> Vec<ClientEvent> {
+        let run = testing::run(|out| purchases.observe(message, world, out));
+        run.result.unwrap();
+        run.events
+    }
+
+    fn offer(cost: u32) -> AdventureOffer {
+        AdventureOffer {
+            item: 42,
+            name: "Offered item".to_owned(),
+            cost,
+            theme: 2,
+        }
+    }
+
+    #[test]
+    fn adventure_transactions_require_the_current_catalog_and_reported_theme_points() {
+        let mut world = admitted();
+        let mut purchases = Purchases::default();
+        let open = Action::OpenAdventure { merchant: 42 };
+        assert_eq!(send(&mut purchases, &mut world, open).len(), 1);
+        assert_eq!(send(&mut purchases, &mut world, open), []);
+        observe(
+            &mut purchases,
+            &mut world,
+            &Message::PointPurchases(PointMessage::Catalog(Some(vec![offer(15)]))),
+        );
+        let buy = |revision, cost| Action::BuyAdventure {
+            merchant: 42,
+            revision,
+            item: 42,
+            cost,
+        };
+        purchases.record(&Update::AdventurePoints(Some(AdventurePoints([
+            50, 10, 14, 12, 13, 14,
+        ]))));
+        assert_eq!(send(&mut purchases, &mut world, buy(1, 15)), []);
+        purchases.record(&Update::AdventurePoints(Some(AdventurePoints([
+            51, 10, 30, 12, 13, 14,
+        ]))));
+        assert_eq!(send(&mut purchases, &mut world, buy(2, 15)), []);
+        assert_eq!(send(&mut purchases, &mut world, buy(1, 14)), []);
+        assert_eq!(send(&mut purchases, &mut world, buy(1, 15)).len(), 1);
+        let balance = Update::AdventurePoints(Some(AdventurePoints([36, 10, 15, 12, 13, 14])));
+        observe(
+            &mut purchases,
+            &mut world,
+            &Message::PointPurchases(PointMessage::Update(balance)),
+        );
+        assert!(purchases.pending.is_some());
+        let events = observe(
+            &mut purchases,
+            &mut world,
+            &Message::Event(WorldEvent::Inventory(InventoryUpdate::Set(vec![
+                testing::item(22),
+            ]))),
+        );
+        assert!(events.iter().any(|event| matches!(
+            event,
+            ClientEvent::World(WorldEvent::PointPurchases {
+                session_id: 9,
+                update: Update::AdventureReceived(42)
+            })
+        )));
+        assert!(purchases.pending.is_none());
+    }
+
+    #[test]
+    fn leadership_never_spends_the_wrong_pool_and_only_the_exact_rank_answers() {
+        let mut world = admitted();
+        let mut purchases = Purchases::default();
+        let train = Action::TrainLeadership {
+            ability: 0,
+            rank: 0,
+            cost: 1,
+        };
+        assert_eq!(send(&mut purchases, &mut world, train), []);
+        purchases.record(&Update::LeadershipRanks(Some([0; 32])));
+        purchases.record(&Update::LeadershipPoints(Some([0, 10])));
+        assert_eq!(send(&mut purchases, &mut world, train), []);
+        purchases.record(&Update::LeadershipPoints(Some([5, 10])));
+        assert_eq!(send(&mut purchases, &mut world, train).len(), 1);
+        purchases.record(&Update::LeadershipRank {
+            ability: 16,
+            rank: 1,
+            remaining: 5,
+        });
+        assert!(purchases.pending.is_some());
+        purchases.record(&Update::LeadershipRank {
+            ability: 0,
+            rank: 1,
+            remaining: 4,
+        });
+        assert!(purchases.pending.is_none());
+        assert_eq!(purchases.leadership_points, Some([4, 5]));
+        assert_eq!(send(&mut purchases, &mut world, train), []);
+    }
+}

@@ -740,6 +740,13 @@ pub enum GameCommand {
         /// Reject delayed actions instead of replaying them after a stall.
         created: std::time::Instant,
     },
+    /// An adventure catalog or rank/item purchase request.
+    PointPurchase {
+        /// The current zone admission.
+        session_id: u64,
+        /// The specific offer or catalog to request.
+        action: crate::purchases::Action,
+    },
     /// Request a change to a server-owned corpse auto-consent preference.
     SetCorpseAutoConsent {
         /// The current admission.
@@ -1636,6 +1643,7 @@ impl GameCommand {
             Self::AskTaskHistory { .. } => "AskTaskHistory",
             Self::ListTaskTimers { .. } => "ListTaskTimers",
             Self::UseDiscipline { .. } => "UseDiscipline",
+            Self::PointPurchase { .. } => "PointPurchase",
             Self::SetCorpseAutoConsent { .. } => "SetCorpseAutoConsent",
             Self::Consent { .. } => "Consent",
             Self::SummonCorpse { .. } => "SummonCorpse",
@@ -1874,6 +1882,7 @@ impl GameCommand {
             | Self::RaidRemove { session_id, .. }
             | Self::ReadItem { session_id, .. }
             | Self::Combine { session_id, .. }
+            | Self::PointPurchase { session_id, .. }
             | Self::SetCorpseAutoConsent { session_id, .. }
             | Self::Consent { session_id, .. }
             | Self::SummonCorpse { session_id, .. }
@@ -2056,6 +2065,7 @@ impl GameCommand {
             Self::ReadItem { .. } => Capability::Reading,
             Self::Combine { container, .. } => crate::tradeskills::combine_capability(*container),
             Self::OpenContainer { .. } | Self::CloseContainer { .. } => Capability::WorldContainers,
+            Self::PointPurchase { .. } => Capability::PointPurchases,
             Self::SetCorpseAutoConsent { .. } => Capability::CorpseAutoConsent,
             Self::Consent { .. }
             | Self::SummonCorpse { .. }
@@ -2152,6 +2162,7 @@ impl GameCommand {
             | Self::RaidMove { .. }
             | Self::RaidMakeLeader { .. }
             | Self::RaidRemove { .. }
+            | Self::PointPurchase { .. }
             | Self::SetCorpseAutoConsent { .. }
             | Self::Consent { .. }
             | Self::SummonCorpse { .. }
@@ -2521,6 +2532,7 @@ pub fn encode(
         | GameCommand::RaidRemove { .. }
         | GameCommand::ReadItem { .. }
         | GameCommand::Combine { .. }
+        | GameCommand::PointPurchase { .. }
         | GameCommand::SetCorpseAutoConsent { .. }
         | GameCommand::Consent { .. }
         | GameCommand::SummonCorpse { .. }
