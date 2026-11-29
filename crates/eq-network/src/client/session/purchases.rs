@@ -367,7 +367,7 @@ mod tests {
         purchases: &mut Purchases,
         world: &mut World,
         action: Action,
-    ) -> Vec<eq_network_game::request::EncodedCommand> {
+    ) -> Vec<eq_network_game::command::EncodedCommand> {
         let run = testing::run(|out| {
             purchases.handle(
                 &ClientCommand::PointPurchase {

@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
 
-use crate::request::EncodedCommand;
+use crate::command::EncodedCommand;
 
 /// Opens the stock adventure merchant catalog.
 pub const ADVENTURE_REQUEST: u16 = 0x0950;
