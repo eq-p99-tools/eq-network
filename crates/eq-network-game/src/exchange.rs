@@ -49,11 +49,6 @@ const TRADE_VIEW_KIND: u32 = 0x65;
 /// (the skin's `TRDW_TradeSlot8`); their eight run on from it.
 pub const THEIR_FIRST_SLOT: i32 = 3008;
 
-/// `CancelTrade_Struct.action` for a closed window. Servers ignore it;
-/// `EQEmu` itself sends this value (`groupActUpdate`) when it closes a
-/// window at logout.
-const CANCEL_ACTION: u32 = 7;
-
 /// How far away another character may stand for the player to ask them to
 /// trade, in EQ units. A conservative client policy, like the banker's:
 /// `EQEmu` checks no distance, and P99's limit is not measured.
@@ -355,13 +350,13 @@ pub fn accept(own_id: u16) -> Result<EncodedCommand> {
     Ok(pair(ACCEPT_OPCODE, u32::from(own_id), 1))
 }
 
-/// The player closes the window.
+/// The player closes the Titanium window with the partner and own spawn IDs.
 ///
 /// # Errors
 /// Rejects the reserved zero ID.
-pub fn cancel(own_id: u16) -> Result<EncodedCommand> {
-    ensure!(own_id != 0, "the player has no spawn ID");
-    Ok(pair(CANCEL_OPCODE, u32::from(own_id), CANCEL_ACTION))
+pub fn cancel(own_id: u16, with: u16) -> Result<EncodedCommand> {
+    ensure!(own_id != 0 && with != 0, "a trade needs two spawn IDs");
+    Ok(pair(CANCEL_OPCODE, u32::from(with), u32::from(own_id)))
 }
 
 /// Whether a character stands close enough to the player to be asked to
@@ -532,14 +527,16 @@ mod tests {
             }
         );
         assert_eq!(
-            cancel(7).unwrap(),
+            cancel(0x123, 0x456).unwrap(),
             EncodedCommand {
                 opcode: CANCEL_OPCODE,
-                body: vec![7, 0, 0, 0, 7, 0, 0, 0],
+                body: vec![0x56, 4, 0, 0, 0x23, 1, 0, 0],
             }
         );
         assert!(request(7, 7).is_err());
         assert!(request(0, 42).is_err());
+        assert!(cancel(0, 42).is_err());
+        assert!(cancel(7, 0).is_err());
         // Taking another player's request, or being too busy to.
         assert_eq!(
             acknowledge(7, 42).unwrap(),

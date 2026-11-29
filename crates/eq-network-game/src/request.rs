@@ -393,7 +393,7 @@ pub enum Request {
         with: u16,
     },
     /// Close the open trade, or withdraw a request, with this partner, by
-    /// spawn: `EQMac` names them, Titanium the player.
+    /// spawn. The encoder supplies the player's own spawn ID.
     CancelTrade {
         /// The other side.
         with: u16,
@@ -810,7 +810,7 @@ pub fn titanium(request: &Request, sender: Sender<'_>) -> Result<EncodedCommand>
             refusal: Some(reason),
         } => exchange::refuse(sender.spawn(), *asker, *reason)?,
         Request::AcceptTrade { .. } => exchange::accept(sender.spawn())?,
-        Request::CancelTrade { .. } => exchange::cancel(sender.spawn())?,
+        Request::CancelTrade { with } => exchange::cancel(sender.spawn(), *with)?,
         Request::ClickDoor { door_id, held } => {
             doors::titanium_click(*door_id, sender.spawn(), *held)
         }
