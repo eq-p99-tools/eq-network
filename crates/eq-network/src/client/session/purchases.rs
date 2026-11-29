@@ -387,8 +387,12 @@ mod tests {
         run.sent
     }
 
-    fn observe(purchases: &mut Purchases, world: &mut World, message: Message) -> Vec<ClientEvent> {
-        let run = testing::run(|out| purchases.observe(&message, world, out));
+    fn observe(
+        purchases: &mut Purchases,
+        world: &mut World,
+        message: &Message,
+    ) -> Vec<ClientEvent> {
+        let run = testing::run(|out| purchases.observe(message, world, out));
         run.result.unwrap();
         run.events
     }
@@ -412,7 +416,7 @@ mod tests {
         observe(
             &mut purchases,
             &mut world,
-            Message::PointPurchases(PointMessage::Catalog(Some(vec![offer(15)]))),
+            &Message::PointPurchases(PointMessage::Catalog(Some(vec![offer(15)]))),
         );
         let buy = |revision, cost| Action::BuyAdventure {
             merchant: 42,
@@ -434,13 +438,13 @@ mod tests {
         observe(
             &mut purchases,
             &mut world,
-            Message::PointPurchases(PointMessage::Update(balance)),
+            &Message::PointPurchases(PointMessage::Update(balance)),
         );
         assert!(purchases.pending.is_some());
         let events = observe(
             &mut purchases,
             &mut world,
-            Message::Event(WorldEvent::Inventory(InventoryUpdate::Set(vec![
+            &Message::Event(WorldEvent::Inventory(InventoryUpdate::Set(vec![
                 testing::item(22),
             ]))),
         );
