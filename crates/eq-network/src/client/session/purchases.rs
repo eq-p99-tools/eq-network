@@ -151,7 +151,7 @@ impl Purchases {
                 }
                 if !self
                     .leadership_points
-                    .is_some_and(|points| points[usize::from(ability / 16)] >= u32::from(cost))
+                    .is_none_or(|points| points[usize::from(ability / 16)] < u32::from(cost))
                 {
                     return Err("You don't have the reported leadership points for that rank.");
                 }
