@@ -768,6 +768,68 @@ pub fn titanium_demote(player: &str, member: &str) -> Result<crate::command::Enc
     two_names(DEMOTE_OPCODE, player, member)
 }
 
+/// What the player asks of their guild. Each arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope; none grows stale with age.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GuildCommand {
+    /// Ask for the guild's message of the day: `/getguildmotd`.
+    RequestMotd,
+    /// Answer a guild invitation that waits, by who sent it.
+    AnswerInvite {
+        /// Who invited the player.
+        inviter: String,
+        /// The answer, as the official client gives it.
+        answer: InviteAnswer,
+    },
+    /// Invite a player into the player's guild, as a member or, by its
+    /// leader, as an officer: `/guildinvite`.
+    Invite {
+        /// Who is invited.
+        name: String,
+        /// Whether the offer is an officer's rank.
+        officer: bool,
+    },
+    /// Remove a member from the player's guild, or, naming the player,
+    /// leave it: `/guildremove`.
+    Remove {
+        /// Who is removed.
+        name: String,
+    },
+    /// Set the guild's message of the day: `/guildmotd`.
+    SetMotd {
+        /// The new message.
+        motd: String,
+    },
+    /// Hand the lead of the player's guild to a member: `/guildleader`.
+    MakeLeader {
+        /// The new leader.
+        name: String,
+    },
+    /// Lower a guild member's rank, as the guild window's Demote button
+    /// does; the Titanium client has no slash command for it.
+    Demote {
+        /// Who is demoted.
+        name: String,
+    },
+}
+
+impl GuildCommand {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::RequestMotd => "RequestGuildMotd",
+            Self::AnswerInvite { .. } => "AnswerGuildInvite",
+            Self::Invite { .. } => "GuildInvite",
+            Self::Remove { .. } => "GuildRemove",
+            Self::SetMotd { .. } => "SetGuildMotd",
+            Self::MakeLeader { .. } => "GuildMakeLeader",
+            Self::Demote { .. } => "GuildDemote",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

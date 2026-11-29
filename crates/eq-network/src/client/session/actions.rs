@@ -16,6 +16,7 @@ use eq_network_game::{
     stamp::Admitted,
     world::{CampStatus, WorldEvent},
 };
+use eq_network_game::{stamp::Stamp, stamp::Stamped};
 use std::time::{Duration, Instant};
 
 /// How long a command stays fresh after the host made it.
@@ -338,13 +339,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::ChangeCoins { .. }
         | ClientCommand::SplitCoins { .. }
         | ClientCommand::SetAutoSplit { .. }
-        | ClientCommand::RequestGuildMotd { .. }
-        | ClientCommand::AnswerGuildInvite { .. }
-        | ClientCommand::GuildInvite { .. }
-        | ClientCommand::GuildRemove { .. }
-        | ClientCommand::SetGuildMotd { .. }
-        | ClientCommand::GuildMakeLeader { .. }
-        | ClientCommand::GuildDemote { .. }
+        | ClientCommand::Guild(_)
         | ClientCommand::Raid(_)
         | ClientCommand::ReadItem { .. }
         // Opening a container holds nothing, and closing one must always be
@@ -573,13 +568,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::ChangeCoins { session_id, .. }
         | ClientCommand::SplitCoins { session_id, .. }
         | ClientCommand::SetAutoSplit { session_id, .. }
-        | ClientCommand::RequestGuildMotd { session_id, .. }
-        | ClientCommand::AnswerGuildInvite { session_id, .. }
-        | ClientCommand::GuildInvite { session_id, .. }
-        | ClientCommand::GuildRemove { session_id, .. }
-        | ClientCommand::SetGuildMotd { session_id, .. }
-        | ClientCommand::GuildMakeLeader { session_id, .. }
-        | ClientCommand::GuildDemote { session_id, .. }
+        | ClientCommand::Guild(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::ReadItem { session_id, .. }
         | ClientCommand::Combine { session_id, .. }
         | ClientCommand::PointPurchase { session_id, .. }
@@ -709,13 +698,7 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             reason,
             string_id: None,
         },
-        ClientCommand::RequestGuildMotd { .. }
-        | ClientCommand::AnswerGuildInvite { .. }
-        | ClientCommand::GuildInvite { .. }
-        | ClientCommand::GuildRemove { .. }
-        | ClientCommand::SetGuildMotd { .. }
-        | ClientCommand::GuildMakeLeader { .. }
-        | ClientCommand::GuildDemote { .. } => WorldEvent::GuildRefused {
+        ClientCommand::Guild(_) => WorldEvent::GuildRefused {
             session_id,
             reason,
             string_id: None,

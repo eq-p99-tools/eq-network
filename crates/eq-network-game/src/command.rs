@@ -1,6 +1,7 @@
 //! Typed client actions and their dialect-specific packet encoding.
 
 use crate::{chat, chat::OutboundChat, GameDialect};
+use crate::{guild::GuildCommand, stamp::Stamp, stamp::Stamped};
 use anyhow::Result;
 
 /// Player posture values used by Titanium appearance updates.
@@ -1224,60 +1225,8 @@ pub enum GameCommand {
         /// Whether looted coins are shared.
         on: bool,
     },
-    /// Ask for the guild's message of the day: `/getguildmotd`.
-    RequestGuildMotd {
-        /// Current zone admission.
-        session_id: u64,
-    },
-    /// Answer a guild invitation that waits, by who sent it.
-    AnswerGuildInvite {
-        /// Current zone admission.
-        session_id: u64,
-        /// Who invited the player.
-        inviter: String,
-        /// The answer, as the official client gives it.
-        answer: crate::guild::InviteAnswer,
-    },
-    /// Invite a player into the player's guild, as a member or, by its
-    /// leader, as an officer: `/guildinvite`.
-    GuildInvite {
-        /// Current zone admission.
-        session_id: u64,
-        /// Who is invited.
-        name: String,
-        /// Whether the offer is an officer's rank.
-        officer: bool,
-    },
-    /// Remove a member from the player's guild, or, naming the player,
-    /// leave it: `/guildremove`.
-    GuildRemove {
-        /// Current zone admission.
-        session_id: u64,
-        /// Who is removed.
-        name: String,
-    },
-    /// Set the guild's message of the day: `/guildmotd`.
-    SetGuildMotd {
-        /// Current zone admission.
-        session_id: u64,
-        /// The new message.
-        motd: String,
-    },
-    /// Hand the lead of the player's guild to a member: `/guildleader`.
-    GuildMakeLeader {
-        /// Current zone admission.
-        session_id: u64,
-        /// The new leader.
-        name: String,
-    },
-    /// Lower a guild member's rank, as the guild window's Demote button
-    /// does; the Titanium client has no slash command for it.
-    GuildDemote {
-        /// Current zone admission.
-        session_id: u64,
-        /// Who is demoted.
-        name: String,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Guild(crate::stamp::Stamped<crate::guild::GuildCommand>),
     /// Ask the world who is online: `/who all`.
     WhoAll {
         /// Current zone admission.
@@ -1646,13 +1595,7 @@ impl GameCommand {
             Self::Track { .. } => "Track",
             Self::SplitCoins { .. } => "SplitCoins",
             Self::SetAutoSplit { .. } => "SetAutoSplit",
-            Self::RequestGuildMotd { .. } => "RequestGuildMotd",
-            Self::AnswerGuildInvite { .. } => "AnswerGuildInvite",
-            Self::GuildInvite { .. } => "GuildInvite",
-            Self::GuildRemove { .. } => "GuildRemove",
-            Self::SetGuildMotd { .. } => "SetGuildMotd",
-            Self::GuildMakeLeader { .. } => "GuildMakeLeader",
-            Self::GuildDemote { .. } => "GuildDemote",
+            Self::Guild(stamped) => stamped.command.name(),
             Self::AutoAttack { .. } => "AutoAttack",
             Self::RangedAttack(_) => "RangedAttack",
             Self::SelectTarget { .. } => "SelectTarget",
@@ -1807,13 +1750,10 @@ impl GameCommand {
             | Self::Track { session_id, .. }
             | Self::SplitCoins { session_id, .. }
             | Self::SetAutoSplit { session_id, .. }
-            | Self::RequestGuildMotd { session_id, .. }
-            | Self::AnswerGuildInvite { session_id, .. }
-            | Self::GuildInvite { session_id, .. }
-            | Self::GuildRemove { session_id, .. }
-            | Self::SetGuildMotd { session_id, .. }
-            | Self::GuildMakeLeader { session_id, .. }
-            | Self::GuildDemote { session_id, .. }
+            | Self::Guild(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::ReadItem { session_id, .. }
             | Self::Combine { session_id, .. }
             | Self::PointPurchase { session_id, .. }
@@ -1946,14 +1886,19 @@ impl GameCommand {
             Self::ChangeCoins { .. } => Capability::BankerChange,
             Self::Track { .. } => Capability::Tracking,
             Self::SplitCoins { .. } | Self::SetAutoSplit { .. } => Capability::Splitting,
-            Self::RequestGuildMotd { .. } | Self::AnswerGuildInvite { .. } => {
-                Capability::GuildRoster
-            }
-            Self::GuildInvite { .. }
-            | Self::GuildRemove { .. }
-            | Self::SetGuildMotd { .. }
-            | Self::GuildMakeLeader { .. }
-            | Self::GuildDemote { .. } => Capability::GuildManagement,
+            Self::Guild(Stamped {
+                command: GuildCommand::RequestMotd | GuildCommand::AnswerInvite { .. },
+                ..
+            }) => Capability::GuildRoster,
+            Self::Guild(Stamped {
+                command:
+                    GuildCommand::Invite { .. }
+                    | GuildCommand::Remove { .. }
+                    | GuildCommand::SetMotd { .. }
+                    | GuildCommand::MakeLeader { .. }
+                    | GuildCommand::Demote { .. },
+                ..
+            }) => Capability::GuildManagement,
             Self::Pet { .. } => Capability::Pets,
             Self::Training { .. } => Capability::Training,
             Self::AnswerResurrection { .. } => Capability::Resurrection,
@@ -2074,13 +2019,7 @@ impl GameCommand {
             | Self::Track { .. }
             | Self::SplitCoins { .. }
             | Self::SetAutoSplit { .. }
-            | Self::RequestGuildMotd { .. }
-            | Self::AnswerGuildInvite { .. }
-            | Self::GuildInvite { .. }
-            | Self::GuildRemove { .. }
-            | Self::SetGuildMotd { .. }
-            | Self::GuildMakeLeader { .. }
-            | Self::GuildDemote { .. }
+            | Self::Guild(_)
             | Self::Raid(_)
             | Self::PointPurchase { .. }
             | Self::SetCorpseAutoConsent { .. }
@@ -2435,13 +2374,7 @@ pub fn encode(
         | GameCommand::Track { .. }
         | GameCommand::SplitCoins { .. }
         | GameCommand::SetAutoSplit { .. }
-        | GameCommand::RequestGuildMotd { .. }
-        | GameCommand::AnswerGuildInvite { .. }
-        | GameCommand::GuildInvite { .. }
-        | GameCommand::GuildRemove { .. }
-        | GameCommand::SetGuildMotd { .. }
-        | GameCommand::GuildMakeLeader { .. }
-        | GameCommand::GuildDemote { .. }
+        | GameCommand::Guild(_)
         | GameCommand::Raid(_)
         | GameCommand::ReadItem { .. }
         | GameCommand::Combine { .. }

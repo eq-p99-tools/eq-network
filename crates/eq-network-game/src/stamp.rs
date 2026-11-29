@@ -16,6 +16,15 @@ pub struct Stamp {
 }
 
 impl Stamp {
+    /// A stamp for an admission, made now: for a host that asks at once.
+    #[must_use]
+    pub fn now(session_id: u64) -> Self {
+        Self {
+            session_id,
+            created: Instant::now(),
+        }
+    }
+
     /// Stamps one of a feature's commands.
     #[must_use]
     pub const fn on<C>(self, command: C) -> Stamped<C> {

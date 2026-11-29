@@ -1071,6 +1071,7 @@ mod tests {
         inventory::{InventoryMove, InventorySlot, ItemUse, MoveQuantity},
         movement::{DiagonalRates, MotionCalibration, MovementMode, MovementRequest},
     };
+    use eq_network_game::{guild::GuildCommand, stamp::Stamp, stamp::Stamped};
 
     /// How many kinds of command there are.
     const KINDS: usize = 160;
@@ -1242,13 +1243,34 @@ mod tests {
             ClientCommand::ChangeCoins { .. } => 93,
             ClientCommand::SplitCoins { .. } => 94,
             ClientCommand::SetAutoSplit { .. } => 95,
-            ClientCommand::RequestGuildMotd { .. } => 96,
-            ClientCommand::AnswerGuildInvite { .. } => 97,
-            ClientCommand::GuildInvite { .. } => 98,
-            ClientCommand::GuildRemove { .. } => 99,
-            ClientCommand::SetGuildMotd { .. } => 100,
-            ClientCommand::GuildMakeLeader { .. } => 101,
-            ClientCommand::GuildDemote { .. } => 102,
+            ClientCommand::Guild(Stamped {
+                command: GuildCommand::RequestMotd,
+                ..
+            }) => 96,
+            ClientCommand::Guild(Stamped {
+                command: GuildCommand::AnswerInvite { .. },
+                ..
+            }) => 97,
+            ClientCommand::Guild(Stamped {
+                command: GuildCommand::Invite { .. },
+                ..
+            }) => 98,
+            ClientCommand::Guild(Stamped {
+                command: GuildCommand::Remove { .. },
+                ..
+            }) => 99,
+            ClientCommand::Guild(Stamped {
+                command: GuildCommand::SetMotd { .. },
+                ..
+            }) => 100,
+            ClientCommand::Guild(Stamped {
+                command: GuildCommand::MakeLeader { .. },
+                ..
+            }) => 101,
+            ClientCommand::Guild(Stamped {
+                command: GuildCommand::Demote { .. },
+                ..
+            }) => 102,
             ClientCommand::SetInspectNote { .. } => 91,
             ClientCommand::Surname { .. } => 116,
         }
@@ -2073,33 +2095,27 @@ mod tests {
                 session_id,
                 on: true,
             },
-            ClientCommand::RequestGuildMotd { session_id },
-            ClientCommand::AnswerGuildInvite {
-                session_id,
+            ClientCommand::Guild(Stamp::now(session_id).on(GuildCommand::RequestMotd)),
+            ClientCommand::Guild(Stamp::now(session_id).on(GuildCommand::AnswerInvite {
                 inviter: "Friend".into(),
                 answer: eq_network_game::guild::InviteAnswer::Accept,
-            },
-            ClientCommand::GuildInvite {
-                session_id,
+            })),
+            ClientCommand::Guild(Stamp::now(session_id).on(GuildCommand::Invite {
                 name: "Friend".into(),
                 officer: false,
-            },
-            ClientCommand::GuildRemove {
-                session_id,
+            })),
+            ClientCommand::Guild(Stamp::now(session_id).on(GuildCommand::Remove {
                 name: "Friend".into(),
-            },
-            ClientCommand::SetGuildMotd {
-                session_id,
+            })),
+            ClientCommand::Guild(Stamp::now(session_id).on(GuildCommand::SetMotd {
                 motd: "Hello".into(),
-            },
-            ClientCommand::GuildMakeLeader {
-                session_id,
+            })),
+            ClientCommand::Guild(Stamp::now(session_id).on(GuildCommand::MakeLeader {
                 name: "Friend".into(),
-            },
-            ClientCommand::GuildDemote {
-                session_id,
+            })),
+            ClientCommand::Guild(Stamp::now(session_id).on(GuildCommand::Demote {
                 name: "Friend".into(),
-            },
+            })),
             ClientCommand::SetInspectNote {
                 session_id,
                 note: None,

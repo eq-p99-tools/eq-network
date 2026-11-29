@@ -7,6 +7,7 @@ use eq_network_game::{
     listing::{GuildRank, Listing, ListingChange},
     world::SpawnKind,
 };
+use eq_network_game::{guild::GuildCommand, stamp::Stamp};
 
 struct Visit {
     features: Features,
@@ -53,11 +54,12 @@ impl Visit {
     fn invite(&mut self) -> testing::Outcome<Result<Option<ZoneExit>>> {
         testing::run(|out| {
             apply_commands(
-                &[ClientCommand::GuildInvite {
-                    session_id: 5,
-                    name: "Friend".into(),
-                    officer: false,
-                }],
+                &[ClientCommand::Guild(Stamp::now(5).on(
+                    GuildCommand::Invite {
+                        name: "Friend".into(),
+                        officer: false,
+                    },
+                ))],
                 &mut self.features,
                 &mut self.world,
                 out,

@@ -10,6 +10,7 @@ use eq_network_game::{
     world::WorldEvent,
     zoning::{DEPART_OPCODE, HANDOFF_OPCODE, MOVE_OPCODE},
 };
+use eq_network_game::{guild::GuildCommand, stamp::Stamp};
 use eq_network_transport::Application;
 use std::{
     cell::Cell,
@@ -280,10 +281,11 @@ fn guild_names_across_zones(camp: bool, destination: u16, host_crossing: bool) {
             _ => false,
         };
         if remove {
-            sender.send(ClientCommand::GuildRemove {
-                session_id: current.unwrap(),
-                name: " member ".into(),
-            })?;
+            sender.send(ClientCommand::Guild(Stamp::now(current.unwrap()).on(
+                GuildCommand::Remove {
+                    name: " member ".into(),
+                },
+            )))?;
             if host_crossing && visits.len() == 1 {
                 sender.send(ClientCommand::CrossZoneLine {
                     session_id: current.unwrap(),
