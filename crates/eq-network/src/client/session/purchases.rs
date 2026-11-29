@@ -149,7 +149,7 @@ impl Purchases {
                 {
                     return Err("That leadership rank or price is no longer current.");
                 }
-                if !self
+                if self
                     .leadership_points
                     .is_none_or(|points| points[usize::from(ability / 16)] < u32::from(cost))
                 {
