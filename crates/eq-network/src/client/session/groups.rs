@@ -9,6 +9,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::group::GroupCommand;
 use eq_network_game::{
     group::{GroupUpdate, InvitationId, InvitationKind, InvitationRefusal, TitaniumRequest},
     message::Message,
@@ -274,13 +275,7 @@ impl Feature for Groups {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(
-            command,
-            ClientCommand::InviteToGroup { .. }
-                | ClientCommand::FollowGroup { .. }
-                | ClientCommand::DeclineGroup { .. }
-                | ClientCommand::Disband { .. }
-        )
+        matches!(command, ClientCommand::Group(_))
     }
 
     fn handle(
@@ -289,8 +284,11 @@ impl Feature for Groups {
         _world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        match command {
-            ClientCommand::InviteToGroup { name, .. } => {
+        let ClientCommand::Group(stamped) = command else {
+            return Ok(());
+        };
+        match &stamped.command {
+            GroupCommand::Invite { name, .. } => {
                 let name = name.trim();
                 if self.native && !self.membership_known {
                     return actions::refuse(
@@ -334,12 +332,12 @@ impl Feature for Groups {
                     },
                 )))
             }
-            ClientCommand::FollowGroup {
+            GroupCommand::Follow {
                 inviter,
                 invitation_id,
                 ..
             }
-            | ClientCommand::DeclineGroup {
+            | GroupCommand::Decline {
                 inviter,
                 invitation_id,
                 ..
@@ -353,15 +351,14 @@ impl Feature for Groups {
                         out.log,
                     );
                 }
-                self.answer(matches!(command, ClientCommand::FollowGroup { .. }), out)
+                self.answer(matches!(stamped.command, GroupCommand::Follow { .. }), out)
             }
-            ClientCommand::Disband { .. } if self.invitation.is_some() => self.answer(false, out),
-            ClientCommand::Disband { .. } => out.request(&if self.native {
+            GroupCommand::Disband if self.invitation.is_some() => self.answer(false, out),
+            GroupCommand::Disband => out.request(&if self.native {
                 Request::TitaniumGroup(TitaniumRequest::Leave)
             } else {
                 Request::Disband
             }),
-            _ => Ok(()),
         }
     }
 
@@ -428,6 +425,7 @@ mod tests {
     use super::super::{feature::testing, ClientEvent};
     use super::*;
     use eq_network_game::group;
+    use eq_network_game::stamp::Stamp;
 
     /// What a command sends.
     fn sent(
@@ -467,11 +465,10 @@ mod tests {
     fn an_invitation_is_answered_once_and_disband_declines_one() {
         let mut groups = Groups::default();
         let mut world = World::new(5);
-        let follow = ClientCommand::FollowGroup {
-            session_id: 5,
+        let follow = ClientCommand::Group(Stamp::now(5).on(GroupCommand::Follow {
             inviter: "Leader".into(),
             invitation_id: InvitationId::new(1),
-        };
+        }));
         // Nothing waits yet, so following is refused.
         let refused = testing::run(|out| groups.handle(&follow, &mut world, out));
         assert_eq!(refused.sent, []);
@@ -501,7 +498,7 @@ mod tests {
         hear(&mut groups, &mut world, GroupUpdate::Disbanded);
         // With an invitation waiting, /disband declines it.
         hear(&mut groups, &mut world, invited());
-        let disband = ClientCommand::Disband { session_id: 5 };
+        let disband = ClientCommand::Group(Stamp::now(5).on(GroupCommand::Disband));
         assert_eq!(
             sent(&mut groups, &mut world, &disband),
             [group::decline("Leader", "Tester").unwrap()]
@@ -517,9 +514,8 @@ mod tests {
     fn an_invitation_names_a_player_and_being_in_a_group_answers_any() {
         let mut groups = Groups::default();
         let mut world = World::new(5);
-        let invite = |name: &str| ClientCommand::InviteToGroup {
-            session_id: 5,
-            name: name.into(),
+        let invite = |name: &str| {
+            ClientCommand::Group(Stamp::now(5).on(GroupCommand::Invite { name: name.into() }))
         };
         let invited = testing::run(|out| groups.handle(&invite(" Friend "), &mut world, out));
         assert_eq!(invited.sent, [group::invite("Friend", "Tester").unwrap()]);
@@ -550,11 +546,10 @@ mod tests {
                 members: vec!["Other".into()],
             },
         );
-        let decline = ClientCommand::DeclineGroup {
-            session_id: 5,
+        let decline = ClientCommand::Group(Stamp::now(5).on(GroupCommand::Decline {
             inviter: "Leader".into(),
             invitation_id: InvitationId::new(1),
-        };
+        }));
         assert_eq!(sent(&mut groups, &mut world, &decline), []);
     }
 
@@ -562,10 +557,9 @@ mod tests {
     fn only_the_leader_of_a_group_with_room_invites() {
         let mut groups = Groups::default();
         let mut world = World::new(5);
-        let invite = ClientCommand::InviteToGroup {
-            session_id: 5,
+        let invite = ClientCommand::Group(Stamp::now(5).on(GroupCommand::Invite {
             name: "Friend".into(),
-        };
+        }));
         // A member who is not the leader may not invite.
         hear(
             &mut groups,
@@ -661,10 +655,9 @@ mod tests {
             [ClientEvent::World(WorldEvent::Group(told))] if *told == listed
         ));
         // The session keeps it too: the group is full.
-        let invite = ClientCommand::InviteToGroup {
-            session_id: 5,
+        let invite = ClientCommand::Group(Stamp::now(5).on(GroupCommand::Invite {
             name: "Friend".into(),
-        };
+        }));
         assert_eq!(refused(&mut groups, &mut world, &invite), Some(FULL));
         // Told once.
         let outcome = testing::run(|out| groups.admitted(&mut world, out));
@@ -692,17 +685,15 @@ mod tests {
     fn consent(groups: &Groups, accept: bool) -> ClientCommand {
         let offer = groups.invitation.as_ref().unwrap();
         if accept {
-            ClientCommand::FollowGroup {
-                session_id: 5,
+            ClientCommand::Group(Stamp::now(5).on(GroupCommand::Follow {
                 inviter: offer.inviter.clone(),
                 invitation_id: Some(offer.id),
-            }
+            }))
         } else {
-            ClientCommand::DeclineGroup {
-                session_id: 5,
+            ClientCommand::Group(Stamp::now(5).on(GroupCommand::Decline {
                 inviter: offer.inviter.clone(),
                 invitation_id: Some(offer.id),
-            }
+            }))
         }
     }
 
@@ -779,10 +770,9 @@ mod tests {
     fn native_invites_follow_reported_leadership_and_leave_waits_for_server_news() {
         let mut groups = Groups::titanium();
         let mut world = World::new(5);
-        let invite = ClientCommand::InviteToGroup {
-            session_id: 5,
+        let invite = ClientCommand::Group(Stamp::now(5).on(GroupCommand::Invite {
             name: "Friend".into(),
-        };
+        }));
         assert!(
             sent(&mut groups, &mut world, &invite).is_empty(),
             "absence is not known solo membership"
@@ -831,7 +821,7 @@ mod tests {
             );
         }
         assert_eq!(refused(&mut groups, &mut world, &invite), Some(FULL));
-        let leave = ClientCommand::Disband { session_id: 5 };
+        let leave = ClientCommand::Group(Stamp::now(5).on(GroupCommand::Disband));
         assert_eq!(sent(&mut groups, &mut world, &leave)[0].opcode, 0x0e76);
         assert!(
             groups.group.is_some(),
@@ -960,10 +950,9 @@ mod tests {
             groups.group.as_ref().unwrap().leader.as_deref(),
             Some("Tester")
         );
-        let invite = ClientCommand::InviteToGroup {
-            session_id: 5,
+        let invite = ClientCommand::Group(Stamp::now(5).on(GroupCommand::Invite {
             name: "Friend".into(),
-        };
+        }));
         assert_eq!(sent(&mut groups, &mut world, &invite)[0].opcode, 0x12d6);
         groups.connection_ended(&mut world);
         assert!(!groups.membership_known);
@@ -993,10 +982,9 @@ mod tests {
             groups.group.as_ref().unwrap().leader.as_deref(),
             Some("Other")
         );
-        let invite = ClientCommand::InviteToGroup {
-            session_id: 5,
+        let invite = ClientCommand::Group(Stamp::now(5).on(GroupCommand::Invite {
             name: "Another".into(),
-        };
+        }));
         assert_eq!(
             refused(&mut groups, &mut world, &invite),
             Some(NOT_THE_LEADER)

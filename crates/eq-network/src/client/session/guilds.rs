@@ -20,6 +20,7 @@ use super::{
     ClientCommand,
 };
 use anyhow::Result;
+use eq_network_game::guild::GuildCommand;
 use eq_network_game::{
     guild::{GuildMember, GuildUpdate},
     listing::GuildRank,
@@ -200,7 +201,7 @@ impl Guilds {
     /// official client's line where it has one.
     fn request(
         &mut self,
-        command: &ClientCommand,
+        command: &GuildCommand,
         world: &World,
     ) -> Result<Request, (&'static str, Option<u32>)> {
         let unofficial = |reason| (reason, None);
@@ -210,12 +211,12 @@ impl Guilds {
             .and_then(|player| player.listing.guild);
         let in_guild = || guild.ok_or(unofficial("You are not in a guild."));
         Ok(match command {
-            ClientCommand::RequestGuildMotd { .. } => Request::GuildMotd(
+            GuildCommand::RequestMotd => Request::GuildMotd(
                 guild
                     .filter(|guild| *guild <= LAST_GUILD)
                     .ok_or(("You are not in a guild.", Some(NO_GUILD)))?,
             ),
-            ClientCommand::AnswerGuildInvite {
+            GuildCommand::AnswerInvite {
                 inviter, answer, ..
             } => {
                 let index = self
@@ -233,7 +234,7 @@ impl Guilds {
                     answer: *answer,
                 }
             }
-            ClientCommand::GuildInvite { name, officer, .. } => {
+            GuildCommand::Invite { name, officer, .. } => {
                 let guild_id = in_guild()?;
                 let name = name.trim();
                 if name.is_empty() {
@@ -245,14 +246,14 @@ impl Guilds {
                     officer: *officer,
                 }
             }
-            ClientCommand::GuildRemove { name, .. } => {
+            GuildCommand::Remove { name, .. } => {
                 let guild_id = in_guild()?;
                 Request::GuildRemove {
                     name: self.member(name).map_err(unofficial)?,
                     guild_id,
                 }
             }
-            ClientCommand::SetGuildMotd { motd, .. } => {
+            GuildCommand::SetMotd { motd, .. } => {
                 in_guild()?;
                 let motd = motd.trim();
                 Request::SetGuildMotd(if motd.len() >= MOTD_LIMIT {
@@ -261,15 +262,14 @@ impl Guilds {
                     motd.to_owned()
                 })
             }
-            ClientCommand::GuildMakeLeader { name, .. } => {
+            GuildCommand::MakeLeader { name, .. } => {
                 in_guild()?;
                 Request::GuildMakeLeader(self.member(name).map_err(unofficial)?)
             }
-            ClientCommand::GuildDemote { name, .. } => {
+            GuildCommand::Demote { name, .. } => {
                 in_guild()?;
                 Request::GuildDemote(self.member(name).map_err(unofficial)?)
             }
-            _ => return Err(unofficial("Not a guild command.")),
         })
     }
 }
@@ -321,16 +321,7 @@ impl Feature for Guilds {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(
-            command,
-            ClientCommand::RequestGuildMotd { .. }
-                | ClientCommand::AnswerGuildInvite { .. }
-                | ClientCommand::GuildInvite { .. }
-                | ClientCommand::GuildRemove { .. }
-                | ClientCommand::SetGuildMotd { .. }
-                | ClientCommand::GuildMakeLeader { .. }
-                | ClientCommand::GuildDemote { .. }
-        )
+        matches!(command, ClientCommand::Guild(_))
     }
 
     fn after_command(&mut self, world: &World) {
@@ -346,8 +337,11 @@ impl Feature for Guilds {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
+        let ClientCommand::Guild(stamped) = command else {
+            return Ok(());
+        };
         self.membership(world);
-        match self.request(command, world) {
+        match self.request(&stamped.command, world) {
             Ok(request) => match out.encode(&request) {
                 Ok(packet) => out.send(&packet),
                 Err(_) => actions::refuse(command, "That guild request cannot be sent.", out.log),
@@ -432,6 +426,7 @@ mod tests {
     use super::super::feature::testing;
     use super::*;
     use eq_network_game::guild::{self, InviteAnswer};
+    use eq_network_game::stamp::Stamp;
 
     fn guild_world(guild_id: Option<u32>) -> World {
         let mut world = World::new(5);
@@ -605,18 +600,15 @@ mod tests {
         // Submission is not evidence of a removal, demotion or new leader.
         let before = next.members.clone();
         for command in [
-            ClientCommand::GuildRemove {
-                session_id: 6,
+            ClientCommand::Guild(Stamp::now(6).on(GuildCommand::Remove {
                 name: "member".into(),
-            },
-            ClientCommand::GuildDemote {
-                session_id: 6,
+            })),
+            ClientCommand::Guild(Stamp::now(6).on(GuildCommand::Demote {
                 name: "member".into(),
-            },
-            ClientCommand::GuildMakeLeader {
-                session_id: 6,
+            })),
+            ClientCommand::Guild(Stamp::now(6).on(GuildCommand::MakeLeader {
                 name: "member".into(),
-            },
+            })),
         ] {
             let outcome = testing::run(|out| next.handle(&command, &mut world, out));
             outcome.result.unwrap();
@@ -723,10 +715,9 @@ mod tests {
         world.player.admit(player);
         let outcome = testing::run(|out| {
             feature.handle(
-                &ClientCommand::GuildRemove {
-                    session_id: 5,
+                &ClientCommand::Guild(Stamp::now(5).on(GuildCommand::Remove {
                     name: "Renamed".into(),
-                },
+                })),
                 &mut world,
                 out,
             )
@@ -740,10 +731,11 @@ mod tests {
     fn an_invitation_is_answered_once_with_what_it_offered() {
         let mut feature = Guilds::default();
         let mut world = guild_world(None);
-        let answer = |inviter: &str, answer| ClientCommand::AnswerGuildInvite {
-            session_id: 5,
-            inviter: inviter.into(),
-            answer,
+        let answer = |inviter: &str, answer| {
+            ClientCommand::Guild(Stamp::now(5).on(GuildCommand::AnswerInvite {
+                inviter: inviter.into(),
+                answer,
+            }))
         };
         let outcome = testing::run(|out| {
             feature.handle(&answer("Inviter", InviteAnswer::Accept), &mut world, out)
@@ -822,9 +814,8 @@ mod tests {
     fn management_names_members_as_the_list_spells_them() {
         let mut feature = Guilds::default();
         let mut world = guild_world(Some(3));
-        let remove = |name: &str| ClientCommand::GuildRemove {
-            session_id: 5,
-            name: name.into(),
+        let remove = |name: &str| {
+            ClientCommand::Guild(Stamp::now(5).on(GuildCommand::Remove { name: name.into() }))
         };
         let outcome = testing::run(|out| feature.handle(&remove("member"), &mut world, out));
         outcome.result.unwrap();
@@ -854,17 +845,15 @@ mod tests {
         testing::run(|out| feature.observe(&removed, &mut world, out))
             .result
             .unwrap();
-        let demote = ClientCommand::GuildDemote {
-            session_id: 5,
+        let demote = ClientCommand::Guild(Stamp::now(5).on(GuildCommand::Demote {
             name: "Other".into(),
-        };
+        }));
         let outcome = testing::run(|out| feature.handle(&demote, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(outcome.sent, []);
-        let leader = ClientCommand::GuildMakeLeader {
-            session_id: 5,
+        let leader = ClientCommand::Guild(Stamp::now(5).on(GuildCommand::MakeLeader {
             name: "MEMBER".into(),
-        };
+        }));
         let outcome = testing::run(|out| feature.handle(&leader, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(
@@ -877,7 +866,7 @@ mod tests {
     fn guild_requests_need_a_guild_and_the_motd_question_names_it() {
         let mut feature = Guilds::default();
         let mut world = guild_world(None);
-        let ask = ClientCommand::RequestGuildMotd { session_id: 5 };
+        let ask = ClientCommand::Guild(Stamp::now(5).on(GuildCommand::RequestMotd));
         let outcome = testing::run(|out| feature.handle(&ask, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(outcome.sent, []);
@@ -889,15 +878,13 @@ mod tests {
             })
         )));
         for command in [
-            ClientCommand::GuildInvite {
-                session_id: 5,
+            ClientCommand::Guild(Stamp::now(5).on(GuildCommand::Invite {
                 name: "Friend".into(),
                 officer: false,
-            },
-            ClientCommand::SetGuildMotd {
-                session_id: 5,
+            })),
+            ClientCommand::Guild(Stamp::now(5).on(GuildCommand::SetMotd {
                 motd: "Hello".into(),
-            },
+            })),
         ] {
             let outcome = testing::run(|out| feature.handle(&command, &mut world, out));
             outcome.result.unwrap();
@@ -914,21 +901,19 @@ mod tests {
             outcome.sent,
             [guild::titanium_get_motd(3, "Tester").unwrap()]
         );
-        let invite = ClientCommand::GuildInvite {
-            session_id: 5,
+        let invite = ClientCommand::Guild(Stamp::now(5).on(GuildCommand::Invite {
             name: " Friend ".into(),
             officer: true,
-        };
+        }));
         let outcome = testing::run(|out| feature.handle(&invite, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(
             outcome.sent,
             [guild::titanium_invite("Friend", "Tester", 3, GuildRank::Officer).unwrap()]
         );
-        let motd = ClientCommand::SetGuildMotd {
-            session_id: 5,
+        let motd = ClientCommand::Guild(Stamp::now(5).on(GuildCommand::SetMotd {
             motd: "x".repeat(600),
-        };
+        }));
         let outcome = testing::run(|out| feature.handle(&motd, &mut world, out));
         outcome.result.unwrap();
         // The program sends a message of 512 bytes or more as an empty one.
@@ -936,10 +921,9 @@ mod tests {
             outcome.sent,
             [guild::titanium_set_motd("Tester", "").unwrap()]
         );
-        let motd = ClientCommand::SetGuildMotd {
-            session_id: 5,
+        let motd = ClientCommand::Guild(Stamp::now(5).on(GuildCommand::SetMotd {
             motd: "line\nbreak".into(),
-        };
+        }));
         let outcome = testing::run(|out| feature.handle(&motd, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(

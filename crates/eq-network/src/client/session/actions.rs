@@ -8,6 +8,10 @@
 //! too long ago, so these are decided in one place instead of by per-action guards.
 use super::{casting, ClientCommand, ClientEvent, Events};
 use anyhow::Result;
+use eq_network_game::bandolier::BandolierCommand;
+use eq_network_game::loot::LootCommand;
+use eq_network_game::reports::ReportCommand;
+use eq_network_game::spells::SpellbookCommand;
 use eq_network_game::{
     abilities::Ability,
     inventory::InventorySlot,
@@ -16,6 +20,7 @@ use eq_network_game::{
     stamp::Admitted,
     world::{CampStatus, WorldEvent},
 };
+use eq_network_game::{stamp::Stamp, stamp::Stamped};
 use std::time::{Duration, Instant};
 
 /// How long a command stays fresh after the host made it.
@@ -139,7 +144,7 @@ fn goes_during_song(command: &ClientCommand) -> bool {
         // [I] The answer leaves the song alone; the request's own gate is
         // unread (R49-48 a, 6.542). A forget waits on no cast at all, only
         // on a pending request (R49-34 d).
-        | ClientCommand::MemorizeSpell { .. } => true,
+        | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Memorize { .. }, .. }) => true,
         _ => false,
     }
 }
@@ -157,8 +162,14 @@ fn touches_cursor_or_station(command: &ClientCommand) -> bool {
         ClientCommand::DestroyItem(_)
         | ClientCommand::DropItem(_)
         | ClientCommand::PickUp { .. }
-        | ClientCommand::ScribeSpell { .. }
-        | ClientCommand::LootItem { .. }
+        | ClientCommand::Spellbook(Stamped {
+            command: SpellbookCommand::Scribe { .. },
+            ..
+        })
+        | ClientCommand::Looting(Stamped {
+            command: LootCommand::Take { .. },
+            ..
+        })
         | ClientCommand::Buy { .. }
         | ClientCommand::AcceptTrade { .. }
         | ClientCommand::Combine { .. } => true,
@@ -191,19 +202,17 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         ClientCommand::UseItem(_)
         | ClientCommand::UseBeltItem(_)
         | ClientCommand::RangedAttack(_)
-        | ClientCommand::SaveBandolier { .. } => &[Casting, Inventory],
+        | ClientCommand::Bandolier(Stamped { command: BandolierCommand::Save { .. }, .. }) => &[Casting, Inventory],
         // A swap moves what the server never confirms: it waits for a
         // cast, a station and a trader's window as well (6.566, inferred
         // until R49-45 b).
-        ClientCommand::SwapBandolier { .. } => &[Casting, Inventory, CursorAndStation, Shopping],
-        ClientCommand::ScribeSpell { .. } => &[Casting, Spellbook, Inventory],
+        ClientCommand::Bandolier(Stamped { command: BandolierCommand::Swap { .. }, .. }) => &[Casting, Inventory, CursorAndStation, Shopping],
+        ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Scribe { .. }, .. }) => &[Casting, Spellbook, Inventory],
         // A right click forgets a filled gem at once, even mid-cast, while
         // no request is pending (0x4eccc6, read R49-34 d: Titanium's; the
         // Mac-era and RoF2 programs are taken to match, inferred).
-        ClientCommand::ForgetSpell { .. } => &[PendingCast, Spellbook],
-        ClientCommand::MemorizeSpell { .. }
-        | ClientCommand::DeleteSpell { .. }
-        | ClientCommand::SwapSpell { .. } => &[Casting, Spellbook],
+        ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Forget { .. }, .. }) => &[PendingCast, Spellbook],
+        ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Memorize { .. } | SpellbookCommand::Delete { .. } | SpellbookCommand::Swap { .. }, .. }) => &[Casting, Spellbook],
         // `EQEmu` and TAKP disconnect a player who moves an item from anywhere
         // but the cursor during a cast that is not a bard song
         // (`Client::Handle_OP_MoveItem`, "Inventory desync"). A Bard's song
@@ -251,9 +260,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::ExitAtOnce { .. }
         // A death holds nothing: whatever was under way ends with it.
         | ClientCommand::BledOut { .. }
-        | ClientCommand::Loot { .. }
-        | ClientCommand::LootItem { .. }
-        | ClientCommand::EndLoot { .. }
+        | ClientCommand::Looting(_)
         | ClientCommand::Shop { .. }
         // Asking holds nothing, and closing a window must always be possible;
         // coins are not items.
@@ -271,27 +278,19 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::StopSong { .. }
         // Stopping a cast must work during one; a yell holds nothing.
         | ClientCommand::StopCasting { .. }
-        | ClientCommand::YellForHelp { .. }
+        | ClientCommand::Social(_)
         // Nor does a shield: the server keeps its recast. Nor does asking
         // about a discipline's reuse, which the server answers.
         | ClientCommand::Shield { .. }
         | ClientCommand::AskDisciplineReuse { .. }
         // Nor does a weapon stance, one state bit.
-        | ClientCommand::ToggleStance { .. }
         // Nor do the journal's requests: the journal paces its own.
-        | ClientCommand::AcceptTask { .. }
-        | ClientCommand::DeclineTasks { .. }
-        | ClientCommand::CancelTask { .. }
-        | ClientCommand::AskTaskHistory { .. }
-        | ClientCommand::ListTaskTimers { .. }
+        | ClientCommand::Task(_)
         // A challenge holds nothing; the duel feature paces it.
         | ClientCommand::ChallengeDuel { .. }
         | ClientCommand::DeclineDuel { .. }
         // A report to the staff holds nothing back either.
-        | ClientCommand::SendPetition { .. }
-        | ClientCommand::ReportBug { .. }
-        | ClientCommand::SendFeedback { .. }
-        | ClientCommand::EmoteAnimation { .. }
+        | ClientCommand::Report(_)
         | ClientCommand::AutoAttack { .. }
         | ClientCommand::SelectTarget { .. }
         | ClientCommand::WhoAll { .. }
@@ -305,46 +304,27 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::InspectPlayer { .. }
         | ClientCommand::InspectSpawn { .. }
         | ClientCommand::SetInspectNote { .. }
-        | ClientCommand::InviteToGroup { .. }
-        | ClientCommand::FollowGroup { .. }
-        | ClientCommand::DeclineGroup { .. }
-        | ClientCommand::Disband { .. }
-        | ClientCommand::ToggleAway { .. }
+        | ClientCommand::Group(_)
+        | ClientCommand::Listing(_)
         | ClientCommand::LookForGroup { .. }
-        | ClientCommand::ToggleAnonymous { .. }
-        | ClientCommand::ToggleRoleplay { .. }
         | ClientCommand::ShowHelm { .. }
-        | ClientCommand::Random { .. }
         | ClientCommand::Surname { .. }
         | ClientCommand::RequestTitles { .. }
         | ClientCommand::SetTitle { .. }
-        | ClientCommand::TrainAlternateAdvancement { .. }
-        | ClientCommand::SetAlternateAdvancementSplit { .. }
-        // The server judges a cast in flight itself; the program's own
-        // check is read R49-39b.
-        | ClientCommand::ActivateAlternateAdvancement { .. }
+        // The server judges an activation's cast in flight itself; the
+        // program's own check is read R49-39b.
+        | ClientCommand::Advancement(_)
         | ClientCommand::BazaarSearch { .. }
         | ClientCommand::BazaarWelcome { .. }
         | ClientCommand::BrowseTrader { .. }
         | ClientCommand::EndBrowse { .. }
-        | ClientCommand::ClearBandolier { .. }
-        | ClientCommand::SetPotionBelt { .. }
-        | ClientCommand::ClearPotionBelt { .. }
-        | ClientCommand::Emote { .. }
-        | ClientCommand::SocialEmote { .. }
-        | ClientCommand::Assist { .. }
+        | ClientCommand::Bandolier(Stamped { command: BandolierCommand::Clear { .. } | BandolierCommand::SetPotion { .. } | BandolierCommand::ClearPotion { .. }, .. })
         | ClientCommand::WhoFriends { .. }
         | ClientCommand::Track { .. }
         | ClientCommand::ChangeCoins { .. }
         | ClientCommand::SplitCoins { .. }
         | ClientCommand::SetAutoSplit { .. }
-        | ClientCommand::RequestGuildMotd { .. }
-        | ClientCommand::AnswerGuildInvite { .. }
-        | ClientCommand::GuildInvite { .. }
-        | ClientCommand::GuildRemove { .. }
-        | ClientCommand::SetGuildMotd { .. }
-        | ClientCommand::GuildMakeLeader { .. }
-        | ClientCommand::GuildDemote { .. }
+        | ClientCommand::Guild(_)
         | ClientCommand::Raid(_)
         | ClientCommand::ReadItem { .. }
         // Opening a container holds nothing, and closing one must always be
@@ -352,11 +332,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::OpenContainer { .. }
         | ClientCommand::CloseContainer { .. }
         | ClientCommand::PointPurchase { .. }
-        | ClientCommand::SetCorpseAutoConsent { .. }
-        | ClientCommand::Consent { .. }
-        | ClientCommand::SummonCorpse { .. }
-        | ClientCommand::DragCorpse { .. }
-        | ClientCommand::DropCorpse { .. }
+        | ClientCommand::Corpse(_)
         | ClientCommand::ConfigureMotion { .. }
         | ClientCommand::SpeedInputs { .. }
         | ClientCommand::ClimbReach { .. }
@@ -368,8 +344,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::ChooseServerFilters { .. }
         | ClientCommand::SetServerFilters { .. }
         | ClientCommand::SetMovementOptions { .. }
-        | ClientCommand::SetBookOptions { .. }
-        | ClientCommand::PollSpellbook { .. }
+        | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::SetOptions { .. } | SpellbookCommand::Poll, .. })
         | ClientCommand::BoatControl { .. }
         | ClientCommand::ArrivalPlacement { .. }
         | ClientCommand::Move(_) | ClientCommand::GroundFrame { .. } | ClientCommand::SwimFrame { .. } => &[],
@@ -471,9 +446,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::RangedAttack(_) => {
             return super::combat::rejected(command, reason);
         }
-        ClientCommand::Loot { .. }
-        | ClientCommand::LootItem { .. }
-        | ClientCommand::EndLoot { .. } => return super::looting::rejected(command, reason),
+        ClientCommand::Looting(_) => return super::looting::rejected(command, reason),
         ClientCommand::UseItem(request) => WorldEvent::ItemUseAction {
             session_id: request.session_id,
             request_id: request.request_id,
@@ -527,67 +500,34 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::InspectPlayer { session_id, .. }
         | ClientCommand::InspectSpawn { session_id, .. }
         | ClientCommand::SetInspectNote { session_id, .. }
-        | ClientCommand::InviteToGroup { session_id, .. }
-        | ClientCommand::FollowGroup { session_id, .. }
-        | ClientCommand::DeclineGroup { session_id, .. }
-        | ClientCommand::Disband { session_id }
-        | ClientCommand::ToggleAway { session_id }
+        | ClientCommand::Group(Stamped { stamp: Stamp { session_id, .. }, .. })
+        | ClientCommand::Listing(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::LookForGroup { session_id, .. }
-        | ClientCommand::ToggleAnonymous { session_id }
-        | ClientCommand::ToggleRoleplay { session_id }
         | ClientCommand::ShowHelm { session_id, .. }
-        | ClientCommand::Random { session_id, .. }
+        | ClientCommand::Social(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Surname { session_id, .. }
         | ClientCommand::RequestTitles { session_id }
         | ClientCommand::SetTitle { session_id, .. }
-        | ClientCommand::TrainAlternateAdvancement { session_id, .. }
-        | ClientCommand::ActivateAlternateAdvancement { session_id, .. }
-        | ClientCommand::SetAlternateAdvancementSplit { session_id, .. }
+        | ClientCommand::Advancement(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::BazaarSearch { session_id, .. }
         | ClientCommand::BazaarWelcome { session_id }
         | ClientCommand::BrowseTrader { session_id, .. }
         | ClientCommand::EndBrowse { session_id }
-        | ClientCommand::SaveBandolier { session_id, .. }
-        | ClientCommand::ClearBandolier { session_id, .. }
-        | ClientCommand::SwapBandolier { session_id, .. }
-        | ClientCommand::SetPotionBelt { session_id, .. }
-        | ClientCommand::ClearPotionBelt { session_id, .. }
-        | ClientCommand::YellForHelp { session_id, .. }
+        | ClientCommand::Bandolier(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Shield { session_id, .. }
         | ClientCommand::AskDisciplineReuse { session_id, .. }
-        | ClientCommand::ToggleStance { session_id, .. }
-        | ClientCommand::AcceptTask { session_id, .. }
-        | ClientCommand::DeclineTasks { session_id }
-        | ClientCommand::CancelTask { session_id, .. }
-        | ClientCommand::AskTaskHistory { session_id, .. }
-        | ClientCommand::ListTaskTimers { session_id, .. }
+        | ClientCommand::Task(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::ChallengeDuel { session_id, .. }
         | ClientCommand::DeclineDuel { session_id, .. }
-        | ClientCommand::SendPetition { session_id, .. }
-        | ClientCommand::ReportBug { session_id, .. }
-        | ClientCommand::SendFeedback { session_id, .. }
-        | ClientCommand::EmoteAnimation { session_id, .. }
-        | ClientCommand::Emote { session_id, .. }
-        | ClientCommand::SocialEmote { session_id, .. }
-        | ClientCommand::Assist { session_id, .. }
+        | ClientCommand::Report(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::ChangeCoins { session_id, .. }
         | ClientCommand::SplitCoins { session_id, .. }
         | ClientCommand::SetAutoSplit { session_id, .. }
-        | ClientCommand::RequestGuildMotd { session_id, .. }
-        | ClientCommand::AnswerGuildInvite { session_id, .. }
-        | ClientCommand::GuildInvite { session_id, .. }
-        | ClientCommand::GuildRemove { session_id, .. }
-        | ClientCommand::SetGuildMotd { session_id, .. }
-        | ClientCommand::GuildMakeLeader { session_id, .. }
-        | ClientCommand::GuildDemote { session_id, .. }
+        | ClientCommand::Guild(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::ReadItem { session_id, .. }
         | ClientCommand::Combine { session_id, .. }
         | ClientCommand::PointPurchase { session_id, .. }
-        | ClientCommand::SetCorpseAutoConsent { session_id, .. }
-        | ClientCommand::Consent { session_id, .. }
-        | ClientCommand::SummonCorpse { session_id, .. }
-        | ClientCommand::DragCorpse { session_id, .. }
-        | ClientCommand::DropCorpse { session_id, .. }
+        | ClientCommand::Corpse(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::CrossZoneLine { session_id, .. }
         => {
             return reasoned(command, *session_id, reason.into());
@@ -637,11 +577,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
             state: None,
             reason: reason.into(),
         },
-        ClientCommand::ScribeSpell { .. }
-        | ClientCommand::MemorizeSpell { .. }
-        | ClientCommand::ForgetSpell { .. }
-        | ClientCommand::DeleteSpell { .. }
-        | ClientCommand::SwapSpell { .. } => {
+        ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Scribe { .. } | SpellbookCommand::Memorize { .. } | SpellbookCommand::Forget { .. } | SpellbookCommand::Delete { .. } | SpellbookCommand::Swap { .. }, .. }) => {
             WorldEvent::BookAction(BookActionStatus::Rejected(reason.into()))
         }
         ClientCommand::SelectServer { .. }
@@ -677,8 +613,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::AutoEat { .. }
         | ClientCommand::PoisonWait { .. }
         | ClientCommand::AnswerListPolls { .. }
-        | ClientCommand::SetBookOptions { .. }
-        | ClientCommand::PollSpellbook { .. }
+        | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::SetOptions { .. } | SpellbookCommand::Poll, .. })
         | ClientCommand::CloseContainer { .. }
         // The host sends a death report on its own; nobody waits on it.
         | ClientCommand::BledOut { .. } => return None,
@@ -709,13 +644,7 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             reason,
             string_id: None,
         },
-        ClientCommand::RequestGuildMotd { .. }
-        | ClientCommand::AnswerGuildInvite { .. }
-        | ClientCommand::GuildInvite { .. }
-        | ClientCommand::GuildRemove { .. }
-        | ClientCommand::SetGuildMotd { .. }
-        | ClientCommand::GuildMakeLeader { .. }
-        | ClientCommand::GuildDemote { .. } => WorldEvent::GuildRefused {
+        ClientCommand::Guild(_) => WorldEvent::GuildRefused {
             session_id,
             reason,
             string_id: None,
@@ -769,52 +698,50 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
         ClientCommand::InspectPlayer { .. } | ClientCommand::InspectSpawn { .. } => {
             WorldEvent::PlayerInspectionRefused { session_id, reason }
         }
-        ClientCommand::InviteToGroup { .. }
-        | ClientCommand::FollowGroup { .. }
-        | ClientCommand::DeclineGroup { .. }
-        | ClientCommand::Disband { .. } => WorldEvent::GroupRefused {
+        ClientCommand::Group(_) => WorldEvent::GroupRefused {
             session_id,
             reason,
             string_id: None,
         },
-        ClientCommand::ToggleAway { .. }
+        ClientCommand::Listing(_)
         | ClientCommand::LookForGroup { .. }
-        | ClientCommand::ToggleAnonymous { .. }
-        | ClientCommand::ToggleRoleplay { .. }
         | ClientCommand::ShowHelm { .. } => WorldEvent::ListingRefused {
             session_id,
             reason,
             string_id: None,
         },
-        ClientCommand::SendPetition { .. } => WorldEvent::ReportRefused {
+        ClientCommand::Report(Stamped {
+            command: ReportCommand::Petition { .. },
+            ..
+        }) => WorldEvent::ReportRefused {
             session_id,
             report: eq_network_game::reports::ReportKind::Petition,
             reason,
         },
-        ClientCommand::ReportBug { .. } => WorldEvent::ReportRefused {
+        ClientCommand::Report(Stamped {
+            command: ReportCommand::Bug { .. },
+            ..
+        }) => WorldEvent::ReportRefused {
             session_id,
             report: eq_network_game::reports::ReportKind::Bug,
             reason,
         },
-        ClientCommand::SendFeedback { .. } => WorldEvent::ReportRefused {
+        ClientCommand::Report(Stamped {
+            command: ReportCommand::Feedback { .. },
+            ..
+        }) => WorldEvent::ReportRefused {
             session_id,
             report: eq_network_game::reports::ReportKind::Feedback,
             reason,
         },
-        ClientCommand::Random { .. }
+        ClientCommand::Social(_)
         | ClientCommand::Surname { .. }
         | ClientCommand::RequestTitles { .. }
         | ClientCommand::SetTitle { .. }
-        | ClientCommand::YellForHelp { .. }
         | ClientCommand::Shield { .. }
         | ClientCommand::AskDisciplineReuse { .. }
-        | ClientCommand::ToggleStance { .. }
         | ClientCommand::ChallengeDuel { .. }
-        | ClientCommand::DeclineDuel { .. }
-        | ClientCommand::EmoteAnimation { .. }
-        | ClientCommand::Emote { .. }
-        | ClientCommand::SocialEmote { .. }
-        | ClientCommand::Assist { .. } => WorldEvent::SocialRefused {
+        | ClientCommand::DeclineDuel { .. } => WorldEvent::SocialRefused {
             session_id,
             reason,
             string_id: None,
@@ -828,31 +755,17 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             },
         }),
         ClientCommand::ReadItem { .. } => WorldEvent::ReadRefused { session_id, reason },
-        ClientCommand::TrainAlternateAdvancement { .. }
-        | ClientCommand::ActivateAlternateAdvancement { .. }
-        | ClientCommand::SetAlternateAdvancementSplit { .. } => {
-            WorldEvent::AlternateAdvancementRefused {
-                session_id,
-                reason,
-                refusal: None,
-            }
-        }
+        ClientCommand::Advancement(_) => WorldEvent::AlternateAdvancementRefused {
+            session_id,
+            reason,
+            refusal: None,
+        },
         ClientCommand::BazaarSearch { .. }
         | ClientCommand::BazaarWelcome { .. }
         | ClientCommand::BrowseTrader { .. }
         | ClientCommand::EndBrowse { .. } => WorldEvent::BazaarRefused { session_id, reason },
-        ClientCommand::SaveBandolier { .. }
-        | ClientCommand::ClearBandolier { .. }
-        | ClientCommand::SwapBandolier { .. }
-        | ClientCommand::SetPotionBelt { .. }
-        | ClientCommand::ClearPotionBelt { .. } => {
-            WorldEvent::BandolierRefused { session_id, reason }
-        }
-        ClientCommand::AcceptTask { .. }
-        | ClientCommand::DeclineTasks { .. }
-        | ClientCommand::CancelTask { .. }
-        | ClientCommand::AskTaskHistory { .. }
-        | ClientCommand::ListTaskTimers { .. } => WorldEvent::TaskRefused { session_id, reason },
+        ClientCommand::Bandolier(_) => WorldEvent::BandolierRefused { session_id, reason },
+        ClientCommand::Task(_) => WorldEvent::TaskRefused { session_id, reason },
         ClientCommand::Combine { .. } => WorldEvent::CombineRefused {
             session_id,
             reason,
@@ -862,11 +775,7 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             session_id,
             update: eq_network_game::purchases::Update::Refused(*action, reason),
         },
-        ClientCommand::SetCorpseAutoConsent { .. }
-        | ClientCommand::Consent { .. }
-        | ClientCommand::SummonCorpse { .. }
-        | ClientCommand::DragCorpse { .. }
-        | ClientCommand::DropCorpse { .. } => WorldEvent::CorpseRefused {
+        ClientCommand::Corpse(_) => WorldEvent::CorpseRefused {
             session_id,
             reason,
             string_id: None,
@@ -964,9 +873,8 @@ mod tests {
         assert_eq!(stale(&cross(ago(249)), 1, now), None);
         assert!(stale(&cross(ago(250)), 1, now).is_some());
         // A command that may wait only has to name this admission.
-        let close = |session_id| ClientCommand::EndLoot {
-            session_id,
-            corpse_id: 7,
+        let close = |session_id| {
+            ClientCommand::Looting(Stamp::now(session_id).on(LootCommand::End { corpse_id: 7 }))
         };
         assert_eq!(stale(&close(1), 1, now), None);
         assert!(stale(&close(2), 1, now).is_some());
@@ -1008,13 +916,17 @@ mod tests {
     }
 
     fn memorize() -> ClientCommand {
-        ClientCommand::MemorizeSpell {
-            preparation: None,
-            session_id: 1,
-            gem: 0,
-            spell_id: 42,
-            created: Instant::now(),
-        }
+        ClientCommand::Spellbook(
+            Stamp {
+                session_id: 1,
+                created: Instant::now(),
+            }
+            .on(SpellbookCommand::Memorize {
+                preparation: None,
+                gem: 0,
+                spell_id: 42,
+            }),
+        )
     }
 
     #[test]

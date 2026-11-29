@@ -36,6 +36,7 @@ use super::super::{
 };
 use super::Entry;
 use anyhow::Result;
+use eq_network_game::tasks::TaskCommand;
 use eq_network_game::{
     request::Request,
     tasks::{offers::TaskOffers, CompletedTask, TaskSlot},
@@ -68,14 +69,7 @@ fn too_soon(sent: Option<Instant>, now: Instant) -> bool {
 
 impl Requests {
     pub(super) const fn owns(command: &ClientCommand) -> bool {
-        matches!(
-            command,
-            ClientCommand::AcceptTask { .. }
-                | ClientCommand::DeclineTasks { .. }
-                | ClientCommand::CancelTask { .. }
-                | ClientCommand::AskTaskHistory { .. }
-                | ClientCommand::ListTaskTimers { .. }
-        )
+        matches!(command, ClientCommand::Task(_))
     }
 
     pub(super) fn handle(
@@ -87,17 +81,20 @@ impl Requests {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         let now = Instant::now();
-        match *command {
-            ClientCommand::AcceptTask { task_id, .. } => {
+        let ClientCommand::Task(stamped) = command else {
+            return Ok(());
+        };
+        match stamped.command {
+            TaskCommand::Accept { task_id, .. } => {
                 self.accept(command, task_id, entries, world, out)
             }
-            ClientCommand::DeclineTasks { .. } => {
+            TaskCommand::DeclineAll => {
                 if self.offer.take().is_none() {
                     return actions::refuse(command, "No task is offered.", out.log);
                 }
                 Ok(())
             }
-            ClientCommand::CancelTask { at, .. } => {
+            TaskCommand::Cancel { at, .. } => {
                 if at.slot >= at.kind.slots() {
                     return actions::refuse(command, "That journal slot doesn't exist.", out.log);
                 }
@@ -115,7 +112,7 @@ impl Requests {
                 self.cancelling.insert(at);
                 Ok(())
             }
-            ClientCommand::AskTaskHistory { index, .. } => {
+            TaskCommand::AskHistory { index, .. } => {
                 let listed = completed.map_or(0, <[CompletedTask]>::len);
                 if usize::try_from(index).map_or(true, |index| index >= listed) {
                     return actions::refuse(command, "No finished task is listed there.", out.log);
@@ -131,7 +128,7 @@ impl Requests {
                 self.history_sent = Some(now);
                 Ok(())
             }
-            ClientCommand::ListTaskTimers { .. } => {
+            TaskCommand::ListTimers => {
                 if too_soon(self.timers_sent, now) {
                     return actions::refuse(
                         command,
@@ -143,7 +140,6 @@ impl Requests {
                 self.timers_sent = Some(now);
                 Ok(())
             }
-            _ => Ok(()),
         }
     }
 

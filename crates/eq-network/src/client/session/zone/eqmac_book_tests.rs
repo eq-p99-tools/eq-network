@@ -9,6 +9,7 @@ use eq_network_game::{
     spells::{BookActionStatus, SpellBook},
     world::WorldEvent,
 };
+use eq_network_game::{spells::SpellbookCommand, stamp::Stamp};
 
 const MAC: [ServerProtocol; 2] = [ServerProtocol::Takp, ServerProtocol::Quarm];
 
@@ -39,12 +40,16 @@ fn setup(protocol: ServerProtocol) -> (Features, World) {
 }
 
 fn delete() -> ClientCommand {
-    ClientCommand::DeleteSpell {
-        session_id: 5,
-        slot: 0,
-        spell_id: 202,
-        created: Instant::now(),
-    }
+    ClientCommand::Spellbook(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(SpellbookCommand::Delete {
+            slot: 0,
+            spell_id: 202,
+        }),
+    )
 }
 
 fn command(
@@ -130,14 +135,18 @@ fn a_mac_delete_is_eight_bytes_and_only_an_echo_of_success_empties_the_slot() {
 fn a_mac_swap_is_two_slots_and_waits_for_its_echo() {
     for protocol in MAC {
         let (mut features, mut world) = setup(protocol);
-        let swap = ClientCommand::SwapSpell {
-            session_id: 5,
-            from: 0,
-            to: 1,
-            from_spell: 202,
-            to_spell: None,
-            created: Instant::now(),
-        };
+        let swap = ClientCommand::Spellbook(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(SpellbookCommand::Swap {
+                from: 0,
+                to: 1,
+                from_spell: 202,
+                to_spell: None,
+            }),
+        );
         let outcome = command(protocol, &mut features, &mut world, &swap);
         assert!(outcome.result.as_ref().unwrap(), "{protocol:?}");
         assert_eq!(outcome.sent.len(), 1, "{protocol:?}");

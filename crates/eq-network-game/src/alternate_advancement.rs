@@ -672,6 +672,48 @@ pub fn eqmac_profile(body: &[u8]) -> Result<[Update; 2]> {
     ])
 }
 
+/// What the player asks of alternate advancement. Each arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope; none grows stale with age.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AdvancementCommand {
+    /// Buy this AA rank: a definition the server's table offered this
+    /// admission ([`Action::Train`]). Spends
+    /// points, which nothing gives back; the server answers a purchase with
+    /// its own lines and the new table, and a refused one with nothing.
+    Train {
+        /// The rank's definition id.
+        rank_id: u32,
+    },
+    /// Use an owned AA rank's ability, on a target or none
+    /// ([`Action::Activate`]); the server
+    /// answers a reuse wait with its own line.
+    Activate {
+        /// The owned rank's definition id.
+        rank_id: u32,
+        /// The target's spawn, or None.
+        target: Option<u16>,
+    },
+    /// The share of experience that goes to AAs, 0 (off) to 100
+    /// ([`Action::Split`]).
+    SetSplit {
+        /// The share, 0 to 100.
+        percentage: u8,
+    },
+}
+
+impl AdvancementCommand {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Train { .. } => "TrainAlternateAdvancement",
+            Self::Activate { .. } => "ActivateAlternateAdvancement",
+            Self::SetSplit { .. } => "SetAlternateAdvancementSplit",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,6 +1,8 @@
 //! Ordinary socials through the assembled Project 1999 zone policy.
 use super::super::feature::testing;
 use super::*;
+use eq_network_game::socials::SocialCommand;
+use eq_network_game::{listing::ListingCommand, stamp::Stamp};
 use eq_network_game::{
     listing::{Anonymity, ListingChange},
     socials::{self, ASSIST_OPCODE, EMOTE_OPCODE, ROLL_OPCODE},
@@ -58,10 +60,7 @@ fn target_request(spawn_id: u16) -> eq_network_game::command::EncodedCommand {
 #[test]
 fn p99_assist_requires_a_live_request_and_does_not_send_a_combat_action() {
     let mut visit = Visit::new();
-    let assist = ClientCommand::Assist {
-        session_id: 5,
-        spawn_id: 8,
-    };
+    let assist = ClientCommand::Social(Stamp::now(5).on(SocialCommand::Assist { spawn_id: 8 }));
     let answer = 9u32.to_le_bytes();
     let unsolicited = visit.packet(ASSIST_OPCODE, &answer);
     assert!(unsolicited.result.unwrap().is_none());
@@ -106,10 +105,7 @@ fn p99_assist_requires_a_live_request_and_does_not_send_a_combat_action() {
 #[test]
 fn p99_assist_selection_is_ordered_with_newer_target_and_spawn_updates() {
     let mut visit = Visit::new();
-    let assist = ClientCommand::Assist {
-        session_id: 5,
-        spawn_id: 8,
-    };
+    let assist = ClientCommand::Social(Stamp::now(5).on(SocialCommand::Assist { spawn_id: 8 }));
     assert_eq!(visit.command(assist.clone()).sent, [socials::assist(8)]);
     let mut messages = eq_network_game::message::titanium(ASSIST_OPCODE, &9u32.to_le_bytes());
     messages.push(Message::Event(WorldEvent::Despawn(9)));
@@ -149,11 +145,8 @@ fn p99_assist_selection_is_ordered_with_newer_target_and_spawn_updates() {
 #[test]
 fn p99_dice_uses_native_bounds_and_a_received_result() {
     let mut visit = Visit::new();
-    let random = |low, high| ClientCommand::Random {
-        session_id: 5,
-        low,
-        high,
-    };
+    let random =
+        |low, high| ClientCommand::Social(Stamp::now(5).on(SocialCommand::Random { low, high }));
     assert_eq!(visit.command(random(0, 32_001)).sent, []);
     let request = visit.command(random(32_000, 10));
     assert!(request.result.unwrap().is_none());
@@ -174,10 +167,11 @@ fn p99_dice_uses_native_bounds_and_a_received_result() {
 #[test]
 fn p99_emote_sends_a_fixed_record_and_identifies_local_display() {
     let mut visit = Visit::new();
-    let request = visit.command(ClientCommand::Emote {
-        session_id: 5,
-        text: " smiles 100%. ".into(),
-    });
+    let request = visit.command(ClientCommand::Social(Stamp::now(5).on(
+        SocialCommand::Emote {
+            text: " smiles 100%. ".into(),
+        },
+    )));
     assert!(request.result.unwrap().is_none());
     assert_eq!(request.sent.len(), 1);
     let packet = &request.sent[0];
@@ -190,10 +184,11 @@ fn p99_emote_sends_a_fixed_record_and_identifies_local_display() {
     ] if matches!(&record.event, RecordEvent::Chat(chat)
         if chat.message_type == Some(314)
             && chat.message.as_ref().is_some_and(|message| message.text == "Tester smiles 100%."))));
-    let oversized = visit.command(ClientCommand::Emote {
-        session_id: 5,
-        text: "%".repeat(102),
-    });
+    let oversized = visit.command(ClientCommand::Social(Stamp::now(5).on(
+        SocialCommand::Emote {
+            text: "%".repeat(102),
+        },
+    )));
     assert_eq!(oversized.sent, []);
 }
 
@@ -202,7 +197,7 @@ fn p99_listing_submits_without_replacing_received_listing() {
     use eq_network_game::listing::{titanium_anonymity, titanium_away};
 
     let mut visit = Visit::new();
-    let away = ClientCommand::ToggleAway { session_id: 5 };
+    let away = ClientCommand::Listing(Stamp::now(5).on(ListingCommand::ToggleAway));
     let requested = visit.command(away.clone());
     assert_eq!(requested.sent, [titanium_away(7, true).unwrap()]);
     assert!(matches!(
@@ -227,14 +222,18 @@ fn p99_listing_submits_without_replacing_received_listing() {
     let mut anonymous = Visit::new();
     assert_eq!(
         anonymous
-            .command(ClientCommand::ToggleAnonymous { session_id: 5 })
+            .command(ClientCommand::Listing(
+                Stamp::now(5).on(ListingCommand::ToggleAnonymous)
+            ))
             .sent,
         [titanium_anonymity(7, Anonymity::Anonymous).unwrap()]
     );
     let mut roleplay = Visit::new();
     assert_eq!(
         roleplay
-            .command(ClientCommand::ToggleRoleplay { session_id: 5 })
+            .command(ClientCommand::Listing(
+                Stamp::now(5).on(ListingCommand::ToggleRoleplay)
+            ))
             .sent,
         [titanium_anonymity(7, Anonymity::Roleplaying).unwrap()]
     );

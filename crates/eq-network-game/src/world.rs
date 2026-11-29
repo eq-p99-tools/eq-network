@@ -721,34 +721,34 @@ pub enum Capability {
     /// [`crate::command::GameCommand::EndBrowse`]). No money moves.
     BazaarBrowsing,
     /// Saving and clearing bandolier sets
-    /// ([`crate::command::GameCommand::SaveBandolier`],
-    /// [`crate::command::GameCommand::ClearBandolier`]). No swap.
+    /// ([`crate::bandolier::BandolierCommand::Save`],
+    /// [`crate::bandolier::BandolierCommand::Clear`]). No swap.
     Bandoliers,
     /// Swapping to a bandolier set
-    /// ([`crate::command::GameCommand::SwapBandolier`]), on the player's own
+    /// ([`crate::bandolier::BandolierCommand::Swap`]), on the player's own
     /// click or key only.
     BandolierSwap,
     /// Using the item a potion belt slot names
     /// ([`crate::command::GameCommand::UseBeltItem`]).
     UsingPotionBelt,
     /// Setting and clearing the potion belt's slots
-    /// ([`crate::command::GameCommand::SetPotionBelt`],
-    /// [`crate::command::GameCommand::ClearPotionBelt`]). No use from it.
+    /// ([`crate::bandolier::BandolierCommand::SetPotion`],
+    /// [`crate::bandolier::BandolierCommand::ClearPotion`]). No use from it.
     PotionBelt,
     /// Taking offered tasks, cancelling journal entries, a finished task's
     /// steps and `/tasktimers` ([`crate::tasks::offers`]).
     Tasks,
     /// Training, activating and setting the experience split of the
-    /// player's AAs ([`crate::command::GameCommand::TrainAlternateAdvancement`],
-    /// [`crate::command::GameCommand::ActivateAlternateAdvancement`],
-    /// [`crate::command::GameCommand::SetAlternateAdvancementSplit`]).
+    /// player's AAs ([`crate::alternate_advancement::AdvancementCommand::Train`],
+    /// [`crate::alternate_advancement::AdvancementCommand::Activate`],
+    /// [`crate::alternate_advancement::AdvancementCommand::SetSplit`]).
     AlternateAdvancement,
     /// Asking when a discipline may next be used
     /// ([`crate::command::GameCommand::AskDisciplineReuse`]): `EQMac`'s
     /// bare `/disc`.
     DisciplineReuse,
     /// Titanium's `/sheathe` and `/aggressive`
-    /// ([`crate::command::GameCommand::ToggleStance`]).
+    /// ([`crate::socials::SocialCommand::ToggleStance`]).
     WeaponStances,
     /// A Bard's `/melody` (read R49-33 c). The host keeps the list and
     /// presses the gems, as the program does; the session only says where

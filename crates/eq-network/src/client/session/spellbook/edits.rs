@@ -2,6 +2,7 @@
 use super::BookIntent;
 use crate::client::ClientCommand;
 use eq_network_game::spells::{BookActionStatus, SpellUpdate};
+use eq_network_game::{spells::SpellbookCommand, stamp::Stamped};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -15,15 +16,30 @@ enum Edit {
 impl Edit {
     fn command(command: &ClientCommand) -> Option<Self> {
         Some(match *command {
-            ClientCommand::ForgetSpell { gem, spell_id, .. } => Self::Forget(gem, spell_id),
-            ClientCommand::DeleteSpell { slot, .. } => Self::Delete(slot),
-            ClientCommand::SwapSpell { from, to, .. } => Self::Swap(from, to),
-            ClientCommand::ScribeSpell { slot, spell_id, .. } => Self::Slot {
+            ClientCommand::Spellbook(Stamped {
+                command: SpellbookCommand::Forget { gem, spell_id, .. },
+                ..
+            }) => Self::Forget(gem, spell_id),
+            ClientCommand::Spellbook(Stamped {
+                command: SpellbookCommand::Delete { slot, .. },
+                ..
+            }) => Self::Delete(slot),
+            ClientCommand::Spellbook(Stamped {
+                command: SpellbookCommand::Swap { from, to, .. },
+                ..
+            }) => Self::Swap(from, to),
+            ClientCommand::Spellbook(Stamped {
+                command: SpellbookCommand::Scribe { slot, spell_id, .. },
+                ..
+            }) => Self::Slot {
                 slot: u32::from(slot),
                 spell_id,
                 mode: 0,
             },
-            ClientCommand::MemorizeSpell { gem, spell_id, .. } => Self::Slot {
+            ClientCommand::Spellbook(Stamped {
+                command: SpellbookCommand::Memorize { gem, spell_id, .. },
+                ..
+            }) => Self::Slot {
                 slot: u32::from(gem),
                 spell_id,
                 mode: 1,
@@ -192,17 +208,22 @@ impl BookEdits {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use eq_network_game::stamp::Stamp;
 
     #[test]
     fn prepared_requests_wait_for_exact_slot_spell_and_mode() {
         let now = Instant::now();
-        let next = ClientCommand::MemorizeSpell {
-            preparation: None,
-            session_id: 7,
-            gem: 2,
-            spell_id: 73,
-            created: now,
-        };
+        let next = ClientCommand::Spellbook(
+            Stamp {
+                session_id: 7,
+                created: now,
+            }
+            .on(SpellbookCommand::Memorize {
+                preparation: None,
+                gem: 2,
+                spell_id: 73,
+            }),
+        );
         for (intent, mode) in [
             (
                 BookIntent::Memorize {
@@ -261,27 +282,39 @@ mod tests {
     #[test]
     fn delayed_edits_release_only_on_matching_reply_without_refreshing_deadline() {
         let now = Instant::now();
-        let delete = ClientCommand::DeleteSpell {
-            session_id: 7,
-            slot: 3,
-            spell_id: 42,
-            created: now,
-        };
-        let swap = ClientCommand::SwapSpell {
-            session_id: 7,
-            from: 3,
-            to: 4,
-            from_spell: 42,
-            to_spell: None,
-            created: now,
-        };
-        let memorize = ClientCommand::MemorizeSpell {
-            preparation: None,
-            session_id: 7,
-            gem: 0,
-            spell_id: 42,
-            created: now,
-        };
+        let delete = ClientCommand::Spellbook(
+            Stamp {
+                session_id: 7,
+                created: now,
+            }
+            .on(SpellbookCommand::Delete {
+                slot: 3,
+                spell_id: 42,
+            }),
+        );
+        let swap = ClientCommand::Spellbook(
+            Stamp {
+                session_id: 7,
+                created: now,
+            }
+            .on(SpellbookCommand::Swap {
+                from: 3,
+                to: 4,
+                from_spell: 42,
+                to_spell: None,
+            }),
+        );
+        let memorize = ClientCommand::Spellbook(
+            Stamp {
+                session_id: 7,
+                created: now,
+            }
+            .on(SpellbookCommand::Memorize {
+                preparation: None,
+                gem: 0,
+                spell_id: 42,
+            }),
+        );
         let mut guard = BookEdits::default();
         guard.sent(&swap, now);
         assert!(guard.blocks(&delete) && guard.blocks(&swap) && guard.blocks(&memorize));
@@ -346,11 +379,14 @@ mod tests {
     fn timeout_retires_the_original_edit_without_refreshing_its_deadline() {
         let now = Instant::now();
         let mut edits = BookEdits::default();
-        let delete = |slot, spell_id| ClientCommand::DeleteSpell {
-            session_id: 7,
-            slot,
-            spell_id,
-            created: now,
+        let delete = |slot, spell_id| {
+            ClientCommand::Spellbook(
+                Stamp {
+                    session_id: 7,
+                    created: now,
+                }
+                .on(SpellbookCommand::Delete { slot, spell_id }),
+            )
         };
         edits.sent(&delete(3, 42), now);
         edits.sent(&delete(4, 73), now + Duration::from_secs(20));

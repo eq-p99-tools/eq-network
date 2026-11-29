@@ -13,6 +13,7 @@ use eq_network_game::{
     loot::{eqmac, LootUpdate},
     world::{Coins, SpawnKind, WorldEvent},
 };
+use eq_network_game::{loot::LootCommand, stamp::Stamp, stamp::Stamped};
 
 fn setup(kind: SpawnKind) -> (Features, World) {
     let server = servers::server_type(ServerProtocol::Quarm);
@@ -35,29 +36,32 @@ fn setup(kind: SpawnKind) -> (Features, World) {
 }
 
 fn open() -> ClientCommand {
-    ClientCommand::Loot {
-        session_id: 5,
-        corpse_id: 9,
-        created: Instant::now(),
-    }
+    ClientCommand::Looting(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(LootCommand::Open { corpse_id: 9 }),
+    )
 }
 
 fn take() -> ClientCommand {
-    ClientCommand::LootItem {
-        session_id: 5,
-        corpse_id: 9,
-        own_id: 7,
-        place: 0,
-        auto: false,
-        created: Instant::now(),
-    }
+    ClientCommand::Looting(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(LootCommand::Take {
+            corpse_id: 9,
+            own_id: 7,
+            place: 0,
+            auto: false,
+        }),
+    )
 }
 
 fn close() -> ClientCommand {
-    ClientCommand::EndLoot {
-        session_id: 5,
-        corpse_id: 9,
-    }
+    ClientCommand::Looting(Stamp::now(5).on(LootCommand::End { corpse_id: 9 }))
 }
 
 fn packet(
@@ -354,7 +358,11 @@ fn group_coin_notices_and_bag_contents_use_existing_inventory_paths() {
         )?;
         assert!(world.inventory.items().is_empty());
         let mut automatic = take();
-        if let ClientCommand::LootItem { auto, .. } = &mut automatic {
+        if let ClientCommand::Looting(Stamped {
+            command: LootCommand::Take { auto, .. },
+            ..
+        }) = &mut automatic
+        {
             *auto = true;
         }
         features.handle(&automatic, &mut world, out)?;

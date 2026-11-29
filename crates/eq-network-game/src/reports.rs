@@ -502,6 +502,47 @@ pub fn feedback(
     }
 }
 
+/// What the player reports to the server's staff. Each arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope, and each grows stale with age.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ReportCommand {
+    /// Send a petition to the server's staff ([`petition`]).
+    /// A person reads it, so the session sends one of a kind in any 10
+    /// seconds, whether it was typed or came from a script.
+    Petition {
+        /// What the player asks.
+        text: String,
+    },
+    /// Send a bug report ([`bug`]); the session names the
+    /// reporter.
+    Bug {
+        /// The report.
+        report: BugReport,
+    },
+    /// Send feedback ([`feedback`]); the session names the
+    /// sender.
+    Feedback {
+        /// What the player says.
+        text: String,
+        /// Where the player stands, when the client knows; Titanium's
+        /// feedback carries it.
+        place: Option<BugPlace>,
+    },
+}
+
+impl ReportCommand {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Petition { .. } => "SendPetition",
+            Self::Bug { .. } => "ReportBug",
+            Self::Feedback { .. } => "SendFeedback",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

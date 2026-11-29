@@ -7,6 +7,7 @@ use eq_network_game::{
     tasks::{self, TaskKind},
     world::WorldEvent,
 };
+use eq_network_game::{stamp::Stamp, tasks::TaskCommand};
 
 const QUEST_3: TaskSlot = TaskSlot {
     kind: TaskKind::Quest,
@@ -77,34 +78,43 @@ fn completed(count: u32) -> Message {
 }
 
 fn accept(task_id: u32) -> ClientCommand {
-    ClientCommand::AcceptTask {
-        session_id: 5,
-        task_id,
-        created: Instant::now(),
-    }
+    ClientCommand::Task(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(TaskCommand::Accept { task_id }),
+    )
 }
 
 fn cancel(at: TaskSlot) -> ClientCommand {
-    ClientCommand::CancelTask {
-        session_id: 5,
-        at,
-        created: Instant::now(),
-    }
+    ClientCommand::Task(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(TaskCommand::Cancel { at }),
+    )
 }
 
 fn history(index: u32) -> ClientCommand {
-    ClientCommand::AskTaskHistory {
-        session_id: 5,
-        index,
-        created: Instant::now(),
-    }
+    ClientCommand::Task(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(TaskCommand::AskHistory { index }),
+    )
 }
 
 fn timers() -> ClientCommand {
-    ClientCommand::ListTaskTimers {
-        session_id: 5,
-        created: Instant::now(),
-    }
+    ClientCommand::Task(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(TaskCommand::ListTimers),
+    )
 }
 
 /// What one command did: the packets sent, and the refusal told, if any.
@@ -220,7 +230,7 @@ fn an_offer_before_the_admission_is_refused_and_not_kept() {
 fn a_decline_sends_nothing_and_ends_the_offer() {
     let mut journal = Journal::with_requests();
     let mut world = World::new(5);
-    let decline = ClientCommand::DeclineTasks { session_id: 5 };
+    let decline = ClientCommand::Task(Stamp::now(5).on(TaskCommand::DeclineAll));
     assert!(sent_nothing(&run(&mut journal, &mut world, &decline)));
     hear(&mut journal, &mut world, &offer(&[1000]));
     assert_eq!(run(&mut journal, &mut world, &decline), (vec![], None));
@@ -324,7 +334,7 @@ fn a_journal_without_requests_owns_none_and_still_tells_offers() {
     assert_eq!(journal.capabilities(), vec![]);
     for command in [
         accept(1),
-        ClientCommand::DeclineTasks { session_id: 5 },
+        ClientCommand::Task(Stamp::now(5).on(TaskCommand::DeclineAll)),
         cancel(QUEST_3),
         history(0),
         timers(),

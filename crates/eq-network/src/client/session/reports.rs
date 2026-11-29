@@ -37,6 +37,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::reports::ReportCommand;
 use eq_network_game::{
     reports::{self, ReportError, ReportKind},
     world::WorldEvent,
@@ -107,13 +108,12 @@ impl Reports {
     }
 }
 
-/// The kind a command sends, if it is a report.
-const fn kind(command: &ClientCommand) -> Option<ReportKind> {
+/// The kind a command sends.
+const fn kind(command: &ReportCommand) -> ReportKind {
     match command {
-        ClientCommand::SendPetition { .. } => Some(ReportKind::Petition),
-        ClientCommand::ReportBug { .. } => Some(ReportKind::Bug),
-        ClientCommand::SendFeedback { .. } => Some(ReportKind::Feedback),
-        _ => None,
+        ReportCommand::Petition { .. } => ReportKind::Petition,
+        ReportCommand::Bug { .. } => ReportKind::Bug,
+        ReportCommand::Feedback { .. } => ReportKind::Feedback,
     }
 }
 
@@ -140,7 +140,7 @@ impl Feature for Reports {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        kind(command).is_some_and(|kind| self.listed(kind))
+        matches!(command, ClientCommand::Report(stamped) if self.listed(kind(&stamped.command)))
     }
 
     fn handle(
@@ -149,9 +149,10 @@ impl Feature for Reports {
         _world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let Some(kind) = kind(command) else {
+        let ClientCommand::Report(stamped) = command else {
             return Ok(());
         };
+        let kind = kind(&stamped.command);
         let slot = Self::slot(kind);
         if self.sent[slot].is_some_and(|sent| sent.elapsed() < BETWEEN) {
             return actions::refuse(
@@ -161,15 +162,12 @@ impl Feature for Reports {
             );
         }
         let dialect = out.wire.dialect();
-        let packet = match command {
-            ClientCommand::SendPetition { text, .. } => reports::petition(dialect, text),
-            ClientCommand::ReportBug { report, .. } => {
-                reports::bug(dialect, out.sender.name, report)
-            }
-            ClientCommand::SendFeedback { text, place, .. } => {
+        let packet = match &stamped.command {
+            ReportCommand::Petition { text } => reports::petition(dialect, text),
+            ReportCommand::Bug { report } => reports::bug(dialect, out.sender.name, report),
+            ReportCommand::Feedback { text, place } => {
                 reports::feedback(dialect, out.sender.name, text, *place)
             }
-            _ => return Ok(()),
         };
         // The encoder's refusal is a kind, never the text.
         let packet = match packet {
@@ -178,7 +176,7 @@ impl Feature for Reports {
         };
         out.send(&packet)?;
         self.sent[slot] = Some(Instant::now());
-        let session_id = command.session_id().unwrap_or_default();
+        let session_id = stamped.stamp.session_id;
         out.log.send(ClientEvent::World(WorldEvent::ReportSent {
             session_id,
             report: kind,
@@ -203,46 +201,57 @@ mod tests {
     use super::*;
     use crate::world::Capability;
     use eq_network_game::reports::{BugCategory, BugPlace, BugReport, BugTarget};
+    use eq_network_game::stamp::Stamp;
 
     fn petition(text: &str) -> ClientCommand {
-        ClientCommand::SendPetition {
-            session_id: 5,
-            text: text.into(),
-            created: Instant::now(),
-        }
+        ClientCommand::Report(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(ReportCommand::Petition { text: text.into() }),
+        )
     }
 
     fn bug(text: &str) -> ClientCommand {
-        ClientCommand::ReportBug {
-            session_id: 5,
-            report: BugReport {
-                category: BugCategory::DoorsAndPortals,
-                text: text.into(),
-                place: Some(BugPlace {
-                    x: 1.0,
-                    y: 2.0,
-                    z: 3.0,
-                    heading: 128.0,
-                }),
-                target: Some(BugTarget {
-                    spawn_id: 9,
-                    name: "Synthetic_Door00".into(),
-                }),
-                repeatable: false,
-                crash: false,
-                character_flags: false,
-            },
-            created: Instant::now(),
-        }
+        ClientCommand::Report(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(ReportCommand::Bug {
+                report: BugReport {
+                    category: BugCategory::DoorsAndPortals,
+                    text: text.into(),
+                    place: Some(BugPlace {
+                        x: 1.0,
+                        y: 2.0,
+                        z: 3.0,
+                        heading: 128.0,
+                    }),
+                    target: Some(BugTarget {
+                        spawn_id: 9,
+                        name: "Synthetic_Door00".into(),
+                    }),
+                    repeatable: false,
+                    crash: false,
+                    character_flags: false,
+                },
+            }),
+        )
     }
 
     fn feedback(text: &str) -> ClientCommand {
-        ClientCommand::SendFeedback {
-            session_id: 5,
-            text: text.into(),
-            place: None,
-            created: Instant::now(),
-        }
+        ClientCommand::Report(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(ReportCommand::Feedback {
+                text: text.into(),
+                place: None,
+            }),
+        )
     }
 
     fn refusals(events: &[ClientEvent]) -> Vec<(ReportKind, String)> {

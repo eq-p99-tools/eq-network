@@ -239,6 +239,53 @@ fn place(slot: u16) -> Result<u16> {
         .ok_or_else(|| anyhow::anyhow!("corpse slot {slot} lies before the first place"))
 }
 
+/// What the player asks of a corpse they loot. Each arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope. Opening a corpse and taking from it grow stale with age;
+/// ending the loot never does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LootCommand {
+    /// Open a nearby corpse for looting.
+    Open {
+        /// Corpse entity.
+        corpse_id: u16,
+    },
+    /// Take one item from the open corpse.
+    Take {
+        /// Corpse entity.
+        corpse_id: u16,
+        /// Own spawn identifier from this admission.
+        own_id: u16,
+        /// The item's place on the corpse, from 0, as the loot listed it.
+        place: u16,
+        /// Place directly into the inventory instead of on the cursor.
+        auto: bool,
+    },
+    /// Close the loot window.
+    End {
+        /// Corpse entity.
+        corpse_id: u16,
+    },
+}
+
+impl LootCommand {
+    /// Whether the command grows stale with age.
+    #[must_use]
+    pub const fn expires(&self) -> bool {
+        !matches!(self, Self::End { .. })
+    }
+
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Open { .. } => "Loot",
+            Self::Take { .. } => "LootItem",
+            Self::End { .. } => "EndLoot",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

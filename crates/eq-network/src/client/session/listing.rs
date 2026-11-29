@@ -13,6 +13,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::{listing::ListingCommand, stamp::Stamped};
 use eq_network_game::{
     listing::{Anonymity, ListingChange},
     message::Message,
@@ -85,7 +86,10 @@ impl Listing {
         let anonymity = self.anonymity.unwrap_or(listed.anonymity);
         let wait = ("Wait a moment before changing that again.", None);
         match command {
-            ClientCommand::ToggleAway { .. } => {
+            ClientCommand::Listing(Stamped {
+                command: ListingCommand::ToggleAway,
+                ..
+            }) => {
                 if !self.away_known {
                     return Err(("Not available on this server", None));
                 }
@@ -94,12 +98,21 @@ impl Listing {
                 }
                 Ok(ListingChange::Away(!self.away.unwrap_or(listed.away)))
             }
-            ClientCommand::ToggleAnonymous { .. } | ClientCommand::ToggleRoleplay { .. } => {
+            ClientCommand::Listing(Stamped {
+                command: ListingCommand::ToggleAnonymous | ListingCommand::ToggleRoleplay,
+                ..
+            }) => {
                 if settling(self.anonymity_sent, now) {
                     return Err(wait);
                 }
                 Ok(ListingChange::Anonymity(
-                    if matches!(command, ClientCommand::ToggleAnonymous { .. }) {
+                    if matches!(
+                        command,
+                        ClientCommand::Listing(Stamped {
+                            command: ListingCommand::ToggleAnonymous,
+                            ..
+                        })
+                    ) {
                         if self.project1999 && anonymity == Anonymity::Roleplaying {
                             // Titanium's slash command toggles any nonzero value off
                             // (0x472578); its options control is a different path.
@@ -142,12 +155,7 @@ impl Feature for Listing {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(
-            command,
-            ClientCommand::ToggleAway { .. }
-                | ClientCommand::ToggleAnonymous { .. }
-                | ClientCommand::ToggleRoleplay { .. }
-        )
+        matches!(command, ClientCommand::Listing(_))
     }
 
     fn handle(
@@ -187,8 +195,14 @@ impl Feature for Listing {
         // (0x46a3fa, 0x4726f1; read R49-22g, 6.615). That the save follows
         // the appearance update is inferred.
         let reason = match command {
-            ClientCommand::ToggleRoleplay { .. } => zoning::save_reason::ROLEPLAY,
-            ClientCommand::ToggleAnonymous { .. } => zoning::save_reason::ANONYMOUS,
+            ClientCommand::Listing(Stamped {
+                command: ListingCommand::ToggleRoleplay,
+                ..
+            }) => zoning::save_reason::ROLEPLAY,
+            ClientCommand::Listing(Stamped {
+                command: ListingCommand::ToggleAnonymous,
+                ..
+            }) => zoning::save_reason::ANONYMOUS,
             _ => return Ok(()),
         };
         super::saves::event(world, reason, out)
@@ -331,6 +345,7 @@ mod tests {
     use super::super::{feature::testing, ClientEvent};
     use super::*;
     use eq_network_game::listing;
+    use eq_network_game::stamp::Stamp;
 
     /// What a command sent or, refused, the official string it named.
     #[derive(Debug, PartialEq)]
@@ -467,7 +482,7 @@ mod tests {
     fn away_turns_on_and_off_and_waits_for_the_server_between() {
         let mut feature = Listing::new(true);
         let mut world = World::new(5);
-        let away = ClientCommand::ToggleAway { session_id: 5 };
+        let away = ClientCommand::Listing(Stamp::now(5).on(ListingCommand::ToggleAway));
         let outcome = testing::run(|out| feature.handle(&away, &mut world, out));
         assert_eq!(outcome.sent, [listing::titanium_away(7, true).unwrap()]);
         assert!(outcome.events.iter().any(|event| matches!(
@@ -491,8 +506,8 @@ mod tests {
         let mut feature = Listing::project1999();
         let mut world = World::new(5);
         world.player.admit(testing::player(7));
-        let anonymous = ClientCommand::ToggleAnonymous { session_id: 5 };
-        let roleplay = ClientCommand::ToggleRoleplay { session_id: 5 };
+        let anonymous = ClientCommand::Listing(Stamp::now(5).on(ListingCommand::ToggleAnonymous));
+        let roleplay = ClientCommand::Listing(Stamp::now(5).on(ListingCommand::ToggleRoleplay));
         feature.anonymity = Some(Anonymity::Anonymous);
         assert_eq!(
             run(&mut feature, &mut world, &roleplay),
@@ -511,8 +526,8 @@ mod tests {
     fn roleplay_flips_its_bit_and_anonymous_sets_or_clears_both() {
         let mut feature = Listing::new(true);
         let mut world = World::new(5);
-        let anonymous = ClientCommand::ToggleAnonymous { session_id: 5 };
-        let roleplay = ClientCommand::ToggleRoleplay { session_id: 5 };
+        let anonymous = ClientCommand::Listing(Stamp::now(5).on(ListingCommand::ToggleAnonymous));
+        let roleplay = ClientCommand::Listing(Stamp::now(5).on(ListingCommand::ToggleRoleplay));
         let sent =
             |anonymity| Outcome::Sent(vec![listing::titanium_anonymity(7, anonymity).unwrap()]);
         // 0 → 1, then /roleplay 1 → 3, 3 → 1.
@@ -603,7 +618,7 @@ mod tests {
             run(
                 &mut feature,
                 &mut world,
-                &ClientCommand::ToggleAway { session_id: 5 }
+                &ClientCommand::Listing(Stamp::now(5).on(ListingCommand::ToggleAway))
             ),
             Outcome::Refused(None)
         );
@@ -611,7 +626,7 @@ mod tests {
             run(
                 &mut feature,
                 &mut world,
-                &ClientCommand::ToggleRoleplay { session_id: 5 }
+                &ClientCommand::Listing(Stamp::now(5).on(ListingCommand::ToggleRoleplay))
             ),
             Outcome::Sent(_)
         ));

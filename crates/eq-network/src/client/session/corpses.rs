@@ -20,6 +20,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::{corpses::CorpseCommand, stamp::Stamped};
 use eq_network_game::{
     request::Request,
     world::{SpawnKind, WorldEvent},
@@ -84,7 +85,7 @@ impl From<&str> for Refused {
 
 /// The request a command makes, or why it is not sent; `official` cites the
 /// official client's strings, which are Titanium's.
-fn request(command: &ClientCommand, world: &World, official: bool) -> Result<Request, Refused> {
+fn request(command: &CorpseCommand, world: &World, official: bool) -> Result<Request, Refused> {
     let cite = |string_id| official.then_some(string_id);
     let player = world.player.as_ref().ok_or("Not in the zone yet")?;
     // Titanium sends the selected corpse regardless of which corpse kind the
@@ -105,28 +106,28 @@ fn request(command: &ClientCommand, world: &World, official: bool) -> Result<Req
     Ok(match command {
         // Names the official client will not send, which it refuses in its
         // own words (eqstr 397 and 399).
-        ClientCommand::Consent { name, .. } if name.trim().is_empty() => {
+        CorpseCommand::Consent { name, .. } if name.trim().is_empty() => {
             return Err(Refused(
                 "That is not a name you can consent".into(),
                 cite(INVALID_NAME),
             ));
         }
-        ClientCommand::Consent { name, .. } if name.eq_ignore_ascii_case(&player.name) => {
+        CorpseCommand::Consent { name, .. } if name.eq_ignore_ascii_case(&player.name) => {
             return Err(Refused(
                 "You do not need to consent yourself".into(),
                 cite(YOURSELF),
             ));
         }
-        ClientCommand::Consent { name, given, .. } => Request::Consent {
+        CorpseCommand::Consent { name, given, .. } => Request::Consent {
             name: name.trim().into(),
             given: *given,
         },
-        ClientCommand::SummonCorpse { spawn_id, .. } => Request::SummonCorpse(corpse(*spawn_id)?),
-        ClientCommand::DragCorpse { spawn_id, .. } => Request::DragCorpse(corpse(*spawn_id)?),
-        ClientCommand::DropCorpse { spawn_id, .. } => Request::DropCorpse {
+        CorpseCommand::Summon { spawn_id, .. } => Request::SummonCorpse(corpse(*spawn_id)?),
+        CorpseCommand::Drag { spawn_id, .. } => Request::DragCorpse(corpse(*spawn_id)?),
+        CorpseCommand::Drop { spawn_id, .. } => Request::DropCorpse {
             corpse: spawn_id.map(corpse).transpose()?,
         },
-        _ => return Err("Not a corpse command".into()),
+        CorpseCommand::SetAutoConsent { .. } => return Err("Not a corpse command".into()),
     })
 }
 
@@ -141,13 +142,22 @@ impl Feature for Corpses {
 
     fn owns(&self, command: &ClientCommand) -> bool {
         (self.auto_consent.is_some()
-            && matches!(command, ClientCommand::SetCorpseAutoConsent { .. }))
+            && matches!(
+                command,
+                ClientCommand::Corpse(Stamped {
+                    command: CorpseCommand::SetAutoConsent { .. },
+                    ..
+                })
+            ))
             || matches!(
                 command,
-                ClientCommand::Consent { .. }
-                    | ClientCommand::SummonCorpse { .. }
-                    | ClientCommand::DragCorpse { .. }
-                    | ClientCommand::DropCorpse { .. }
+                ClientCommand::Corpse(Stamped {
+                    command: CorpseCommand::Consent { .. }
+                        | CorpseCommand::Summon { .. }
+                        | CorpseCommand::Drag { .. }
+                        | CorpseCommand::Drop { .. },
+                    ..
+                })
             )
     }
 
@@ -157,12 +167,11 @@ impl Feature for Corpses {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        if let ClientCommand::SetCorpseAutoConsent {
-            session_id,
-            audience,
-            enabled,
-        } = *command
-        {
+        let ClientCommand::Corpse(stamped) = command else {
+            return Ok(());
+        };
+        if let CorpseCommand::SetAutoConsent { audience, enabled } = stamped.command {
+            let session_id = stamped.stamp.session_id;
             let sent = self
                 .auto_consent
                 .as_mut()
@@ -188,11 +197,11 @@ impl Feature for Corpses {
                 }));
         }
         if let Some(eqmac) = &mut self.eqmac {
-            let refusal = match command {
-                ClientCommand::Consent { given: false, .. } => Some(
+            let refusal = match stamped.command {
+                CorpseCommand::Consent { given: false, .. } => Some(
                     "This server takes a consent back when you give it again; consent the name again.",
                 ),
-                ClientCommand::DropCorpse { .. } if !eqmac.drop => {
+                CorpseCommand::Drop { .. } if !eqmac.drop => {
                     Some("This server has no corpse drop.")
                 }
                 _ => None,
@@ -200,7 +209,7 @@ impl Feature for Corpses {
             if let Some(reason) = refusal {
                 return actions::refuse(command, reason, out.log);
             }
-            if matches!(command, ClientCommand::SummonCorpse { .. }) {
+            if matches!(stamped.command, CorpseCommand::Summon { .. }) {
                 if eqmac
                     .last_summon
                     .is_some_and(|last| last.elapsed() < EQMAC_SUMMON_FLOOR)
@@ -229,7 +238,10 @@ fn send(
 ) -> Result<bool> {
     // A name the packet cannot carry is refused as the feature's own
     // reasons are.
-    let packet = request(command, world, official).and_then(|request| {
+    let ClientCommand::Corpse(stamped) = command else {
+        return Ok(false);
+    };
+    let packet = request(&stamped.command, world, official).and_then(|request| {
         out.encode(&request)
             .map_err(|error| Refused(error.to_string(), None))
     });
@@ -246,6 +258,7 @@ mod tests {
     use super::super::feature::testing;
     use super::*;
     use eq_network_game::corpses;
+    use eq_network_game::stamp::Stamp;
     use eq_network_game::world::WorldEvent;
 
     #[test]
@@ -257,11 +270,9 @@ mod tests {
         let mut corpse = Corpses::titanium_eqemu();
         for (audience, kind) in [(Group, 40), (Raid, 41), (Guild, 42)] {
             for enabled in [true, false] {
-                let command = ClientCommand::SetCorpseAutoConsent {
-                    session_id: 5,
-                    audience,
-                    enabled,
-                };
+                let command = ClientCommand::Corpse(
+                    Stamp::now(5).on(CorpseCommand::SetAutoConsent { audience, enabled }),
+                );
                 let outcome = testing::run(|out| corpse.handle(&command, &mut world, out));
                 outcome.result.unwrap();
                 assert_eq!(outcome.sent[0].opcode, 0x7c32);
@@ -279,11 +290,10 @@ mod tests {
                 ));
             }
         }
-        let stale = ClientCommand::SetCorpseAutoConsent {
-            session_id: 4,
+        let stale = ClientCommand::Corpse(Stamp::now(4).on(CorpseCommand::SetAutoConsent {
             audience: Group,
             enabled: true,
-        };
+        }));
         let outcome = testing::run(|out| corpse.handle(&stale, &mut world, out));
         assert_eq!(outcome.sent, []);
         assert_eq!(
@@ -334,10 +344,11 @@ mod tests {
     #[test]
     fn consents_name_another_player() {
         let mut world = world();
-        let consent = |name: &str, given| ClientCommand::Consent {
-            session_id: 5,
-            name: name.into(),
-            given,
+        let consent = |name: &str, given| {
+            ClientCommand::Corpse(Stamp::now(5).on(CorpseCommand::Consent {
+                name: name.into(),
+                given,
+            }))
         };
         let outcome = testing::run(|out| {
             Corpses::default().handle(&consent("Helper", true), &mut world, out)
@@ -371,10 +382,11 @@ mod tests {
             assert!(outcome.result.is_ok());
             outcome
         };
-        let consent = |name: &str, given| ClientCommand::Consent {
-            session_id: 5,
-            name: name.into(),
-            given,
+        let consent = |name: &str, given| {
+            ClientCommand::Corpse(Stamp::now(5).on(CorpseCommand::Consent {
+                name: name.into(),
+                given,
+            }))
         };
         let mut takp = Corpses::eqmac(false);
         assert_eq!(
@@ -389,18 +401,13 @@ mod tests {
         let own = run(&mut takp, &consent("tester", true), &mut world);
         assert_eq!(own.sent, []);
         assert_eq!(official(&own.events), [None]);
-        let drag = ClientCommand::DragCorpse {
-            session_id: 5,
-            spawn_id: 4,
-        };
+        let drag = ClientCommand::Corpse(Stamp::now(5).on(CorpseCommand::Drag { spawn_id: 4 }));
         assert_eq!(
             run(&mut takp, &drag, &mut world).sent,
             [corpses::eqmac_drag("Tester's corpse4", "Tester").unwrap()]
         );
-        let drop = |spawn_id| ClientCommand::DropCorpse {
-            session_id: 5,
-            spawn_id,
-        };
+        let drop =
+            |spawn_id| ClientCommand::Corpse(Stamp::now(5).on(CorpseCommand::Drop { spawn_id }));
         assert_eq!(run(&mut takp, &drop(None), &mut world).sent, []);
         let mut quarm = Corpses::eqmac(true);
         assert_eq!(
@@ -418,10 +425,8 @@ mod tests {
         let wire = &super::super::wire::EqMac;
         let mut world = world();
         let mut feature = Corpses::eqmac(false);
-        let summon = |spawn_id| ClientCommand::SummonCorpse {
-            session_id: 5,
-            spawn_id,
-        };
+        let summon =
+            |spawn_id| ClientCommand::Corpse(Stamp::now(5).on(CorpseCommand::Summon { spawn_id }));
         let mut run = |command: &ClientCommand, world: &mut World| {
             let outcome = testing::run_on(wire, |out| feature.handle(command, world, out));
             assert!(outcome.result.is_ok());
@@ -454,20 +459,15 @@ mod tests {
     fn summons_and_drags_name_a_player_corpse() {
         let mut world = world();
         world.spawns.insert(testing::spawn(8, SpawnKind::Npc));
-        let summon = ClientCommand::SummonCorpse {
-            session_id: 5,
-            spawn_id: 4,
-        };
+        let summon = ClientCommand::Corpse(Stamp::now(5).on(CorpseCommand::Summon { spawn_id: 4 }));
         let outcome = testing::run(|out| Corpses::default().handle(&summon, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(
             outcome.sent,
             [corpses::summon("Tester's corpse4", "Tester").unwrap()]
         );
-        let drag = |spawn_id| ClientCommand::DragCorpse {
-            session_id: 5,
-            spawn_id,
-        };
+        let drag =
+            |spawn_id| ClientCommand::Corpse(Stamp::now(5).on(CorpseCommand::Drag { spawn_id }));
         let outcome = testing::run(|out| Corpses::default().handle(&drag(4), &mut world, out));
         assert_eq!(
             outcome.sent,
@@ -483,10 +483,8 @@ mod tests {
             assert!(outcome.sent.is_empty(), "sent {:?}", outcome.sent);
             assert_eq!(refusals(&outcome.events), [reason]);
         }
-        let drop = |spawn_id| ClientCommand::DropCorpse {
-            session_id: 5,
-            spawn_id,
-        };
+        let drop =
+            |spawn_id| ClientCommand::Corpse(Stamp::now(5).on(CorpseCommand::Drop { spawn_id }));
         let outcome =
             testing::run(|out| Corpses::default().handle(&drop(Some(4)), &mut world, out));
         assert_eq!(
@@ -504,20 +502,20 @@ mod tests {
         corpse.name = "Tester's corpse4".into();
         world.spawns.insert(corpse);
         for command in [
-            ClientCommand::SummonCorpse {
-                session_id: 5,
-                spawn_id: 4,
-            },
-            ClientCommand::DragCorpse {
-                session_id: 5,
-                spawn_id: 4,
-            },
+            ClientCommand::Corpse(Stamp::now(5).on(CorpseCommand::Summon { spawn_id: 4 })),
+            ClientCommand::Corpse(Stamp::now(5).on(CorpseCommand::Drag { spawn_id: 4 })),
         ] {
             let outcome = testing::run(|out| Corpses::default().handle(&command, &mut world, out));
             outcome.result.unwrap();
             assert_eq!(refusals(&outcome.events), [] as [String; 0]);
             assert_eq!(outcome.sent.len(), 1);
-            let expected = if matches!(command, ClientCommand::SummonCorpse { .. }) {
+            let expected = if matches!(
+                command,
+                ClientCommand::Corpse(Stamped {
+                    command: CorpseCommand::Summon { .. },
+                    ..
+                })
+            ) {
                 corpses::summon("Tester's corpse4", "Tester").unwrap()
             } else {
                 corpses::drag("Tester's corpse4", "Tester").unwrap()

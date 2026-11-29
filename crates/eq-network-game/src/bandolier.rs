@@ -264,6 +264,65 @@ fn word(body: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]])
 }
 
+/// What the player asks of the bandolier and the potion belt. Each arrives
+/// under one [`Stamp`](crate::stamp::Stamp) in a
+/// [`Stamped`](crate::stamp::Stamped) envelope; none grows stale with age.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BandolierCommand {
+    /// Save what is worn in the primary, secondary, range and ammo slots as
+    /// bandolier set `set` (0 to 3) under `name` (1 to 31 printable
+    /// bytes). The server answers nothing; the session tells its own copy
+    /// of the sets as [`crate::world::WorldEvent::Bandoliers`].
+    Save {
+        /// The set, 0 to 3.
+        set: u8,
+        /// Its name.
+        name: String,
+    },
+    /// Clear bandolier set `set` (0 to 3).
+    Clear {
+        /// The set, 0 to 3.
+        set: u8,
+    },
+    /// Swap to bandolier set `set` (0 to 3): the server puts the set's
+    /// items in the weapon slots and returns what they held, telling the
+    /// client nothing; the session predicts every move or refuses
+    /// ([`swap()`]), whether from a click, a key, a social
+    /// or a script.
+    Swap {
+        /// The set, 0 to 3.
+        set: u8,
+    },
+    /// Put an item the player carries, a potion or one made for the belt,
+    /// in potion belt slot `slot` (0 to 3). The session tells its own copy
+    /// of the belt as [`crate::world::WorldEvent::PotionBelt`].
+    SetPotion {
+        /// The belt slot, 0 to 3.
+        slot: u8,
+        /// The item's number.
+        item_id: u32,
+    },
+    /// Empty potion belt slot `slot` (0 to 3).
+    ClearPotion {
+        /// The belt slot, 0 to 3.
+        slot: u8,
+    },
+}
+
+impl BandolierCommand {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Save { .. } => "SaveBandolier",
+            Self::Clear { .. } => "ClearBandolier",
+            Self::Swap { .. } => "SwapBandolier",
+            Self::SetPotion { .. } => "SetPotionBelt",
+            Self::ClearPotion { .. } => "ClearPotionBelt",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

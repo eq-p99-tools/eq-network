@@ -976,6 +976,85 @@ pub(crate) fn eqmac_refused(body: &[u8]) -> Result<DuelUpdate> {
     })
 }
 
+/// What the player does socially. Each arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope. The yell, the emote animation and the stance grow stale with
+/// age; the others never do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SocialCommand {
+    /// Roll a die from the lowest to the highest number: `/random`.
+    Random {
+        /// The lowest number.
+        low: u32,
+        /// The highest.
+        high: u32,
+    },
+    /// Emote, in the player's own words: `/emote`.
+    Emote {
+        /// What the player does, after their name.
+        text: String,
+    },
+    /// A social emote such as `/smile`, its text exactly as Titanium's
+    /// worker 0x49e0c1 builds it, leading space and all (read R47b). Sent as
+    /// it is, with no local echo: the client prints the player's own line,
+    /// and the server sends the others theirs.
+    SocialEmote {
+        /// The text after the player's name, as the program sends it.
+        text: String,
+    },
+    /// Take the target of this spawn: `/assist`.
+    Assist {
+        /// Whose target to take.
+        spawn_id: u16,
+    },
+    /// Titanium's `/yell` (0x46791a, read R45): a call for help to the
+    /// players nearby, with no target or posture test.
+    YellForHelp,
+    /// The animation an emote command plays (Titanium 0x49e0c1, read R47),
+    /// sent after its [`crate::socials::SocialCommand::SocialEmote`]: the program sends it only
+    /// while the player stands still, and the session sends nothing unless
+    /// the player stands.
+    Animate {
+        /// The animation's number.
+        animation: u8,
+    },
+    /// Titanium's `/sheathe` (0x465dea) or `/aggressive` (0x465e51): flip
+    /// one bit of the player's own state word and tell the server (read
+    /// R49-6n). No line; the server's echo changes how the player stands.
+    ToggleStance {
+        /// Which one.
+        stance: crate::appearance::Stance,
+    },
+}
+
+impl SocialCommand {
+    /// Whether the command grows stale with age.
+    #[must_use]
+    pub const fn expires(&self) -> bool {
+        !matches!(
+            self,
+            Self::Random { .. }
+                | Self::Emote { .. }
+                | Self::SocialEmote { .. }
+                | Self::Assist { .. }
+        )
+    }
+
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Random { .. } => "Random",
+            Self::Emote { .. } => "Emote",
+            Self::SocialEmote { .. } => "SocialEmote",
+            Self::Assist { .. } => "Assist",
+            Self::YellForHelp => "YellForHelp",
+            Self::Animate { .. } => "EmoteAnimation",
+            Self::ToggleStance { .. } => "ToggleStance",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -8,6 +8,7 @@ use eq_network_game::abilities::Ability;
 use eq_network_game::inventory::{
     ClickEffect, ClickKind, Inventory, InventoryMove, InventorySlot, InventoryUpdate, MoveQuantity,
 };
+use eq_network_game::{spells::SpellbookCommand, stamp::Stamp, stamp::Stamped};
 
 const SONG: u32 = 202;
 const OTHER_SONG: u32 = 203;
@@ -168,32 +169,44 @@ fn bag_move() -> ClientCommand {
 }
 
 fn memorize() -> ClientCommand {
-    ClientCommand::MemorizeSpell {
-        preparation: None,
-        session_id: 5,
-        gem: 2,
-        spell_id: 204,
-        created: Instant::now(),
-    }
+    ClientCommand::Spellbook(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(SpellbookCommand::Memorize {
+            preparation: None,
+            gem: 2,
+            spell_id: 204,
+        }),
+    )
 }
 
 fn forget() -> ClientCommand {
-    ClientCommand::ForgetSpell {
-        session_id: 5,
-        gem: 1,
-        spell_id: OTHER_SONG,
-        created: Instant::now(),
-    }
+    ClientCommand::Spellbook(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(SpellbookCommand::Forget {
+            gem: 1,
+            spell_id: OTHER_SONG,
+        }),
+    )
 }
 
 fn scribe() -> ClientCommand {
-    ClientCommand::ScribeSpell {
-        session_id: 5,
-        revision: 1,
-        slot: 1,
-        spell_id: 73,
-        created: Instant::now(),
-    }
+    ClientCommand::Spellbook(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(SpellbookCommand::Scribe {
+            revision: 1,
+            slot: 1,
+            spell_id: 73,
+        }),
+    )
 }
 
 /// The commands a song lets go at once (read R49-21d; memorize inferred,
@@ -302,7 +315,13 @@ fn a_non_song_cast_a_non_bard_and_the_mac_rules_hold_as_before() {
         for command in released(singer) {
             // A gem's forget waits on no cast, only on a request the
             // server hasn't acknowledged (read R49-34 d).
-            let held = if matches!(command, ClientCommand::ForgetSpell { .. }) {
+            let held = if matches!(
+                command,
+                ClientCommand::Spellbook(Stamped {
+                    command: SpellbookCommand::Forget { .. },
+                    ..
+                })
+            ) {
                 std::ptr::eq(singer, &raw const awaiting)
                     .then_some("Wait for the server to acknowledge the cast")
             } else {
