@@ -10,6 +10,7 @@ use super::{casting, ClientCommand, ClientEvent, Events};
 use anyhow::Result;
 use eq_network_game::bandolier::BandolierCommand;
 use eq_network_game::loot::LootCommand;
+use eq_network_game::reports::ReportCommand;
 use eq_network_game::spells::SpellbookCommand;
 use eq_network_game::{
     abilities::Ability,
@@ -289,9 +290,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::ChallengeDuel { .. }
         | ClientCommand::DeclineDuel { .. }
         // A report to the staff holds nothing back either.
-        | ClientCommand::SendPetition { .. }
-        | ClientCommand::ReportBug { .. }
-        | ClientCommand::SendFeedback { .. }
+        | ClientCommand::Report(_)
         | ClientCommand::AutoAttack { .. }
         | ClientCommand::SelectTarget { .. }
         | ClientCommand::WhoAll { .. }
@@ -520,9 +519,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Task(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::ChallengeDuel { session_id, .. }
         | ClientCommand::DeclineDuel { session_id, .. }
-        | ClientCommand::SendPetition { session_id, .. }
-        | ClientCommand::ReportBug { session_id, .. }
-        | ClientCommand::SendFeedback { session_id, .. }
+        | ClientCommand::Report(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::ChangeCoins { session_id, .. }
         | ClientCommand::SplitCoins { session_id, .. }
         | ClientCommand::SetAutoSplit { session_id, .. }
@@ -713,17 +710,26 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             reason,
             string_id: None,
         },
-        ClientCommand::SendPetition { .. } => WorldEvent::ReportRefused {
+        ClientCommand::Report(Stamped {
+            command: ReportCommand::Petition { .. },
+            ..
+        }) => WorldEvent::ReportRefused {
             session_id,
             report: eq_network_game::reports::ReportKind::Petition,
             reason,
         },
-        ClientCommand::ReportBug { .. } => WorldEvent::ReportRefused {
+        ClientCommand::Report(Stamped {
+            command: ReportCommand::Bug { .. },
+            ..
+        }) => WorldEvent::ReportRefused {
             session_id,
             report: eq_network_game::reports::ReportKind::Bug,
             reason,
         },
-        ClientCommand::SendFeedback { .. } => WorldEvent::ReportRefused {
+        ClientCommand::Report(Stamped {
+            command: ReportCommand::Feedback { .. },
+            ..
+        }) => WorldEvent::ReportRefused {
             session_id,
             report: eq_network_game::reports::ReportKind::Feedback,
             reason,

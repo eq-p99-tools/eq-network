@@ -3,6 +3,7 @@
 use crate::bandolier::BandolierCommand;
 use crate::corpses::CorpseCommand;
 use crate::loot::LootCommand;
+use crate::reports::ReportCommand;
 use crate::socials::SocialCommand;
 use crate::spells::SpellbookCommand;
 use crate::{chat, chat::OutboundChat, GameDialect};
@@ -230,40 +231,8 @@ pub enum GameCommand {
     },
     /// What the player asks of this feature, under one stamp.
     Social(crate::stamp::Stamped<crate::socials::SocialCommand>),
-    /// Send a petition to the server's staff ([`crate::reports::petition`]).
-    /// A person reads it, so the session sends one of a kind in any 10
-    /// seconds, whether it was typed or came from a script.
-    SendPetition {
-        /// Current zone admission.
-        session_id: u64,
-        /// What the player asks.
-        text: String,
-        /// When the player asked.
-        created: std::time::Instant,
-    },
-    /// Send a bug report ([`crate::reports::bug`]); the session names the
-    /// reporter.
-    ReportBug {
-        /// Current zone admission.
-        session_id: u64,
-        /// The report.
-        report: crate::reports::BugReport,
-        /// When the player asked.
-        created: std::time::Instant,
-    },
-    /// Send feedback ([`crate::reports::feedback`]); the session names the
-    /// sender.
-    SendFeedback {
-        /// Current zone admission.
-        session_id: u64,
-        /// What the player says.
-        text: String,
-        /// Where the player stands, when the client knows; Titanium's
-        /// feedback carries it.
-        place: Option<crate::reports::BugPlace>,
-        /// When the player asked.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Report(crate::stamp::Stamped<crate::reports::ReportCommand>),
     /// Cast a memorized spell; the server decides completion and resource use.
     CastSpell {
         /// Current zone admission.
@@ -1124,9 +1093,7 @@ impl GameCommand {
             Self::StopSong { .. } => "StopSong",
             Self::StopCasting { .. } => "StopCasting",
             Self::Social(stamped) => stamped.command.name(),
-            Self::SendPetition { .. } => "SendPetition",
-            Self::ReportBug { .. } => "ReportBug",
-            Self::SendFeedback { .. } => "SendFeedback",
+            Self::Report(stamped) => stamped.command.name(),
             Self::SetPosture { .. } => "SetPosture",
             Self::FeignLanded { .. } => "FeignLanded",
             Self::OwnHitPoints { .. } => "OwnHitPoints",
@@ -1321,9 +1288,10 @@ impl GameCommand {
             | Self::StopCasting { session_id, .. }
             | Self::ChallengeDuel { session_id, .. }
             | Self::DeclineDuel { session_id, .. }
-            | Self::SendPetition { session_id, .. }
-            | Self::ReportBug { session_id, .. }
-            | Self::SendFeedback { session_id, .. }
+            | Self::Report(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Group(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -1415,9 +1383,18 @@ impl GameCommand {
                 command: SocialCommand::YellForHelp,
                 ..
             }) => Capability::Yelling,
-            Self::SendPetition { .. } => Capability::Petitioning,
-            Self::ReportBug { .. } => Capability::ReportingBugs,
-            Self::SendFeedback { .. } => Capability::SendingFeedback,
+            Self::Report(Stamped {
+                command: ReportCommand::Petition { .. },
+                ..
+            }) => Capability::Petitioning,
+            Self::Report(Stamped {
+                command: ReportCommand::Bug { .. },
+                ..
+            }) => Capability::ReportingBugs,
+            Self::Report(Stamped {
+                command: ReportCommand::Feedback { .. },
+                ..
+            }) => Capability::SendingFeedback,
             Self::Spellbook(Stamped {
                 command: SpellbookCommand::Delete { .. },
                 ..
@@ -1591,6 +1568,7 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Report(stamped) => Some(stamped.stamp.created),
             Self::Task(stamped) => {
                 if stamped.command.expires() {
                     Some(stamped.stamp.created)
@@ -1695,9 +1673,6 @@ impl GameCommand {
             | Self::StopCasting { created, .. }
             | Self::ChallengeDuel { created, .. }
             | Self::DeclineDuel { created, .. }
-            | Self::SendPetition { created, .. }
-            | Self::ReportBug { created, .. }
-            | Self::SendFeedback { created, .. }
             | Self::SetPosture { created, .. }
             | Self::FeignLanded { created, .. }
             | Self::OwnHitPoints { created, .. }
@@ -1967,9 +1942,7 @@ pub fn encode(
         | GameCommand::DropInvisibility { .. }
         | GameCommand::StopSong { .. }
         | GameCommand::StopCasting { .. }
-        | GameCommand::SendPetition { .. }
-        | GameCommand::ReportBug { .. }
-        | GameCommand::SendFeedback { .. }
+        | GameCommand::Report(_)
         | GameCommand::Group(_)
         | GameCommand::Listing(_)
         | GameCommand::LookForGroup { .. }

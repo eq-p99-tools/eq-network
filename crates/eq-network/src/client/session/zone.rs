@@ -1077,6 +1077,7 @@ mod tests {
     use eq_network_game::group::GroupCommand;
     use eq_network_game::listing::ListingCommand;
     use eq_network_game::loot::LootCommand;
+    use eq_network_game::reports::ReportCommand;
     use eq_network_game::socials::SocialCommand;
     use eq_network_game::tasks::TaskCommand;
     use eq_network_game::{
@@ -1360,9 +1361,18 @@ mod tests {
             ClientCommand::AnswerSacrifice { .. } => 68,
             ClientCommand::AnswerTranslocate { .. } => 69,
             ClientCommand::AnswerDuel { .. } => 115,
-            ClientCommand::SendPetition { .. } => 117,
-            ClientCommand::ReportBug { .. } => 118,
-            ClientCommand::SendFeedback { .. } => 119,
+            ClientCommand::Report(Stamped {
+                command: ReportCommand::Petition { .. },
+                ..
+            }) => 117,
+            ClientCommand::Report(Stamped {
+                command: ReportCommand::Bug { .. },
+                ..
+            }) => 118,
+            ClientCommand::Report(Stamped {
+                command: ReportCommand::Feedback { .. },
+                ..
+            }) => 119,
             ClientCommand::ChallengeDuel { .. } => 120,
             ClientCommand::DeclineDuel { .. } => 148,
             // The login server's, before the world.
@@ -1493,30 +1503,42 @@ mod tests {
                 }
                 .on(SocialCommand::YellForHelp),
             ),
-            ClientCommand::SendPetition {
-                session_id,
-                text: "A synthetic petition.".into(),
-                created,
-            },
-            ClientCommand::ReportBug {
-                session_id,
-                report: eq_network_game::reports::BugReport {
-                    category: eq_network_game::reports::BugCategory::Other,
-                    text: "A synthetic report.".into(),
+            ClientCommand::Report(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(ReportCommand::Petition {
+                    text: "A synthetic petition.".into(),
+                }),
+            ),
+            ClientCommand::Report(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(ReportCommand::Bug {
+                    report: eq_network_game::reports::BugReport {
+                        category: eq_network_game::reports::BugCategory::Other,
+                        text: "A synthetic report.".into(),
+                        place: None,
+                        target: None,
+                        repeatable: false,
+                        crash: false,
+                        character_flags: false,
+                    },
+                }),
+            ),
+            ClientCommand::Report(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(ReportCommand::Feedback {
+                    text: "Synthetic feedback.".into(),
                     place: None,
-                    target: None,
-                    repeatable: false,
-                    crash: false,
-                    character_flags: false,
-                },
-                created,
-            },
-            ClientCommand::SendFeedback {
-                session_id,
-                text: "Synthetic feedback.".into(),
-                place: None,
-                created,
-            },
+                }),
+            ),
             ClientCommand::RangedAttack(eq_network_game::combat::ranged::RangedAttack {
                 session_id,
                 target: eq_network_game::targets::TargetState::default(),
