@@ -128,7 +128,7 @@ impl Sharing {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        if !world.grouped {
+        if !*world.grouped {
             return actions::refuse_officially(
                 command,
                 ("You are not in a group.", Some(NO_GROUP)),
@@ -172,7 +172,7 @@ impl Sharing {
             return actions::refuse(command, "That split cannot be sent.", out.log);
         };
         out.send(&packet)?;
-        world.coins.0.purse = Some(purse);
+        world.coins.write(&super::OWNER).0.purse = Some(purse);
         self.split = Some(Split {
             sent: Instant::now(),
             before,
@@ -197,7 +197,7 @@ impl Sharing {
         };
         out.send(&packet)?;
         out.log.send(ClientEvent::World(WorldEvent::AutoSplitSet {
-            session_id: world.session_id,
+            session_id: world.session_id(),
             on,
         }))
     }
@@ -248,7 +248,7 @@ impl Sharing {
         if expired(self.change, CHANGE_ANSWER) {
             self.change = None;
             refused(
-                world.session_id,
+                world.session_id(),
                 "The banker did not change your coins.",
                 out,
             )?;
@@ -326,7 +326,7 @@ impl Sharing {
             return purse_uncertain(world, out);
         };
         if world.coins.purse != Some(purse) {
-            world.coins.0.purse = Some(purse);
+            world.coins.write(&super::OWNER).0.purse = Some(purse);
             tell_coins(world, true, out)?;
         }
         Ok(())

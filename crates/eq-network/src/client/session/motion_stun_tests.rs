@@ -7,8 +7,8 @@ use std::time::Duration;
 fn setup(start: Instant) -> World {
     let mut world = World::new(12);
     world.player.admit(testing::player(7));
-    world.own_spawn = Some(7);
-    world.admitted = Some(start);
+    *world.own_spawn = Some(7);
+    *world.admitted = Some(start);
     let mut motion = MotionSession::new(12, 7, Position::default(), start)
         .unwrap()
         .with_falls(true)

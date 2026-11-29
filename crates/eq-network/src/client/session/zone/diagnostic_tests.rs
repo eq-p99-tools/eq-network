@@ -12,9 +12,9 @@ fn receive(opcode: u16, body: &[u8]) -> Vec<ClientEvent> {
     let server = servers::server_type(ServerProtocol::Quarm);
     let mut features = Features::new(server, "Tester", AutoEat::default());
     let mut world = World::new(5);
-    world.own_spawn = Some(7);
+    *world.own_spawn = Some(7);
     world.player.admit(testing::player(7));
-    world.admitted = Some(Instant::now());
+    *world.admitted.write(&super::OWNER) = Some(Instant::now());
     world.spawns.insert(testing::spawn(9, SpawnKind::Npc));
     features
         .admit(

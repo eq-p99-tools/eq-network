@@ -3147,12 +3147,12 @@ mod tests {
             before.sent,
             Vec::<eq_network_game::command::EncodedCommand>::new()
         );
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let mut player = testing::player(7);
         player.run_speed = 0.7;
         player.walk_speed = 0.46;
         world.player.admit(player);
-        world.admitted = Some(Instant::now());
+        *world.admitted = Some(Instant::now());
         testing::run(|out| feature.admitted(&mut world, out))
             .result
             .unwrap();

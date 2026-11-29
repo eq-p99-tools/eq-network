@@ -267,7 +267,7 @@ impl Abilities {
         if self.waiting(ability, now) {
             return Err("Ability recovery time not yet met.".into());
         }
-        Ok(*world.target)
+        Ok(**world.target)
     }
 
     /// Refuse known `EQMac` prerequisites before sending or changing posture.
@@ -587,7 +587,7 @@ impl Feature for Abilities {
         else {
             return Ok(());
         };
-        if session_id != world.session_id {
+        if session_id != world.session_id() {
             return refuse(
                 session_id,
                 ability,
@@ -650,7 +650,7 @@ mod tests {
         player.skills = Some(skills);
         player.race = 1;
         world.player.admit(player);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.spawns.insert(testing::spawn(42, SpawnKind::Npc));
         let mut far = testing::spawn(43, SpawnKind::Npc);
         far.position = Position {
@@ -672,7 +672,7 @@ mod tests {
         bandage.rules.item_type = bind_wound::BANDAGE;
         let mut inventory = Inventory::default();
         inventory.apply(InventoryUpdate::Snapshot(vec![bag, bandage]));
-        world.inventory = inventory.into();
+        *world.inventory = inventory.into();
         for (id, x) in [(46, 10.0), (47, 16.0)] {
             let mut player = testing::spawn(id, SpawnKind::Player);
             player.position = Position {
@@ -787,7 +787,7 @@ mod tests {
         world.player.corrected().unwrap().skills.as_mut().unwrap()[25] = 50;
         let now = Instant::now();
         let mut motion = eq_network_game::movement::MotionSession::new(
-            world.session_id,
+            world.session_id(),
             7,
             eq_network_game::world::Position::default(),
             now,
@@ -839,12 +839,12 @@ mod tests {
             outcome.sent
         );
         assert_eq!(refused(&outcome.events), ["Select a target for that first"]);
-        world.target = super::super::targeting::Target::from(43);
+        *world.target = super::super::targeting::Target::from(43);
         let outcome = try_ability(&mut abilities, &mut world, Ability::Kick, now);
         assert_eq!(refused(&outcome.events), ["Your target is out of reach"]);
         let outcome = try_ability(&mut abilities, &mut world, Ability::Bash, now);
         assert_eq!(refused(&outcome.events), ["You do not have that ability"]);
-        world.target = super::super::targeting::Target::from(42);
+        *world.target = super::super::targeting::Target::from(42);
         let outcome = try_ability(&mut abilities, &mut world, Ability::Kick, now);
         assert_eq!(outcome.sent, [Ability::Kick.encode(42).unwrap()]);
         assert!(matches!(
@@ -870,18 +870,18 @@ mod tests {
         near.position = at(13.0);
         near.size = 6.0;
         world.spawns.insert(near);
-        world.target = super::super::targeting::Target::from(45);
+        *world.target = super::super::targeting::Target::from(45);
         let outcome = try_ability(&mut Abilities::default(), &mut world, Ability::Kick, now);
         assert_eq!(refused(&outcome.events), ["Your target is out of reach"]);
         world.player.corrected().unwrap().race = 12;
         let outcome = try_ability(&mut Abilities::default(), &mut world, Ability::Kick, now);
         assert_eq!(outcome.sent, [Ability::Kick.encode(45).unwrap()]);
         // Taunt reaches past melee range, but never another player.
-        world.target = super::super::targeting::Target::from(43);
+        *world.target = super::super::targeting::Target::from(43);
         let outcome = try_ability(&mut Abilities::default(), &mut world, Ability::Taunt, now);
         assert_eq!(outcome.sent, [Ability::Taunt.encode(43).unwrap()]);
         world.spawns.insert(testing::spawn(46, SpawnKind::Player));
-        world.target = super::super::targeting::Target::from(46);
+        *world.target = super::super::targeting::Target::from(46);
         let outcome = try_ability(&mut Abilities::default(), &mut world, Ability::Taunt, now);
         assert_eq!(
             refused(&outcome.events),
@@ -928,7 +928,7 @@ mod tests {
             ]
         ));
         // An NPC is not for bandaging, nor a player out of reach.
-        world.target = Target::from(42);
+        *world.target = Target::from(42);
         let outcome = try_ability(
             &mut Abilities::default(),
             &mut world,
@@ -939,7 +939,7 @@ mod tests {
             official(&outcome.events),
             [(Some(strings::NOT_A_PLAYER), vec![])]
         );
-        world.target = Target::from(47);
+        *world.target = Target::from(47);
         let outcome = try_ability(
             &mut Abilities::default(),
             &mut world,
@@ -953,7 +953,7 @@ mod tests {
                 vec!["Spawn 47".to_owned()]
             )]
         );
-        world.target = Target::from(46);
+        *world.target = Target::from(46);
         let outcome = try_ability(
             &mut Abilities::default(),
             &mut world,
@@ -999,11 +999,11 @@ mod tests {
     fn self_bandage_waits_eleven_seconds_after_a_terminal_reply() {
         let now = Instant::now();
         let mut world = bandager();
-        world.admitted = Some(now);
+        *world.admitted = Some(now);
         world
             .posture
             .observed(eq_network_game::world::PostureState::Standing);
-        world.target = Target::from(7);
+        *world.target = Target::from(7);
         let mut abilities = Abilities::with_self_bandage(&Ability::ALL);
         let attempt = try_ability(&mut abilities, &mut world, Ability::BindWound, now);
         attempt.result.unwrap();
@@ -1012,8 +1012,8 @@ mod tests {
         let ended = BindWoundUpdate::Ended(BindWoundEnd::YouMoved);
         testing::run(|out| {
             let update = InventoryUpdate::Snapshot(stock);
-            world.inventory = {
-                let mut inventory = (*world.inventory).clone();
+            *world.inventory = {
+                let mut inventory = (**world.inventory).clone();
                 inventory.apply(update.clone());
                 inventory.into()
             };
@@ -1051,9 +1051,9 @@ mod tests {
     fn self_bandage_expiry_keeps_result_ownership_after_stock_recovers() {
         let now = Instant::now();
         let mut world = bandager();
-        world.admitted = Some(now);
+        *world.admitted = Some(now);
         world.posture.observed(PostureState::Standing);
-        world.target = Target::from(7);
+        *world.target = Target::from(7);
         let mut abilities = Abilities::with_self_bandage(&Ability::ALL);
         let attempt = try_ability(&mut abilities, &mut world, Ability::BindWound, now);
         attempt.result.unwrap();
@@ -1099,9 +1099,9 @@ mod tests {
         let now = Instant::now();
         for spare in [false, true] {
             let mut world = bandager();
-            world.admitted = Some(now);
+            *world.admitted = Some(now);
             world.posture.observed(PostureState::Standing);
-            world.target = Target::from(7);
+            *world.target = Target::from(7);
             let mut inventory = (*world.inventory).clone();
             let mut original: Vec<_> = inventory.items().values().cloned().collect();
             if spare {
@@ -1118,7 +1118,7 @@ mod tests {
             inventory.apply(InventoryUpdate::Prediction(original));
             inventory.apply(InventoryUpdate::Settled);
             assert!(!inventory.predicted());
-            world.inventory = inventory.into();
+            *world.inventory = inventory.into();
             let mut abilities = Abilities::with_self_bandage(&Ability::ALL);
             let refused = try_ability(&mut abilities, &mut world, Ability::BindWound, now);
             assert_eq!(refused.sent, []);
@@ -1135,7 +1135,7 @@ mod tests {
     fn strikes_share_a_timer_and_other_abilities_keep_their_own() {
         let mut abilities = Abilities::default();
         let mut world = warrior();
-        world.target = super::super::targeting::Target::from(42);
+        *world.target = super::super::targeting::Target::from(42);
         let now = Instant::now();
         try_ability(&mut abilities, &mut world, Ability::Kick, now)
             .result
@@ -1164,7 +1164,7 @@ mod tests {
         // no target.
         let mut world = warrior();
         world.player.corrected().unwrap().race = 2;
-        world.target = super::super::targeting::Target::from(42);
+        *world.target = super::super::targeting::Target::from(42);
         let outcome = try_ability(&mut Abilities::default(), &mut world, Ability::Bash, now);
         assert_eq!(outcome.sent, [Ability::Bash.encode(42).unwrap()]);
         let outcome = try_ability(&mut Abilities::default(), &mut world, Ability::Hide, now);

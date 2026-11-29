@@ -221,7 +221,7 @@ impl Feature for Journal {
 
     fn admit(&mut self, message: &Message, world: &mut World) -> Result<()> {
         if let Message::Journal { news, length } = message {
-            if let Err(why) = self.apply(news, world.session_id, false) {
+            if let Err(why) = self.apply(news, world.session_id(), false) {
                 if self.refused.len() == MAX_REFUSED {
                     self.dropped += 1;
                     return Ok(());
@@ -254,13 +254,13 @@ impl Feature for Journal {
         for at in slots {
             let entry = &self.entries[&at];
             out.log.send(ClientEvent::World(WorldEvent::TaskDescribed {
-                session_id: world.session_id,
+                session_id: world.session_id(),
                 description: entry.description.clone(),
             }))?;
             for activity in entry.steps.values() {
                 out.log
                     .send(ClientEvent::World(WorldEvent::TaskStepUpdated {
-                        session_id: world.session_id,
+                        session_id: world.session_id(),
                         activity: activity.clone(),
                     }))?;
             }
@@ -268,7 +268,7 @@ impl Feature for Journal {
         if let Some(list) = &self.completed {
             out.log
                 .send(ClientEvent::World(WorldEvent::CompletedTasks {
-                    session_id: world.session_id,
+                    session_id: world.session_id(),
                     list: list.clone(),
                 }))?;
         }
@@ -284,7 +284,7 @@ impl Feature for Journal {
         let Message::Journal { news, length } = message else {
             return Ok(());
         };
-        match self.apply(news, world.session_id, true) {
+        match self.apply(news, world.session_id(), true) {
             Ok(event) => out.log.send(ClientEvent::World(event)),
             Err(why) => Self::tell(
                 Refused {

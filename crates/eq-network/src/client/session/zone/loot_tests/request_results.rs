@@ -116,8 +116,8 @@ fn shared_loot_validation_and_unoffered_policy_report_original_admission() {
         for case in 0..5 {
             let (mut features, mut world) = setup(SpawnKind::NpcCorpse);
             match case {
-                0 => world.session_id = 6,
-                1 => world.admitted = None,
+                0 => world.set_session_id(6),
+                1 => *world.admitted = None,
                 2 => world.lifecycle.mark_dead(),
                 3 => {
                     // A server type that offers no looting: TAKP offers it

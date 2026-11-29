@@ -341,7 +341,7 @@ impl Training {
                 return out
                     .log
                     .send(ClientEvent::World(WorldEvent::TrainingRefused {
-                        session_id: world.session_id,
+                        session_id: world.session_id(),
                         reason: reason.into(),
                         string_id,
                         arguments,
@@ -506,7 +506,7 @@ impl Training {
                 self.trainer = None;
                 out.log
                     .send(ClientEvent::World(WorldEvent::TrainingRefused {
-                        session_id: world.session_id,
+                        session_id: world.session_id(),
                         reason: "The guildmaster declined to open training.".into(),
                         string_id: None,
                         arguments: Vec::new(),
@@ -593,7 +593,7 @@ impl Training {
             return Err(ours("You are not training with a guildmaster."));
         };
         Self::eligible(trainer, world).map_err(ours)?;
-        let Some(levels) = world.language_levels.as_ref() else {
+        let Some(levels) = world.language_levels() else {
             return Err(ours(
                 "Language training needs the installed program's language table.",
             ));
@@ -755,7 +755,7 @@ impl Feature for Training {
                 }
                 self.trainer = None;
                 out.log.send(ClientEvent::World(WorldEvent::TrainingRefused {
-                    session_id: world.session_id,
+                    session_id: world.session_id(),
                     reason: if self.p99 { "The guildmaster has not answered. The outcome is unknown." } else { "The guildmaster has not answered. The outcome is unknown; re-enter the zone before asking this guildmaster again." }.into(),
                     string_id: None,
                     arguments: Vec::new(),
@@ -814,7 +814,7 @@ impl Feature for Training {
                                     .value(player)
                                     .is_some_and(|value| value > 0)
                             });
-                            if speaks && world.language_levels.is_some() {
+                            if speaks && world.language_levels().is_some() {
                                 u32::from(reply.language_flags[usize::from(language)])
                             } else {
                                 0
@@ -960,8 +960,8 @@ mod tests {
         skills[30] = 12;
         player.skills = Some(skills);
         world.player.admit(player);
-        world.own_spawn = Some(7);
-        world.coins = eq_network_game::money::Wallet {
+        *world.own_spawn = Some(7);
+        *world.coins = eq_network_game::money::Wallet {
             purse: Some(Coins {
                 gold: 10,
                 ..Coins::default()
@@ -1205,7 +1205,7 @@ mod tests {
         world.player.corrected().unwrap().languages = Some(vec![0; 28]);
         open(&mut training, &mut world, 42).result.unwrap();
         hear(&mut training, &mut world, reply(42, 7, true));
-        let session_id = world.session_id;
+        let session_id = world.session_id();
         world.lifecycle.mark_dead();
         hear(
             &mut training,
@@ -1217,8 +1217,8 @@ mod tests {
         assert_eq!(training.points, Some(3));
         // Model fixture for the recovered world: retain the same admission,
         // trainer and Training owner. This is not a live recovery claim.
-        world.lifecycle = super::super::lifecycle::ZoneLifecycle::default();
-        assert_eq!(world.session_id, session_id);
+        *world.lifecycle = super::super::lifecycle::ZoneLifecycle::default();
+        assert_eq!(world.session_id(), session_id);
         assert_eq!(
             open(&mut training, &mut world, 42).sent,
             [training::titanium_open(42, 7)]
@@ -1721,7 +1721,7 @@ mod tests {
 
     fn p99() -> (Training, World) {
         let (_, mut world) = warrior();
-        world.admitted = Some(Instant::now());
+        *world.admitted = Some(Instant::now());
         let mut training = Training::project1999();
         testing::run(|out| training.admitted(&mut world, out))
             .result
@@ -2086,7 +2086,7 @@ mod tests {
     /// speaks languages 5 and 6 at 20 and nothing else.
     fn mac_speaker() -> (Training, World) {
         let (training, mut world) = mac_warrior();
-        world.language_levels = Some(made_up_levels());
+        world.set_language_levels(Some(made_up_levels()));
         let mut languages = vec![0; 28];
         languages[5] = 20;
         languages[6] = 20;

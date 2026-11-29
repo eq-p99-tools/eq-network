@@ -15,6 +15,12 @@ use eq_network_game::{
 };
 use std::time::Instant;
 
+/// What lets this feature, and no other, write its part of the shared world.
+pub(super) struct Owner(());
+
+/// This feature's token for [`super::feature::Owned::write`].
+const OWNER: Owner = Owner(());
+
 /// The normal combat request carried by a command, with its admission.
 fn request(command: &ClientCommand) -> Option<(u64, CombatRequest)> {
     match *command {
@@ -152,7 +158,7 @@ impl Feature for Combat {
         };
         if sent {
             if let ClientCommand::AutoAttack { enabled, .. } = *command {
-                world.attacking = enabled;
+                *world.attacking.write(&OWNER) = enabled;
             }
             out.log.send(ClientEvent::World(WorldEvent::CombatRequest {
                 session_id,
@@ -166,7 +172,7 @@ impl Feature for Combat {
     fn observe(&mut self, message: &Message, world: &mut World, _: &mut Out<'_, '_>) -> Result<()> {
         if let Message::Event(event) = message {
             if world.owns_death(event) {
-                world.attacking = false;
+                *world.attacking.write(&OWNER) = false;
             }
         }
         let (Some(shots), Message::Event(event)) = (&mut self.shots, message) else {
@@ -238,16 +244,16 @@ mod tests {
 
         let mut combat = Combat::new(ServerProtocol::EqEmu);
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let mut player = testing::player(7);
         player.skills.as_mut().unwrap()[7] = 15;
         world.player.admit(player);
-        world.admitted = Some(Instant::now());
+        *world.admitted = Some(Instant::now());
         let mut target = testing::spawn(8, SpawnKind::Npc);
         target.position.x = 60.0;
         world.spawns.insert(target);
-        world.target = 8.into();
-        world.inventory = test_ranged_inventory(RangedKind::Archery).into();
+        *world.target = 8.into();
+        *world.inventory = test_ranged_inventory(RangedKind::Archery).into();
         let attack = ClientCommand::RangedAttack(RangedAttack {
             session_id: 5,
             target: world.target.state(),
@@ -276,9 +282,9 @@ mod tests {
     fn the_eqmac_program_sends_its_notice_before_the_toggle() {
         let mut combat = Combat::new(ServerProtocol::Takp);
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
-        world.admitted = Some(Instant::now());
+        *world.admitted = Some(Instant::now());
         let attack = ClientCommand::AutoAttack {
             session_id: 5,
             enabled: true,
@@ -307,9 +313,9 @@ mod tests {
     fn the_player_considers_only_a_spawn_they_can_see() {
         let mut combat = Combat::new(ServerProtocol::Project1999);
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
-        world.admitted = Some(Instant::now());
+        *world.admitted = Some(Instant::now());
         world.spawns.insert(testing::spawn(8, SpawnKind::Npc));
         let consider = |own_id, target_id| ClientCommand::Consider {
             session_id: 5,

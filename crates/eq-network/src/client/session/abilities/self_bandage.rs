@@ -56,7 +56,7 @@ impl SelfBandage {
         if self.attempt.is_some() {
             return Err("Wait for the previous bandage result and current stock".into());
         }
-        if *world.target != Some(actor) {
+        if **world.target != Some(actor) {
             return Err("Target yourself to bind your wounds".into());
         }
         if world.body.stop_pending() == Some(true)

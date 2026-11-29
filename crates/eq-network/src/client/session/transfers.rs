@@ -28,6 +28,12 @@ use eq_network_game::{
 };
 use std::time::{Duration, Instant};
 
+/// What lets this feature, and no other, write its part of the shared world.
+pub(super) struct Owner(());
+
+/// This feature's token for [`super::feature::Owned::write`].
+const OWNER: Owner = Owner(());
+
 /// How long the player's departure waits for the zone's answer (inferred).
 /// In Adam's P99 recording the zone answered 23 and 30 ms after the
 /// departure, and the official client reached the world server 0.5 and
@@ -105,11 +111,10 @@ impl Transfers {
             "zone-line position is no longer current"
         );
         ensure!(world.zone.0 != 0, "zone identity is unavailable");
-        let crossing = self.points.crossing(destination, *position, world.zone)?;
+        let crossing = self.points.crossing(destination, *position, *world.zone)?;
         if matches!(crossing, zoning::BoundaryRoute::SameZone(_)) {
             let boundaries = world
-                .pad_boundaries
-                .as_ref()
+                .pad_boundaries()
                 .context("same-zone boundary needs a server relocation")?;
             ensure!(
                 world.ready() && !world.lifecycle.blocks_motion() && world.player.is_some(),
@@ -129,7 +134,8 @@ impl Transfers {
                     == Some(destination),
                 "no matching pad entrance in the installed zone"
             );
-            if let Some(reason) = super::actions::stale(command, world.session_id, Instant::now()) {
+            if let Some(reason) = super::actions::stale(command, world.session_id(), Instant::now())
+            {
                 bail!("{reason}");
             }
         }
@@ -145,10 +151,8 @@ impl Transfers {
     ) -> Result<()> {
         // The program flushes the movement history before its zone-change
         // request, whatever the records' age (0x4ab056).
-        let allowed = !world.validated;
-        world
-            .body
-            .report_history(Instant::now(), allowed, true, out)?;
+        let allowed = !*world.validated;
+        world.body.flush_history(Instant::now(), allowed, out)?;
         noted(
             out,
             &Request::AnswerZoneOffer {
@@ -163,7 +167,7 @@ impl Transfers {
         out.log
             .send(ClientEvent::World(WorldEvent::ZoneTransfer(offer)))?;
         out.log
-            .send(ClientEvent::World(motion::withdrawn(world.session_id)))?;
+            .send(ClientEvent::World(motion::withdrawn(world.session_id())))?;
         out.status(ConnectionState::Zoning, world)
     }
 
@@ -184,7 +188,7 @@ impl Transfers {
 
     fn publish_points(&self, world: &World, out: &mut Out<'_, '_>) -> Result<()> {
         out.log.send(ClientEvent::World(WorldEvent::ZoneLineZones {
-            session_id: world.session_id,
+            session_id: world.session_id(),
             zones: self.points.zones(),
         }))
     }
@@ -196,11 +200,9 @@ impl Transfers {
         // (Titanium 0x456110; read R36 B), and so does the move home after
         // death (0x4564ba). The server places the player now, so an arrival
         // aboard is no longer awaited either.
-        world.forget_vehicle();
-        world.arrival = None;
-        world.carried_from = super::riders::CarriedFrom::Elsewhere;
+        world.server_places_player();
         let offer = offer.clone();
-        if let Some(position) = offer.local_position(world.zone) {
+        if let Some(position) = offer.local_position(*world.zone) {
             // The explicit movement instruction supplies its own absolute
             // landing. Preserve-value sentinels belong to zone-point routes.
             return relocate(position, world);
@@ -232,7 +234,7 @@ impl Transfers {
         if pending.to_bind
             && pending.solicited
             && answer.success == 1
-            && (pending.zone_id, pending.instance_id) == world.zone
+            && (pending.zone_id, pending.instance_id) == *world.zone
             && self.same_zone_bind_reply == Some(answer.zone_id)
             && answer.instance_id == pending.instance_id
         {
@@ -240,10 +242,10 @@ impl Transfers {
             // checks identity, success and instance against the real request.
             answer.zone_id = pending.zone_id;
         }
-        let reply = zoning::reply(&answer, &self.character, pending, world.zone, heading)?;
+        let reply = zoning::reply(&answer, &self.character, pending, *world.zone, heading)?;
         if reply == zoning::ZoneReply::Approved {
             let save = save_on_leaving(&pending.clone(), world);
-            world.lifecycle.finish(true, Instant::now())?;
+            world.lifecycle.write(&OWNER).finish(true, Instant::now())?;
             if let Some(save) = save {
                 noted(out, &Request::SaveOnZone(save), "the save before leaving")?;
             }
@@ -273,7 +275,7 @@ impl Transfers {
         }
         out.log
             .send(ClientEvent::World(WorldEvent::ZoneTransferRejected {
-                session_id: world.session_id,
+                session_id: world.session_id(),
                 reason,
             }))?;
         if alive {
@@ -303,7 +305,7 @@ impl Transfers {
 ///   heading is capture-derived (every recorded official save holds them).
 fn save_on_leaving(pending: &zoning::ZoneOffer, world: &mut World) -> Option<zoning::Save> {
     let reason = pending.reason;
-    if std::mem::take(&mut world.carried_from) == super::riders::CarriedFrom::Wait {
+    if world.carried_from.take() == super::riders::CarriedFrom::Wait {
         return None;
     }
     let position = world.body.position();
@@ -366,7 +368,7 @@ fn relocate(position: Position, world: &mut World) -> Result<()> {
     // R18, the same-zone warp 0x48aaa6); the host hears it after.
     world.happened(Message::Event(WorldEvent::SameZoneRelocated(
         zoning::SameZoneRelocation {
-            session_id: world.session_id,
+            session_id: world.session_id(),
             spawn_id,
             position,
         },
@@ -406,13 +408,7 @@ impl Feature for Transfers {
                     world.ready() && !world.lifecycle.blocks_motion(),
                     "pad completion outside active admission"
                 );
-                let player = world
-                    .player
-                    .corrected()
-                    .context("pad completion before admission")?;
-                world
-                    .body
-                    .finish_pad(player, *session_id, *revision, *step, *created)
+                world.finish_pad(*session_id, *revision, *step, *created)
             })();
             match completion {
                 Ok(completed) => {
@@ -433,15 +429,11 @@ impl Feature for Transfers {
         match self.zone_line(command, world) {
             Ok(zoning::BoundaryRoute::Transfer(offer)) => Self::start(offer, world, out)?,
             Ok(zoning::BoundaryRoute::SameZone(pad)) => {
-                let player = world
-                    .player
-                    .corrected()
-                    .context("pad entry before admission")?;
-                let revision = world.body.cross_pad(player, pad, *created, out)?;
+                let (revision, spawn_id) = world.cross_pad(pad, *created, out)?;
                 let crossing = zoning::LocalPadCrossing {
                     revision,
-                    session_id: world.session_id,
-                    spawn_id: player.spawn_id,
+                    session_id: world.session_id(),
+                    spawn_id,
                     entry: pad.entry(),
                     landing: pad.landing(),
                 };
@@ -506,7 +498,7 @@ impl Feature for Transfers {
                 // Let every owner and the host hear this knowledge before the
                 // transfer, without manufacturing a Death/corpse packet.
                 world.happened(Message::Event(WorldEvent::DeathBind {
-                    session_id: world.session_id,
+                    session_id: world.session_id(),
                 }));
                 world.happened(Message::ZoneOffer(offer.clone()));
                 Ok(())
@@ -531,7 +523,7 @@ impl Feature for Transfers {
                     .diagnostic("Zoning: the zone answered the departure".into())
             }
             Message::Event(WorldEvent::DeathBind { session_id })
-                if *session_id == world.session_id =>
+                if *session_id == world.session_id() =>
             {
                 world.died();
                 // The queued bind offer owns the destination; do not also
@@ -635,8 +627,8 @@ mod tests {
             .body
             .admit(MotionSession::new(5, 7, here, Instant::now()).unwrap());
         world.player.admit(testing::player(7));
-        world.zone = (2, 0);
-        world.admitted = Some(Instant::now());
+        *world.zone = (2, 0);
+        *world.admitted = Some(Instant::now());
         let mut transfers = Transfers::new("Tester", Home::Offered);
 
         // These finite values happen to equal the separate zone-point
@@ -692,8 +684,8 @@ mod tests {
                 .body
                 .admit(MotionSession::new(5, 7, here, Instant::now()).unwrap());
             world.player.admit(testing::player(7));
-            world.zone = (2, 0);
-            world.admitted = Some(Instant::now());
+            *world.zone = (2, 0);
+            *world.admitted = Some(Instant::now());
             let mut transfers = Transfers::new("Tester", Home::Offered);
             let cross = ClientCommand::CrossZoneLine {
                 session_id: 5,
@@ -789,9 +781,9 @@ mod tests {
         config.installed_zone_boundaries =
             Some(std::sync::Arc::new(Boundaries { from, to: entry }));
         let mut world = World::for_zone(5, &config);
-        world.zone = (42, 3);
-        world.zone_name = "example".to_owned();
-        world.admitted = Some(start);
+        *world.zone = (42, 3);
+        *world.zone_name = "example".to_owned();
+        *world.admitted = Some(start);
         world.player.admit(testing::player(7));
         let mut motion = MotionSession::new(5, 7, from, start)
             .unwrap()
@@ -841,7 +833,7 @@ mod tests {
             position: entry,
             created: Instant::now(),
         };
-        world.zone_name = "different".to_owned();
+        *world.zone_name = "different".to_owned();
         let refused = testing::run(|out| transfers.handle(&crossing, &mut world, out));
         refused.result.unwrap();
         assert_eq!(refused.sent, []);
@@ -849,7 +841,7 @@ mod tests {
             refused.events.as_slice(),
             [ClientEvent::World(WorldEvent::ZoneLineRejected { .. })]
         ));
-        world.zone_name = "example".to_owned();
+        *world.zone_name = "example".to_owned();
         let crossed = testing::run(|out| transfers.handle(&crossing, &mut world, out));
         crossed.result.unwrap();
         let [packet] = crossed.sent.as_slice() else {
@@ -949,9 +941,9 @@ mod tests {
     fn explicit_offers_to_another_zone_or_instance_still_start_a_transfer() {
         for (zone_id, instance_id) in [(3, 0), (2, 1)] {
             let mut world = World::new(5);
-            world.zone = (2, 0);
+            *world.zone = (2, 0);
             world.player.admit(testing::player(7));
-            world.admitted = Some(Instant::now());
+            *world.admitted = Some(Instant::now());
             let mut transfers = Transfers::new("Tester", Home::Offered);
             let offer = zoning::ZoneOffer {
                 zone_id,
@@ -985,9 +977,9 @@ mod tests {
         use super::super::wire::EqMac;
         for invalid in 0..10 {
             let mut world = World::new(5);
-            world.zone = (2, 0);
+            *world.zone = (2, 0);
             world.player.admit(testing::player(7));
-            world.admitted = Some(Instant::now());
+            *world.admitted = Some(Instant::now());
             let mut transfers = Transfers::new("Tester", Home::Asked);
             if invalid != 1 {
                 transfers = transfers.with_same_zone_bind_reply(185);
@@ -1067,8 +1059,8 @@ mod tests {
             .body
             .admit(MotionSession::new(5, 7, here, Instant::now()).unwrap());
         world.player.admit(testing::player(7));
-        world.zone = (2, 0);
-        world.admitted = Some(Instant::now());
+        *world.zone = (2, 0);
+        *world.admitted = Some(Instant::now());
         let cross = ClientCommand::CrossZoneLine {
             session_id: 5,
             destination: zoning::ZoneLineDestination::Absolute {
@@ -1131,7 +1123,7 @@ mod tests {
         for validated in [false, true] {
             let mut transfers = Transfers::new("Tester", Home::Offered);
             let mut world = World::new(5);
-            world.validated = validated;
+            *world.validated = validated;
             let here = Position {
                 x: 10.0,
                 y: 20.0,
@@ -1149,8 +1141,8 @@ mod tests {
                     .with_counter(TITANIUM_UPDATE_COUNTER)
                     .with_history(true),
             );
-            world.zone = (2, 0);
-            world.admitted = Some(admitted);
+            *world.zone = (2, 0);
+            *world.admitted = Some(admitted);
             let cross = ClientCommand::CrossZoneLine {
                 session_id: 5,
                 destination: zoning::ZoneLineDestination::Absolute {
@@ -1191,8 +1183,8 @@ mod tests {
         world
             .body
             .admit(MotionSession::new(5, 7, here, Instant::now()).unwrap());
-        world.zone = (2, 0);
-        world.admitted = Some(Instant::now());
+        *world.zone = (2, 0);
+        *world.admitted = Some(Instant::now());
         let cross = ClientCommand::CrossZoneLine {
             session_id: 5,
             destination: zoning::ZoneLineDestination::Absolute {
@@ -1242,8 +1234,8 @@ mod tests {
             .body
             .admit(MotionSession::new(5, 7, here, Instant::now()).unwrap());
         world.player.admit(testing::player(7));
-        world.zone = (2, 0);
-        world.admitted = Some(Instant::now());
+        *world.zone = (2, 0);
+        *world.admitted = Some(Instant::now());
         let cross = ClientCommand::CrossZoneLine {
             session_id: 5,
             destination: zoning::ZoneLineDestination::Absolute {
@@ -1382,7 +1374,7 @@ mod tests {
         assert_eq!(error(&world, cross(5, elsewhere, now)), moved);
         let unknown = "zone identity is unavailable";
         assert_eq!(error(&world, cross(5, here, now)), unknown);
-        world.zone = (2, 0);
+        *world.zone = (2, 0);
         let zoning::BoundaryRoute::Transfer(offer) =
             transfers.zone_line(&cross(5, here, now), &world).unwrap()
         else {
@@ -1395,9 +1387,9 @@ mod tests {
     fn bound(transfers: &mut Transfers) -> (World, zoning::BindPoint) {
         let mut world = World::new(5);
         world.player.admit(testing::player(7));
-        world.own_spawn = Some(7);
-        world.zone = (2, 0);
-        world.admitted = Some(Instant::now());
+        *world.own_spawn = Some(7);
+        *world.zone = (2, 0);
+        *world.admitted = Some(Instant::now());
         let bind = zoning::BindPoint {
             zone_id: 2,
             position: Position {
@@ -1460,7 +1452,7 @@ mod tests {
         let mut lost = Transfers::new("Tester", Home::Asked);
         let mut world = World::new(5);
         world.player.admit(testing::player(7));
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         testing::run(|out| lost.observe(&died(), &mut world, out))
             .result
             .unwrap();
@@ -1523,7 +1515,7 @@ mod tests {
     fn the_player_dying_waits_for_the_offer_home() {
         let mut transfers = Transfers::new("Tester", Home::Offered);
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let death = |spawn_id| {
             Message::Event(WorldEvent::Death(zoning::Death {
                 spawn_id,
@@ -1575,7 +1567,7 @@ mod tests {
             })
         );
         // Carried on from the arrival wait, still no save.
-        world.carried_from = super::super::riders::CarriedFrom::Wait;
+        *world.carried_from = super::super::riders::CarriedFrom::Wait;
         assert_eq!(save_on_leaving(&going(0, there), &mut world), None);
     }
 
@@ -1641,7 +1633,7 @@ mod tests {
                 GameDialect::Titanium,
                 Instant::now(),
             );
-            world.vehicle = Some("SirensBane00".into());
+            *world.vehicle = Some("SirensBane00".into());
             world
         };
         let there = Position {
@@ -1674,7 +1666,7 @@ mod tests {
         assert_eq!(world.riding.saved_z(), Some(there.z));
         // So does a boat transfer once the boat is no longer found.
         let mut world = aboard();
-        world.vehicle = Some("Stormbreaker".into());
+        *world.vehicle = Some("Stormbreaker".into());
         assert_eq!(
             save_on_leaving(&going(riders::ZONE_REASON, there), &mut world),
             ordinary
@@ -1683,9 +1675,9 @@ mod tests {
         // Carried on from the arrival wait: no save, the name kept, and
         // the last save's z unchanged.
         let mut world = aboard();
-        world.vehicle = Some("Stormbreaker".into());
+        *world.vehicle = Some("Stormbreaker".into());
         world.riding.saved(6.0);
-        world.carried_from = super::super::riders::CarriedFrom::Wait;
+        *world.carried_from = super::super::riders::CarriedFrom::Wait;
         assert_eq!(
             save_on_leaving(&going(riders::ZONE_REASON, there), &mut world),
             None
@@ -1701,17 +1693,17 @@ mod tests {
     #[test]
     fn a_server_zone_command_ends_a_held_arrival_and_forgets_the_boat() {
         let mut world = World::new(5);
-        world.zone = (2, 0);
+        *world.zone = (2, 0);
         world.player.admit(testing::player(7));
-        world.admitted = Some(Instant::now());
+        *world.admitted = Some(Instant::now());
         world
             .body
             .admit(MotionSession::new(5, 7, Position::default(), Instant::now()).unwrap());
-        world.vehicle = Some("SirensBane00".into());
-        world.arrival = Some(super::super::riders::Pending::Waiting {
+        *world.vehicle = Some("SirensBane00".into());
+        *world.arrival = Some(super::super::riders::Pending::Waiting {
             until: Instant::now() + Duration::from_secs(60),
         });
-        world.carried_from = super::super::riders::CarriedFrom::Wait;
+        *world.carried_from = super::super::riders::CarriedFrom::Wait;
         let mut transfers = Transfers::new("Tester", Home::Offered);
         // The server's move within the zone, as a ferry script's would be.
         let offer = zoning::ZoneOffer {

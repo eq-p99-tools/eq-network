@@ -15,6 +15,20 @@ use eq_network_game::{
 };
 use std::collections::BTreeMap;
 
+/// What lets this module, and no other, write the player's record.
+pub(super) struct Owner(());
+
+/// This module's token for [`super::feature::Owned::write`].
+const OWNER: Owner = Owner(());
+
+impl super::feature::Owned<PlayerRecord, Owner> {
+    /// The player the zone admitted, as the features shaped them; the zone
+    /// loop's admission calls this once.
+    pub(super) fn admit(&mut self, player: PlayerState) {
+        self.write(&OWNER).admit(player);
+    }
+}
+
 /// The admitted player as the session knows them. Every feature reads it;
 /// the admission writes it whole, a correction moves it, and only this
 /// module applies the server's news to it, so a second writer of the news
@@ -195,7 +209,9 @@ impl Feature for Character {
         world: &mut World,
         _out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let (Message::Event(event), Some(player)) = (message, world.player.0.as_mut()) else {
+        let (Message::Event(event), Some(player)) =
+            (message, world.player.write(&OWNER).0.as_mut())
+        else {
             return Ok(());
         };
         match event {
@@ -269,7 +285,7 @@ mod tests {
         use eq_network_game::appearance::{Appearance, TextureSlot, EQMAC_WEAR_CHANGE_OPCODE};
         let mut character = Character::default();
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let packet = |spawn_id: u16, slot: u8, material: u16| {
             let mut body = [0; 12];
             body[..2].copy_from_slice(&spawn_id.to_le_bytes());

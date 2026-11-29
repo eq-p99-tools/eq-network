@@ -80,7 +80,7 @@ impl MacInspectAnswer {
                 "Inspect request from {inspector} dropped: answered within the second"
             ));
         }
-        let Some(own) = world.own_spawn else {
+        let Some(own) = *world.own_spawn else {
             return Ok(());
         };
         let answer = match inspection::eqmac::answer(
@@ -105,7 +105,7 @@ impl MacInspectAnswer {
             return Ok(());
         };
         out.log.send(ClientEvent::World(WorldEvent::InspectedBy {
-            session_id: world.session_id,
+            session_id: world.session_id(),
             inspector_id: inspector,
             name: asker.name.clone(),
             string_id: ANSWERED_LINE,
@@ -129,7 +129,7 @@ impl Feature for MacInspectAnswer {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         if let ClientCommand::SetInspectNote { session_id, note } = command {
-            if *session_id != world.session_id {
+            if *session_id != world.session_id() {
                 return super::actions::refuse(command, "That is for another session.", out.log);
             }
             self.note.clone_from(note);
@@ -164,7 +164,7 @@ mod tests {
     /// beside player 12, "Asker".
     fn world() -> World {
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
         let mut asker = testing::spawn(12, SpawnKind::Player);
         asker.name = "Asker".into();
@@ -177,7 +177,7 @@ mod tests {
         ring.details.icon = Some(512);
         let mut inventory = Inventory::default();
         inventory.apply(InventoryUpdate::Snapshot(vec![first, ring]));
-        world.inventory = inventory.into();
+        *world.inventory = inventory.into();
         world
     }
 

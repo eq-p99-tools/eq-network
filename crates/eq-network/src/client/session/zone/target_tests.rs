@@ -25,7 +25,7 @@ fn setup(protocol: ServerProtocol) -> (Features, World) {
 fn setup_world(protocol: ServerProtocol, mut world: World) -> (Features, World) {
     let server = servers::server_type(protocol);
     let mut features = Features::new(server, "Tester", AutoEat::default());
-    world.own_spawn = Some(7);
+    *world.own_spawn = Some(7);
     let mut player = testing::player(7);
     player.class = Some(1);
     player.skills = Some(vec![100; 100]);
@@ -92,7 +92,7 @@ fn queued_scoped_chat_cannot_reach_any_feature_in_a_later_admission() {
         assert!(output.sent.is_empty() && output.unreliable.is_empty());
         assert_eq!(notices.load(Ordering::SeqCst), 0);
         let current = ClientCommand::SendChatInAdmission {
-            session_id: world.session_id,
+            session_id: world.session_id(),
             message: OutboundChat::Say("synthetic scoped message".into()),
             tongue: eq_network_game::chat::Tongue::COMMON,
         };
@@ -128,7 +128,7 @@ fn queued_local_depop_refuses_target_changes_and_reused_spawn_ids_at_drain() {
         .unwrap();
     let original = world.target.state();
     let queued = ClientCommand::DepopLocalNpc {
-        session_id: world.session_id,
+        session_id: world.session_id(),
         target: original,
         created: Instant::now(),
     };
@@ -169,7 +169,7 @@ fn queued_local_depop_refuses_target_changes_and_reused_spawn_ids_at_drain() {
     refused(drain_depop(protocol, &mut features, &mut world, queued));
 
     let current = ClientCommand::DepopLocalNpc {
-        session_id: world.session_id,
+        session_id: world.session_id(),
         target: replacement,
         created: Instant::now(),
     };
@@ -478,7 +478,7 @@ fn local_refusal_keeps_authority_and_old_selection_sequences_cannot_replay() {
 fn target_before_admission_is_staged_and_an_old_admission_cannot_send_an_ability() {
     let protocol = ServerProtocol::Project1999;
     let (mut features, mut world) = setup(protocol);
-    world.admitted = None;
+    *world.admitted.write(&super::OWNER) = None;
     let staged = receive_target(protocol, &mut features, &mut world, Some(42));
     staged.result.unwrap();
     assert!(
@@ -496,7 +496,7 @@ fn target_before_admission_is_staged_and_an_old_admission_cannot_send_an_ability
         ClientEvent::World(WorldEvent::TargetChanged { session_id: 5, state, .. })
         if state.spawn_id == Some(42))));
     let old = world.target.state();
-    world.session_id = 6;
+    world.set_session_id(6);
     refused(ability(protocol, &mut features, &mut world, 5, Some(old)));
 }
 

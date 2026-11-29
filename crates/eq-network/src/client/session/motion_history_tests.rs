@@ -19,9 +19,9 @@ fn admitted(
     let setup = Setup::new("Tester", AutoEat::default());
     let mut feature = server.motion(&setup).unwrap().feature;
     let mut world = World::new(5);
-    world.admitted = Some(start);
-    world.own_spawn = Some(7);
-    world.validated = validated;
+    *world.admitted = Some(start);
+    *world.own_spawn = Some(7);
+    *world.validated = validated;
     world.player.admit(testing::player(7));
     testing::run_on(server.wire(), |out| feature.admitted(&mut world, out))
         .result
@@ -131,7 +131,7 @@ fn a_validation_exchange_after_movement_started_still_closes_the_history() {
     let start = Instant::now();
     let (mut feature, mut world) = admitted(ServerProtocol::Project1999, false, start);
     // Fail closed: should the exchange come after the movement session.
-    world.validated = true;
+    *world.validated = true;
     let (reports, _) = idle(
         ServerProtocol::Project1999,
         &mut feature,
@@ -140,7 +140,7 @@ fn a_validation_exchange_after_movement_started_still_closes_the_history() {
         5,
     );
     assert_eq!(reports, []);
-    world.validated = false;
+    *world.validated = false;
     let (reports, _) = idle(
         ServerProtocol::Project1999,
         &mut feature,

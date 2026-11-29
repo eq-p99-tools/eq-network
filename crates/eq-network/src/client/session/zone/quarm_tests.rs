@@ -7,7 +7,7 @@ fn only_quarms_death_bind_path_classifies_death_and_stale_notices_do_not() {
         let server = servers::server_type(protocol);
         let (_, mut world) = admitted();
         let mut features = Features::new(server, "Tester", AutoEat::default());
-        world.zone = (2, 0);
+        *world.zone = (2, 0);
         testing::run_on(server.wire(), |out| features.admitted(&mut world, out))
             .result
             .unwrap();
@@ -47,7 +47,7 @@ fn quarm_death_bind_without_a_death_packet_notifies_before_transfer_and_follows_
     for packet_first in [false, true] {
         let server = servers::server_type(ServerProtocol::Quarm);
         let (mut features, mut world) = admitted();
-        world.zone = (2, 0);
+        *world.zone = (2, 0);
         let mut body = [0; 152];
         body[132..136].copy_from_slice(&2u32.to_le_bytes());
         let offer = eq_network_game::quarm::to_bind(&body).unwrap();
@@ -144,11 +144,11 @@ fn admitted() -> (Features, World) {
     let server = servers::server_type(ServerProtocol::Quarm);
     let mut features = Features::new(server, "Tester", AutoEat::default());
     let mut world = World::new(5);
-    world.own_spawn = Some(7);
+    *world.own_spawn = Some(7);
     let mut player = testing::player(7);
     (player.run_speed, player.walk_speed, player.level) = (0.7, 0.46, 50);
     world.player.admit(player);
-    world.admitted = Some(Instant::now());
+    *world.admitted.write(&super::OWNER) = Some(Instant::now());
     features
         .admit(
             &Message::Event(WorldEvent::Inventory(InventoryUpdate::Snapshot(vec![]))),
@@ -189,7 +189,7 @@ fn quarm_targets_visible_spawns_and_follows_server_changes_without_attacking() {
         assert_eq!(output.sent.len(), 1);
         assert_eq!(output.sent[0].opcode, 0x6241);
         assert_eq!(output.sent[0].body, spawn_id.unwrap_or(0).to_le_bytes());
-        assert_eq!(*world.target, spawn_id);
+        assert_eq!(**world.target, spawn_id);
     }
     for (request_id, spawn_id) in (4..).zip([9, 10]) {
         let output = testing::run_on(server.wire(), |out| {
@@ -206,7 +206,7 @@ fn quarm_targets_visible_spawns_and_follows_server_changes_without_attacking() {
         });
         assert!(output.result.unwrap());
         assert_eq!(output.sent.len(), 0);
-        assert_eq!(*world.target, None);
+        assert_eq!(**world.target, None);
         assert!(output
             .events
             .iter()
@@ -220,7 +220,7 @@ fn quarm_targets_visible_spawns_and_follows_server_changes_without_attacking() {
         )
     });
     output.result.unwrap();
-    assert_eq!(*world.target, Some(7));
+    assert_eq!(**world.target, Some(7));
     assert_eq!(output.sent.len(), 0);
 }
 

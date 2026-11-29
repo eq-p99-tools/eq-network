@@ -273,7 +273,7 @@ impl Hazards {
                 posture::local_damage(amount, world, out)?;
                 out.log
                     .send(ClientEvent::World(WorldEvent::HazardReported {
-                        session_id: world.session_id,
+                        session_id: world.session_id(),
                         hazard,
                         amount,
                         record: record.is_some(),
@@ -484,7 +484,7 @@ mod tests {
             },
         ));
         let mut world = World::new(5);
-        world.inventory = inventory.into();
+        *world.inventory = inventory.into();
         let mut feature = Hazards::new(&[Hazard::Falling], false);
         let command = ClientCommand::EnvironmentalDamage {
             session_id: 5,

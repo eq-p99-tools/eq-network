@@ -22,8 +22,8 @@ fn setup(items: Vec<InventoryItem>) -> (Features, World) {
     player.run_speed = 0.7;
     player.walk_speed = 0.46;
     world.player.admit(player);
-    world.own_spawn = Some(7);
-    world.admitted = Some(Instant::now());
+    *world.own_spawn = Some(7);
+    *world.admitted.write(&super::OWNER) = Some(Instant::now());
     features
         .admit(
             &Message::Event(WorldEvent::Inventory(InventoryUpdate::Snapshot(items))),
@@ -39,7 +39,7 @@ fn setup(items: Vec<InventoryItem>) -> (Features, World) {
 fn request(world: &World, from: i32, to: i32, count: Option<u32>) -> ClientCommand {
     ClientCommand::MoveInventory(InventoryMove {
         sequence: None,
-        session_id: world.session_id,
+        session_id: world.session_id(),
         revision: world.inventory.revision(),
         from: InventorySlot(from),
         to: InventorySlot(to),
@@ -322,7 +322,7 @@ fn quarm_rejects_stale_unavailable_bad_slots_and_quantities_before_sending() {
             0
         );
     }
-    world.inventory = super::super::inventory::Carried::default();
+    *world.inventory = super::super::inventory::Carried::default();
     let command = request(&world, 22, 30, None);
     assert_eq!(submit(&mut features, &mut world, &command).sent.len(), 0);
     observe(
@@ -593,7 +593,7 @@ fn quarm_coin_moves_need_known_balances_fresh_intents_and_signed_capacity() {
     .result
     .unwrap();
     assert_eq!(submit(&mut features, &mut world, &command).sent.len(), 0);
-    let before = *world.coins;
+    let before = **world.coins;
     let too_large = coin(
         CoinPlace::Cursor,
         CoinPlace::Purse,
@@ -602,7 +602,7 @@ fn quarm_coin_moves_need_known_balances_fresh_intents_and_signed_capacity() {
         u32::MAX,
     );
     assert_eq!(submit(&mut features, &mut world, &too_large).sent.len(), 0);
-    assert_eq!(*world.coins, before);
+    assert_eq!(**world.coins, before);
 }
 
 #[test]
@@ -643,7 +643,7 @@ fn quarm_bank_items_and_coins_recheck_banker_identity_visibility_and_range() {
         paced(&mut features, &mut world);
     }
     // A banker despawning or a new zone's empty spawn table revokes access.
-    world.spawns = super::super::entities::Spawns::default();
+    *world.spawns = super::super::entities::Spawns::default();
     assert_eq!(submit(&mut features, &mut world, &deposit).sent.len(), 0);
     let command = request(&world, 2000, 30, None);
     assert_eq!(submit(&mut features, &mut world, &command).sent.len(), 0);
@@ -662,7 +662,7 @@ fn quarm_banking_requires_a_live_admitted_session_even_beside_a_banker() {
         banker.class = Some(40);
         world.spawns.insert(banker);
         match condition {
-            0 => world.admitted = None,
+            0 => *world.admitted = None,
             1 => {
                 testing::run_on(servers::server_type(ServerProtocol::Quarm).wire(), |out| {
                     features.observe(

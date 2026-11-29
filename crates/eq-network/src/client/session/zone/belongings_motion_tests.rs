@@ -46,8 +46,8 @@ fn setup(protocol: ServerProtocol) -> (Features, World) {
     player.run_speed = 0.7;
     player.walk_speed = 0.46;
     world.player.admit(player);
-    world.own_spawn = Some(7);
-    world.admitted = Some(Instant::now());
+    *world.own_spawn = Some(7);
+    *world.admitted.write(&super::OWNER) = Some(Instant::now());
     for news in [
         WorldEvent::Inventory(InventoryUpdate::Snapshot(meals())),
         WorldEvent::Nourishment(Nourishment {

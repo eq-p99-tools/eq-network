@@ -39,6 +39,12 @@ use eq_network_game::{
 };
 use std::time::{Duration, Instant};
 
+/// What lets this feature, and no other, write its part of the shared world.
+pub(super) struct Owner(());
+
+/// This feature's token for [`super::feature::Owned::write`].
+const OWNER: Owner = Owner(());
+
 /// The least time between two sends (ours, inferred, 6.564 E4).
 const FLOOR: Duration = Duration::from_millis(250);
 /// Why nothing is sent while the profile's copy could not be read.
@@ -117,7 +123,7 @@ impl Bandolier {
 
     /// The belt the other features read: this feature's copy, or `None`.
     fn show_belt(&self, world: &mut World) {
-        world.belt = match &self.known {
+        *world.belt.write(&OWNER) = match &self.known {
             Known::Read { belt, .. } => Some(belt.clone()),
             Known::Unread | Known::Unknown => None,
         };

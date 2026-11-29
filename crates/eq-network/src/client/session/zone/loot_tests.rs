@@ -18,9 +18,9 @@ fn setup(kind: SpawnKind) -> (Features, World) {
     let server = servers::server_type(ServerProtocol::Quarm);
     let mut features = Features::new(server, "Tester", AutoEat::default());
     let mut world = World::new(5);
-    world.own_spawn = Some(7);
+    *world.own_spawn = Some(7);
     world.player.admit(testing::player(7));
-    world.admitted = Some(Instant::now());
+    *world.admitted.write(&super::OWNER) = Some(Instant::now());
     world.spawns.insert(testing::spawn(9, kind));
     features
         .admit(
@@ -243,7 +243,7 @@ fn close_while_opening_and_new_admission_reject_late_loot_messages() {
         features.handle(&take(), &mut world, out)?;
         packet(&mut features, &mut world, out, eqmac::COMPLETE_OPCODE, &[])?;
         features.handle(&open(), &mut world, out)?;
-        world.session_id = 6;
+        world.set_session_id(6);
         packet(
             &mut features,
             &mut world,

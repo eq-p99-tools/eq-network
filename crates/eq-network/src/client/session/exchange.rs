@@ -19,6 +19,12 @@ use eq_network_game::{
 };
 use std::time::{Duration, Instant};
 
+/// What lets this feature, and no other, write its part of the shared world.
+pub(super) struct Owner(());
+
+/// This feature's token for [`super::feature::Owned::write`].
+const OWNER: Owner = Owner(());
+
 /// How long an NPC has to take a request. One that is fighting never
 /// answers: `EQEmu` sends no acknowledgement while it is engaged.
 const ANSWER_WINDOW: Duration = Duration::from_secs(3);
@@ -148,7 +154,7 @@ impl Exchanges {
             Err(reason) => return refused(session_id, reason, out),
         };
         out.request(&Request::Trade(with_id))?;
-        world.exchange.0 = Some(Exchange {
+        world.exchange.write(&OWNER).0 = Some(Exchange {
             with: with_id,
             partner,
             stage: Stage::Asked(now),
@@ -189,7 +195,7 @@ impl Exchanges {
         out.request(&Request::AcceptTrade {
             with: exchange.with,
         })?;
-        world.exchange.0 = Some(Exchange {
+        world.exchange.write(&OWNER).0 = Some(Exchange {
             stage: Stage::Accepted,
             ..exchange
         });
@@ -200,13 +206,13 @@ impl Exchanges {
     /// trade slots held comes back from the server.
     fn cancel(world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
         let admitted = world.player.as_ref().is_some();
-        let (Some(exchange), true) = (*world.exchange, admitted) else {
+        let (Some(exchange), true) = (**world.exchange, admitted) else {
             return Ok(());
         };
         out.request(&Request::CancelTrade {
             with: exchange.with,
         })?;
-        world.exchange.0 = None;
+        world.exchange.write(&OWNER).0 = None;
         if !matches!(exchange.stage, Stage::Asked(_)) {
             close_exchange(world, true, out)?;
         }
@@ -232,7 +238,7 @@ impl Exchanges {
                 "Declined a trade request from spawn {from}: {reason:?}"
             ));
         }
-        world.exchange.0 = Some(Exchange {
+        world.exchange.write(&OWNER).0 = Some(Exchange {
             with,
             partner: Partner::Player,
             stage: Stage::Open,
@@ -249,7 +255,7 @@ impl Exchanges {
     /// ([`exchange::WindowCloses`]).
     fn cancelled(world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
         let admitted = world.player.is_some();
-        let Some(exchange) = *world.exchange else {
+        let Some(exchange) = **world.exchange else {
             return Ok(());
         };
         let answers =
@@ -259,7 +265,7 @@ impl Exchanges {
                 with: exchange.with,
             })?;
         }
-        world.exchange.0 = None;
+        world.exchange.write(&OWNER).0 = None;
         close_exchange(world, true, out)
     }
 
@@ -270,7 +276,7 @@ impl Exchanges {
         let Some(beyond) = out.wire.window_closes().beyond else {
             return Ok(());
         };
-        let (Some(exchange), Some((own_id, position))) = (*world.exchange, world.player_at())
+        let (Some(exchange), Some((own_id, position))) = (**world.exchange, world.player_at())
         else {
             return Ok(());
         };
@@ -343,7 +349,7 @@ impl Feature for Exchanges {
     ) -> Result<()> {
         match *command {
             ClientCommand::SetPlayerTrade { session_id, policy } => {
-                if session_id == world.session_id {
+                if session_id == world.session_id() {
                     world.player_trade.set(policy);
                 }
                 Ok(())
@@ -408,7 +414,7 @@ impl Feature for Exchanges {
         if unanswered {
             Self::cancel(world, out)?;
             refused(
-                world.session_id,
+                world.session_id(),
                 "Nobody answered the request to trade",
                 out,
             )?;
@@ -428,20 +434,20 @@ impl Feature for Exchanges {
         };
         match event {
             WorldEvent::Exchange(ExchangeUpdate::Opened { with }) => {
-                if let Some(exchange) = world.exchange.0.as_mut().filter(|exchange| {
+                if let Some(exchange) = world.exchange.write(&OWNER).0.as_mut().filter(|exchange| {
                     u32::from(exchange.with) == *with && matches!(exchange.stage, Stage::Asked(_))
                 }) {
                     exchange.stage = Stage::Open;
                 }
             }
-            WorldEvent::Exchange(ExchangeUpdate::Finished) => world.exchange.0 = None,
+            WorldEvent::Exchange(ExchangeUpdate::Finished) => world.exchange.write(&OWNER).0 = None,
             WorldEvent::Exchange(ExchangeUpdate::Cancelled { .. }) => Self::cancelled(world, out)?,
             WorldEvent::Exchange(ExchangeUpdate::Busy { by, reason }) => {
                 if world
                     .exchange
                     .is_some_and(|exchange| u32::from(exchange.with) == *by)
                 {
-                    world.exchange.0 = None;
+                    world.exchange.write(&OWNER).0 = None;
                     if let Some(reason) = reason {
                         out.log.diagnostic(format!(
                             "Spawn {by} refused the trade, reason {reason:#04x}"
@@ -452,7 +458,7 @@ impl Feature for Exchanges {
                         Some(0x63) => "They accept incoming trades only from party members",
                         _ => "They are busy",
                     };
-                    refused(world.session_id, text, out)?;
+                    refused(world.session_id(), text, out)?;
                 }
             }
             WorldEvent::Exchange(ExchangeUpdate::Unread { index, kind }) => {
@@ -464,6 +470,7 @@ impl Feature for Exchanges {
             WorldEvent::Exchange(ExchangeUpdate::AcceptsReset) => {
                 if let Some(exchange) = world
                     .exchange
+                    .write(&OWNER)
                     .0
                     .as_mut()
                     .filter(|exchange| exchange.stage == Stage::Accepted)
@@ -478,6 +485,7 @@ impl Feature for Exchanges {
                 if world.owns_death(event)
                     && world
                         .exchange
+                        .write(&OWNER)
                         .0
                         .take()
                         .is_some_and(|exchange| !matches!(exchange.stage, Stage::Asked(_))) =>
@@ -505,7 +513,7 @@ mod tests {
     fn beside_npc() -> World {
         let mut world = World::new(5);
         world.player.admit(testing::player(7));
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.spawns.insert(testing::spawn(NPC, SpawnKind::Npc));
         world
             .spawns
@@ -519,7 +527,7 @@ mod tests {
             ..Position::default()
         };
         world.spawns.insert(far);
-        world.coins = super::super::inventory::Ledger::from(eq_network_game::money::Wallet {
+        *world.coins = super::super::inventory::Ledger::from(eq_network_game::money::Wallet {
             cursor: eq_network_game::world::Coins {
                 gold: 1,
                 ..eq_network_game::world::Coins::default()
@@ -562,7 +570,7 @@ mod tests {
         }
         // Nothing on the cursor, nothing to hand over.
         let mut world = beside_npc();
-        world.coins = super::super::inventory::Ledger::default();
+        *world.coins = super::super::inventory::Ledger::default();
         let outcome = testing::run(|out| exchanges.handle(&offer(NPC), &mut world, out));
         assert_eq!(
             refusals(&outcome.events),
@@ -1020,7 +1028,7 @@ mod tests {
         let Some(Exchange {
             stage: Stage::Asked(at),
             ..
-        }) = *world.exchange
+        }) = **world.exchange
         else {
             panic!("asked");
         };
@@ -1040,7 +1048,7 @@ mod tests {
             stage: Stage::Asked(at),
             partner: Partner::Player,
             ..
-        }) = *world.exchange
+        }) = **world.exchange
         else {
             panic!("asked a player");
         };

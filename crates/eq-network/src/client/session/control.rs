@@ -18,6 +18,12 @@ use eq_network_game::{
 };
 use std::time::{Duration, Instant};
 
+/// What lets this feature, and no other, write its part of the shared world.
+pub(super) struct Owner(());
+
+/// This feature's token for [`super::feature::Owned::write`].
+const OWNER: Owner = Owner(());
+
 /// Facts owned by one zone admission, never by host input or a buff guess.
 #[derive(Default)]
 pub(super) struct OwnControl {
@@ -136,7 +142,7 @@ impl Stuns {
             world.body.stop_voluntary();
         }
         out.log
-            .send(ClientEvent::World(world.control.event(world.session_id)))
+            .send(ClientEvent::World(world.control.event(world.session_id())))
     }
 
     pub(super) fn observe_at(
@@ -145,7 +151,7 @@ impl Stuns {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        if world.control.expire(now) {
+        if world.control.write(&OWNER).expire(now) {
             Self::publish(world, out)?;
         }
         match message {
@@ -167,7 +173,7 @@ impl Stuns {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        if !world.sight.divine_aura() && world.control.receive(duration, now) {
+        if !world.sight.divine_aura() && world.control.write(&OWNER).receive(duration, now) {
             Self::publish(world, out)?;
         }
         Ok(())
@@ -186,8 +192,8 @@ impl Stuns {
         if !rolls_on_hits(out.wire.dialect()) {
             return Ok(None);
         }
-        let roll =
-            super::hit_roll::facts(damage, world).map(|facts| world.control.hit.roll(&facts));
+        let roll = super::hit_roll::facts(damage, world)
+            .map(|facts| world.control.write(&OWNER).hit.roll(&facts));
         match roll {
             Some(HitRoll::Stunned) => Self::stun(Some(HIT_STUN), now, world, out)?,
             Some(HitRoll::Avoided | HitRoll::ShookOff) => {
@@ -197,7 +203,7 @@ impl Stuns {
                     SHOOK_OFF_LINE
                 };
                 out.log.send(ClientEvent::World(WorldEvent::StunSaved {
-                    session_id: world.session_id,
+                    session_id: world.session_id(),
                     string_id,
                 }))?;
             }
@@ -212,17 +218,17 @@ impl Stuns {
 impl Feature for Stuns {
     fn admit(&mut self, message: &Message, world: &mut World) -> Result<()> {
         let now = Instant::now();
-        world.control.expire(now);
+        world.control.write(&OWNER).expire(now);
         if let Message::Event(WorldEvent::Stun(duration)) = message {
             if !world.sight.divine_aura() {
-                world.control.receive(*duration, now);
+                world.control.write(&OWNER).receive(*duration, now);
             }
         }
         Ok(())
     }
 
     fn admitted(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
-        world.control.expire(Instant::now());
+        world.control.write(&OWNER).expire(Instant::now());
         Self::publish(world, out)
     }
 
@@ -236,7 +242,7 @@ impl Feature for Stuns {
     }
 
     fn tick(&mut self, now: Instant, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
-        if world.control.expire(now) {
+        if world.control.write(&OWNER).expire(now) {
             Self::publish(world, out)?;
         }
         Ok(())
@@ -315,8 +321,8 @@ mod tests {
             }
         }
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
-        world.sight = super::super::sight::Sight::new(Some(std::sync::Arc::new(Catalog)));
+        *world.own_spawn = Some(7);
+        *world.sight = super::super::sight::Sight::new(Some(std::sync::Arc::new(Catalog)));
         let aura = eq_network_game::buffs::Buff {
             spell_id: 99,
             caster_level: 20,
@@ -366,7 +372,7 @@ mod tests {
     fn expiry_and_new_admission_do_not_replay_old_input_or_other_control_events() {
         let start = Instant::now();
         let mut world = World::new(9);
-        world.admitted = Some(start);
+        *world.admitted = Some(start);
         let output = testing::run(|out| {
             Stuns::observe_at(
                 &Message::Event(WorldEvent::Stun(Some(Duration::from_secs(2)))),

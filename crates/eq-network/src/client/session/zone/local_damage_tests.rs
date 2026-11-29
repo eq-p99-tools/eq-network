@@ -12,9 +12,9 @@ fn fixture() -> (World, Features) {
     config.local_only = true;
     config.protocol = ServerProtocol::EqEmu;
     let mut world = World::for_zone(5, &config);
-    world.own_spawn = Some(7);
+    *world.own_spawn = Some(7);
     world.player.admit(testing::player(7));
-    world.admitted = Some(Instant::now());
+    *world.admitted.write(&super::OWNER) = Some(Instant::now());
     world.posture.observed(PostureState::Sitting);
     let features = Features {
         provided: vec![
@@ -81,7 +81,7 @@ fn stale_admission_and_unready_local_reports_never_stand_the_player() {
         for (ready, session_id) in [(true, 4), (false, 5)] {
             let (mut world, mut features) = fixture();
             if !ready {
-                world.admitted = None;
+                *world.admitted.write(&super::OWNER) = None;
             }
             let outcome = testing::run(|out| -> Result<()> {
                 enter(&world, &features, out)?;

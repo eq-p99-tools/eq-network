@@ -45,6 +45,12 @@ use eq_network_game::{
 use merchant::{MerchantTrades, OpenMerchant, Refusal};
 use std::time::{Duration, Instant};
 
+/// What lets this feature, and no other, write its part of the shared world.
+pub(super) struct Owner(());
+
+/// This feature's token for [`super::feature::Owned::write`].
+const OWNER: Owner = Owner(());
+
 /// The player's inventory as the session knows it. Every feature reads it;
 /// only this module changes it, so a second writer does not compile.
 #[derive(Default)]
@@ -128,7 +134,7 @@ fn tell_coins(world: &World, purse: bool, out: &mut Out<'_, '_>) -> Result<()> {
 fn merchant_refused(world: &World, reason: &str, out: &mut Out<'_, '_>) -> Result<()> {
     out.log
         .send(ClientEvent::World(WorldEvent::MerchantRefused {
-            session_id: world.session_id,
+            session_id: world.session_id(),
             reason: reason.into(),
         }))?;
     out.log
@@ -138,10 +144,10 @@ fn merchant_refused(world: &World, reason: &str, out: &mut Out<'_, '_>) -> Resul
 /// Drops a stale purse projection without inventing a new balance. Cursor
 /// and bank money retain their separate authority.
 fn purse_uncertain(world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
-    if world.coins.0.purse.take().is_some() {
+    if world.coins.write(&OWNER).0.purse.take().is_some() {
         out.log
             .send(ClientEvent::World(WorldEvent::PurseUncertain {
-                session_id: world.session_id,
+                session_id: world.session_id(),
             }))?;
     }
     Ok(())
@@ -170,7 +176,7 @@ fn eqmac_practice_paid(cost: u64, world: &mut World, out: &mut Out<'_, '_>) -> R
     };
     match eq_network_game::split::eqmac_take(purse, cost) {
         Some(kept) => {
-            world.coins.0.purse = Some(kept);
+            world.coins.write(&OWNER).0.purse = Some(kept);
             tell_coins(world, true, out)
         }
         None => purse_uncertain(world, out),
@@ -200,7 +206,7 @@ fn merchant_unanswered(world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
     let reason = "The merchant has not answered. The outcome is unknown; wait for the result before trying again.";
     out.log
         .send(ClientEvent::World(WorldEvent::MerchantUnanswered {
-            session_id: world.session_id,
+            session_id: world.session_id(),
             reason: reason.into(),
         }))?;
     out.log
@@ -450,7 +456,7 @@ pub(super) fn change(
     world: &mut World,
     out: &mut Out<'_, '_>,
 ) -> Result<()> {
-    world.inventory.0.apply(update.clone());
+    world.inventory.write(&OWNER).0.apply(update.clone());
     out.log
         .send(ClientEvent::World(WorldEvent::Inventory(update)))
 }
@@ -466,8 +472,8 @@ pub(super) fn close_exchange(
     returning: bool,
     out: &mut Out<'_, '_>,
 ) -> Result<()> {
-    let given = std::mem::take(&mut world.coins.0.given);
-    let offered = std::mem::take(&mut world.coins.0.offered);
+    let given = std::mem::take(&mut world.coins.write(&OWNER).0.given);
+    let offered = std::mem::take(&mut world.coins.write(&OWNER).0.offered);
     let returned_purse_unknown = match out.wire.dialect() {
         eq_network_game::GameDialect::Titanium => true,
         // Titanium's, inferred for RoF2 (6.489).
@@ -655,7 +661,7 @@ impl Belongings {
                 // A failed send ends the admission; an uncertain move is
                 // never retried.
                 out.send(&packet)?;
-                world.inventory.0.apply(update.clone());
+                world.inventory.write(&OWNER).0.apply(update.clone());
                 self.moves.accepted = request.sequence.map(|sequence| sequence.id);
                 Ok(update)
             }
@@ -696,7 +702,7 @@ impl Belongings {
         let (update, error) = match planned {
             Ok((update, packet)) => {
                 out.send(&packet)?;
-                world.inventory.0.apply(update.clone());
+                world.inventory.write(&OWNER).0.apply(update.clone());
                 if self.rules.settles_by_silence() {
                     self.settlement.sent(Instant::now());
                 }
@@ -725,7 +731,7 @@ impl Belongings {
                 world.local_eqemu()
                     && world.ready()
                     && !world.lifecycle.blocks_motion()
-                    && request.session_id == world.session_id
+                    && request.session_id == world.session_id()
                     && world.own_spawn == Some(request.own_id)
                     && world
                         .player_at()
@@ -749,7 +755,7 @@ impl Belongings {
                     // the projected absence, withdraw readiness, and end the
                     // session without replaying or restoring this instance.
                     let uncertain = InventoryUpdate::GroundDropUncertain(request.into());
-                    world.inventory.0.apply(uncertain.clone());
+                    world.inventory.write(&OWNER).0.apply(uncertain.clone());
                     out.log
                         .send(ClientEvent::World(WorldEvent::InventoryAction {
                             session_id: request.session_id,
@@ -760,7 +766,7 @@ impl Belongings {
                         }))?;
                     return Err(error);
                 }
-                world.inventory.0.apply(update.clone());
+                world.inventory.write(&OWNER).0.apply(update.clone());
                 (Some(update), None)
             }
             Err(error) => (None, Some(error.to_string())),
@@ -1036,7 +1042,7 @@ impl Belongings {
         } else if touches(CoinPlace::Bank) && !actor(world).is_some_and(|actor| actor.bank_access) {
             Some("Stand near a banker to use the bank".to_owned())
         } else {
-            let mut after = *world.coins;
+            let mut after = **world.coins;
             match after
                 .apply(*transfer)
                 .map_err(str::to_owned)
@@ -1046,7 +1052,7 @@ impl Belongings {
                 }) {
                 Ok(packet) => {
                     out.send(&packet)?;
-                    world.coins.0 = after;
+                    world.coins.write(&OWNER).0 = after;
                     let purse = touches(CoinPlace::Purse);
                     return tell_coins(world, purse, out);
                 }
@@ -1081,7 +1087,7 @@ impl Belongings {
         };
         let held = world.coins.cursor.of(destroy.coin);
         let refusal = if held == destroy.amount {
-            let mut after = *world.coins;
+            let mut after = **world.coins;
             match after
                 .destroy(*destroy)
                 .map_err(str::to_owned)
@@ -1091,7 +1097,7 @@ impl Belongings {
                 }) {
                 Ok(packet) => {
                     out.send(&packet)?;
-                    world.coins.0 = after;
+                    world.coins.write(&OWNER).0 = after;
                     return tell_coins(world, false, out);
                 }
                 Err(reason) => reason,
@@ -1134,7 +1140,7 @@ impl Belongings {
         if !open {
             if self.merchant.is_open(merchant_id) && out.command(command)? {
                 self.merchant.clear();
-                world.saves.merchant_open = false;
+                world.saves.write(&OWNER).merchant_open = false;
                 // The program saves as the merchant's window closes
                 // (0x537149; which window, inferred; read R49-22g, 6.615).
                 super::saves::event(world, zoning::save_reason::MERCHANT_CLOSED, out)?;
@@ -1230,12 +1236,12 @@ impl Feature for Belongings {
     fn admit(&mut self, message: &Message, world: &mut World) -> Result<()> {
         if let Some(update) = update(message) {
             self.heard = true;
-            world.inventory.0.apply(update);
+            world.inventory.write(&OWNER).0.apply(update);
         }
         if let Message::Event(WorldEvent::Nourishment(nourishment)) = message {
             self.meals.admit(*nourishment);
         }
-        coins_news(message, &mut world.coins.0);
+        coins_news(message, &mut world.coins.write(&OWNER).0);
         self.sharing.admit(message);
         Ok(())
     }
@@ -1270,7 +1276,7 @@ impl Feature for Belongings {
             )?;
             admission.insert(0, InventoryUpdate::Snapshot(Vec::new()));
         }
-        world.inventory = Carried::default();
+        *world.inventory.write(&OWNER) = Carried::default();
         for update in admission {
             change(update, world, out)?;
         }
@@ -1464,9 +1470,9 @@ impl Feature for Belongings {
     ) -> Result<()> {
         // The merchant's window opens in `explain`, before this, and closes
         // here or on the player's command. The event saves read it.
-        world.saves.merchant_open = self.merchant.any_open();
+        world.saves.write(&OWNER).merchant_open = self.merchant.any_open();
         let observed = self.observe_message(message, world, out);
-        world.saves.merchant_open = self.merchant.any_open();
+        world.saves.write(&OWNER).merchant_open = self.merchant.any_open();
         observed
     }
 }
@@ -1509,7 +1515,7 @@ impl Belongings {
             _ => true,
         };
         if known_coins {
-            if let Some(purse) = coins_news(message, &mut world.coins.0) {
+            if let Some(purse) = coins_news(message, &mut world.coins.write(&OWNER).0) {
                 tell_coins(world, purse, out)?;
             }
         }
@@ -1533,7 +1539,7 @@ impl Belongings {
             Message::Event(WorldEvent::Inventory(update)) => {
                 let resync = !self.rules.settles_by_silence()
                     && resync::contradicts(&world.inventory, update);
-                world.inventory.0.apply(update.clone());
+                world.inventory.write(&OWNER).0.apply(update.clone());
                 if resync {
                     // EQMac resyncs can send temporary items, incomplete bag
                     // roots and then disconnect ordinary clients. Only a new
@@ -1759,7 +1765,7 @@ mod tests {
     fn a_snapshot_after_an_empty_admission_replaces_it_and_the_weight_follows() {
         let mut belongings = Belongings::new(eq_network_game::food::AutoEat::default());
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
         testing::run(|out| belongings.admitted(&mut world, out))
             .result
@@ -1934,7 +1940,7 @@ mod tests {
             item(22),
         ])));
         belongings.admit(&snapshot, &mut world).unwrap();
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
         testing::run(|out| belongings.admitted(&mut world, out))
             .result
@@ -1973,7 +1979,7 @@ mod tests {
                 &mut world,
             )
             .unwrap();
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
         testing::run(|out| belongings.admitted(&mut world, out))
             .result
@@ -2005,7 +2011,7 @@ mod tests {
             poison(InventorySlot(25)),
         ])));
         belongings.admit(&snapshot, &mut world).unwrap();
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let mut player = testing::player(7);
         let mut skills = vec![0; 100];
         skills[6] = 20;
@@ -2755,7 +2761,7 @@ mod tests {
             item(23),
         ])));
         belongings.admit(&snapshot, &mut world).unwrap();
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
         world.spawns.insert(testing::spawn(9, SpawnKind::Npc));
         testing::run_on(&super::super::wire::EqMac, |out| {
@@ -3648,7 +3654,7 @@ mod tests {
             "no trade slots without a window, sent {:?}",
             outcome.sent
         );
-        world.exchange = Exchanging::from(Exchange {
+        *world.exchange = Exchanging::from(Exchange {
             with: 42,
             partner: Partner::Npc,
             stage: Stage::Open,
@@ -3670,7 +3676,7 @@ mod tests {
         );
         assert!(world.inventory.items().is_empty());
         // So does the exchange going through.
-        world.inventory = Carried::from({
+        *world.inventory.write(&OWNER) = Carried::from({
             let mut inventory = Inventory::default();
             inventory.apply(InventoryUpdate::Snapshot(vec![item(3001)]));
             inventory
@@ -3962,7 +3968,7 @@ mod tests {
         use super::super::exchange::{Exchange, Exchanging, Stage};
         use eq_network_game::{exchange::Partner, money::CoinPlace};
         let (mut belongings, mut world, move_coins) = with_gold();
-        world.exchange = Exchanging::from(Exchange {
+        *world.exchange = Exchanging::from(Exchange {
             with: 42,
             partner: Partner::Npc,
             stage: Stage::Open,
@@ -4006,7 +4012,7 @@ mod tests {
         use super::super::exchange::{Exchange, Exchanges, Exchanging, Stage};
         use eq_network_game::{exchange::Partner, money::CoinPlace};
         let (mut belongings, mut world, move_coins) = with_gold();
-        world.exchange = Exchanging::from(Exchange {
+        *world.exchange = Exchanging::from(Exchange {
             with: 50,
             partner: Partner::Player,
             stage: Stage::Open,
@@ -4063,7 +4069,7 @@ mod tests {
             money::{Coin, CoinPlace},
         };
         let (mut belongings, mut world, move_coins) = with_gold();
-        world.exchange = Exchanging::from(Exchange {
+        *world.exchange = Exchanging::from(Exchange {
             with: 50,
             partner: Partner::Player,
             stage: Stage::Open,
@@ -4331,7 +4337,7 @@ mod tests {
         let (mut belongings, mut world, _) = with_gold();
         belongings.allows.splitting = true;
         belongings.sharing = sharing::Sharing::eqmac();
-        world.grouped = true;
+        *world.grouped = true;
         world.coins.0.purse = Some(purse);
         let command = ClientCommand::SplitCoins {
             session_id: 5,
@@ -4507,7 +4513,7 @@ mod tests {
     fn titanium_sharing_ignores_the_mac_answers() {
         let (mut belongings, mut world, _) = with_gold();
         belongings.allows.splitting = true;
-        world.grouped = true;
+        *world.grouped = true;
         let split = ClientCommand::SplitCoins {
             session_id: 5,
             coins: Coins {
@@ -4555,7 +4561,7 @@ mod tests {
         outcome.result.unwrap();
         assert_eq!(outcome.sent, []);
         assert_eq!(coins_refused(&outcome.events), ["You are not in a group."]);
-        world.grouped = true;
+        *world.grouped = true;
         let outcome = testing::run(|out| belongings.handle(&split(6), &mut world, out));
         outcome.result.unwrap();
         assert_eq!(outcome.sent, []);
@@ -4640,7 +4646,7 @@ mod tests {
         belongings
             .admit(&Message::Event(WorldEvent::AutoSplit(true)), &mut world)
             .unwrap();
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
         let outcome = testing::run(|out| belongings.admitted(&mut world, out));
         outcome.result.unwrap();

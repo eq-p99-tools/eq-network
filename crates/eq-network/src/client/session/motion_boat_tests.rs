@@ -114,7 +114,7 @@ fn invalid_correction_preserves_support_but_correction_suspend_and_admission_cle
 fn no_move_is_sent_while_an_arrival_aboard_is_held() {
     let start = Instant::now();
     let (mut world, sample) = setup(start);
-    world.arrival = Some(super::super::riders::Pending::Aboard {
+    *world.arrival = Some(super::super::riders::Pending::Aboard {
         sample,
         local: Position::default(),
         until: start + Duration::from_secs(60),

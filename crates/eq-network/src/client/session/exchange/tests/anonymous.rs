@@ -50,7 +50,7 @@ fn titanium_submitted_npc_cancellation_retires_only_escrow_and_never_guesses_ret
         if returned_before == 2 {
             inventory.apply(InventoryUpdate::Set(vec![distinct.clone()]));
         }
-        world.inventory = inventory.into();
+        *world.inventory = inventory.into();
         let mut message = cancellation();
         feature.explain(&mut message, &world);
         assert!(matches!(

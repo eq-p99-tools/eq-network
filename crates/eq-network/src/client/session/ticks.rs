@@ -230,7 +230,7 @@ mod tests {
     /// A world that admitted the player as spawn 7.
     fn admitted() -> World {
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
         world
     }

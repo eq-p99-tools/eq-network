@@ -28,9 +28,9 @@ fn seated_world(posture: PostureState, stay_seated: bool) -> World {
         )
         .unwrap();
     world.body.admit(motion);
-    world.own_spawn = Some(7);
+    *world.own_spawn = Some(7);
     world.player.admit(player);
-    world.admitted = Some(now);
+    *world.admitted = Some(now);
     world.posture.observed(posture);
     world
 }
@@ -85,7 +85,7 @@ fn submitted_drowning_at_one_hp_lies_holds_reports_and_wakes_without_inventing_d
     let mut world = seated_world(PostureState::Standing, false);
     let mut inventory = Inventory::default();
     inventory.apply(InventoryUpdate::Snapshot(Vec::new()));
-    world.inventory = inventory.into();
+    *world.inventory = inventory.into();
     let mut feature = all_hazards();
     let start = Instant::now();
     let output = testing::run(|out| -> Result<()> {

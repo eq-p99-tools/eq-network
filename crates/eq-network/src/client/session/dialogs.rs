@@ -189,7 +189,7 @@ impl Dialogs {
             event(
                 out,
                 WorldEvent::PlayerInspection(PlayerInspection {
-                    session_id: world.session_id,
+                    session_id: world.session_id(),
                     name,
                     report: report.clone(),
                 }),
@@ -341,7 +341,7 @@ impl Feature for Dialogs {
             WorldEvent::Popup(popup) => {
                 self.next_serial += 1;
                 let offer = PopupOffer {
-                    session_id: world.session_id,
+                    session_id: world.session_id(),
                     serial: self.next_serial,
                     expires_at: popup.duration.map(|duration| Instant::now() + duration),
                     popup: popup.clone(),
@@ -448,7 +448,7 @@ mod tests {
 
     fn players() -> World {
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
         world.spawns.insert(testing::spawn(12, SpawnKind::Player));
         world

@@ -154,7 +154,7 @@ impl Abilities {
         let plain = |ability: Ability| Use {
             requests: vec![Request::Ability {
                 ability,
-                target: *world.target,
+                target: **world.target,
             }],
             string_id: None,
         };
@@ -276,7 +276,7 @@ impl Abilities {
                 Vec::new(),
             ));
         }
-        if world.attacking {
+        if *world.attacking {
             return Err(Refusal::official(
                 "Fishing refused: auto attack is on",
                 lines::FISHING_ATTACKING,
@@ -350,7 +350,7 @@ fn pick_pockets<'w>(
             Vec::new(),
         ));
     }
-    if world.attacking {
+    if *world.attacking {
         return Err(Refusal::official(
             "Pick Pockets refused: auto attack is on",
             lines::PICK_ATTACKING,
@@ -367,7 +367,7 @@ fn pick_pockets<'w>(
         }
         // Which lines the program asks depends on the world's ruleset, read
         // from the world's rules packet (OP_LogServer offset 4).
-        match world.ruleset {
+        match *world.ruleset {
             Some(4) => pick_under_ruleset_four(own_id, spawn, world)?,
             Some(_) => pick_by_flags(own_id, spawn, world).map(|_| ())?,
             // A world whose rules weren't read (the Mac-era and RoF2 sessions
@@ -455,7 +455,7 @@ fn begging<'w>(
             Vec::new(),
         ));
     };
-    if world.attacking {
+    if *world.attacking {
         return Err(Refusal::official(
             "Begging refused: auto attack is on",
             lines::BEG_ATTACKING,
@@ -498,7 +498,7 @@ mod tests {
         }
         player.skills = Some(values);
         world.player.admit(player);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.spawns.insert(testing::spawn(7, SpawnKind::Player));
         world.spawns.insert(testing::spawn(42, SpawnKind::Npc));
         for (id, kind, x) in [(43, SpawnKind::Npc, 20.0), (46, SpawnKind::Player, 10.0)] {
@@ -527,7 +527,7 @@ mod tests {
             .collect();
         let mut inventory = Inventory::default();
         inventory.apply(InventoryUpdate::Snapshot(items));
-        world.inventory = inventory.into();
+        *world.inventory = inventory.into();
     }
 
     fn press(
@@ -560,7 +560,7 @@ mod tests {
         let now = Instant::now();
         // Everything wrong at once: each fix shows the next line.
         carrying(&mut world, &[(30, 0), (22, 0), (251, POLE)]);
-        world.attacking = true;
+        *world.attacking = true;
         let fish = |in_liquid| (Ability::Fishing, in_liquid);
         for (in_liquid, expected) in [(true, 0x9d), (false, 0x9e)] {
             let outcome = press(&mut abilities, &world, fish(in_liquid), now);
@@ -572,7 +572,7 @@ mod tests {
             line(&press(&mut abilities, &world, fish(false), now)),
             Some(0x9f)
         );
-        world.attacking = false;
+        *world.attacking = false;
         // The pole is in a bag, not in hand.
         assert_eq!(
             line(&press(&mut abilities, &world, fish(false), now)),
@@ -638,25 +638,25 @@ mod tests {
             line(&press(&mut abilities, &world, pick, now)),
             Some(0x3075)
         );
-        world.target = crate::client::session::targeting::Target::from(43);
-        world.attacking = true;
+        *world.target = crate::client::session::targeting::Target::from(43);
+        *world.attacking = true;
         assert_eq!(
             line(&press(&mut abilities, &world, pick, now)),
             Some(0x3078)
         );
-        world.attacking = false;
+        *world.attacking = false;
         assert_eq!(
             line(&press(&mut abilities, &world, pick, now)),
             Some(0x307e)
         );
         // A player's pockets: never your own, and only with both open to
         // player combat.
-        world.target = crate::client::session::targeting::Target::from(7);
+        *world.target = crate::client::session::targeting::Target::from(7);
         assert_eq!(
             line(&press(&mut abilities, &world, pick, now)),
             Some(0x3079)
         );
-        world.target = crate::client::session::targeting::Target::from(46);
+        *world.target = crate::client::session::targeting::Target::from(46);
         assert_eq!(
             line(&press(&mut abilities, &world, pick, now)),
             Some(0x307a)
@@ -684,7 +684,7 @@ mod tests {
         let player_picked = press(&mut fresh, &world, pick, now);
         assert_eq!(line(&player_picked), None);
         assert_eq!(opcodes(&player_picked), [0x2ad8]);
-        world.target = crate::client::session::targeting::Target::from(42);
+        *world.target = crate::client::session::targeting::Target::from(42);
         let picked = press(&mut abilities, &world, pick, now);
         assert_eq!(line(&picked), None);
         assert_eq!(
@@ -698,7 +698,7 @@ mod tests {
         assert_eq!(line(&waiting), None);
         assert_eq!(waiting.sent, []);
         let mut beggar = player(&[(48, 37), (67, 5)]);
-        beggar.target = crate::client::session::targeting::Target::from(42);
+        *beggar.target = crate::client::session::targeting::Target::from(42);
         assert_eq!(
             opcodes(&press(
                 &mut abilities,
@@ -728,8 +728,8 @@ mod tests {
         let refusal =
             |world: &World| line(&press(&mut Abilities::new(&Ability::ALL), world, pick, now));
         let mut world = player(&[(48, 37)]);
-        world.target = crate::client::session::targeting::Target::from(46);
-        world.ruleset = Some(4);
+        *world.target = crate::client::session::targeting::Target::from(46);
+        *world.ruleset = Some(4);
         // Neither flag is asked of the target; the player's own stands in
         // for the program's eligibility test.
         set(&mut world, 46, false, 20);
@@ -754,7 +754,7 @@ mod tests {
         set(&mut world, 46, false, 6);
         assert_eq!(refusal(&world), None);
         // Any other ruleset keeps the flags and asks no levels.
-        world.ruleset = Some(0);
+        *world.ruleset = Some(0);
         assert_eq!(refusal(&world), Some(0x307a));
         set(&mut world, 46, true, 60);
         set(&mut world, 7, false, 4);
@@ -772,14 +772,14 @@ mod tests {
         let beg = (Ability::Begging, false);
         let now = Instant::now();
         assert_eq!(line(&press(&mut abilities, &world, beg, now)), Some(0x3071));
-        world.target = crate::client::session::targeting::Target::from(46);
+        *world.target = crate::client::session::targeting::Target::from(46);
         assert_eq!(line(&press(&mut abilities, &world, beg, now)), Some(0x3071));
-        world.target = crate::client::session::targeting::Target::from(43);
-        world.attacking = true;
+        *world.target = crate::client::session::targeting::Target::from(43);
+        *world.attacking = true;
         assert_eq!(line(&press(&mut abilities, &world, beg, now)), Some(0x3072));
-        world.attacking = false;
+        *world.attacking = false;
         assert_eq!(line(&press(&mut abilities, &world, beg, now)), Some(0x3073));
-        world.target = crate::client::session::targeting::Target::from(42);
+        *world.target = crate::client::session::targeting::Target::from(42);
         let mut unseen = world.spawns.get(7).unwrap().clone();
         unseen.invisible = true;
         world.spawns.insert(unseen);
@@ -809,7 +809,7 @@ mod tests {
         };
         // 15 away flat and 40 up: in reach.
         place(&mut world, 44, SpawnKind::Npc, (15.0, 40.0));
-        world.target = crate::client::session::targeting::Target::from(44);
+        *world.target = crate::client::session::targeting::Target::from(44);
         assert_eq!(
             opcodes(&press(
                 &mut abilities,
@@ -847,7 +847,7 @@ mod tests {
         // A corpse of either kind gets the program's line (read R49-31 e).
         for kind in [SpawnKind::NpcCorpse, SpawnKind::PlayerCorpse] {
             place(&mut world, 45, kind, (1.0, 0.0));
-            world.target = crate::client::session::targeting::Target::from(45);
+            *world.target = crate::client::session::targeting::Target::from(45);
             let picked = press(&mut fresh, &world, (Ability::PickPockets, false), now);
             assert_eq!(line(&picked), Some(0x3076), "{kind:?}");
             assert_eq!(picked.sent, []);
@@ -865,7 +865,7 @@ mod tests {
         let mut chest = testing::spawn(50, SpawnKind::Npc);
         chest.class = Some(TREASURE_CLASS);
         world.spawns.insert(chest);
-        world.target = crate::client::session::targeting::Target::from(50);
+        *world.target = crate::client::session::targeting::Target::from(50);
         let disarmed = press(&mut abilities, &world, (Ability::DisarmTraps, false), now);
         assert_eq!(opcodes(&disarmed), [0x41b9]);
         let later = now + Duration::from_secs(10);
@@ -889,7 +889,7 @@ mod tests {
         let pick = (Ability::PickLock, false);
         let now = Instant::now();
         for target in [None, Some(42)] {
-            world.target = target.map_or_else(Default::default, |id| {
+            *world.target = target.map_or_else(Default::default, |id| {
                 crate::client::session::targeting::Target::from(id)
             });
             let outcome = press(&mut abilities, &world, pick, now);
@@ -899,7 +899,7 @@ mod tests {
         let mut chest = testing::spawn(50, SpawnKind::Npc);
         chest.class = Some(TREASURE_CLASS);
         world.spawns.insert(chest);
-        world.target = crate::client::session::targeting::Target::from(50);
+        *world.target = crate::client::session::targeting::Target::from(50);
         let picked = press(&mut abilities, &world, pick, now);
         assert_eq!(opcodes(&picked), [0x069d]);
         assert_eq!(picked.sent[0].body, Vec::<u8>::new());

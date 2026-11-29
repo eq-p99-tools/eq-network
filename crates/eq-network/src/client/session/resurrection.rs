@@ -75,7 +75,7 @@ impl Resurrection {
         let reason = if !self.follows_completion {
             "a resurrection completion this server is not known to send"
         } else if let Some(accepted) = self.accepted.take_if(|accepted| {
-            accepted.id.session_id == world.session_id && Instant::now() < accepted.expires_at
+            accepted.id.session_id == world.session_id() && Instant::now() < accepted.expires_at
         }) {
             if let Some(go) = accepted.offer.eqmac_move(completed) {
                 world.happened(Message::ZoneOffer(go));
@@ -228,7 +228,7 @@ mod tests {
         let mut player = testing::player(7);
         player.name = "Tester".into();
         world.player.admit(player);
-        world.admitted = Some(Instant::now());
+        *world.admitted = Some(Instant::now());
         let Message::Resurrection(missing) = offer(b"Tester") else {
             unreachable!();
         };
@@ -273,7 +273,7 @@ mod tests {
         let foreign = offer(b"Another");
         let too_early = testing::run(|out| resurrection.observe(&valid, &mut world, out));
         assert!(too_early.events.is_empty());
-        world.admitted = Some(Instant::now());
+        *world.admitted = Some(Instant::now());
         let foreign = testing::run(|out| resurrection.observe(&foreign, &mut world, out));
         assert!(foreign.events.is_empty());
         assert_eq!(
@@ -358,7 +358,7 @@ mod tests {
         let mut player = testing::player(7);
         player.name = "Tester".into();
         world.player.admit(player);
-        world.admitted = Some(Instant::now());
+        *world.admitted = Some(Instant::now());
         world
     }
 

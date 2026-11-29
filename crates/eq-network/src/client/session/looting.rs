@@ -129,16 +129,16 @@ impl Looting {
         out: &mut Out<'_, '_>,
         now: Instant,
     ) -> Result<()> {
-        if command.session_id() != Some(world.session_id) {
+        if command.session_id() != Some(world.session_id()) {
             return actions::refuse(
                 command,
                 "That loot command belongs to an earlier session.",
                 out.log,
             );
         }
-        if self.session != Some(world.session_id) {
+        if self.session != Some(world.session_id()) {
             self.corpse = None;
-            self.session = Some(world.session_id);
+            self.session = Some(world.session_id());
         }
         if let ClientCommand::Loot { corpse_id, .. } = *command {
             if self.corpse.is_some() {
@@ -289,7 +289,7 @@ impl Feature for Looting {
         let Message::Event(WorldEvent::Loot(update)) = message else {
             return;
         };
-        if self.session != Some(world.session_id) {
+        if self.session != Some(world.session_id()) {
             self.corpse = None;
         }
         let Some(corpse) = &mut self.corpse else {
@@ -378,7 +378,7 @@ mod tests {
         let mut looting = Looting::default().with_item_pace(EQMAC_ITEM_PACE);
         let mut world = World::new(5);
         world.player.admit(testing::player(7));
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.spawns.insert(testing::spawn(8, SpawnKind::NpcCorpse));
         let start = Instant::now();
         let open = ClientCommand::Loot {

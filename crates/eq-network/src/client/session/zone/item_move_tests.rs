@@ -28,7 +28,7 @@ fn setup_on(
     let mut world = World::for_zone(5, &config);
     if local_only {
         use eq_network_game::money::Wallet;
-        world.coins = Wallet {
+        *world.coins = Wallet {
             purse: Some(Coins::default()),
             bank: Some(Coins::default()),
             ..Wallet::default()
@@ -37,10 +37,10 @@ fn setup_on(
     }
     // A P99 zone admission makes the validation exchange before the player
     // is admitted, which keeps the movement history closed (6.369).
-    world.validated = matches!(protocol, ServerProtocol::Project1999);
+    *world.validated = matches!(protocol, ServerProtocol::Project1999);
     world.player.admit(testing::player(7));
-    world.own_spawn = Some(7);
-    world.admitted = Some(Instant::now());
+    *world.own_spawn = Some(7);
+    *world.admitted.write(&super::OWNER) = Some(Instant::now());
     features
         .admit(
             &Message::Event(WorldEvent::Inventory(InventoryUpdate::Snapshot(items))),
@@ -56,7 +56,7 @@ fn setup_on(
 fn command(world: &World, from: i32, to: i32, quantity: MoveQuantity) -> ClientCommand {
     ClientCommand::MoveInventory(InventoryMove {
         sequence: None,
-        session_id: world.session_id,
+        session_id: world.session_id(),
         revision: world.inventory.revision(),
         from: InventorySlot(from),
         to: InventorySlot(to),
@@ -88,7 +88,7 @@ fn cancel_sender_policy_follows_the_client_generation_in_the_real_feature_list()
     ] {
         for by in [0, 50, 99, u32::MAX] {
             let (mut features, mut world) = setup(protocol, vec![]);
-            world.exchange = Exchange {
+            *world.exchange = Exchange {
                 with: 42,
                 partner: Partner::Npc,
                 stage: Stage::Open,
@@ -293,7 +293,7 @@ fn p99_bandage_result_or_expiry_releases_unrelated_moves_but_keeps_stock_uncerta
         .result
         .unwrap();
         let bind = |world: &World| ClientCommand::UseAbility {
-            session_id: world.session_id,
+            session_id: world.session_id(),
             target: Some(world.target.state()),
             ability: Ability::BindWound,
             in_liquid: false,
@@ -463,7 +463,7 @@ fn p99_one_bandage_decrease_settles_every_carried_stack() {
     .result
     .unwrap();
     let attempt = ClientCommand::UseAbility {
-        session_id: world.session_id,
+        session_id: world.session_id(),
         target: Some(world.target.state()),
         ability: Ability::BindWound,
         in_liquid: false,
@@ -759,7 +759,7 @@ fn p99_forge_moves_use_the_ordered_visible_cursor_without_confirming_custody() {
         1
     );
     assert!(world.inventory.projected_cursor_empty());
-    world.coins = Wallet {
+    *world.coins = Wallet {
         cursor: Coins {
             copper: 1,
             ..Coins::default()
@@ -771,7 +771,7 @@ fn p99_forge_moves_use_the_ordered_visible_cursor_without_confirming_custody() {
     let denied = submit(protocol, &mut features, &mut world, &withdrawal);
     assert!(denied.result.unwrap());
     assert_eq!(denied.sent, []);
-    world.coins = Wallet::default().into();
+    *world.coins = Wallet::default().into();
     // A forge withdrawal goes whole to the empty cursor, never into a pack slot.
     let elsewhere = command(&world, 4000, 22, MoveQuantity::Whole);
     let denied = submit(protocol, &mut features, &mut world, &elsewhere);
@@ -856,11 +856,11 @@ fn an_equip_invalidates_a_liquid_sample_at_the_same_position() {
     player.race = 1;
     player.level = 60;
     let position = player.position;
-    world.own_spawn = Some(7);
+    *world.own_spawn = Some(7);
     world.body.own(7);
     world.body.place(position);
     world.player.admit(player.clone());
-    world.admitted = Some(Instant::now());
+    *world.admitted.write(&super::OWNER) = Some(Instant::now());
 
     let cursor = InventorySlot::CURSOR;
     let worn = InventorySlot(17);
@@ -938,7 +938,7 @@ fn explicit_destroy_is_single_submission_through_p99_and_eqemu_inventory_owner()
         let (mut features, mut world) = setup(protocol, vec![cursor.clone()]);
         let request =
             ClientCommand::DestroyItem(Box::new(eq_network_game::inventory::InventoryDestroy {
-                session_id: world.session_id,
+                session_id: world.session_id(),
                 revision: world.inventory.revision(),
                 item: cursor,
                 created: Instant::now(),
@@ -994,7 +994,7 @@ fn explicit_destroy_is_single_submission_through_p99_and_eqemu_inventory_owner()
         );
         let second =
             ClientCommand::DestroyItem(Box::new(eq_network_game::inventory::InventoryDestroy {
-                session_id: world.session_id,
+                session_id: world.session_id(),
                 revision: world.inventory.revision(),
                 item: next,
                 created: Instant::now(),
@@ -1033,7 +1033,7 @@ fn ordinary_drop_projects_once_and_allows_another_item_without_readmission() {
     let (mut features, mut world) = setup_on(protocol, vec![cursor.clone()], true);
     let request = |world: &World, own_id| {
         ClientCommand::DropItem(Box::new(InventoryDrop {
-            session_id: world.session_id,
+            session_id: world.session_id(),
             own_id,
             revision: world.inventory.revision(),
             item: cursor.clone(),
@@ -1046,9 +1046,9 @@ fn ordinary_drop_projects_once_and_allows_another_item_without_readmission() {
     assert!(!world.inventory.ground_drop_projected());
 
     let drop = request(&world, 7);
-    let known = std::mem::take(&mut world.coins);
+    let known = std::mem::take(&mut *world.coins);
     for (purse, bank) in [(None, known.bank), (known.purse, None)] {
-        world.coins = eq_network_game::money::Wallet {
+        *world.coins = eq_network_game::money::Wallet {
             purse,
             bank,
             ..Default::default()
@@ -1063,7 +1063,7 @@ fn ordinary_drop_projects_once_and_allows_another_item_without_readmission() {
         )));
         assert!(!world.inventory.ground_drop_projected());
     }
-    world.coins = known;
+    *world.coins = known;
 
     let output = submit(protocol, &mut features, &mut world, &drop);
     assert!(output.result.unwrap());
@@ -1109,7 +1109,7 @@ fn ordinary_drop_projects_once_and_allows_another_item_without_readmission() {
     assert!(!world.inventory.predicted());
     arrival.slot = InventorySlot::CURSOR;
     let second = ClientCommand::DropItem(Box::new(InventoryDrop {
-        session_id: world.session_id,
+        session_id: world.session_id(),
         own_id: 7,
         revision: world.inventory.revision(),
         item: arrival,
@@ -1122,7 +1122,7 @@ fn ordinary_drop_projects_once_and_allows_another_item_without_readmission() {
     assert!(!world.inventory.items().contains_key(&InventorySlot::CURSOR));
 
     let pickup = ClientCommand::PickUp {
-        session_id: world.session_id,
+        session_id: world.session_id(),
         drop_id: 41,
         created: Instant::now(),
     };
@@ -1150,7 +1150,7 @@ fn direct_drop_command_is_refused_on_unoffered_providers() {
             .capabilities()
             .contains(&Capability::GroundDropping));
         let command = ClientCommand::DropItem(Box::new(InventoryDrop {
-            session_id: world.session_id,
+            session_id: world.session_id(),
             own_id: 7,
             revision: world.inventory.revision(),
             item: cursor,
@@ -1162,7 +1162,7 @@ fn direct_drop_command_is_refused_on_unoffered_providers() {
         });
         assert!(output.result.unwrap().is_none());
         assert!(output.sent.is_empty() && output.unreliable.is_empty());
-        assert_eq!(&*world.inventory, &before);
+        assert_eq!(&**world.inventory, &before);
         assert!(output.events.iter().any(|event| matches!(
             event,
             ClientEvent::World(WorldEvent::InventoryAction {
@@ -1181,7 +1181,7 @@ fn destroy_stale_admission_expiry_and_replacement_send_nothing() {
         let cursor = stack(30, 7);
         let (mut features, mut world) = setup(protocol, vec![cursor.clone()]);
         let mut destroy = eq_network_game::inventory::InventoryDestroy {
-            session_id: world.session_id,
+            session_id: world.session_id(),
             revision: world.inventory.revision(),
             item: cursor.clone(),
             created: Instant::now(),
@@ -1206,7 +1206,7 @@ fn destroy_stale_admission_expiry_and_replacement_send_nothing() {
         );
         output.result.unwrap();
         assert!(output.sent.is_empty(), "case {case}");
-        assert_eq!(&*world.inventory, &before, "case {case}");
+        assert_eq!(&**world.inventory, &before, "case {case}");
         assert!(output.events.iter().any(|event| matches!(
             event,
             ClientEvent::World(WorldEvent::InventoryAction {
@@ -1244,7 +1244,7 @@ fn cursor_actions_attempt_transport_once_and_uncertain_drop_never_restores_or_re
         let mut cursor = stack(30, 7);
         cursor.rules.ground_drop_serial = NonZeroU32::new(17);
         let (mut features, mut world) = setup_on(protocol, vec![cursor.clone()], drop);
-        let session_id = world.session_id;
+        let session_id = world.session_id();
         let revision = world.inventory.revision();
         let created = Instant::now();
         let command = if drop {
@@ -1305,7 +1305,7 @@ fn cursor_actions_attempt_transport_once_and_uncertain_drop_never_restores_or_re
             assert!(repeated.result.is_ok());
             assert_eq!(sink.0, 1);
         } else {
-            assert_eq!(&*world.inventory, &original);
+            assert_eq!(&**world.inventory, &original);
             assert!(!output.events.iter().any(|event| matches!(
                 event,
                 ClientEvent::World(WorldEvent::InventoryAction { error: None, .. })
@@ -1582,7 +1582,7 @@ fn projected_commands_enqueue_before_feedback_and_send_in_order() {
         {
             let id = u64::try_from(index).unwrap() + 1;
             let request = InventoryMove {
-                session_id: world.session_id,
+                session_id: world.session_id(),
                 revision: projected.revision(),
                 sequence: Some(MoveSequence {
                     id,
@@ -1610,7 +1610,7 @@ fn projected_commands_enqueue_before_feedback_and_send_in_order() {
                 })]
             ));
         }
-        assert_eq!(*world.inventory, projected);
+        assert_eq!(**world.inventory, projected);
         assert_eq!(
             submit(protocol, &mut features, &mut world, &commands[3]).sent,
             []
@@ -1728,7 +1728,7 @@ fn transport_failure_reports_no_submitted_prediction_and_leaves_inventory_unchan
         });
         assert!(outcome.result.is_err());
         assert_eq!(sink.0, 1);
-        assert_eq!(*world.inventory, original);
+        assert_eq!(**world.inventory, original);
         assert!(!outcome.events.iter().any(|event| matches!(
             event,
             ClientEvent::World(WorldEvent::InventoryAction { error: None, .. })
@@ -1912,5 +1912,5 @@ fn assert_unknown_equipment_actor_refused(protocol: ServerProtocol, original: &I
         "{protocol:?}: {:?}",
         outcome.events
     );
-    assert_eq!(*world.inventory, before);
+    assert_eq!(**world.inventory, before);
 }

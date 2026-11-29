@@ -147,7 +147,7 @@ impl Casting {
             return Ok(());
         };
         out.log.send(ClientEvent::World(WorldEvent::KnightReuse {
-            session_id: world.session_id,
+            session_id: world.session_id(),
             remaining: ready.saturating_duration_since(now),
             source,
         }))
@@ -249,7 +249,7 @@ mod tests {
         player.class = Some(3);
         player.level = 1;
         world.player.admit(player);
-        world.target = Target::from(7);
+        *world.target = Target::from(7);
         let mut casting = Casting::with_titanium_combat(false, Duration::from_mins(72));
         let command = |target, ability| ClientCommand::UseKnightAbility {
             session_id: 5,
@@ -307,12 +307,12 @@ mod tests {
     #[test]
     fn titanium_refuses_a_knights_special_while_the_player_lies() {
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let mut player = testing::player(7);
         player.class = Some(3);
         player.level = 1;
         world.player.admit(player);
-        world.target = Target::from(7);
+        *world.target = Target::from(7);
         world.posture.observed(crate::world::PostureState::Lying);
         let mut casting = Casting::with_titanium_combat(false, Duration::from_mins(72));
         let heal = ClientCommand::UseKnightAbility {
@@ -447,12 +447,13 @@ mod tests {
         let now = Instant::now();
         let ability = KnightAbility::LayOnHands;
         let mut world = World::new(5);
-        world.sight = crate::client::session::sight::Sight::new(Some(std::sync::Arc::new(Recasts)));
+        *world.sight =
+            crate::client::session::sight::Sight::new(Some(std::sync::Arc::new(Recasts)));
         let mut player = testing::player(7);
         player.class = Some(3);
         player.level = 1;
         world.player.admit(player);
-        world.target = Target::from(7);
+        *world.target = Target::from(7);
         let target = world.target.state();
         let mut casting = Casting::with_titanium_combat(false, Duration::from_mins(72));
         let send = |casting: &mut Casting, world: &World, at| {
@@ -526,7 +527,7 @@ mod tests {
         player.class = Some(3);
         player.level = 1;
         world.player.admit(player);
-        world.target = Target::from(7);
+        *world.target = Target::from(7);
         let target = world.target.state();
         let mut casting = Casting::with_titanium_combat(false, estimate);
         let send = |casting: &mut Casting, world: &World, at| {

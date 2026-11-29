@@ -29,7 +29,7 @@ fn setup() -> (Doors, World) {
     world.player.admit(testing::player(7));
     let mut inventory = Inventory::default();
     inventory.apply(InventoryUpdate::Snapshot(Vec::new()));
-    world.inventory = inventory.into();
+    *world.inventory = inventory.into();
     owner.apply(&DoorUpdate::Spawn(vec![door()]), Instant::now(), &mut world);
     (owner, world)
 }
@@ -132,7 +132,7 @@ fn an_unloaded_or_invalidated_cursor_never_sends_an_ordinary_click() {
                 inventory.apply(InventoryUpdate::Snapshot(Vec::new()));
                 inventory.apply(InventoryUpdate::Invalidated);
             }
-            world.inventory = inventory.into();
+            *world.inventory = inventory.into();
             let outcome = testing::run_on(wire, |out| owner.handle(&click(), &mut world, out));
             outcome.result.unwrap();
             assert_eq!(outcome.sent, []);
@@ -176,7 +176,7 @@ fn special_unknown_stale_and_held_item_requests_are_refused_without_a_packet() {
         owner.apply(&DoorUpdate::Spawn(vec![door()]), Instant::now(), &mut world);
         let mut inventory = Inventory::default();
         inventory.apply(InventoryUpdate::Snapshot(vec![testing::item(30)]));
-        world.inventory = inventory.into();
+        *world.inventory = inventory.into();
         let outcome = testing::run_on(wire, |out| owner.handle(&click(), &mut world, out));
         outcome.result.unwrap();
         assert_eq!(outcome.sent, []);

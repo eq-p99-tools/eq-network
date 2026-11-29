@@ -9,16 +9,16 @@ use std::time::Duration;
 
 fn setup(kind: RangedKind) -> World {
     let mut world = World::new(5);
-    world.own_spawn = Some(7);
+    *world.own_spawn = Some(7);
     let mut player = testing::player(7);
     player.skills.as_mut().unwrap()[usize::from(kind.skill())] = 20;
     world.player.admit(player);
-    world.admitted = Some(Instant::now());
+    *world.admitted = Some(Instant::now());
     let mut target = testing::spawn(8, SpawnKind::Npc);
     target.position.x = 60.0;
     world.spawns.insert(target);
-    world.target = 8.into();
-    world.inventory = super::super::test_ranged_inventory(kind).into();
+    *world.target = 8.into();
+    *world.inventory = super::super::test_ranged_inventory(kind).into();
     world
 }
 
@@ -33,7 +33,7 @@ fn quiver(slot: i32, weight_reduction: u8) -> InventoryItem {
 
 fn attack(world: &World, now: Instant) -> RangedAttack {
     RangedAttack {
-        session_id: world.session_id,
+        session_id: world.session_id(),
         target: world.target.state(),
         loadout: RangedLoadout::current(&world.inventory).unwrap(),
         created: now,
@@ -70,7 +70,7 @@ fn first_eligible_quiver_shortens_only_bow_recovery_at_the_native_boundary() {
         ] {
             inventory.apply(InventoryUpdate::Set(vec![item]));
         }
-        world.inventory = inventory.into();
+        *world.inventory = inventory.into();
         let mut shots = Shots::new(SkillAdmission::ReportedRank);
         let now = Instant::now();
         let attack = attack(&world, now);
@@ -90,7 +90,7 @@ fn first_eligible_quiver_shortens_only_bow_recovery_at_the_native_boundary() {
             now + Duration::from_millis(expected_ms),
             true,
         );
-        assert_eq!(*world.inventory, before);
+        assert_eq!(**world.inventory, before);
     }
 }
 
@@ -104,12 +104,12 @@ fn a_new_loadout_uses_the_last_submission_time_and_rejects_the_old_intent() {
 
     let mut inventory = (*world.inventory).clone();
     inventory.apply(InventoryUpdate::Set(vec![quiver(22, 60)]));
-    world.inventory = inventory.into();
+    *world.inventory = inventory.into();
     let at_reuse = first + Duration::from_millis(2125);
     attempt(&mut shots, &world, old, at_reuse, false);
     attempt(&mut shots, &world, attack(&world, at_reuse), at_reuse, true);
 
-    world.inventory = super::super::test_ranged_inventory(RangedKind::Archery).into();
+    *world.inventory = super::super::test_ranged_inventory(RangedKind::Archery).into();
     let next = attack(&world, at_reuse);
     attempt(
         &mut shots,
@@ -136,14 +136,14 @@ fn unconfirmed_or_unreadable_earlier_slots_do_not_authorize_a_shorter_reuse() {
     unreadable.rules.titanium_item_class = None;
     inventory.apply(InventoryUpdate::Set(vec![unreadable]));
     let now = Instant::now();
-    world.inventory = inventory.clone().into();
+    *world.inventory = inventory.clone().into();
     assert_eq!(
         attack(&world, now).loadout.local_reuse_delay(),
         Duration::from_millis(2500)
     );
 
     inventory.apply(InventoryUpdate::Set(vec![quiver(22, 50)]));
-    world.inventory = inventory.clone().into();
+    *world.inventory = inventory.clone().into();
     assert_eq!(
         attack(&world, now).loadout.local_reuse_delay(),
         Duration::from_millis(2187)
@@ -157,7 +157,7 @@ fn unconfirmed_or_unreadable_earlier_slots_do_not_authorize_a_shorter_reuse() {
     inventory.apply(InventoryUpdate::Prediction(items));
     inventory.apply(InventoryUpdate::Settled);
     assert!(!inventory.custody_known(InventorySlot(22)));
-    world.inventory = inventory.clone().into();
+    *world.inventory = inventory.clone().into();
     let mut shots = Shots::new(SkillAdmission::ServerCap);
     let uncertain = attack(&world, now);
     let retry = now + Duration::from_millis(2125);
@@ -166,7 +166,7 @@ fn unconfirmed_or_unreadable_earlier_slots_do_not_authorize_a_shorter_reuse() {
 
     let items = inventory.items().values().cloned().collect();
     inventory.apply(InventoryUpdate::Snapshot(items));
-    world.inventory = inventory.into();
+    *world.inventory = inventory.into();
     attempt(&mut shots, &world, attack(&world, retry), retry, true);
 }
 

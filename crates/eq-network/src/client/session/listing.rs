@@ -174,12 +174,12 @@ impl Feature for Listing {
         self.note(change, Some(now));
         out.log.send(ClientEvent::World(if self.project1999 {
             WorldEvent::ListingRequested {
-                session_id: world.session_id,
+                session_id: world.session_id(),
                 change,
             }
         } else {
             WorldEvent::ListingSet {
-                session_id: world.session_id,
+                session_id: world.session_id(),
                 change,
             }
         }))?;
@@ -291,7 +291,7 @@ impl Feature for Looking {
             return Ok(());
         }
         out.log.send(ClientEvent::World(WorldEvent::ListingSet {
-            session_id: world.session_id,
+            session_id: world.session_id(),
             change: ListingChange::Looking(looking),
         }))
     }
@@ -444,7 +444,7 @@ mod tests {
     fn the_servers_word_on_our_own_flag_stands_and_anothers_leaves_it() {
         let mut feature = Looking::default();
         let mut world = listed(false);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let heard = |feature: &mut Looking, world: &mut World, spawn_id| {
             let message = Message::Event(WorldEvent::Listing {
                 spawn_id,
@@ -554,7 +554,7 @@ mod tests {
         );
         // The server's word on the player counts too.
         settle(&mut feature);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         testing::run(|out| {
             feature.observe(
                 &Message::Event(WorldEvent::Listing {

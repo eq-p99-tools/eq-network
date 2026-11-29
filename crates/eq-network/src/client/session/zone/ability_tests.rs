@@ -17,7 +17,7 @@ fn setup(protocol: ServerProtocol, class: u32) -> (Features, World) {
     let server = servers::server_type(protocol);
     let mut features = Features::new(server, "Tester", AutoEat::default());
     let mut world = World::new(5);
-    world.own_spawn = Some(7);
+    *world.own_spawn = Some(7);
     world.spawns.insert(testing::spawn(7, SpawnKind::Player));
     world.spawns.insert(testing::spawn(42, SpawnKind::Npc));
     let mut player = testing::player(7);
@@ -55,7 +55,7 @@ fn setup(protocol: ServerProtocol, class: u32) -> (Features, World) {
         ClientEvent::World(WorldEvent::Entered { capabilities, .. }) if capabilities.contains(&Capability::Abilities))));
     assert!(output.events.iter().any(|event| matches!(event,
         ClientEvent::World(WorldEvent::AbilitiesOffered(list)) if list == &eqmac::SUPPORTED)));
-    world.target = Target::from(42);
+    *world.target = Target::from(42);
     (features, world)
 }
 
@@ -211,7 +211,7 @@ fn eqmac_tracking_presses_only_for_a_tracker_and_not_while_trading() {
     use eq_network_game::exchange::Partner;
     for protocol in SERVERS {
         let (mut features, mut world) = setup(protocol, 4);
-        world.exchange = Exchanging::from(Exchange {
+        *world.exchange = Exchanging::from(Exchange {
             with: 42,
             partner: Partner::Npc,
             stage: Stage::Open,
@@ -222,7 +222,7 @@ fn eqmac_tracking_presses_only_for_a_tracker_and_not_while_trading() {
             &mut world,
             Ability::Tracking,
         ));
-        world.exchange = Exchanging::default();
+        *world.exchange = Exchanging::default();
         let output = use_ability(protocol, &mut features, &mut world, Ability::Tracking);
         assert!(output.result.unwrap());
         assert_eq!(
@@ -307,13 +307,13 @@ fn eqmac_abilities_validate_target_kind_visibility_range_and_equipment() {
                 let mut hidden = testing::spawn(46, SpawnKind::Npc);
                 hidden.invisible = true;
                 world.spawns.insert(hidden);
-                world.target = Target::from(target);
+                *world.target = Target::from(target);
                 refused(use_ability(protocol, &mut features, &mut world, ability));
             }
         }
         let (mut features, mut world) = setup(protocol, 1);
         world.spawns.insert(testing::spawn(43, SpawnKind::Player));
-        world.target = Target::from(43);
+        *world.target = Target::from(43);
         refused(use_ability(
             protocol,
             &mut features,

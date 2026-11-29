@@ -36,7 +36,7 @@ impl Session {
         let mut features =
             Features::new(servers::server_type(protocol), "Tester", AutoEat::default());
         let mut world = World::new(session_id);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         testing::run(|out| {
             admit(
                 testing::player(7),
@@ -72,7 +72,7 @@ impl Session {
             .iter()
             .find_map(|event| match event {
                 ClientEvent::World(WorldEvent::OwnPet { session_id, pet })
-                    if *session_id == self.world.session_id =>
+                    if *session_id == self.world.session_id() =>
                 {
                     Some(pet.map_or(PetObservation::Cleared, PetObservation::Owned))
                 }
@@ -83,7 +83,7 @@ impl Session {
 
     fn order(&self, command: PetCommand, pet: Option<PetIdentity>) -> ClientCommand {
         ClientCommand::Pet {
-            session_id: self.world.session_id,
+            session_id: self.world.session_id(),
             command,
             pet,
             target: command.names_target().then(|| self.world.target.state()),
@@ -323,7 +323,7 @@ fn pet_target_selection_refuses_an_owned_replacement_with_the_same_id() {
     let fresh = zone.send(select(2, replacement));
     fresh.result.unwrap();
     assert_eq!(fresh.sent.len(), 1);
-    assert_eq!(*zone.world.target, Some(8));
+    assert_eq!(**zone.world.target, Some(8));
 }
 
 #[test]

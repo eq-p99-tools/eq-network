@@ -5,7 +5,7 @@
 //! character seated while it walks.
 mod health;
 use super::{
-    feature::{Feature, Out, World},
+    feature::{Feature, Out, Owned, World},
     ClientCommand, ClientEvent, Events,
 };
 use anyhow::Result;
@@ -17,6 +17,71 @@ use eq_network_game::{
     world::{PostureState, WorldEvent},
 };
 pub(super) use health::local_damage;
+
+/// What lets this feature, and no other, write its part of the shared world.
+pub(super) struct Owner(());
+
+/// This feature's token for [`super::feature::Owned::write`].
+const OWNER: Owner = Owner(());
+
+/// What other features ask of the player's posture. Outside this feature
+/// the posture changes only through these.
+impl Owned<OwnPosture, Owner> {
+    /// Sits, stands or crouches the player; see [`OwnPosture::set`].
+    ///
+    /// # Errors
+    /// Returns an error when the connection or the host's event handler fails.
+    pub(super) fn set(
+        &mut self,
+        spawn_id: u16,
+        posture: Posture,
+        out: &mut Out<'_, '_>,
+    ) -> Result<()> {
+        self.write(&OWNER).set(spawn_id, posture, out)
+    }
+
+    /// Notes a posture the zone's spawn records gave the player; see
+    /// [`OwnPosture::observed`].
+    pub(super) fn observed(&mut self, posture: PostureState) -> bool {
+        self.write(&OWNER).observed(posture)
+    }
+
+    /// The player holds a Feign Death standing; see [`OwnPosture::hold_feign`].
+    ///
+    /// # Errors
+    /// Returns an error when the host's event handler fails.
+    pub(super) fn hold_feign(&mut self, log: &mut Events<'_>) -> Result<()> {
+        self.write(&OWNER).hold_feign(log)
+    }
+
+    /// Lies the player down for a feign; see [`OwnPosture::lie_for_feign`].
+    ///
+    /// # Errors
+    /// Returns an error when the connection or the host's event handler fails.
+    pub(super) fn lie_for_feign(&mut self, spawn_id: u16, out: &mut Out<'_, '_>) -> Result<()> {
+        self.write(&OWNER).lie_for_feign(spawn_id, out)
+    }
+
+    /// Notes that the next stand must reach the server; see
+    /// [`OwnPosture::owe_stand`].
+    pub(super) fn owe_stand(&mut self) {
+        self.write(&OWNER).owe_stand();
+    }
+
+    /// Stands a seated or prone character up before it moves; see
+    /// [`OwnPosture::stand_to_move`].
+    ///
+    /// # Errors
+    /// Returns an error when the connection or the host's event handler fails.
+    pub(super) fn stand_to_move(&mut self, spawn_id: u16, out: &mut Out<'_, '_>) -> Result<()> {
+        self.write(&OWNER).stand_to_move(spawn_id, out)
+    }
+
+    /// Starts the posture over, as a zone's spawn list does on entry.
+    pub(super) fn start_over(&mut self) {
+        *self.write(&OWNER) = OwnPosture::default();
+    }
+}
 
 /// Explicit stance commands, independent of locomotion. Camping clients can
 /// sit and stand without being granted walking, falling or jumping.
@@ -51,7 +116,7 @@ impl Feature for Stances {
                         .log
                         .diagnostic("Rejected a posture for another spawn".into());
                 }
-                world.posture.set(spawn_id, posture, out)
+                world.posture.write(&OWNER).set(spawn_id, posture, out)
             }
             ClientCommand::FeignLanded { spawn_id, .. } => feign_landed(spawn_id, world, out),
             ClientCommand::OwnHitPoints { basis, .. } => health::count(basis, world, out),
@@ -83,7 +148,7 @@ impl Feature for Stances {
             Message::Event(WorldEvent::Posture { spawn_id, posture })
                 if world.is_player(*spawn_id) =>
             {
-                if world.posture.observed(*posture) {
+                if world.posture.write(&OWNER).observed(*posture) {
                     feign_released(out.log)?;
                 }
                 // The program applies a server's posture for the player as
@@ -99,7 +164,7 @@ impl Feature for Stances {
             Message::Event(WorldEvent::Death(death))
                 if world.own_spawn.map(u32::from) == Some(death.spawn_id) =>
             {
-                if world.posture.forget_owed_stand() {
+                if world.posture.write(&OWNER).forget_owed_stand() {
                     feign_released(out.log)?;
                 }
                 Ok(())
@@ -129,9 +194,9 @@ fn feign_landed(spawn_id: u16, world: &mut World, out: &mut Out<'_, '_>) -> Resu
         .options()
         .is_some_and(|options| options.posture.feign_standing);
     if standing {
-        return world.posture.hold_feign(out.log);
+        return world.posture.write(&OWNER).hold_feign(out.log);
     }
-    world.posture.lie_for_feign(spawn_id, out)?;
+    world.posture.write(&OWNER).lie_for_feign(spawn_id, out)?;
     if out.wire.dialect().lying().holds_still {
         world.body.stop_voluntary();
     }
@@ -146,7 +211,7 @@ fn feign_landed(spawn_id: u16, world: &mut World, out: &mut Out<'_, '_>) -> Resu
 /// early return for a source it does not know is kept; the one for a spell
 /// it does not know is not, since the session has no spell table (6.455).
 fn stand_when_hit(damage: &Damage, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
-    let (Some(spawn_id), DamageOutcome::Hit(amount)) = (world.own_spawn, damage.outcome) else {
+    let (Some(spawn_id), DamageOutcome::Hit(amount)) = (*world.own_spawn, damage.outcome) else {
         return Ok(());
     };
     let known = |id: u16| id == 0 || world.is_player(id) || world.spawns.get(id).is_some();
@@ -178,7 +243,10 @@ pub(super) fn stand_for_own_damage(
     ) && out.wire.dialect().lying().hit_stands
         && !stays;
     if stands {
-        world.posture.set(spawn_id, Posture::Standing, out)?;
+        world
+            .posture
+            .write(&OWNER)
+            .set(spawn_id, Posture::Standing, out)?;
     }
     Ok(())
 }
@@ -376,7 +444,7 @@ mod tests {
     #[test]
     fn the_player_stance_goes_out_and_is_reported_since_the_server_never_echoes_it() {
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
         let mut stances = Stances;
         let sit = |spawn_id| ClientCommand::SetPosture {
@@ -442,7 +510,7 @@ mod tests {
 
     fn hit_world(posture: PostureState) -> World {
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
         world
             .spawns
@@ -737,7 +805,7 @@ mod tests {
     #[test]
     fn a_server_lying_report_holds_the_player_still_and_keeps_auto_attack() {
         let mut world = hit_world(PostureState::Standing);
-        world.attacking = true;
+        *world.attacking = true;
         let outcome = testing::run(|out| {
             Stances.observe(
                 &Message::Event(WorldEvent::Posture {
@@ -752,7 +820,7 @@ mod tests {
         assert!(outcome.sent.is_empty(), "{:?}", outcome.sent);
         assert_eq!(world.posture.current(), Some(PostureState::Lying));
         // Only the press turns auto attack off, never a lying report.
-        assert!(world.attacking);
+        assert!(*world.attacking);
     }
 
     fn landed(spawn_id: u16) -> ClientCommand {
@@ -771,7 +839,7 @@ mod tests {
     fn a_feign_spell_landing_lies_the_player_once_and_sends_nothing_else() {
         for posture in [PostureState::Standing, PostureState::Sitting] {
             let mut world = hit_world(posture);
-            world.attacking = true;
+            *world.attacking = true;
             let outcome = testing::run(|out| Stances.handle(&landed(7), &mut world, out));
             outcome.result.unwrap();
             assert_eq!(
@@ -787,7 +855,7 @@ mod tests {
                 })]
             ));
             assert_eq!(world.posture.current(), Some(PostureState::Lying));
-            assert!(world.attacking, "the landing leaves auto attack alone");
+            assert!(*world.attacking, "the landing leaves auto attack alone");
             // Already lying, as after the press: nothing more.
             let outcome = testing::run(|out| Stances.handle(&landed(7), &mut world, out));
             outcome.result.unwrap();

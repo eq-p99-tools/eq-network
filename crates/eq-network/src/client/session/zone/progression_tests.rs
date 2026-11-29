@@ -32,12 +32,12 @@ impl Visit {
         player.skills = Some(vec![0; 100]);
         player.skills.as_mut().unwrap()[30] = 12;
         world.player.admit(player);
-        world.own_spawn = Some(7);
-        world.zone = (4, 0);
-        world.admitted = Some(Instant::now());
+        *world.own_spawn = Some(7);
+        *world.zone = (4, 0);
+        *world.admitted.write(&super::OWNER) = Some(Instant::now());
         // A P99 zone admission makes the validation exchange before the player
         // is admitted, which keeps the movement history closed (6.369).
-        world.validated = matches!(protocol, ServerProtocol::Project1999);
+        *world.validated = matches!(protocol, ServerProtocol::Project1999);
         let admission = testing::run(|out| {
             features.admitted(&mut world, out)?;
             settle(&mut features, &mut world, out, true)

@@ -15,9 +15,9 @@ struct Visit {
 impl Visit {
     fn new() -> Self {
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
-        world.admitted = Some(Instant::now());
+        *world.admitted.write(&super::OWNER) = Some(Instant::now());
         world.spawns.insert(testing::spawn(8, SpawnKind::Player));
         world.spawns.insert(testing::spawn(9, SpawnKind::Npc));
         let server = servers::server_type(crate::client::ServerProtocol::Project1999);
@@ -100,7 +100,7 @@ fn p99_assist_requires_a_live_request_and_does_not_send_a_combat_action() {
     assert_eq!(visit.command(assist).sent, [socials::assist(8)]);
     let no_target = visit.packet(ASSIST_OPCODE, &[0; 4]);
     assert!(no_target.events.is_empty());
-    assert_eq!(*visit.world.target, Some(7));
+    assert_eq!(**visit.world.target, Some(7));
 }
 
 #[test]
@@ -143,7 +143,7 @@ fn p99_assist_selection_is_ordered_with_newer_target_and_spawn_updates() {
             (Some(7), true)
         ]
     );
-    assert_eq!(*visit.world.target, Some(7));
+    assert_eq!(**visit.world.target, Some(7));
 }
 
 #[test]

@@ -16,12 +16,12 @@ struct Visit {
 impl Visit {
     fn new() -> Self {
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let mut player = testing::player(7);
         player.name = "Tester".into();
         player.listing = Listing::default();
         world.player.admit(player);
-        world.admitted = Some(Instant::now());
+        *world.admitted.write(&super::OWNER) = Some(Instant::now());
         for spawn_id in [7, 8] {
             world
                 .spawns

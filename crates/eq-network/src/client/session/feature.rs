@@ -4,6 +4,13 @@
 //! A feature owns one part of the game (doors, items on the ground, ...): it
 //! records what the server says about it and takes the host's commands for
 //! it. The zone loop only fans packets and commands out to the features.
+//!
+//! Every feature reads the shared [`World`]; each fact in it has one writer,
+//! and the types say which. A fact is an [`Owned`] value keyed by its
+//! owner's token: the owning module writes it with `write(&OWNER)`, what it
+//! lets other features ask is an `impl Owned<..>` block beside it, and a
+//! change that spans owners is one of [`World`]'s own methods here. A write
+//! from anywhere else does not compile.
 
 use super::{
     actions::Resource,
@@ -173,125 +180,197 @@ impl Out<'_, '_> {
     pub(super) fn status(&mut self, state: ConnectionState, world: &World) -> Result<()> {
         self.log.status(
             state,
-            world.packets,
+            *world.packets,
             Some(self.sink.last_received_seconds()),
         )
     }
 }
 
-/// What the zone's features share.
+/// A shared fact that one feature writes and every feature reads.
+///
+/// Reading goes through `Deref`, so a reader names the field as before.
+/// Writing takes the owner's token, which only the owning feature's module
+/// can make, so a second writer does not compile. A change that spans
+/// owners is one of [`World`]'s own named methods, written in this file.
+pub(in crate::client) struct Owned<T, K> {
+    value: T,
+    owner: std::marker::PhantomData<fn(&K)>,
+}
+
+impl<T, K> Owned<T, K> {
+    /// A fact at its starting value; only this module starts one, so no
+    /// feature can replace another's fact whole.
+    const fn new(value: T) -> Self {
+        Self {
+            value,
+            owner: std::marker::PhantomData,
+        }
+    }
+
+    /// The fact, for its owner to change.
+    pub(in crate::client) fn write(&mut self, _owner: &K) -> &mut T {
+        &mut self.value
+    }
+
+    /// The fact, for one of [`World`]'s named changes that span owners.
+    fn spanning(&mut self) -> &mut T {
+        &mut self.value
+    }
+}
+
+impl<T, K> std::ops::Deref for Owned<T, K> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.value
+    }
+}
+
+/// Tests arrange any fact directly; the library proper has no such door.
+#[cfg(test)]
+impl<T, K> std::ops::DerefMut for Owned<T, K> {
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.value
+    }
+}
+
+/// An owned fact prints as the fact itself.
+impl<T: std::fmt::Debug, K> std::fmt::Debug for Owned<T, K> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.value.fmt(formatter)
+    }
+}
+
+/// An owned fact compares as the fact itself.
+impl<T: PartialEq, K> PartialEq<T> for Owned<T, K> {
+    fn eq(&self, other: &T) -> bool {
+        self.value == *other
+    }
+}
+
+/// What the zone's features share. Each field names its one writer in its
+/// type; see [`Owned`].
 #[allow(
     clippy::struct_excessive_bools,
     reason = "Independent facts about one admission, each its own owner's"
 )]
 pub(in crate::client) struct World {
     /// This admission's session, which host commands must name.
-    pub(super) session_id: u64,
+    session_id: u64,
     /// Whether this admission is on a network-constrained local `EQEmu` connection.
     local_eqemu: bool,
     /// Installed geometry corroboration for same-zone zone lines, on the
     /// Titanium servers.
-    pub(super) pad_boundaries: Option<std::sync::Arc<dyn crate::client::InstalledZoneBoundaries>>,
+    pad_boundaries: Option<std::sync::Arc<dyn crate::client::InstalledZoneBoundaries>>,
     /// The `EQMac` program's language minimum levels, as the host read them
     /// from the installed program; None, and on other generations, keeps
     /// `EQMac` language training shut (6.597).
-    pub(super) language_levels: Option<eq_network_game::training::LanguageLevels>,
+    language_levels: Option<eq_network_game::training::LanguageLevels>,
     /// The zone short name received on this admission.
-    pub(super) zone_name: String,
+    pub(super) zone_name: Owned<String, super::zone::Owner>,
     /// The admitted player, once the zone is ready; see [`PlayerRecord`] for
     /// who writes it.
-    pub(super) player: PlayerRecord,
+    pub(super) player: Owned<PlayerRecord, super::character::Owner>,
     /// How the player's position reaches the server.
-    pub(super) body: Body,
+    pub(super) body: Owned<Body, super::motion::Owner>,
     /// This admission's own-player stun owner; independent of lifecycle,
     /// speed prerequisites and unresolved charm/fear ownership.
-    pub(super) control: OwnControl,
+    pub(super) control: Owned<OwnControl, super::control::Owner>,
     /// The player's inventory, which only the inventory feature changes.
-    pub(super) inventory: Carried,
+    pub(super) inventory: Owned<Carried, super::inventory::Owner>,
     /// The player's coins, which only the inventory feature changes.
-    pub(super) coins: Ledger,
+    pub(super) coins: Owned<Ledger, super::inventory::Owner>,
     /// The player's spawn ID, from the zone's first spawn record for them.
-    pub(super) own_spawn: Option<u16>,
+    pub(super) own_spawn: Owned<Option<u16>, super::admission::Owner>,
     /// Whether this zone admission made the server's validation exchange
     /// (0x1251). Where it did, the movement history is never reported
     /// (6.369); set once, and never undone within the admission.
-    pub(super) validated: bool,
+    pub(super) validated: Owned<bool, super::admission::Owner>,
     /// Whether the player is in a group, as the group feature follows it;
     /// only that feature changes it.
-    pub(super) grouped: bool,
+    pub(super) grouped: Owned<bool, super::groups::Owner>,
     /// Names in the received group roster, maintained by Groups.
-    pub(super) trade_group: Vec<String>,
+    pub(super) trade_group: Owned<Vec<String>, super::groups::Owner>,
     /// The selected character's local incoming trade policy.
-    pub(super) player_trade: std::rc::Rc<std::cell::Cell<eq_network_game::exchange::PlayerTrade>>,
+    pub(super) player_trade: Owned<
+        std::rc::Rc<std::cell::Cell<eq_network_game::exchange::PlayerTrade>>,
+        super::zone::Owner,
+    >,
     /// The player's posture as last sent or reported.
-    pub(super) posture: OwnPosture,
+    pub(super) posture: Owned<OwnPosture, super::posture::Owner>,
     /// Whether the player's melee auto attack is on, as last sent; only the
     /// combat feature changes it, and the player's death turns it off.
-    pub(super) attacking: bool,
+    pub(super) attacking: Owned<bool, super::combat::Owner>,
     /// The world's player-versus-player ruleset, where the world sent one
     /// (`CharacterSession::world_ruleset`): Pick Pockets on a player tests
     /// it for 4 (read R49-31 d, e).
-    pub(super) ruleset: Option<u32>,
+    pub(super) ruleset: Owned<Option<u32>, super::zone::Owner>,
     /// How the zone session ends, once a feature has decided; see [`World::end`].
     exit: Option<ZoneExit>,
     /// Death and zone transfers, which hold the player's actions.
-    pub(super) lifecycle: ZoneLifecycle,
+    pub(super) lifecycle: Owned<ZoneLifecycle, super::transfers::Owner>,
     /// The zone's ID and instance, from the player's profile.
-    pub(super) zone: (u16, u16),
+    pub(super) zone: Owned<(u16, u16), super::admission::Owner>,
     /// When the completed handshake yielded a usable player snapshot.
-    pub(super) admitted: Option<Instant>,
+    pub(super) admitted: Owned<Option<Instant>, super::zone::Owner>,
     /// The zone's gravity from its header (`OP_NewZone` +420), once it came.
-    pub(super) gravity: Option<f32>,
+    pub(super) gravity: Owned<Option<f32>, super::zone::Owner>,
     /// The zone's time type from its header (`OP_NewZone` +424), which the
     /// Titanium program keeps at [0x923b88] as its zone type; 1, the
     /// program's own default (0x443764, 0x4a51ee), until a header comes.
-    pub(super) time_type: u8,
+    pub(super) time_type: Owned<u8, super::zone::Owner>,
     /// Application packets received in this zone session.
-    pub(in crate::client) packets: u64,
+    pub(in crate::client) packets: Owned<u64, super::zone::Owner>,
     /// The zone's spawns, which only the entities feature changes.
-    pub(super) spawns: Spawns,
+    pub(super) spawns: Owned<Spawns, super::entities::Owner>,
     /// Own Titanium buff observations used to evaluate observer visibility.
-    pub(super) sight: super::sight::Sight,
+    pub(super) sight: Owned<super::sight::Sight, super::entities::Owner>,
     /// The give or trade window asked for or open, which only the exchange
     /// feature changes.
-    pub(super) exchange: Exchanging,
+    pub(super) exchange: Owned<Exchanging, super::exchange::Owner>,
     /// The server's idea of the player's target, which only the targeting
     /// feature changes.
-    pub(super) target: super::targeting::Target,
+    pub(super) target: Owned<super::targeting::Target, super::targeting::Owner>,
     /// Current own-pet identity, derived from the spawn table by Pets.
-    pub(super) own_pet: Option<eq_network_game::pets::PetIdentity>,
+    pub(super) own_pet: Owned<Option<eq_network_game::pets::PetIdentity>, super::pets::Owner>,
     /// The zone's objects, which only the ground objects feature changes.
-    pub(super) objects: ZoneObjects,
+    pub(super) objects: Owned<ZoneObjects, super::objects::Owner>,
     /// The zone's vertical doors as Titanium steps them, which only the doors
     /// feature changes.
-    pub(super) lifts: eq_network_game::doors::titanium::Lifts,
+    pub(super) lifts: Owned<eq_network_game::doors::titanium::Lifts, super::doors::Owner>,
     /// Canonical received carrier reports, owned by entities.
-    pub(super) carriers: eq_network_game::movement::Carriers,
+    pub(super) carriers: Owned<eq_network_game::movement::Carriers, super::entities::Owner>,
     /// The world container asked for or open, which only the tradeskills
     /// feature changes.
-    pub(super) container: OpenContainer,
+    pub(super) container: Owned<OpenContainer, super::tradeskills::Owner>,
     /// The raw name of the boat the player rides, as Titanium keeps it:
     /// the profile's at admission, then the boat underfoot each second
     /// (read R36). The riders and transfers features change it.
-    pub(super) vehicle: Option<String>,
+    pub(super) vehicle: Owned<Option<String>, super::riders::Owner>,
     /// An arrival aboard that holds the player's movement until the riders
     /// feature settles it.
-    pub(super) arrival: Option<super::riders::Pending>,
+    pub(super) arrival: Owned<Option<super::riders::Pending>, super::riders::Owner>,
     /// The zone's safe point from its header, as a position.
-    pub(super) safe_point: Option<Position>,
+    pub(super) safe_point: Owned<Option<Position>, super::zone::Owner>,
     /// What the riding wire keeps across the character's zones.
-    pub(super) riding: std::sync::Arc<super::riders::Riding>,
+    pub(super) riding: Owned<std::sync::Arc<super::riders::Riding>, super::zone::Owner>,
     /// Where the transfer under way began, for the save before leaving.
-    pub(super) carried_from: super::riders::CarriedFrom,
+    pub(super) carried_from: Owned<super::riders::CarriedFrom, super::riders::Owner>,
     /// The potion belt as the session knows it, for the casting feature to
     /// use (6.568 B1). Only the bandolier feature writes it; it is `None`
     /// until the profile is read at this admission, or when it could not be.
-    pub(super) belt: Option<
-        Box<[Option<eq_network_game::bandolier::BeltItem>; eq_network_game::bandolier::BELT_SLOTS]>,
+    pub(super) belt: Owned<
+        Option<
+            Box<
+                [Option<eq_network_game::bandolier::BeltItem>;
+                    eq_network_game::bandolier::BELT_SLOTS],
+            >,
+        >,
+        super::bandolier::Owner,
     >,
     /// What the Titanium program's event saves read (`OP_Save`; read
     /// R49-22g, checklist 6.615); see [`super::saves`].
-    pub(super) saves: super::saves::Gates,
+    pub(super) saves: Owned<super::saves::Gates, super::inventory::Owner>,
     /// What the session itself made happen, for every feature and the host
     /// to hear next; see [`World::happened`].
     news: Vec<Message>,
@@ -305,43 +384,43 @@ impl World {
             local_eqemu: false,
             pad_boundaries: None,
             language_levels: None,
-            zone_name: String::new(),
-            player: PlayerRecord::default(),
-            body: Body::default(),
-            control: OwnControl::default(),
-            inventory: Carried::default(),
-            coins: Ledger::default(),
-            own_spawn: None,
-            validated: false,
-            grouped: false,
-            trade_group: Vec::new(),
-            player_trade: std::rc::Rc::default(),
-            posture: OwnPosture::default(),
-            attacking: false,
-            ruleset: None,
+            zone_name: Owned::new(String::new()),
+            player: Owned::new(PlayerRecord::default()),
+            body: Owned::new(Body::default()),
+            control: Owned::new(OwnControl::default()),
+            inventory: Owned::new(Carried::default()),
+            coins: Owned::new(Ledger::default()),
+            own_spawn: Owned::new(None),
+            validated: Owned::new(false),
+            grouped: Owned::new(false),
+            trade_group: Owned::new(Vec::new()),
+            player_trade: Owned::new(std::rc::Rc::default()),
+            posture: Owned::new(OwnPosture::default()),
+            attacking: Owned::new(false),
+            ruleset: Owned::new(None),
             exit: None,
-            lifecycle: ZoneLifecycle::default(),
-            zone: (0, 0),
-            admitted: None,
-            gravity: None,
-            time_type: 1,
-            packets: 0,
-            spawns: Spawns::default(),
-            lifts: eq_network_game::doors::titanium::Lifts::default(),
-            carriers: eq_network_game::movement::Carriers::default(),
-            sight: super::sight::Sight::default(),
-            exchange: Exchanging::default(),
-            target: super::targeting::Target::default(),
-            own_pet: None,
-            objects: ZoneObjects::default(),
-            container: OpenContainer::default(),
-            vehicle: None,
-            arrival: None,
-            safe_point: None,
-            riding: std::sync::Arc::default(),
-            carried_from: super::riders::CarriedFrom::Elsewhere,
-            belt: None,
-            saves: super::saves::Gates::default(),
+            lifecycle: Owned::new(ZoneLifecycle::default()),
+            zone: Owned::new((0, 0)),
+            admitted: Owned::new(None),
+            gravity: Owned::new(None),
+            time_type: Owned::new(1),
+            packets: Owned::new(0),
+            spawns: Owned::new(Spawns::default()),
+            lifts: Owned::new(eq_network_game::doors::titanium::Lifts::default()),
+            carriers: Owned::new(eq_network_game::movement::Carriers::default()),
+            sight: Owned::new(super::sight::Sight::default()),
+            exchange: Owned::new(Exchanging::default()),
+            target: Owned::new(super::targeting::Target::default()),
+            own_pet: Owned::new(None),
+            objects: Owned::new(ZoneObjects::default()),
+            container: Owned::new(OpenContainer::default()),
+            vehicle: Owned::new(None),
+            arrival: Owned::new(None),
+            safe_point: Owned::new(None),
+            riding: Owned::new(std::sync::Arc::default()),
+            carried_from: Owned::new(super::riders::CarriedFrom::Elsewhere),
+            belt: Owned::new(None),
+            saves: Owned::new(super::saves::Gates::default()),
             news: Vec::new(),
         }
     }
@@ -358,13 +437,15 @@ impl World {
                     | ServerProtocol::Takp
                     | ServerProtocol::EqEmuRof2 => false,
                 },
-            sight: super::sight::Sight::new(config.sight_catalog.clone().filter(|_| {
-                match GameDialect::from(config.protocol) {
-                    GameDialect::Titanium => true,
-                    // RoF2's vision spells are not read yet.
-                    GameDialect::EqMac | GameDialect::Rof2 => false,
-                }
-            })),
+            sight: Owned::new(super::sight::Sight::new(
+                config.sight_catalog.clone().filter(|_| {
+                    match GameDialect::from(config.protocol) {
+                        GameDialect::Titanium => true,
+                        // RoF2's vision spells are not read yet.
+                        GameDialect::EqMac | GameDialect::Rof2 => false,
+                    }
+                }),
+            )),
             language_levels: config.installed_language_levels.clone().filter(|_| {
                 match GameDialect::from(config.protocol) {
                     GameDialect::EqMac => true,
@@ -381,7 +462,7 @@ impl World {
                 }
                 ServerProtocol::Quarm | ServerProtocol::Takp | ServerProtocol::EqEmuRof2 => None,
             },
-            saves: super::saves::Gates {
+            saves: Owned::new(super::saves::Gates {
                 // Stock EQEmu saves on any `OP_Save` (`Handle_OP_Save`).
                 // P99's is built, but off until an official-client capture
                 // there shows one of these events' saves (6.615 V2). The
@@ -394,7 +475,7 @@ impl World {
                     | ServerProtocol::EqEmuRof2 => false,
                 },
                 merchant_open: false,
-            },
+            }),
             ..Self::new(session_id)
         }
     }
@@ -405,6 +486,43 @@ impl World {
         self.lifecycle.blocks_motion() || self.arrival.is_some() || self.posture.unconscious()
     }
 
+    /// This admission's session, which host commands must name. It is set
+    /// when the admission begins and nothing changes it.
+    pub(super) const fn session_id(&self) -> u64 {
+        self.session_id
+    }
+
+    /// Installed geometry corroboration for same-zone zone lines, where the
+    /// server type takes it; set when the admission begins.
+    pub(super) fn pad_boundaries(
+        &self,
+    ) -> Option<&std::sync::Arc<dyn crate::client::InstalledZoneBoundaries>> {
+        self.pad_boundaries.as_ref()
+    }
+
+    /// The `EQMac` program's language minimum levels, where the host read
+    /// them; set when the admission begins.
+    pub(super) const fn language_levels(
+        &self,
+    ) -> Option<&eq_network_game::training::LanguageLevels> {
+        self.language_levels.as_ref()
+    }
+
+    /// Starts a test at another session.
+    #[cfg(test)]
+    pub(super) const fn set_session_id(&mut self, session_id: u64) {
+        self.session_id = session_id;
+    }
+
+    /// Starts a test with the installed program's language table.
+    #[cfg(test)]
+    pub(super) fn set_language_levels(
+        &mut self,
+        levels: Option<eq_network_game::training::LanguageLevels>,
+    ) {
+        self.language_levels = levels;
+    }
+
     /// Whether the zone connection permits scoped local `EQEmu` fixture commands.
     pub(super) const fn local_eqemu(&self) -> bool {
         self.local_eqemu
@@ -412,7 +530,7 @@ impl World {
 
     /// Whether the zone yielded an admitted player.
     pub(super) const fn ready(&self) -> bool {
-        self.admitted.is_some()
+        self.admitted.value.is_some()
     }
 
     /// Whether a spawn is the player.
@@ -516,8 +634,8 @@ impl World {
         offer: eq_network_game::zoning::ZoneOffer,
         now: Instant,
     ) -> Result<()> {
-        self.lifecycle.offer(offer, now)?;
-        self.body.suspend();
+        self.lifecycle.spanning().offer(offer, now)?;
+        self.body.spanning().suspend();
         Ok(())
     }
 
@@ -527,10 +645,10 @@ impl World {
     /// # Errors
     /// Rejects a refusal without a transfer under way.
     pub(super) fn transfer_refused(&mut self, now: Instant) -> Result<()> {
-        self.lifecycle.finish(false, now)?;
-        self.carried_from = super::riders::CarriedFrom::Elsewhere;
+        self.lifecycle.spanning().finish(false, now)?;
+        *self.carried_from.spanning() = super::riders::CarriedFrom::Elsewhere;
         if !self.lifecycle.is_dead() {
-            self.body.resume(now);
+            self.body.spanning().resume(now);
         }
         Ok(())
     }
@@ -538,14 +656,53 @@ impl World {
     /// The player died: commands wait for the offer home, and the player
     /// stops.
     pub(super) fn died(&mut self) {
-        self.lifecycle.mark_dead();
-        self.body.suspend();
+        self.lifecycle.spanning().mark_dead();
+        self.body.spanning().suspend();
     }
 
-    /// Forgets the vehicle. The z the last save carried stays: only the
-    /// next save writes it (read R49-22f).
-    pub(super) fn forget_vehicle(&mut self) {
-        self.vehicle = None;
+    /// Finishes the movement owner's current pad and mirrors its origin in
+    /// the player's record; see [`Body::finish_pad`].
+    ///
+    /// # Errors
+    /// Rejects a completion before admission, or one the movement owner
+    /// does not hold.
+    pub(super) fn finish_pad(
+        &mut self,
+        session_id: u64,
+        revision: u64,
+        step: eq_network_game::zoning::PadArrivalStep,
+        created: Instant,
+    ) -> Result<eq_network_game::zoning::LocalPadCompletion> {
+        let player = self
+            .player
+            .spanning()
+            .corrected()
+            .context("pad completion before admission")?;
+        self.body
+            .spanning()
+            .finish_pad(player, session_id, revision, step, created)
+    }
+
+    /// Submits a verified pad entry and keeps the player's record and the
+    /// movement owner in step; see [`Body::cross_pad`]. Yields the movement
+    /// revision and the player's spawn ID.
+    ///
+    /// # Errors
+    /// Rejects an entry before admission, or one the movement owner or the
+    /// connection refuses.
+    pub(super) fn cross_pad(
+        &mut self,
+        pad: eq_network_game::zoning::LocalPad,
+        created: Instant,
+        out: &mut Out<'_, '_>,
+    ) -> Result<(u64, u16)> {
+        let player = self
+            .player
+            .spanning()
+            .corrected()
+            .context("pad entry before admission")?;
+        let revision = self.body.spanning().cross_pad(player, pad, created, out)?;
+        Ok((revision, player.spawn_id))
     }
 
     /// Puts the admitted player where the server says they are.
@@ -555,9 +712,10 @@ impl World {
     pub(super) fn correct_own(&mut self, position: Position, now: Instant) -> Result<()> {
         let player = self
             .player
+            .spanning()
             .corrected()
             .context("correction without admitted player")?;
-        self.body.correct(player, position, now)
+        self.body.spanning().correct(player, position, now)
     }
 }
 

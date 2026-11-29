@@ -86,7 +86,7 @@ fn camp_phase(protocol: ServerProtocol, phase: u8) -> (Features, World) {
     let mut features = Features::new(server, "Tester", eq_network_game::food::AutoEat::default());
     let mut world = World::new(5);
     world.player.admit(testing::player(7));
-    world.own_spawn = Some(7);
+    *world.own_spawn = Some(7);
     let now = Instant::now();
     let output = testing::run(|out| -> Result<()> {
         if phase > 0 {

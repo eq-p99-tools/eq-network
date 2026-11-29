@@ -14,8 +14,8 @@ fn setup(flag: u8) -> (Features, World) {
     let mut features = Features::new(server, "Synthetic", AutoEat::default());
     let mut world = World::new(5);
     world.player.admit(testing::player(7));
-    world.own_spawn = Some(7);
-    world.admitted = Some(Instant::now());
+    *world.own_spawn = Some(7);
+    *world.admitted.write(&super::OWNER) = Some(Instant::now());
     let mut item = testing::item(23);
     item.book = Some(Book {
         kind: flag,
@@ -50,7 +50,7 @@ fn observe(features: &mut Features, world: &mut World, update: InventoryUpdate) 
 
 fn request(world: &World, slot: i32) -> ClientCommand {
     ClientCommand::ReadItem {
-        session_id: world.session_id,
+        session_id: world.session_id(),
         revision: world.inventory.revision(),
         selection: Box::new(ReadSelection::capture(&world.inventory, InventorySlot(slot)).unwrap()),
         created: Instant::now(),
@@ -140,7 +140,7 @@ fn p99_reading_refuses_changed_or_invalid_inventory_instead_of_reading_a_replace
                 InventoryUpdate::Snapshot(vec![testing::item(23)]),
             ),
             1 => observe(&mut features, &mut world, InventoryUpdate::Invalidated),
-            2 => world.inventory = Carried::default(),
+            2 => *world.inventory = Carried::default(),
             4 => {
                 let mut item = world.inventory.items()[&InventorySlot(23)].clone();
                 item.book.as_mut().unwrap().file = "a\0b".into();
@@ -188,7 +188,7 @@ fn p99_reading_uses_normal_admission_and_age_guards() {
             match case {
                 0 => *session_id = 4,
                 1 => *created -= Duration::from_secs(30),
-                _ => world.admitted = None,
+                _ => *world.admitted = None,
             }
         }
         let output = submit(&mut features, &mut world, &command);

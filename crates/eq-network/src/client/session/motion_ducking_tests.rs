@@ -20,11 +20,11 @@ const RUNNING: f32 = 0.7 * 42.667;
 /// and then given `posture`.
 fn admitted(wire: &'static dyn super::super::wire::Wire, posture: PostureState) -> (World, Motion) {
     let mut world = World::new(5);
-    world.own_spawn = Some(7);
+    *world.own_spawn = Some(7);
     let mut player = testing::player(7);
     (player.run_speed, player.walk_speed, player.level) = (0.7, 0.46, 50);
     world.player.admit(player);
-    world.admitted = Some(Instant::now());
+    *world.admitted = Some(Instant::now());
     let mut motion = Motion::new(true, true, None);
     motion
         .admit(

@@ -135,7 +135,7 @@ impl Feature for BleedingOut {
             Ok(current) => current,
             Err(reason) => return actions::refuse(command, reason, out.log),
         };
-        let Some(spawn_id) = world.own_spawn else {
+        let Some(spawn_id) = *world.own_spawn else {
             return actions::refuse(command, "The zone never named the player's spawn", out.log);
         };
         let Some(level) = world.player.as_ref().map(|player| player.level) else {
@@ -209,11 +209,11 @@ mod tests {
         let mut player = testing::player(7);
         player.level = 34;
         world.player.admit(player);
-        world.own_spawn = Some(7);
-        world.admitted = Some(Instant::now());
+        *world.own_spawn = Some(7);
+        *world.admitted = Some(Instant::now());
         let mut inventory = Inventory::default();
         inventory.apply(InventoryUpdate::Snapshot(Vec::new()));
-        world.inventory = inventory.into();
+        *world.inventory = inventory.into();
         world
     }
 
@@ -298,7 +298,7 @@ mod tests {
         // HP out.
         let mut bleeding = BleedingOut::new(-11, Some(adding::<0>));
         let mut world = world();
-        world.inventory = Carried::default();
+        *world.inventory = Carried::default();
         hear(&mut bleeding, &mut world, 7, -11);
         let (sent, said) = ask(&mut bleeding, &mut world);
         assert_eq!(sent, []);

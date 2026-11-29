@@ -147,9 +147,9 @@ fn walking_on(start: Instant, wire: &'static dyn Wire, first_ms: u64) -> World {
         )
         .unwrap();
     let mut world = World::new(5);
-    world.admitted = Some(start);
+    *world.admitted = Some(start);
     world.player.admit(testing::player(7));
-    world.own_spawn = Some(7);
+    *world.own_spawn = Some(7);
     world.body.admit(motion);
     let command = request(
         at(start, first_ms),
@@ -495,7 +495,7 @@ fn admission_withdrawal_correction_and_owner_replacement_cancel_pending_camp() {
         let (mut world, mut camp) = queued(start);
         match boundary {
             0 => world = World::new(6),
-            1 => world.admitted = Some(at(start, 1)),
+            1 => *world.admitted = Some(at(start, 1)),
             2 => world.body.motion_mut().unwrap().withdraw(),
             3 => world
                 .body
@@ -511,7 +511,7 @@ fn admission_withdrawal_correction_and_owner_replacement_cancel_pending_camp() {
                 replacement.calibrate(calibration, at(start, 150)).unwrap();
                 world.body.admit(replacement);
             }
-            6 => world.admitted = None,
+            6 => *world.admitted = None,
             7 => world.lifecycle.mark_dead(),
             _ => unreachable!(),
         }

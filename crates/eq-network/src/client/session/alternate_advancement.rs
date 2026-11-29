@@ -224,7 +224,7 @@ impl AlternateAdvancement {
         }
         out.log
             .send(ClientEvent::World(WorldEvent::AlternateAdvancement {
-                session_id: world.session_id,
+                session_id: world.session_id(),
                 updates,
             }))
     }

@@ -26,10 +26,10 @@ pub(super) fn note(message: &Message, world: &mut World) {
     }) = message
     {
         if world.is_player(*spawn_id) {
-            world.posture.health.reported = Some((*current, *maximum));
-            world.posture.health.local_damage = 0;
-            world.posture.health.local_base = None;
-            world.posture.health.accepted = None;
+            world.posture.write(&super::OWNER).health.reported = Some((*current, *maximum));
+            world.posture.write(&super::OWNER).health.local_damage = 0;
+            world.posture.write(&super::OWNER).health.local_base = None;
+            world.posture.write(&super::OWNER).health.accepted = None;
         }
     }
 }
@@ -63,7 +63,7 @@ pub(super) fn count(basis: HitPointBasis, world: &mut World, out: &mut Out<'_, '
     {
         return refuse("The HP count predates local damage or equipment", out);
     }
-    let Some(spawn_id) = world.own_spawn else {
+    let Some(spawn_id) = *world.own_spawn else {
         return refuse("The zone has not named the player's spawn", out);
     };
     let unconscious = current < 1;
@@ -72,23 +72,29 @@ pub(super) fn count(basis: HitPointBasis, world: &mut World, out: &mut Out<'_, '
         if unconscious {
             // Same native posture routine as feign, without a feign request,
             // flag, success inference or any move-while-feigned departure.
-            world.posture.lie_for_feign(spawn_id, out)?;
+            world
+                .posture
+                .write(&super::OWNER)
+                .lie_for_feign(spawn_id, out)?;
             world.body.suspend();
         } else {
             // Release only this hold. Lifecycle was checked above; a late
             // heal can never resume a dead or departing player.
-            world.posture.health.unconscious = false;
-            world.posture.set(spawn_id, Posture::Standing, out)?;
+            world.posture.write(&super::OWNER).health.unconscious = false;
+            world
+                .posture
+                .write(&super::OWNER)
+                .set(spawn_id, Posture::Standing, out)?;
             world.body.resume(Instant::now());
         }
-        let health = &mut world.posture.health;
+        let health = &mut world.posture.write(&super::OWNER).health;
         health.unconscious = unconscious;
         health.revision += 1;
         health.changed = Some(Instant::now());
     }
-    world.posture.health.accepted = Some(basis);
+    world.posture.write(&super::OWNER).health.accepted = Some(basis);
     out.log.send(ClientEvent::World(WorldEvent::OwnUnconscious {
-        session_id: world.session_id,
+        session_id: world.session_id(),
         revision: world.posture.health.revision,
         unconscious,
         basis,
@@ -108,12 +114,12 @@ pub(in crate::client::session) fn local_damage(
     if amount == 0 {
         return Ok(());
     }
-    let health = &mut world.posture.health;
+    let health = &mut world.posture.write(&super::OWNER).health;
     health.local_base = health
         .local_base
         .or_else(|| health.reported.map(|(base, _)| base))
         .map(|base| eq_network_game::control::subtract_local_hit_points(base, amount));
-    world.posture.health.local_damage = world
+    world.posture.write(&super::OWNER).health.local_damage = world
         .posture
         .health
         .local_damage
@@ -137,7 +143,7 @@ pub(super) fn invalidate_effect_floor(
         Message::Event(WorldEvent::Buff(buff)) => world.is_player(buff.entity_id),
         Message::Event(WorldEvent::SpellEffect(effect)) => world.is_player(effect.target_id),
         Message::Event(WorldEvent::AlternateAdvancement { session_id, .. }) => {
-            *session_id == world.session_id
+            *session_id == world.session_id()
         }
         Message::Event(
             WorldEvent::BuffSnapshot(_) | WorldEvent::Inventory(_) | WorldEvent::Level { .. },
@@ -152,10 +158,10 @@ pub(super) fn invalidate_effect_floor(
             .filter(|basis| basis.damage_floor.is_some())
         {
             basis.damage_floor = None;
-            world.posture.health.accepted = Some(basis);
+            world.posture.write(&super::OWNER).health.accepted = Some(basis);
             out.log
                 .send(ClientEvent::World(WorldEvent::OwnUnconscious {
-                    session_id: world.session_id,
+                    session_id: world.session_id(),
                     revision: world.posture.health.revision,
                     unconscious: world.posture.health.unconscious,
                     basis,
@@ -244,13 +250,13 @@ mod tests {
     fn world() -> World {
         let mut world = World::new(5);
         world.player.admit(testing::player(7));
-        world.own_spawn = Some(7);
-        world.admitted = Some(Instant::now());
+        *world.own_spawn = Some(7);
+        *world.admitted = Some(Instant::now());
         let mut inventory = eq_network_game::inventory::Inventory::default();
         inventory.apply(eq_network_game::inventory::InventoryUpdate::Snapshot(
             Vec::new(),
         ));
-        world.inventory = inventory.into();
+        *world.inventory = inventory.into();
         world
     }
 

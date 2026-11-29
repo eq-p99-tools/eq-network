@@ -48,8 +48,8 @@ impl Belt {
             gameplay_departures: false,
         };
         let mut world = World::new(5);
-        world.admitted = Some(Instant::now());
-        world.own_spawn = Some(OWN);
+        *world.admitted.write(&super::OWNER) = Some(Instant::now());
+        *world.own_spawn = Some(OWN);
         world.player.admit(testing::player(OWN));
         let mut belt: [Option<BeltItem>; BELT_SLOTS] = Default::default();
         belt[0] = Some(BeltItem {
@@ -57,10 +57,10 @@ impl Belt {
             icon: 1,
             name: "Potion".into(),
         });
-        world.belt = Some(Box::new(belt));
+        *world.belt = Some(Box::new(belt));
         let mut inventory = Inventory::default();
         inventory.apply(InventoryUpdate::Snapshot(items));
-        world.inventory = inventory.into();
+        *world.inventory = inventory.into();
         Self { features, world }
     }
 
@@ -170,7 +170,7 @@ fn a_belt_use_refuses_an_empty_or_unknown_belt_and_a_potion_that_left() {
         refusal(&belt.run(Belt::use_slot(4))).as_deref(),
         Some("Choose a belt slot from 1 to 4.")
     );
-    belt.world.belt = None;
+    *belt.world.belt = None;
     assert_eq!(
         refusal(&belt.run(Belt::use_slot(0))).as_deref(),
         Some("Your potion belt is not known; it is read again when you zone.")
@@ -186,7 +186,7 @@ fn a_belt_use_refuses_an_empty_or_unknown_belt_and_a_potion_that_left() {
 #[test]
 fn a_belt_use_waits_for_known_contents_and_custody() {
     let mut belt = Belt::new(vec![potion(22)]);
-    belt.world.inventory = Inventory::default().into();
+    *belt.world.inventory = Inventory::default().into();
     assert_eq!(
         refusal(&belt.run(Belt::use_slot(0))).as_deref(),
         Some("Wait for current inventory contents")
@@ -199,7 +199,7 @@ fn a_belt_use_waits_for_known_contents_and_custody() {
     inventory.apply(InventoryUpdate::Snapshot(vec![potion(23), potion(25)]));
     inventory.apply(InventoryUpdate::Prediction(vec![potion(22), potion(25)]));
     inventory.apply(InventoryUpdate::Settled);
-    belt.world.inventory = inventory.into();
+    *belt.world.inventory = inventory.into();
     assert_eq!(
         refusal(&belt.run(Belt::use_slot(0))).as_deref(),
         Some(NOWHERE)

@@ -16,6 +16,12 @@ use eq_network_game::{
     world::WorldEvent,
 };
 
+/// What lets this feature, and no other, write its part of the shared world.
+pub(super) struct Owner(());
+
+/// This feature's token for [`super::feature::Owned::write`].
+const OWNER: Owner = Owner(());
+
 const NO_ONE_NAMED: u32 = 12268;
 const NOT_THE_LEADER: u32 = 12267;
 const FULL: u32 = 12275;
@@ -92,11 +98,12 @@ impl Groups {
     }
 
     fn project_group(&self, world: &mut World) {
-        world.grouped = self.group.is_some();
-        world.trade_group.clear();
+        *world.grouped.write(&OWNER) = self.group.is_some();
+        world.trade_group.write(&OWNER).clear();
         if let Some(group) = &self.group {
             world
                 .trade_group
+                .write(&OWNER)
                 .extend(group.leader.iter().chain(&group.members).cloned());
         }
     }
@@ -405,8 +412,8 @@ impl Feature for Groups {
     }
 
     fn connection_ended(&mut self, world: &mut World) {
-        world.grouped = false;
-        world.trade_group.clear();
+        *world.grouped.write(&OWNER) = false;
+        world.trade_group.write(&OWNER).clear();
         self.invitation = None;
         self.rejected = None;
         self.group = None;
@@ -438,7 +445,7 @@ mod tests {
             player.name = "Tester".into();
             world.player.admit(player);
         }
-        world.admitted = Some(std::time::Instant::now());
+        *world.admitted = Some(std::time::Instant::now());
         let mut message = Message::Event(WorldEvent::Group(update));
         groups.explain(&mut message, world);
         testing::run(|out| groups.observe(&message, world, out))
@@ -674,7 +681,7 @@ mod tests {
             player.name = "Tester".into();
             world.player.admit(player);
         }
-        world.admitted = Some(std::time::Instant::now());
+        *world.admitted = Some(std::time::Instant::now());
         let packet = group::invite("Tester", inviter).unwrap();
         let update = group::decode(opcode, &packet.body).unwrap().unwrap();
         let mut message = Message::Event(WorldEvent::Group(update));

@@ -13,6 +13,12 @@ use eq_network_game::{
     world::{SpawnKind, WorldEvent},
 };
 
+/// What lets this feature, and no other, write its part of the shared world.
+pub(super) struct Owner(());
+
+/// This feature's token for [`super::feature::Owned::write`].
+const OWNER: Owner = Owner(());
+
 /// The set of pet orders a server provider exposes.
 pub(super) enum PetOrderSet {
     Classic,
@@ -59,7 +65,7 @@ impl Pets {
         if event.is_some() && !replaced && id == world.own_pet.map(|pet| pet.spawn_id) {
             return None;
         }
-        world.own_pet = id.map(|spawn_id| {
+        *world.own_pet.write(&OWNER) = id.map(|spawn_id| {
             self.revision = self
                 .revision
                 .checked_add(1)
@@ -70,8 +76,8 @@ impl Pets {
             }
         });
         Some(WorldEvent::OwnPet {
-            session_id: world.session_id,
-            pet: world.own_pet,
+            session_id: world.session_id(),
+            pet: *world.own_pet,
         })
     }
 }
@@ -165,7 +171,7 @@ impl Feature for Pets {
         // that made it saw an earlier pet. It only ever refuses; it never
         // sends anything the player did not ask for. A targeted Leader query
         // asks another spawn, so it needs no identity.
-        if (order != PetCommand::Leader || target.is_none()) && pet != world.own_pet {
+        if (order != PetCommand::Leader || target.is_none()) && pet != *world.own_pet {
             return actions::refuse(command, "Your pet has changed", out.log);
         }
         if order == PetCommand::Attack {

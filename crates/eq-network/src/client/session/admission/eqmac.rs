@@ -127,7 +127,7 @@ impl Admission for EqMacAdmission {
                 // Other appearances, malformed ones too, are the features' news.
                 if let Ok(Some(id)) = quarm::assigned_id(&packet.body) {
                     world.body.own(id);
-                    world.own_spawn = Some(id);
+                    *world.own_spawn.write(&super::OWNER) = Some(id);
                     self.assigned_id = Some(id);
                 }
             }
@@ -143,7 +143,7 @@ impl Admission for EqMacAdmission {
                 handshake.log.name_zone(&name);
                 handshake.log.status(
                     crate::client::ConnectionState::Zoning,
-                    world.packets,
+                    *world.packets,
                     Some(handshake.session.last_received_seconds()),
                 )?;
                 handshake.session.send(ZONE_REQUEST_SPAWNS, &[])?;
@@ -191,7 +191,7 @@ impl Admission for EqMacAdmission {
         let player = self.player(spawn_id, spawn).map(|(player, zone_id)| {
             // Only a validated admission profile establishes this identity.
             // Its current zone is independent of the bind point or zone name.
-            world.zone = (zone_id.unwrap_or(0), 0);
+            *world.zone.write(&super::OWNER) = (zone_id.unwrap_or(0), 0);
             player
         });
         self.step = Step::Complete;
@@ -282,7 +282,7 @@ mod tests {
                 .unwrap()
             {
                 world.player.admit(player.unwrap());
-                world.admitted = Some(Instant::now());
+                *world.admitted = Some(Instant::now());
             }
         }
         assert!(world.ready());
@@ -309,7 +309,7 @@ mod tests {
                 .unwrap();
             let mut transfers = Transfers::new("Example", Home::Offered);
             let request = ClientCommand::CrossZoneLine {
-                session_id: world.session_id,
+                session_id: world.session_id(),
                 destination: ZoneLineDestination::Absolute {
                     zone_id: 4,
                     position: world.body.position().unwrap(),
