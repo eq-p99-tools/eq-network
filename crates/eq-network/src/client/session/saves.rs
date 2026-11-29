@@ -171,6 +171,7 @@ mod tests {
         movement::MotionSession,
         world::{Position, SpawnKind, WorldEvent},
     };
+    use eq_network_game::{listing::ListingCommand, stamp::Stamp};
     use std::time::Instant;
 
     /// Player 7, admitted and standing where the profile left them, on a
@@ -298,11 +299,11 @@ mod tests {
         let mut listing = Listing::new(false);
         for (command, reason) in [
             (
-                ClientCommand::ToggleRoleplay { session_id: 5 },
+                ClientCommand::Listing(Stamp::now(5).on(ListingCommand::ToggleRoleplay)),
                 zoning::save_reason::ROLEPLAY,
             ),
             (
-                ClientCommand::ToggleAnonymous { session_id: 5 },
+                ClientCommand::Listing(Stamp::now(5).on(ListingCommand::ToggleAnonymous)),
                 zoning::save_reason::ANONYMOUS,
             ),
         ] {
@@ -315,7 +316,7 @@ mod tests {
         }
         // Away is no event save.
         listing.settled_for_tests();
-        let away = ClientCommand::ToggleAway { session_id: 5 };
+        let away = ClientCommand::Listing(Stamp::now(5).on(ListingCommand::ToggleAway));
         let outcome = testing::run(|out| listing.handle(&away, &mut world, out));
         outcome.result.unwrap();
         assert!(outcome.sent.iter().all(|sent| sent.opcode != 0x736b));

@@ -1,6 +1,7 @@
 //! Ordinary socials through the assembled Project 1999 zone policy.
 use super::super::feature::testing;
 use super::*;
+use eq_network_game::{listing::ListingCommand, stamp::Stamp};
 use eq_network_game::{
     listing::{Anonymity, ListingChange},
     socials::{self, ASSIST_OPCODE, EMOTE_OPCODE, ROLL_OPCODE},
@@ -202,7 +203,7 @@ fn p99_listing_submits_without_replacing_received_listing() {
     use eq_network_game::listing::{titanium_anonymity, titanium_away};
 
     let mut visit = Visit::new();
-    let away = ClientCommand::ToggleAway { session_id: 5 };
+    let away = ClientCommand::Listing(Stamp::now(5).on(ListingCommand::ToggleAway));
     let requested = visit.command(away.clone());
     assert_eq!(requested.sent, [titanium_away(7, true).unwrap()]);
     assert!(matches!(
@@ -227,14 +228,18 @@ fn p99_listing_submits_without_replacing_received_listing() {
     let mut anonymous = Visit::new();
     assert_eq!(
         anonymous
-            .command(ClientCommand::ToggleAnonymous { session_id: 5 })
+            .command(ClientCommand::Listing(
+                Stamp::now(5).on(ListingCommand::ToggleAnonymous)
+            ))
             .sent,
         [titanium_anonymity(7, Anonymity::Anonymous).unwrap()]
     );
     let mut roleplay = Visit::new();
     assert_eq!(
         roleplay
-            .command(ClientCommand::ToggleRoleplay { session_id: 5 })
+            .command(ClientCommand::Listing(
+                Stamp::now(5).on(ListingCommand::ToggleRoleplay)
+            ))
             .sent,
         [titanium_anonymity(7, Anonymity::Roleplaying).unwrap()]
     );

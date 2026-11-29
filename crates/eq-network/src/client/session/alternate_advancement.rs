@@ -11,6 +11,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::{alternate_advancement::AdvancementCommand, stamp::Stamped};
 use eq_network_game::{
     alternate_advancement::{Action, Rank, Refusal, Update},
     message::Message,
@@ -288,13 +289,7 @@ impl Feature for AlternateAdvancement {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        self.sends
-            && matches!(
-                command,
-                ClientCommand::TrainAlternateAdvancement { .. }
-                    | ClientCommand::ActivateAlternateAdvancement { .. }
-                    | ClientCommand::SetAlternateAdvancementSplit { .. }
-            )
+        self.sends && matches!(command, ClientCommand::Advancement(_))
     }
 
     fn admit(&mut self, message: &Message, _world: &mut World) -> Result<()> {
@@ -340,7 +335,10 @@ impl Feature for AlternateAdvancement {
     ) -> Result<()> {
         let dialect = out.wire.dialect();
         let action = match *command {
-            ClientCommand::TrainAlternateAdvancement { rank_id, .. } => {
+            ClientCommand::Advancement(Stamped {
+                command: AdvancementCommand::Train { rank_id, .. },
+                ..
+            }) => {
                 if self.waiting() {
                     return refuse(command, Refusal::AwaitingAnswer, out);
                 }
@@ -357,9 +355,13 @@ impl Feature for AlternateAdvancement {
                 }
                 Action::Train { rank_id }
             }
-            ClientCommand::ActivateAlternateAdvancement {
-                rank_id, target, ..
-            } => {
+            ClientCommand::Advancement(Stamped {
+                command:
+                    AdvancementCommand::Activate {
+                        rank_id, target, ..
+                    },
+                ..
+            }) => {
                 if self.activated.is_some_and(|at| at.elapsed() < PACE) {
                     return refuse(command, Refusal::TooSoon, out);
                 }
@@ -383,7 +385,10 @@ impl Feature for AlternateAdvancement {
                 }
                 Action::Activate { rank_id, target }
             }
-            ClientCommand::SetAlternateAdvancementSplit { percentage, .. } => {
+            ClientCommand::Advancement(Stamped {
+                command: AdvancementCommand::SetSplit { percentage, .. },
+                ..
+            }) => {
                 if self.split.is_some_and(|at| at.elapsed() < PACE) {
                     return refuse(command, Refusal::TooSoon, out);
                 }
@@ -435,6 +440,7 @@ mod tests {
     use super::*;
     use crate::client::ConnectionStage;
     use eq_network_game::alternate_advancement::{Points, Progress, Rank, Selection, Timer};
+    use eq_network_game::stamp::Stamp;
 
     fn entered(out: &mut Out<'_, '_>) -> Result<()> {
         out.log.send(ClientEvent::World(WorldEvent::Entered {
@@ -691,10 +697,7 @@ mod tests {
     }
 
     fn train(rank_id: u32) -> ClientCommand {
-        ClientCommand::TrainAlternateAdvancement {
-            session_id: 5,
-            rank_id,
-        }
+        ClientCommand::Advancement(Stamp::now(5).on(AdvancementCommand::Train { rank_id }))
     }
 
     fn observe(feature: &mut AlternateAdvancement, world: &mut World, update: Update) {
@@ -868,10 +871,10 @@ mod tests {
     #[test]
     fn an_activation_goes_for_an_owned_rank_with_an_ability_at_a_pace() {
         let (mut feature, mut world) = admitted(&table());
-        let activate = |rank_id, target| ClientCommand::ActivateAlternateAdvancement {
-            session_id: 5,
-            rank_id,
-            target,
+        let activate = |rank_id, target| {
+            ClientCommand::Advancement(
+                Stamp::now(5).on(AdvancementCommand::Activate { rank_id, target }),
+            )
         };
         for (rank_id, target, expected) in [
             (99, None, Refusal::NotOffered),
@@ -906,11 +909,10 @@ mod tests {
             offer(72, rank(72, 71, 1, 51, 3_000)),
             points(3),
         ]);
-        let activate = ClientCommand::ActivateAlternateAdvancement {
-            session_id: 5,
+        let activate = ClientCommand::Advancement(Stamp::now(5).on(AdvancementCommand::Activate {
             rank_id: 72,
             target: None,
-        };
+        }));
         let early = run(&mut feature, &mut world, &activate);
         assert_eq!(refusal(&early), Some(Refusal::NotActivatable));
         // Nor can it be bought: the rank before is not offered.
@@ -930,9 +932,10 @@ mod tests {
     #[test]
     fn a_split_of_zero_turns_it_off_and_above_one_hundred_is_refused() {
         let (mut feature, mut world) = admitted(&[]);
-        let split = |percentage| ClientCommand::SetAlternateAdvancementSplit {
-            session_id: 5,
-            percentage,
+        let split = |percentage| {
+            ClientCommand::Advancement(
+                Stamp::now(5).on(AdvancementCommand::SetSplit { percentage }),
+            )
         };
         let refused = run(&mut feature, &mut world, &split(101));
         assert_eq!(refusal(&refused), Some(Refusal::OutOfRange));
@@ -955,10 +958,9 @@ mod tests {
     fn a_request_for_an_earlier_admission_is_refused_without_a_reason_kind() {
         let command = train(11);
         let reason = actions::stale(
-            &ClientCommand::TrainAlternateAdvancement {
-                session_id: 4,
-                rank_id: 11,
-            },
+            &ClientCommand::Advancement(
+                Stamp::now(4).on(AdvancementCommand::Train { rank_id: 11 }),
+            ),
             5,
             Instant::now(),
         )
@@ -990,10 +992,10 @@ mod tests {
     fn on_eqmac_only_the_split_goes_until_the_clients_aa_data() {
         use super::super::wire::EqMac;
         let (mut feature, mut world) = admitted(&[]);
-        let activate = |rank_id, target| ClientCommand::ActivateAlternateAdvancement {
-            session_id: 5,
-            rank_id,
-            target,
+        let activate = |rank_id, target| {
+            ClientCommand::Advancement(
+                Stamp::now(5).on(AdvancementCommand::Activate { rank_id, target }),
+            )
         };
         for (command, expected) in [
             (train(0), Refusal::NotOffered),
@@ -1011,9 +1013,10 @@ mod tests {
             feature.activated = None;
         }
 
-        let split = |percentage| ClientCommand::SetAlternateAdvancementSplit {
-            session_id: 5,
-            percentage,
+        let split = |percentage| {
+            ClientCommand::Advancement(
+                Stamp::now(5).on(AdvancementCommand::SetSplit { percentage }),
+            )
         };
         // M4: turning it on needs a known level of 51 or more.
         for (level, expected) in [(0, Refusal::Unknown), (50, Refusal::LevelTooLow)] {
@@ -1047,15 +1050,13 @@ mod tests {
         let (mut feature, mut world) = admitted(&table());
         for command in [
             train(11),
-            ClientCommand::ActivateAlternateAdvancement {
-                session_id: 5,
+            ClientCommand::Advancement(Stamp::now(5).on(AdvancementCommand::Activate {
                 rank_id: 10,
                 target: None,
-            },
-            ClientCommand::SetAlternateAdvancementSplit {
-                session_id: 5,
-                percentage: 50,
-            },
+            })),
+            ClientCommand::Advancement(
+                Stamp::now(5).on(AdvancementCommand::SetSplit { percentage: 50 }),
+            ),
         ] {
             let outcome = run_on(&Rof2, &mut feature, &mut world, &command);
             assert_eq!(refusal(&outcome), Some(Refusal::NotOffered), "{command:?}");

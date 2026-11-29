@@ -1071,9 +1071,11 @@ fn admit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use eq_network_game::alternate_advancement::AdvancementCommand;
     use eq_network_game::bandolier::BandolierCommand;
     use eq_network_game::corpses::CorpseCommand;
     use eq_network_game::group::GroupCommand;
+    use eq_network_game::listing::ListingCommand;
     use eq_network_game::{
         chat::OutboundChat,
         inventory::{InventoryMove, InventorySlot, ItemUse, MoveQuantity},
@@ -1184,9 +1186,18 @@ mod tests {
             ClientCommand::CancelTask { .. } => 131,
             ClientCommand::AskTaskHistory { .. } => 132,
             ClientCommand::ListTaskTimers { .. } => 133,
-            ClientCommand::TrainAlternateAdvancement { .. } => 134,
-            ClientCommand::ActivateAlternateAdvancement { .. } => 135,
-            ClientCommand::SetAlternateAdvancementSplit { .. } => 136,
+            ClientCommand::Advancement(Stamped {
+                command: AdvancementCommand::Train { .. },
+                ..
+            }) => 134,
+            ClientCommand::Advancement(Stamped {
+                command: AdvancementCommand::Activate { .. },
+                ..
+            }) => 135,
+            ClientCommand::Advancement(Stamped {
+                command: AdvancementCommand::SetSplit { .. },
+                ..
+            }) => 136,
             ClientCommand::BrowseTrader { .. } => 137,
             ClientCommand::EndBrowse { .. } => 138,
             ClientCommand::Bandolier(Stamped {
@@ -1268,9 +1279,18 @@ mod tests {
                 command: GroupCommand::Disband,
                 ..
             }) => 51,
-            ClientCommand::ToggleAway { .. } => 52,
-            ClientCommand::ToggleAnonymous { .. } => 53,
-            ClientCommand::ToggleRoleplay { .. } => 54,
+            ClientCommand::Listing(Stamped {
+                command: ListingCommand::ToggleAway,
+                ..
+            }) => 52,
+            ClientCommand::Listing(Stamped {
+                command: ListingCommand::ToggleAnonymous,
+                ..
+            }) => 53,
+            ClientCommand::Listing(Stamped {
+                command: ListingCommand::ToggleRoleplay,
+                ..
+            }) => 54,
             ClientCommand::Random { .. } => 55,
             ClientCommand::Emote { .. } => 56,
             ClientCommand::Assist { .. } => 57,
@@ -1987,13 +2007,13 @@ mod tests {
                 invitation_id: eq_network_game::group::InvitationId::new(1),
             })),
             ClientCommand::Group(Stamp::now(session_id).on(GroupCommand::Disband)),
-            ClientCommand::ToggleAway { session_id },
+            ClientCommand::Listing(Stamp::now(session_id).on(ListingCommand::ToggleAway)),
             ClientCommand::LookForGroup {
                 session_id,
                 on: None,
             },
-            ClientCommand::ToggleAnonymous { session_id },
-            ClientCommand::ToggleRoleplay { session_id },
+            ClientCommand::Listing(Stamp::now(session_id).on(ListingCommand::ToggleAnonymous)),
+            ClientCommand::Listing(Stamp::now(session_id).on(ListingCommand::ToggleRoleplay)),
             ClientCommand::ShowHelm {
                 session_id,
                 show: true,
@@ -2025,19 +2045,16 @@ mod tests {
                 title_id: 7,
                 suffix: false,
             },
-            ClientCommand::TrainAlternateAdvancement {
-                session_id,
-                rank_id: 9,
-            },
-            ClientCommand::ActivateAlternateAdvancement {
-                session_id,
+            ClientCommand::Advancement(
+                Stamp::now(session_id).on(AdvancementCommand::Train { rank_id: 9 }),
+            ),
+            ClientCommand::Advancement(Stamp::now(session_id).on(AdvancementCommand::Activate {
                 rank_id: 9,
                 target: Some(300),
-            },
-            ClientCommand::SetAlternateAdvancementSplit {
-                session_id,
-                percentage: 50,
-            },
+            })),
+            ClientCommand::Advancement(
+                Stamp::now(session_id).on(AdvancementCommand::SetSplit { percentage: 50 }),
+            ),
             ClientCommand::BazaarSearch {
                 session_id,
                 criteria: eq_network_game::bazaar::BazaarCriteria::default(),

@@ -739,9 +739,9 @@ pub enum Capability {
     /// steps and `/tasktimers` ([`crate::tasks::offers`]).
     Tasks,
     /// Training, activating and setting the experience split of the
-    /// player's AAs ([`crate::command::GameCommand::TrainAlternateAdvancement`],
-    /// [`crate::command::GameCommand::ActivateAlternateAdvancement`],
-    /// [`crate::command::GameCommand::SetAlternateAdvancementSplit`]).
+    /// player's AAs ([`crate::alternate_advancement::AdvancementCommand::Train`],
+    /// [`crate::alternate_advancement::AdvancementCommand::Activate`],
+    /// [`crate::alternate_advancement::AdvancementCommand::SetSplit`]).
     AlternateAdvancement,
     /// Asking when a discipline may next be used
     /// ([`crate::command::GameCommand::AskDisciplineReuse`]): `EQMac`'s

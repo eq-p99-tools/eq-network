@@ -4,6 +4,7 @@ use crate::client::{
     session::{feature::testing, wire},
     ServerProtocol,
 };
+use eq_network_game::{alternate_advancement::AdvancementCommand, stamp::Stamp};
 use eq_network_game::{food::AutoEat, listing::ListingChange, world::WorldEvent};
 
 fn features() -> Features {
@@ -57,10 +58,7 @@ fn appearance(spawn_id: u16, value: u32) -> Vec<Message> {
 }
 
 fn split(percentage: u8) -> ClientCommand {
-    ClientCommand::SetAlternateAdvancementSplit {
-        session_id: 5,
-        percentage,
-    }
+    ClientCommand::Advancement(Stamp::now(5).on(AdvancementCommand::SetSplit { percentage }))
 }
 
 #[test]

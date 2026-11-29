@@ -839,21 +839,8 @@ pub enum GameCommand {
         /// The state asked for, or None to turn it over.
         on: Option<bool>,
     },
-    /// Turn away from the keyboard, or back: `/afk`.
-    ToggleAway {
-        /// Current zone admission.
-        session_id: u64,
-    },
-    /// Turn anonymous, or open again: `/anonymous`.
-    ToggleAnonymous {
-        /// Current zone admission.
-        session_id: u64,
-    },
-    /// Turn roleplaying, or open again: `/roleplay`.
-    ToggleRoleplay {
-        /// Current zone admission.
-        session_id: u64,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Listing(crate::stamp::Stamped<crate::listing::ListingCommand>),
     /// Show or hide the player's helm to others: the Titanium client's
     /// option, sent on every change of it.
     ShowHelm {
@@ -897,35 +884,8 @@ pub enum GameCommand {
         /// Whether it is the suffix.
         suffix: bool,
     },
-    /// Buy this AA rank: a definition the server's table offered this
-    /// admission ([`crate::alternate_advancement::Action::Train`]). Spends
-    /// points, which nothing gives back; the server answers a purchase with
-    /// its own lines and the new table, and a refused one with nothing.
-    TrainAlternateAdvancement {
-        /// Current zone admission.
-        session_id: u64,
-        /// The rank's definition id.
-        rank_id: u32,
-    },
-    /// Use an owned AA rank's ability, on a target or none
-    /// ([`crate::alternate_advancement::Action::Activate`]); the server
-    /// answers a reuse wait with its own line.
-    ActivateAlternateAdvancement {
-        /// Current zone admission.
-        session_id: u64,
-        /// The owned rank's definition id.
-        rank_id: u32,
-        /// The target's spawn, or None.
-        target: Option<u16>,
-    },
-    /// The share of experience that goes to AAs, 0 (off) to 100
-    /// ([`crate::alternate_advancement::Action::Split`]).
-    SetAlternateAdvancementSplit {
-        /// Current zone admission.
-        session_id: u64,
-        /// The share, 0 to 100.
-        percentage: u8,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Advancement(crate::stamp::Stamped<crate::alternate_advancement::AdvancementCommand>),
     /// Search the Bazaar for traders' items; the server answers with
     /// [`crate::bazaar::BazaarEvent::Results`] when anything matched, then
     /// [`crate::bazaar::BazaarEvent::SearchDone`]. Only in the Bazaar, and
@@ -1365,18 +1325,14 @@ impl GameCommand {
             Self::SetInspectNote { .. } => "SetInspectNote",
             Self::DropInvisibility { .. } => "DropInvisibility",
             Self::Group(stamped) => stamped.command.name(),
-            Self::ToggleAway { .. } => "ToggleAway",
+            Self::Listing(stamped) => stamped.command.name(),
             Self::LookForGroup { .. } => "LookForGroup",
-            Self::ToggleAnonymous { .. } => "ToggleAnonymous",
-            Self::ToggleRoleplay { .. } => "ToggleRoleplay",
             Self::ShowHelm { .. } => "ShowHelm",
             Self::Random { .. } => "Random",
             Self::Surname { .. } => "Surname",
             Self::RequestTitles { .. } => "RequestTitles",
             Self::SetTitle { .. } => "SetTitle",
-            Self::TrainAlternateAdvancement { .. } => "TrainAlternateAdvancement",
-            Self::ActivateAlternateAdvancement { .. } => "ActivateAlternateAdvancement",
-            Self::SetAlternateAdvancementSplit { .. } => "SetAlternateAdvancementSplit",
+            Self::Advancement(stamped) => stamped.command.name(),
             Self::BazaarSearch { .. } => "BazaarSearch",
             Self::BazaarWelcome { .. } => "BazaarWelcome",
             Self::BrowseTrader { .. } => "BrowseTrader",
@@ -1515,18 +1471,20 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::ToggleAway { session_id }
+            | Self::Listing(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::LookForGroup { session_id, .. }
-            | Self::ToggleAnonymous { session_id }
-            | Self::ToggleRoleplay { session_id }
             | Self::ShowHelm { session_id, .. }
             | Self::Random { session_id, .. }
             | Self::Surname { session_id, .. }
             | Self::RequestTitles { session_id }
             | Self::SetTitle { session_id, .. }
-            | Self::TrainAlternateAdvancement { session_id, .. }
-            | Self::ActivateAlternateAdvancement { session_id, .. }
-            | Self::SetAlternateAdvancementSplit { session_id, .. }
+            | Self::Advancement(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::BazaarSearch { session_id, .. }
             | Self::BazaarWelcome { session_id }
             | Self::BrowseTrader { session_id, .. }
@@ -1713,17 +1671,13 @@ impl GameCommand {
             Self::InspectPlayer { .. } | Self::InspectSpawn { .. } => Capability::PlayerInspection,
             Self::SetInspectNote { .. } => Capability::InspectAnswer,
             Self::Group(_) => Capability::Grouping,
-            Self::ToggleAway { .. }
-            | Self::ToggleAnonymous { .. }
-            | Self::ToggleRoleplay { .. } => Capability::Listing,
+            Self::Listing(_) => Capability::Listing,
             Self::LookForGroup { .. } => Capability::LookingForGroup,
             Self::ShowHelm { .. } => Capability::ShowingHelm,
             Self::Random { .. } => Capability::Rolling,
             Self::Surname { .. } => Capability::Surnaming,
             Self::RequestTitles { .. } | Self::SetTitle { .. } => Capability::Titling,
-            Self::TrainAlternateAdvancement { .. }
-            | Self::ActivateAlternateAdvancement { .. }
-            | Self::SetAlternateAdvancementSplit { .. } => Capability::AlternateAdvancement,
+            Self::Advancement(_) => Capability::AlternateAdvancement,
             Self::BazaarSearch { .. } | Self::BazaarWelcome { .. } => Capability::BazaarSearching,
             Self::BrowseTrader { .. } | Self::EndBrowse { .. } => Capability::BazaarBrowsing,
             Self::Bandolier(Stamped {
@@ -1802,18 +1756,14 @@ impl GameCommand {
             | Self::SetInspectNote { .. }
             | Self::DropInvisibility { .. }
             | Self::Group(_)
-            | Self::ToggleAway { .. }
+            | Self::Listing(_)
             | Self::LookForGroup { .. }
-            | Self::ToggleAnonymous { .. }
-            | Self::ToggleRoleplay { .. }
             | Self::ShowHelm { .. }
             | Self::Random { .. }
             | Self::Surname { .. }
             | Self::RequestTitles { .. }
             | Self::SetTitle { .. }
-            | Self::TrainAlternateAdvancement { .. }
-            | Self::ActivateAlternateAdvancement { .. }
-            | Self::SetAlternateAdvancementSplit { .. }
+            | Self::Advancement(_)
             | Self::BazaarSearch { .. }
             | Self::BazaarWelcome { .. }
             | Self::BrowseTrader { .. }
@@ -2147,18 +2097,14 @@ pub fn encode(
         | GameCommand::SendFeedback { .. }
         | GameCommand::EmoteAnimation { .. }
         | GameCommand::Group(_)
-        | GameCommand::ToggleAway { .. }
+        | GameCommand::Listing(_)
         | GameCommand::LookForGroup { .. }
-        | GameCommand::ToggleAnonymous { .. }
-        | GameCommand::ToggleRoleplay { .. }
         | GameCommand::ShowHelm { .. }
         | GameCommand::Random { .. }
         | GameCommand::Surname { .. }
         | GameCommand::RequestTitles { .. }
         | GameCommand::SetTitle { .. }
-        | GameCommand::TrainAlternateAdvancement { .. }
-        | GameCommand::ActivateAlternateAdvancement { .. }
-        | GameCommand::SetAlternateAdvancementSplit { .. }
+        | GameCommand::Advancement(_)
         | GameCommand::BazaarSearch { .. }
         | GameCommand::BazaarWelcome { .. }
         | GameCommand::BrowseTrader { .. }

@@ -2,6 +2,7 @@
 use super::*;
 use crate::client::ConnectionStage;
 use eq_network_game::alternate_advancement::{self as aa, Action, Refusal, Update};
+use eq_network_game::{alternate_advancement::AdvancementCommand, stamp::Stamp};
 
 const FIRST: u32 = 900_100;
 const LAST: u32 = 900_102;
@@ -104,11 +105,12 @@ impl Witness {
             _ => {}
         }
         if ask {
-            sender.send(ClientCommand::ActivateAlternateAdvancement {
-                session_id: *self.admissions.last().unwrap(),
-                rank_id: LAST,
-                target: None,
-            })?;
+            sender.send(ClientCommand::Advancement(
+                Stamp::now(*self.admissions.last().unwrap()).on(AdvancementCommand::Activate {
+                    rank_id: LAST,
+                    target: None,
+                }),
+            ))?;
         }
         Ok(())
     }

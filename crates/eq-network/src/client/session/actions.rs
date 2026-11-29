@@ -310,20 +310,16 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::InspectSpawn { .. }
         | ClientCommand::SetInspectNote { .. }
         | ClientCommand::Group(_)
-        | ClientCommand::ToggleAway { .. }
+        | ClientCommand::Listing(_)
         | ClientCommand::LookForGroup { .. }
-        | ClientCommand::ToggleAnonymous { .. }
-        | ClientCommand::ToggleRoleplay { .. }
         | ClientCommand::ShowHelm { .. }
         | ClientCommand::Random { .. }
         | ClientCommand::Surname { .. }
         | ClientCommand::RequestTitles { .. }
         | ClientCommand::SetTitle { .. }
-        | ClientCommand::TrainAlternateAdvancement { .. }
-        | ClientCommand::SetAlternateAdvancementSplit { .. }
-        // The server judges a cast in flight itself; the program's own
-        // check is read R49-39b.
-        | ClientCommand::ActivateAlternateAdvancement { .. }
+        // The server judges an activation's cast in flight itself; the
+        // program's own check is read R49-39b.
+        | ClientCommand::Advancement(_)
         | ClientCommand::BazaarSearch { .. }
         | ClientCommand::BazaarWelcome { .. }
         | ClientCommand::BrowseTrader { .. }
@@ -516,18 +512,14 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::InspectSpawn { session_id, .. }
         | ClientCommand::SetInspectNote { session_id, .. }
         | ClientCommand::Group(Stamped { stamp: Stamp { session_id, .. }, .. })
-        | ClientCommand::ToggleAway { session_id }
+        | ClientCommand::Listing(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::LookForGroup { session_id, .. }
-        | ClientCommand::ToggleAnonymous { session_id }
-        | ClientCommand::ToggleRoleplay { session_id }
         | ClientCommand::ShowHelm { session_id, .. }
         | ClientCommand::Random { session_id, .. }
         | ClientCommand::Surname { session_id, .. }
         | ClientCommand::RequestTitles { session_id }
         | ClientCommand::SetTitle { session_id, .. }
-        | ClientCommand::TrainAlternateAdvancement { session_id, .. }
-        | ClientCommand::ActivateAlternateAdvancement { session_id, .. }
-        | ClientCommand::SetAlternateAdvancementSplit { session_id, .. }
+        | ClientCommand::Advancement(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::BazaarSearch { session_id, .. }
         | ClientCommand::BazaarWelcome { session_id }
         | ClientCommand::BrowseTrader { session_id, .. }
@@ -734,10 +726,8 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             reason,
             string_id: None,
         },
-        ClientCommand::ToggleAway { .. }
+        ClientCommand::Listing(_)
         | ClientCommand::LookForGroup { .. }
-        | ClientCommand::ToggleAnonymous { .. }
-        | ClientCommand::ToggleRoleplay { .. }
         | ClientCommand::ShowHelm { .. } => WorldEvent::ListingRefused {
             session_id,
             reason,
@@ -785,15 +775,11 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             },
         }),
         ClientCommand::ReadItem { .. } => WorldEvent::ReadRefused { session_id, reason },
-        ClientCommand::TrainAlternateAdvancement { .. }
-        | ClientCommand::ActivateAlternateAdvancement { .. }
-        | ClientCommand::SetAlternateAdvancementSplit { .. } => {
-            WorldEvent::AlternateAdvancementRefused {
-                session_id,
-                reason,
-                refusal: None,
-            }
-        }
+        ClientCommand::Advancement(_) => WorldEvent::AlternateAdvancementRefused {
+            session_id,
+            reason,
+            refusal: None,
+        },
         ClientCommand::BazaarSearch { .. }
         | ClientCommand::BazaarWelcome { .. }
         | ClientCommand::BrowseTrader { .. }

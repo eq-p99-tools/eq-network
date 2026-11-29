@@ -344,6 +344,31 @@ pub fn titanium_guilds(body: &[u8]) -> Result<Vec<(u32, String)>> {
         .collect())
 }
 
+/// How the player asks to be listed. Each arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope; none grows stale with age.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ListingCommand {
+    /// Turn away from the keyboard, or back: `/afk`.
+    ToggleAway,
+    /// Turn anonymous, or open again: `/anonymous`.
+    ToggleAnonymous,
+    /// Turn roleplaying, or open again: `/roleplay`.
+    ToggleRoleplay,
+}
+
+impl ListingCommand {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::ToggleAway => "ToggleAway",
+            Self::ToggleAnonymous => "ToggleAnonymous",
+            Self::ToggleRoleplay => "ToggleRoleplay",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     /// Quarm's `Handle_OP_SpawnAppearance` (fc75fcf) drops any update but
