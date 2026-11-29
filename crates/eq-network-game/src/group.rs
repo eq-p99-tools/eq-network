@@ -593,6 +593,49 @@ fn update(body: &[u8]) -> Result<Option<GroupUpdate>> {
     })
 }
 
+/// What the player asks of their group. Each arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope; none grows stale with age.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GroupCommand {
+    /// Invite a player into the player's group, by name: `/invite`.
+    Invite {
+        /// Who is invited.
+        name: String,
+    },
+    /// Ask to join the displayed invitation's group: `/follow`.
+    Follow {
+        /// The inviter shown when the player chose to accept.
+        inviter: String,
+        /// Identity of that displayed invitation; None authorizes no answer.
+        invitation_id: Option<InvitationId>,
+    },
+    /// Decline the invitation waiting for an answer.
+    Decline {
+        /// The inviter shown when the player chose to decline.
+        inviter: String,
+        /// Identity of that displayed invitation; None authorizes no answer.
+        invitation_id: Option<InvitationId>,
+    },
+    /// Leave the group, or, as its leader, remove the targeted member or
+    /// disband it, as the server decides; with an invitation waiting,
+    /// decline it: `/disband`.
+    Disband,
+}
+
+impl GroupCommand {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Invite { .. } => "InviteToGroup",
+            Self::Follow { .. } => "FollowGroup",
+            Self::Decline { .. } => "DeclineGroup",
+            Self::Disband => "Disband",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     /// Quarm's handlers (SecretsOTheP/EQMacEmu fc75fcf, `zone/client_packet.cpp`)

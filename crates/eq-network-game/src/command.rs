@@ -939,38 +939,8 @@ pub enum GameCommand {
         /// The steps, in the program's order.
         steps: Vec<crate::buffs::InvisibilityStep>,
     },
-    /// Invite a player into the player's group, by name: `/invite`.
-    InviteToGroup {
-        /// Current zone admission.
-        session_id: u64,
-        /// Who is invited.
-        name: String,
-    },
-    /// Ask to join the displayed invitation's group: `/follow`.
-    FollowGroup {
-        /// Current zone admission.
-        session_id: u64,
-        /// The inviter shown when the player chose to accept.
-        inviter: String,
-        /// Identity of that displayed invitation; None authorizes no answer.
-        invitation_id: Option<crate::group::InvitationId>,
-    },
-    /// Decline the invitation waiting for an answer.
-    DeclineGroup {
-        /// Current zone admission.
-        session_id: u64,
-        /// The inviter shown when the player chose to decline.
-        inviter: String,
-        /// Identity of that displayed invitation; None authorizes no answer.
-        invitation_id: Option<crate::group::InvitationId>,
-    },
-    /// Leave the group, or, as its leader, remove the targeted member or
-    /// disband it, as the server decides; with an invitation waiting,
-    /// decline it: `/disband`.
-    Disband {
-        /// Current zone admission.
-        session_id: u64,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Group(crate::stamp::Stamped<crate::group::GroupCommand>),
     /// Say the player looks for a group, or no longer: `/lfg`. `on` sets
     /// it; None turns it the other way (checklist 6.515, the word forms
     /// pending R49-6i).
@@ -1561,10 +1531,7 @@ impl GameCommand {
             Self::InspectSpawn { .. } => "InspectSpawn",
             Self::SetInspectNote { .. } => "SetInspectNote",
             Self::DropInvisibility { .. } => "DropInvisibility",
-            Self::InviteToGroup { .. } => "InviteToGroup",
-            Self::FollowGroup { .. } => "FollowGroup",
-            Self::DeclineGroup { .. } => "DeclineGroup",
-            Self::Disband { .. } => "Disband",
+            Self::Group(stamped) => stamped.command.name(),
             Self::ToggleAway { .. } => "ToggleAway",
             Self::LookForGroup { .. } => "LookForGroup",
             Self::ToggleAnonymous { .. } => "ToggleAnonymous",
@@ -1718,10 +1685,10 @@ impl GameCommand {
             | Self::SendFeedback { session_id, .. }
             | Self::EmoteAnimation { session_id, .. }
             | Self::SocialEmote { session_id, .. }
-            | Self::InviteToGroup { session_id, .. }
-            | Self::FollowGroup { session_id, .. }
-            | Self::DeclineGroup { session_id, .. }
-            | Self::Disband { session_id }
+            | Self::Group(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::ToggleAway { session_id }
             | Self::LookForGroup { session_id, .. }
             | Self::ToggleAnonymous { session_id }
@@ -1909,10 +1876,7 @@ impl GameCommand {
             Self::RespondToPopup { .. } => Capability::ServerDialogs,
             Self::InspectPlayer { .. } | Self::InspectSpawn { .. } => Capability::PlayerInspection,
             Self::SetInspectNote { .. } => Capability::InspectAnswer,
-            Self::InviteToGroup { .. }
-            | Self::FollowGroup { .. }
-            | Self::DeclineGroup { .. }
-            | Self::Disband { .. } => Capability::Grouping,
+            Self::Group(_) => Capability::Grouping,
             Self::ToggleAway { .. }
             | Self::ToggleAnonymous { .. }
             | Self::ToggleRoleplay { .. } => Capability::Listing,
@@ -1986,10 +1950,7 @@ impl GameCommand {
             | Self::AnswerDuel { .. }
             | Self::SetInspectNote { .. }
             | Self::DropInvisibility { .. }
-            | Self::InviteToGroup { .. }
-            | Self::FollowGroup { .. }
-            | Self::DeclineGroup { .. }
-            | Self::Disband { .. }
+            | Self::Group(_)
             | Self::ToggleAway { .. }
             | Self::LookForGroup { .. }
             | Self::ToggleAnonymous { .. }
@@ -2341,10 +2302,7 @@ pub fn encode(
         | GameCommand::ReportBug { .. }
         | GameCommand::SendFeedback { .. }
         | GameCommand::EmoteAnimation { .. }
-        | GameCommand::InviteToGroup { .. }
-        | GameCommand::FollowGroup { .. }
-        | GameCommand::DeclineGroup { .. }
-        | GameCommand::Disband { .. }
+        | GameCommand::Group(_)
         | GameCommand::ToggleAway { .. }
         | GameCommand::LookForGroup { .. }
         | GameCommand::ToggleAnonymous { .. }

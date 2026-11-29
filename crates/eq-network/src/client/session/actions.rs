@@ -306,10 +306,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::InspectPlayer { .. }
         | ClientCommand::InspectSpawn { .. }
         | ClientCommand::SetInspectNote { .. }
-        | ClientCommand::InviteToGroup { .. }
-        | ClientCommand::FollowGroup { .. }
-        | ClientCommand::DeclineGroup { .. }
-        | ClientCommand::Disband { .. }
+        | ClientCommand::Group(_)
         | ClientCommand::ToggleAway { .. }
         | ClientCommand::LookForGroup { .. }
         | ClientCommand::ToggleAnonymous { .. }
@@ -522,10 +519,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::InspectPlayer { session_id, .. }
         | ClientCommand::InspectSpawn { session_id, .. }
         | ClientCommand::SetInspectNote { session_id, .. }
-        | ClientCommand::InviteToGroup { session_id, .. }
-        | ClientCommand::FollowGroup { session_id, .. }
-        | ClientCommand::DeclineGroup { session_id, .. }
-        | ClientCommand::Disband { session_id }
+        | ClientCommand::Group(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::ToggleAway { session_id }
         | ClientCommand::LookForGroup { session_id, .. }
         | ClientCommand::ToggleAnonymous { session_id }
@@ -752,10 +746,7 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
         ClientCommand::InspectPlayer { .. } | ClientCommand::InspectSpawn { .. } => {
             WorldEvent::PlayerInspectionRefused { session_id, reason }
         }
-        ClientCommand::InviteToGroup { .. }
-        | ClientCommand::FollowGroup { .. }
-        | ClientCommand::DeclineGroup { .. }
-        | ClientCommand::Disband { .. } => WorldEvent::GroupRefused {
+        ClientCommand::Group(_) => WorldEvent::GroupRefused {
             session_id,
             reason,
             string_id: None,

@@ -1066,6 +1066,7 @@ fn admit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use eq_network_game::group::GroupCommand;
     use eq_network_game::{
         chat::OutboundChat,
         inventory::{InventoryMove, InventorySlot, ItemUse, MoveQuantity},
@@ -1193,10 +1194,22 @@ mod tests {
             ClientCommand::Combine { .. } => 45,
             ClientCommand::OpenContainer { .. } => 46,
             ClientCommand::CloseContainer { .. } => 47,
-            ClientCommand::InviteToGroup { .. } => 48,
-            ClientCommand::FollowGroup { .. } => 49,
-            ClientCommand::DeclineGroup { .. } => 50,
-            ClientCommand::Disband { .. } => 51,
+            ClientCommand::Group(Stamped {
+                command: GroupCommand::Invite { .. },
+                ..
+            }) => 48,
+            ClientCommand::Group(Stamped {
+                command: GroupCommand::Follow { .. },
+                ..
+            }) => 49,
+            ClientCommand::Group(Stamped {
+                command: GroupCommand::Decline { .. },
+                ..
+            }) => 50,
+            ClientCommand::Group(Stamped {
+                command: GroupCommand::Disband,
+                ..
+            }) => 51,
             ClientCommand::ToggleAway { .. } => 52,
             ClientCommand::ToggleAnonymous { .. } => 53,
             ClientCommand::ToggleRoleplay { .. } => 54,
@@ -1891,21 +1904,18 @@ mod tests {
                 session_id,
                 steps: vec![eq_network_game::buffs::InvisibilityStep::State(0)],
             },
-            ClientCommand::InviteToGroup {
-                session_id,
+            ClientCommand::Group(Stamp::now(session_id).on(GroupCommand::Invite {
                 name: "Friend".into(),
-            },
-            ClientCommand::FollowGroup {
-                session_id,
+            })),
+            ClientCommand::Group(Stamp::now(session_id).on(GroupCommand::Follow {
                 inviter: "Leader".into(),
                 invitation_id: eq_network_game::group::InvitationId::new(1),
-            },
-            ClientCommand::DeclineGroup {
-                session_id,
+            })),
+            ClientCommand::Group(Stamp::now(session_id).on(GroupCommand::Decline {
                 inviter: "Leader".into(),
                 invitation_id: eq_network_game::group::InvitationId::new(1),
-            },
-            ClientCommand::Disband { session_id },
+            })),
+            ClientCommand::Group(Stamp::now(session_id).on(GroupCommand::Disband)),
             ClientCommand::ToggleAway { session_id },
             ClientCommand::LookForGroup {
                 session_id,
@@ -3851,11 +3861,10 @@ mod tests {
             _ => None,
         });
         assert!(invitation_id.is_some());
-        let accept = ClientCommand::FollowGroup {
-            session_id: 5,
+        let accept = ClientCommand::Group(Stamp::now(5).on(GroupCommand::Follow {
             inviter: "Leader".into(),
             invitation_id,
-        };
+        }));
         assert_eq!(
             features
                 .provided
@@ -3864,11 +3873,10 @@ mod tests {
                 .count(),
             1
         );
-        let stale = ClientCommand::FollowGroup {
-            session_id: 4,
+        let stale = ClientCommand::Group(Stamp::now(4).on(GroupCommand::Follow {
             inviter: "Leader".into(),
             invitation_id,
-        };
+        }));
         let stale_out = testing::run_on(server.wire(), |out| {
             let reason = features
                 .refusal(&stale, &world, Instant::now())
@@ -3906,10 +3914,9 @@ mod tests {
         });
         members.result.unwrap();
         assert_eq!(members.sent, []);
-        let invite = ClientCommand::InviteToGroup {
-            session_id: 5,
+        let invite = ClientCommand::Group(Stamp::now(5).on(GroupCommand::Invite {
             name: "Other".into(),
-        };
+        }));
         let nonleader = testing::run_on(server.wire(), |out| {
             features.handle(&invite, &mut world, out)
         });
@@ -3930,11 +3937,10 @@ mod tests {
         next_world.player.admit(player);
         *next_world.admitted = Some(Instant::now());
         assert!(next.refusal(&accept, &next_world, Instant::now()).is_some());
-        let unassigned = ClientCommand::FollowGroup {
-            session_id: 6,
+        let unassigned = ClientCommand::Group(Stamp::now(6).on(GroupCommand::Follow {
             inviter: "Leader".into(),
             invitation_id: None,
-        };
+        }));
         let no_offer = testing::run_on(server.wire(), |out| {
             next.handle(&unassigned, &mut next_world, out)
         });
