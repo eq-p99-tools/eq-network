@@ -284,11 +284,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::AskDisciplineReuse { .. }
         // Nor does a weapon stance, one state bit.
         // Nor do the journal's requests: the journal paces its own.
-        | ClientCommand::AcceptTask { .. }
-        | ClientCommand::DeclineTasks { .. }
-        | ClientCommand::CancelTask { .. }
-        | ClientCommand::AskTaskHistory { .. }
-        | ClientCommand::ListTaskTimers { .. }
+        | ClientCommand::Task(_)
         // A challenge holds nothing; the duel feature paces it.
         | ClientCommand::ChallengeDuel { .. }
         | ClientCommand::DeclineDuel { .. }
@@ -521,11 +517,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Bandolier(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Shield { session_id, .. }
         | ClientCommand::AskDisciplineReuse { session_id, .. }
-        | ClientCommand::AcceptTask { session_id, .. }
-        | ClientCommand::DeclineTasks { session_id }
-        | ClientCommand::CancelTask { session_id, .. }
-        | ClientCommand::AskTaskHistory { session_id, .. }
-        | ClientCommand::ListTaskTimers { session_id, .. }
+        | ClientCommand::Task(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::ChallengeDuel { session_id, .. }
         | ClientCommand::DeclineDuel { session_id, .. }
         | ClientCommand::SendPetition { session_id, .. }
@@ -767,11 +759,7 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
         | ClientCommand::BrowseTrader { .. }
         | ClientCommand::EndBrowse { .. } => WorldEvent::BazaarRefused { session_id, reason },
         ClientCommand::Bandolier(_) => WorldEvent::BandolierRefused { session_id, reason },
-        ClientCommand::AcceptTask { .. }
-        | ClientCommand::DeclineTasks { .. }
-        | ClientCommand::CancelTask { .. }
-        | ClientCommand::AskTaskHistory { .. }
-        | ClientCommand::ListTaskTimers { .. } => WorldEvent::TaskRefused { session_id, reason },
+        ClientCommand::Task(_) => WorldEvent::TaskRefused { session_id, reason },
         ClientCommand::Combine { .. } => WorldEvent::CombineRefused {
             session_id,
             reason,

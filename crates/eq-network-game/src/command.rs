@@ -996,50 +996,8 @@ pub enum GameCommand {
         /// When the player asked.
         created: std::time::Instant,
     },
-    /// Take a task the last offer holds ([`crate::tasks::offers`]). The
-    /// giver must still be in the zone. A host may send it from a click, a
-    /// social, a hotbutton or a script.
-    AcceptTask {
-        /// Current zone admission.
-        session_id: u64,
-        /// The offered task.
-        task_id: u32,
-        /// When the player chose it.
-        created: std::time::Instant,
-    },
-    /// Close the last offer without taking a task.
-    DeclineTasks {
-        /// Current zone admission.
-        session_id: u64,
-    },
-    /// Cancel a journal entry, losing its progress
-    /// ([`crate::tasks::offers`]). A host asks the player first when it
-    /// comes from a click; a script's own step asks nothing.
-    CancelTask {
-        /// Current zone admission.
-        session_id: u64,
-        /// The entry.
-        at: crate::tasks::TaskSlot,
-        /// When the player chose it.
-        created: std::time::Instant,
-    },
-    /// Ask for the done steps of the finished task at this index of the
-    /// last finished list ([`crate::tasks::offers`]).
-    AskTaskHistory {
-        /// Current zone admission.
-        session_id: u64,
-        /// The index in the last finished list.
-        index: u32,
-        /// When the player asked.
-        created: std::time::Instant,
-    },
-    /// `/tasktimers`: the server answers with lines of its own.
-    ListTaskTimers {
-        /// Current zone admission.
-        session_id: u64,
-        /// When the player asked.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Task(crate::stamp::Stamped<crate::tasks::TaskCommand>),
     /// Select or clear a target in the current zone session, without attacking.
     SelectTarget {
         /// Connection identifier supplied by zone admission.
@@ -1207,11 +1165,7 @@ impl GameCommand {
             Self::UseKnightAbility { .. } => "UseKnightAbility",
             Self::Shield { .. } => "Shield",
             Self::AskDisciplineReuse { .. } => "AskDisciplineReuse",
-            Self::AcceptTask { .. } => "AcceptTask",
-            Self::DeclineTasks { .. } => "DeclineTasks",
-            Self::CancelTask { .. } => "CancelTask",
-            Self::AskTaskHistory { .. } => "AskTaskHistory",
-            Self::ListTaskTimers { .. } => "ListTaskTimers",
+            Self::Task(stamped) => stamped.command.name(),
             Self::UseDiscipline { .. } => "UseDiscipline",
             Self::PointPurchase { .. } => "PointPurchase",
             Self::Corpse(stamped) => stamped.command.name(),
@@ -1346,11 +1300,10 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::AcceptTask { session_id, .. }
-            | Self::DeclineTasks { session_id }
-            | Self::CancelTask { session_id, .. }
-            | Self::AskTaskHistory { session_id, .. }
-            | Self::ListTaskTimers { session_id, .. }
+            | Self::Task(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::UseDiscipline { session_id, .. }
             | Self::WhoAll { session_id, .. }
             | Self::Pet { session_id, .. }
@@ -1543,11 +1496,7 @@ impl GameCommand {
                 command: SocialCommand::ToggleStance { .. },
                 ..
             }) => Capability::WeaponStances,
-            Self::AcceptTask { .. }
-            | Self::DeclineTasks { .. }
-            | Self::CancelTask { .. }
-            | Self::AskTaskHistory { .. }
-            | Self::ListTaskTimers { .. } => Capability::Tasks,
+            Self::Task(_) => Capability::Tasks,
             Self::UseDiscipline { .. } => Capability::UsingDisciplines,
             Self::WhoAll { .. } => Capability::Who,
             Self::WhoFriends { .. } => Capability::FriendsWho,
@@ -1642,6 +1591,13 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Task(stamped) => {
+                if stamped.command.expires() {
+                    Some(stamped.stamp.created)
+                } else {
+                    None
+                }
+            }
             Self::Social(stamped) => {
                 if stamped.command.expires() {
                     Some(stamped.stamp.created)
@@ -1707,7 +1663,6 @@ impl GameCommand {
             | Self::Raid(_)
             | Self::PointPurchase { .. }
             | Self::Corpse(_)
-            | Self::DeclineTasks { .. }
             | Self::SelectTarget { .. } => None,
             Self::CancelBuff(request) => Some(request.created),
             Self::RangedAttack(request) => Some(request.created),
@@ -1767,10 +1722,6 @@ impl GameCommand {
             | Self::UseKnightAbility { created, .. }
             | Self::Shield { created, .. }
             | Self::AskDisciplineReuse { created, .. }
-            | Self::AcceptTask { created, .. }
-            | Self::CancelTask { created, .. }
-            | Self::AskTaskHistory { created, .. }
-            | Self::ListTaskTimers { created, .. }
             | Self::UseDiscipline { created, .. }
             | Self::Pet { created, .. }
             | Self::Training { created, .. }
@@ -1998,11 +1949,7 @@ pub fn encode(
         | GameCommand::Shield { .. }
         | GameCommand::AskDisciplineReuse { .. }
         | GameCommand::Social(_)
-        | GameCommand::AcceptTask { .. }
-        | GameCommand::DeclineTasks { .. }
-        | GameCommand::CancelTask { .. }
-        | GameCommand::AskTaskHistory { .. }
-        | GameCommand::ListTaskTimers { .. }
+        | GameCommand::Task(_)
         | GameCommand::UseDiscipline { .. }
         | GameCommand::WhoAll { .. }
         | GameCommand::Pet { .. }

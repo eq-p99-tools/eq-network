@@ -1078,6 +1078,7 @@ mod tests {
     use eq_network_game::listing::ListingCommand;
     use eq_network_game::loot::LootCommand;
     use eq_network_game::socials::SocialCommand;
+    use eq_network_game::tasks::TaskCommand;
     use eq_network_game::{
         chat::OutboundChat,
         inventory::{InventoryMove, InventorySlot, ItemUse, MoveQuantity},
@@ -1201,11 +1202,26 @@ mod tests {
             ClientCommand::SetTitle { .. } => 126,
             ClientCommand::BazaarSearch { .. } => 127,
             ClientCommand::BazaarWelcome { .. } => 128,
-            ClientCommand::AcceptTask { .. } => 129,
-            ClientCommand::DeclineTasks { .. } => 130,
-            ClientCommand::CancelTask { .. } => 131,
-            ClientCommand::AskTaskHistory { .. } => 132,
-            ClientCommand::ListTaskTimers { .. } => 133,
+            ClientCommand::Task(Stamped {
+                command: TaskCommand::Accept { .. },
+                ..
+            }) => 129,
+            ClientCommand::Task(Stamped {
+                command: TaskCommand::DeclineAll,
+                ..
+            }) => 130,
+            ClientCommand::Task(Stamped {
+                command: TaskCommand::Cancel { .. },
+                ..
+            }) => 131,
+            ClientCommand::Task(Stamped {
+                command: TaskCommand::AskHistory { .. },
+                ..
+            }) => 132,
+            ClientCommand::Task(Stamped {
+                command: TaskCommand::ListTimers,
+                ..
+            }) => 133,
             ClientCommand::Advancement(Stamped {
                 command: AdvancementCommand::Train { .. },
                 ..
@@ -1887,29 +1903,40 @@ mod tests {
                     stance: eq_network_game::appearance::Stance::Sheathed,
                 }),
             ),
-            ClientCommand::AcceptTask {
-                session_id,
-                task_id: 9,
-                created,
-            },
-            ClientCommand::DeclineTasks { session_id },
-            ClientCommand::CancelTask {
-                session_id,
-                at: eq_network_game::tasks::TaskSlot {
-                    kind: eq_network_game::tasks::TaskKind::Quest,
-                    slot: 0,
-                },
-                created,
-            },
-            ClientCommand::AskTaskHistory {
-                session_id,
-                index: 0,
-                created,
-            },
-            ClientCommand::ListTaskTimers {
-                session_id,
-                created,
-            },
+            ClientCommand::Task(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(TaskCommand::Accept { task_id: 9 }),
+            ),
+            ClientCommand::Task(Stamp::now(session_id).on(TaskCommand::DeclineAll)),
+            ClientCommand::Task(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(TaskCommand::Cancel {
+                    at: eq_network_game::tasks::TaskSlot {
+                        kind: eq_network_game::tasks::TaskKind::Quest,
+                        slot: 0,
+                    },
+                }),
+            ),
+            ClientCommand::Task(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(TaskCommand::AskHistory { index: 0 }),
+            ),
+            ClientCommand::Task(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(TaskCommand::ListTimers),
+            ),
             ClientCommand::UseAbility {
                 in_liquid: false,
                 target: None,

@@ -573,5 +573,56 @@ pub fn titanium(opcode: u16, body: &[u8]) -> Option<Result<News>> {
     })
 }
 
+/// What the player asks of their tasks. Each arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope. Every one but declining the offered tasks grows stale with age.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TaskCommand {
+    /// Take a task the last offer holds ([`offers`]). The
+    /// giver must still be in the zone. A host may send it from a click, a
+    /// social, a hotbutton or a script.
+    Accept {
+        /// The offered task.
+        task_id: u32,
+    },
+    /// Close the last offer without taking a task.
+    DeclineAll,
+    /// Cancel a journal entry, losing its progress
+    /// ([`offers`]). A host asks the player first when it
+    /// comes from a click; a script's own step asks nothing.
+    Cancel {
+        /// The entry.
+        at: TaskSlot,
+    },
+    /// Ask for the done steps of the finished task at this index of the
+    /// last finished list ([`offers`]).
+    AskHistory {
+        /// The index in the last finished list.
+        index: u32,
+    },
+    /// `/tasktimers`: the server answers with lines of its own.
+    ListTimers,
+}
+
+impl TaskCommand {
+    /// Whether the command grows stale with age.
+    #[must_use]
+    pub const fn expires(&self) -> bool {
+        !matches!(self, Self::DeclineAll)
+    }
+
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Accept { .. } => "AcceptTask",
+            Self::DeclineAll => "DeclineTasks",
+            Self::Cancel { .. } => "CancelTask",
+            Self::AskHistory { .. } => "AskTaskHistory",
+            Self::ListTimers => "ListTaskTimers",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;
