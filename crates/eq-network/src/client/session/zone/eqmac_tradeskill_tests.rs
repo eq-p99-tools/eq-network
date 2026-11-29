@@ -18,8 +18,8 @@ fn setup(protocol: ServerProtocol) -> (Features, World) {
     let mut features = Features::new(servers::server_type(protocol), "Tester", AutoEat::default());
     let mut world = World::new(5);
     world.player.admit(testing::player(7));
-    world.own_spawn = Some(7);
-    world.admitted = Some(Instant::now());
+    *world.own_spawn = Some(7);
+    *world.admitted.write(&super::OWNER) = Some(Instant::now());
     let mut kit = testing::item(23);
     kit.bag_slots = 10;
     kit.rules.bag_type = 16;
@@ -29,7 +29,7 @@ fn setup(protocol: ServerProtocol) -> (Features, World) {
         testing::item(261),
         testing::item(262),
     ]));
-    world.inventory = inventory.into();
+    *world.inventory = inventory.into();
     testing::run_on(servers::server_type(protocol).wire(), |out| {
         features.admitted(&mut world, out)
     })
@@ -144,7 +144,7 @@ fn combine(container: InventorySlot) -> ClientCommand {
 
 fn move_item(world: &World, from: i32, to: i32) -> ClientCommand {
     ClientCommand::MoveInventory(InventoryMove {
-        session_id: world.session_id,
+        session_id: world.session_id(),
         revision: world.inventory.revision(),
         sequence: None,
         from: InventorySlot(from),

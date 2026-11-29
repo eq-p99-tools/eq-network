@@ -3851,6 +3851,7 @@ fn a_heading_that_only_wiggles_earns_backing_only_in_proportion_to_its_arc() {
     let mut refused = None;
     for (stroke, heading) in [128.003, 128.0, 128.003, 128.0].into_iter().enumerate() {
         ms += 150;
+        #[allow(clippy::cast_precision_loss)]
         let back = x - 1.0 * (stroke + 1) as f32;
         match session.send_move_sample(&stroke_to(back, 0.0, heading, at(ms)), at(ms), |_| Ok(())) {
             Ok(()) => {}

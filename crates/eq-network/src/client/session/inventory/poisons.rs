@@ -121,7 +121,7 @@ impl Poisons {
                 Some(NO_SKILL),
             )));
         }
-        let Some(spawn_id) = world.own_spawn else {
+        let Some(spawn_id) = *world.own_spawn else {
             return Ok(Some(("Not in the zone yet", None)));
         };
         if matches!(world.posture.current(), None | Some(PostureState::Standing)) {
@@ -147,7 +147,7 @@ impl Poisons {
         self.starting = Some((slot, Instant::now(), world.posture.changes()));
         out.log
             .send(ClientEvent::World(WorldEvent::PoisonStarted {
-                session_id: world.session_id,
+                session_id: world.session_id(),
                 slot,
                 string_id: STARTED,
             }))
@@ -213,7 +213,7 @@ impl Poisons {
         self.starting = None;
         out.log
             .send(ClientEvent::World(WorldEvent::PoisonInterrupted {
-                session_id: world.session_id,
+                session_id: world.session_id(),
                 string_id: INTERRUPTED,
             }))
     }

@@ -1183,6 +1183,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines, reason = "one profile laid out field by field")]
     fn the_profile_says_what_is_in_the_spellbook() {
         let mut profile = vec![0; 19592];
         profile[12940..12946].copy_from_slice(b"Tester");

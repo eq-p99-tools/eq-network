@@ -21,14 +21,14 @@ fn setup_in(session_id: u64) -> (Features, World) {
     );
     let mut world = World::new(session_id);
     world.player.admit(testing::player(7));
-    world.own_spawn = Some(7);
-    world.admitted = Some(Instant::now());
+    *world.own_spawn = Some(7);
+    *world.admitted.write(&super::OWNER) = Some(Instant::now());
     let mut kit = testing::item(23);
     kit.bag_slots = 10;
     kit.rules.bag_type = 16;
     let mut inventory = Inventory::default();
     inventory.apply(InventoryUpdate::Snapshot(vec![kit, testing::item(261)]));
-    world.inventory = inventory.into();
+    *world.inventory = inventory.into();
     testing::run(|out| features.admitted(&mut world, out))
         .result
         .unwrap();
@@ -45,7 +45,7 @@ fn combine(slot: InventorySlot) -> ClientCommand {
 
 fn move_item(world: &World, from: i32, to: i32) -> ClientCommand {
     ClientCommand::MoveInventory(InventoryMove {
-        session_id: world.session_id,
+        session_id: world.session_id(),
         revision: world.inventory.revision(),
         sequence: None,
         from: InventorySlot(from),
@@ -576,7 +576,7 @@ fn an_eqemu_combine_product_on_the_cursor_settles_ingredients_from_packs() {
         ingredient(23, 8),
         kept,
     ]));
-    world.inventory = inventory.into();
+    *world.inventory = inventory.into();
     let outcome = testing::run_on(server.wire(), |out| -> Result<()> {
         hear(vec![object], &mut features, &mut world, out, true)?;
         apply_commands(
@@ -673,7 +673,7 @@ fn an_eqemu_pack_return_can_cover_the_station_cursor_route() {
     returned.slot = InventorySlot(22);
     let mut inventory = Inventory::default();
     inventory.apply(InventoryUpdate::Snapshot(vec![ingredient]));
-    world.inventory = inventory.into();
+    *world.inventory = inventory.into();
     let outcome = testing::run_on(server.wire(), |out| -> Result<()> {
         hear(vec![object], &mut features, &mut world, out, true)?;
         apply_commands(
@@ -881,7 +881,7 @@ fn the_current_container_and_components_are_rechecked_before_sending() {
         }
         let mut inventory = Inventory::default();
         inventory.apply(InventoryUpdate::Snapshot(items));
-        world.inventory = inventory.into();
+        *world.inventory = inventory.into();
         let before = world.inventory.items().clone();
         let outcome =
             testing::run(|out| features.handle(&combine(InventorySlot(23)), &mut world, out));
@@ -932,7 +932,7 @@ fn a_combine_reset_never_confirms_an_unrelated_inventory_projection() {
     assert!(inventory.predicted());
     let unresolved = inventory.unresolved_predictions();
     assert!(unresolved > 0);
-    world.inventory = inventory.into();
+    *world.inventory = inventory.into();
     let outcome = testing::run(|out| features.handle(&combine(InventorySlot(23)), &mut world, out));
     assert!(outcome.result.unwrap());
     assert_eq!(outcome.sent.len(), 1);

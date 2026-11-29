@@ -1184,61 +1184,9 @@ pub enum GameCommand {
         /// Whose target to take.
         spawn_id: u16,
     },
-    /// Invite a player into the player's raid, by name: `/raidinvite`.
-    RaidInvite {
-        /// Current zone admission.
-        session_id: u64,
-        /// Who is invited.
-        name: String,
-    },
-    /// Join the raid of whoever invited the player last: `/raidaccept`.
-    RaidAccept {
-        /// Current zone admission.
-        session_id: u64,
-    },
-    /// Decline the raid invitation waiting for an answer: `/raiddecline`.
-    RaidDecline {
-        /// Current zone admission.
-        session_id: u64,
-    },
-    /// Leave the player's raid: `/raiddisband`.
-    RaidLeave {
-        /// Current zone admission.
-        session_id: u64,
-    },
-    /// Lock the player's raid, so that its leader may move members between
-    /// raid groups, or unlock it: the Raid window's Lock and Unlock.
-    RaidLock {
-        /// Current zone admission.
-        session_id: u64,
-        /// Lock (true) or unlock.
-        locked: bool,
-    },
-    /// Move a member of the player's raid into a raid group, 0 to 11, or
-    /// out of every group: the Raid window's group buttons.
-    RaidMove {
-        /// Current zone admission.
-        session_id: u64,
-        /// Who moves.
-        name: String,
-        /// Where to: a raid group, or none.
-        group: Option<u8>,
-    },
-    /// Hand the lead of the player's raid to a member: `/makeraidleader`.
-    RaidMakeLeader {
-        /// Current zone admission.
-        session_id: u64,
-        /// The new leader.
-        name: String,
-    },
-    /// Remove a member from the player's raid: the Raid window's Disband
-    /// with a member chosen.
-    RaidRemove {
-        /// Current zone admission.
-        session_id: u64,
-        /// Who is removed; the player themself leaves.
-        name: String,
-    },
+    /// A raid command: inviting, answering an invitation, leaving, and the
+    /// raid leader's own; see [`RaidCommand`](crate::raid::RaidCommand).
+    Raid(crate::stamp::Stamped<crate::raid::RaidCommand>),
     /// Ask which of the player's friends are online: `/who all friends`.
     WhoFriends {
         /// Current zone admission.
@@ -1691,14 +1639,7 @@ impl GameCommand {
             Self::ClearPotionBelt { .. } => "ClearPotionBelt",
             Self::Emote { .. } => "Emote",
             Self::Assist { .. } => "Assist",
-            Self::RaidInvite { .. } => "RaidInvite",
-            Self::RaidAccept { .. } => "RaidAccept",
-            Self::RaidDecline { .. } => "RaidDecline",
-            Self::RaidLeave { .. } => "RaidLeave",
-            Self::RaidLock { .. } => "RaidLock",
-            Self::RaidMove { .. } => "RaidMove",
-            Self::RaidMakeLeader { .. } => "RaidMakeLeader",
-            Self::RaidRemove { .. } => "RaidRemove",
+            Self::Raid(stamped) => stamped.command.name(),
             Self::WhoAll { .. } => "WhoAll",
             Self::WhoFriends { .. } => "WhoFriends",
             Self::ChangeCoins { .. } => "ChangeCoins",
@@ -1741,6 +1682,7 @@ impl GameCommand {
             | Self::DeleteCharacter(_)
             | Self::CreateCharacter { .. }
             | Self::SendChat(_) => None,
+            Self::Raid(stamped) => Some(stamped.stamp.session_id),
             Self::CancelBuff(request) => Some(request.session_id),
             Self::RangedAttack(request) => Some(request.session_id),
             Self::UseItem(request) => Some(request.session_id),
@@ -1872,14 +1814,6 @@ impl GameCommand {
             | Self::SetGuildMotd { session_id, .. }
             | Self::GuildMakeLeader { session_id, .. }
             | Self::GuildDemote { session_id, .. }
-            | Self::RaidInvite { session_id, .. }
-            | Self::RaidAccept { session_id }
-            | Self::RaidDecline { session_id }
-            | Self::RaidLeave { session_id }
-            | Self::RaidLock { session_id, .. }
-            | Self::RaidMove { session_id, .. }
-            | Self::RaidMakeLeader { session_id, .. }
-            | Self::RaidRemove { session_id, .. }
             | Self::ReadItem { session_id, .. }
             | Self::Combine { session_id, .. }
             | Self::PointPurchase { session_id, .. }
@@ -2054,14 +1988,7 @@ impl GameCommand {
                 Capability::Emoting
             }
             Self::Assist { .. } => Capability::Assisting,
-            Self::RaidInvite { .. }
-            | Self::RaidAccept { .. }
-            | Self::RaidDecline { .. }
-            | Self::RaidLeave { .. }
-            | Self::RaidLock { .. }
-            | Self::RaidMove { .. }
-            | Self::RaidMakeLeader { .. }
-            | Self::RaidRemove { .. } => Capability::Raiding,
+            Self::Raid(_) => Capability::Raiding,
             Self::ReadItem { .. } => Capability::Reading,
             Self::Combine { container, .. } => crate::tradeskills::combine_capability(*container),
             Self::OpenContainer { .. } | Self::CloseContainer { .. } => Capability::WorldContainers,
@@ -2154,14 +2081,7 @@ impl GameCommand {
             | Self::SetGuildMotd { .. }
             | Self::GuildMakeLeader { .. }
             | Self::GuildDemote { .. }
-            | Self::RaidInvite { .. }
-            | Self::RaidAccept { .. }
-            | Self::RaidDecline { .. }
-            | Self::RaidLeave { .. }
-            | Self::RaidLock { .. }
-            | Self::RaidMove { .. }
-            | Self::RaidMakeLeader { .. }
-            | Self::RaidRemove { .. }
+            | Self::Raid(_)
             | Self::PointPurchase { .. }
             | Self::SetCorpseAutoConsent { .. }
             | Self::Consent { .. }
@@ -2522,14 +2442,7 @@ pub fn encode(
         | GameCommand::SetGuildMotd { .. }
         | GameCommand::GuildMakeLeader { .. }
         | GameCommand::GuildDemote { .. }
-        | GameCommand::RaidInvite { .. }
-        | GameCommand::RaidAccept { .. }
-        | GameCommand::RaidDecline { .. }
-        | GameCommand::RaidLeave { .. }
-        | GameCommand::RaidLock { .. }
-        | GameCommand::RaidMove { .. }
-        | GameCommand::RaidMakeLeader { .. }
-        | GameCommand::RaidRemove { .. }
+        | GameCommand::Raid(_)
         | GameCommand::ReadItem { .. }
         | GameCommand::Combine { .. }
         | GameCommand::PointPurchase { .. }

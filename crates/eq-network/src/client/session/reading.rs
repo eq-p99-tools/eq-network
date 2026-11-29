@@ -108,7 +108,7 @@ mod tests {
             note.clone(),
             testing::item(24),
         ]));
-        world.inventory = inventory.into();
+        *world.inventory = inventory.into();
         let outcome = testing::run(|out| Reading.handle(&read(&world, 23), &mut world, out));
         assert_eq!(
             outcome.sent,
@@ -117,7 +117,7 @@ mod tests {
         let command = read(&world, 23);
         let mut inventory = (*world.inventory).clone();
         inventory.apply(InventoryUpdate::Set(vec![testing::item(23)]));
-        world.inventory = inventory.into();
+        *world.inventory = inventory.into();
         let outcome = testing::run(|out| Reading.handle(&command, &mut world, out));
         assert_eq!(outcome.sent, [], "unreadable item sent a request");
         assert!(outcome
@@ -144,7 +144,7 @@ mod tests {
                     note.clone(),
                     testing::item(24),
                 ]));
-                world.inventory = inventory.clone().into();
+                *world.inventory = inventory.clone().into();
                 let output = testing::run_on(server.wire(), |out| {
                     Reading.handle(&read(&world, 23), &mut world, out)
                 });
@@ -173,7 +173,7 @@ mod tests {
                 }
                 note.book.as_mut().unwrap().file = "x".repeat(20);
                 inventory.apply(InventoryUpdate::Set(vec![note]));
-                world.inventory = inventory.into();
+                *world.inventory = inventory.into();
                 let output = testing::run_on(server.wire(), |out| {
                     Reading.handle(&read(&world, 23), &mut world, out)
                 });

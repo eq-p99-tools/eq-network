@@ -19,6 +19,12 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// What lets this feature, and no other, write its part of the shared world.
+pub(super) struct Owner(());
+
+/// This feature's token for [`super::feature::Owned::write`].
+const OWNER: Owner = Owner(());
+
 /// Where a picked-up item arrives.
 const CURSOR: InventorySlot = InventorySlot(30);
 
@@ -225,7 +231,7 @@ impl Feature for GroundObjects {
 
     fn admit(&mut self, message: &Message, world: &mut World) -> Result<()> {
         if let Message::Event(WorldEvent::Objects(update)) = message {
-            world.objects.apply(update);
+            world.objects.write(&OWNER).apply(update);
         }
         Ok(())
     }
@@ -265,7 +271,7 @@ impl Feature for GroundObjects {
             .as_ref()
             .is_some_and(|pickup| now >= pickup.expires)
         {
-            world.objects.cancel_pickup();
+            world.objects.write(&OWNER).cancel_pickup();
             out.log
                 .diagnostic("Ground pickup wait ended; its result is still unknown".into())?;
         }
@@ -303,13 +309,14 @@ impl Feature for GroundObjects {
                     .player_at()
                     .ok_or_else(|| anyhow!("player is unavailable"))?;
                 out.request(&request)?;
-                world.objects.pickup = self.results.sent(*drop_id, player_id, Instant::now());
+                world.objects.write(&OWNER).pickup =
+                    self.results.sent(*drop_id, player_id, Instant::now());
                 None
             }
             Err(error) => Some(error.to_string()),
         };
         out.log.send(ClientEvent::World(WorldEvent::ObjectAction {
-            session_id: world.session_id,
+            session_id: world.session_id(),
             drop_id: *drop_id,
             error,
         }))
@@ -326,11 +333,11 @@ impl Feature for GroundObjects {
         let Message::Event(event) = message else {
             return Ok(());
         };
-        world.objects.pickup_news(event);
+        world.objects.write(&OWNER).pickup_news(event);
         let WorldEvent::Objects(update) = event else {
             return Ok(());
         };
-        world.objects.apply(update);
+        world.objects.write(&OWNER).apply(update);
         let ObjectUpdate::Container(view) = update else {
             return Ok(());
         };
@@ -401,7 +408,7 @@ mod tests {
         GroundObjects::default()
             .admit(&Message::Event(spawn), &mut world)
             .unwrap();
-        world.objects.table
+        std::mem::take(&mut world.objects.table)
     }
 
     fn item(slot: InventorySlot) -> InventoryItem {

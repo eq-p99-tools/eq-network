@@ -9,7 +9,7 @@ const EXEMPT: u32 = 900;
 
 fn caster(class: u32) -> (Casting, World) {
     let mut world = World::new(5);
-    world.own_spawn = Some(7);
+    *world.own_spawn = Some(7);
     let mut player = testing::player(7);
     player.class = Some(class);
     player.memorized_spells[0] = Some(SONG);

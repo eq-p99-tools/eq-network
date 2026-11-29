@@ -39,7 +39,7 @@ fn world() -> World {
         potion(2000, 202),
         worn(23, 300, "Rock"),
     ]));
-    world.inventory = inventory.into();
+    *world.inventory = inventory.into();
     world
 }
 
@@ -325,7 +325,7 @@ fn a_save_waits_for_a_known_inventory() {
     let mut inventory = Inventory::default();
     inventory.apply(InventoryUpdate::Snapshot(vec![worn(13, 100, "Sword")]));
     inventory.apply(InventoryUpdate::Prediction(vec![worn(30, 100, "Sword")]));
-    moving.inventory = inventory.into();
+    *moving.inventory = inventory.into();
     let outcome = run(&mut feature, &mut moving, &save(0, "A"));
     assert!(refusal(&outcome).is_some());
     // A cast or a move in flight holds the save before it reaches here.
@@ -366,7 +366,7 @@ fn an_item_made_for_the_belt_goes_on_it_too() {
     let mut flagged = worn(22, 400, "Elixir");
     flagged.rules.potion_belt = true;
     inventory.apply(InventoryUpdate::Snapshot(vec![flagged]));
-    world.inventory = inventory.into();
+    *world.inventory = inventory.into();
     let outcome = run(&mut feature, &mut world, &set_belt(1, 400));
     assert_eq!(outcome.sent.len(), 1);
     assert_eq!(told_belt(&outcome)[1].as_ref().unwrap().item_id, 400);
@@ -389,7 +389,7 @@ fn the_belt_refuses_what_is_not_carried_or_not_a_potion() {
     let mut cursor = World::new(SESSION);
     let mut inventory = Inventory::default();
     inventory.apply(InventoryUpdate::Snapshot(vec![potion(30, 203)]));
-    cursor.inventory = inventory.into();
+    *cursor.inventory = inventory.into();
     let outcome = run(&mut feature, &mut cursor, &set_belt(0, 203));
     assert_eq!(
         refusal(&outcome).as_deref(),
@@ -462,7 +462,7 @@ fn a_swap_sends_and_predicts_every_move_the_server_makes() {
     let mut shield = worn(14, 101, "Shield");
     shield.rules.titanium_item_class = Some(0);
     inventory.apply(InventoryUpdate::Snapshot(vec![sword, shield]));
-    world.inventory = inventory.into();
+    *world.inventory = inventory.into();
     // Swap to the set just saved: both are found where they are.
     let outcome = run(&mut feature, &mut world, &swap(0));
     assert_eq!(outcome.sent.len(), 1);
@@ -504,7 +504,7 @@ fn a_swap_to_an_empty_set_returns_the_weapons() {
     let mut sword = worn(13, 100, "Sword");
     sword.rules.titanium_item_class = Some(0);
     inventory.apply(InventoryUpdate::Snapshot(vec![sword]));
-    world.inventory = inventory.into();
+    *world.inventory = inventory.into();
     // Set 1 holds a name and no item.
     let outcome = run(&mut feature, &mut world, &swap(1));
     assert_eq!(outcome.sent.len(), 1);
@@ -524,7 +524,7 @@ fn a_swap_waits_for_a_merchant_trade_or_container_and_the_mirrors_refusals() {
     sword.rules.titanium_item_class = Some(0);
     let cursor = potion(30, 200);
     inventory.apply(InventoryUpdate::Snapshot(vec![sword, cursor]));
-    world.inventory = inventory.into();
+    *world.inventory = inventory.into();
     // The mirror's own words for the cursor.
     let outcome = run(&mut feature, &mut world, &swap(1));
     assert_eq!(

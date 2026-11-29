@@ -23,6 +23,12 @@ pub(in crate::client) use rof2::Rof2Admission;
 #[cfg(test)]
 pub(super) use rof2::READS as ROF2_READS;
 
+/// What lets this feature, and no other, write its part of the shared world.
+pub(super) struct Owner(());
+
+/// This feature's token for [`super::feature::Owned::write`].
+const OWNER: Owner = Owner(());
+
 const PROFILE_OPCODE: u16 = 0x75df;
 const WEATHER_OPCODE: u16 = 0x254d;
 const SPAWN_OPCODE: u16 = 0x7213;
@@ -208,7 +214,7 @@ impl TitaniumAdmission {
             z: float(13124),
             heading: crate::world::profile_heading(float(13128), self.revolution),
         });
-        world.zone = (
+        *world.zone.write(&OWNER) = (
             u16::from_le_bytes(body[13276..13278].try_into()?),
             u16::from_le_bytes(body[13278..13280].try_into()?),
         );
@@ -257,7 +263,7 @@ impl Admission for TitaniumAdmission {
                 let id = u16::try_from(le32(&packet.body[340..344]))
                     .context("spawn ID exceeds Titanium position field")?;
                 world.body.own(id);
-                world.own_spawn = Some(id);
+                *world.own_spawn.write(&OWNER) = Some(id);
                 self.spawn = Some(packet.body.clone());
             }
             DESCRIPTION_OPCODE => {
@@ -266,7 +272,7 @@ impl Admission for TitaniumAdmission {
                 handshake.log.name_zone(&name);
                 handshake.log.status(
                     ConnectionState::Zoning,
-                    world.packets,
+                    *world.packets,
                     Some(handshake.session.last_received_seconds()),
                 )?;
                 self.zone = Some(Zone {
@@ -307,7 +313,7 @@ impl Admission for TitaniumAdmission {
             if let Some(shield) = handshake.shield.as_ref() {
                 // Latched before the send: a failed send ends the admission,
                 // and the history stays closed either way.
-                world.validated = true;
+                *world.validated.write(&OWNER) = true;
                 shield.answer(handshake.checksums)?;
                 handshake.session.send(0x1251, handshake.checksums)?;
             }
@@ -415,7 +421,7 @@ mod tests {
         assert!(read(&mut admission, &mut world, EXPERIENCE_OPCODE, Vec::new()).is_none());
         drop(read);
         // Without a protection there is no validation exchange.
-        assert!(!world.validated);
+        assert!(!*world.validated);
         // Titanium's answers, in the order the client sends them.
         assert_eq!(
             wire.0,
@@ -507,12 +513,15 @@ mod tests {
         ] {
             // The admission notes the exchange as it makes it, before the
             // player is admitted and movement begins.
-            assert!(!world.validated);
+            assert!(!*world.validated);
             admission
                 .read(&mut packet(opcode, body), &mut world, &mut handshake)
                 .unwrap();
         }
-        assert!(world.validated, "the movement history stays closed (6.369)");
+        assert!(
+            *world.validated,
+            "the movement history stays closed (6.369)"
+        );
         assert!(world.admitted.is_none());
         assert_eq!(*calls.borrow(), ["zone entry", "player spawn", "answer"]);
         // The protected client answers the zone's checksum request.

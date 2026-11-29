@@ -28,6 +28,12 @@ use eq_network_game::{
 };
 use std::time::{Duration, Instant};
 
+/// What lets this feature, and no other, write its part of the shared world.
+pub(super) struct Owner(());
+
+/// This feature's token for [`super::feature::Owned::write`].
+const OWNER: Owner = Owner(());
+
 const OPEN_WINDOW: Duration = Duration::from_secs(8);
 
 /// How long a combine on TAKP or Quarm waits for the server's reset before
@@ -296,7 +302,7 @@ impl Tradeskills {
             }
             Some(Container::Closing { .. } | Container::Blocked) => (),
         }
-        world.container.0 = None;
+        world.container.write(&OWNER).0 = None;
         self.station_clear_pending = false;
         if world.inventory.items().keys().any(|slot| slot.is_world())
             || world.inventory.station_moves_unconfirmed()
@@ -363,7 +369,7 @@ impl Tradeskills {
                 // GroundObjects closed this unasked open. Preserve its
                 // retirement stream or discard ambiguous station-only data.
                 if world.container.0.is_none() {
-                    world.container.0 = Some(OpenContainer::closing(view, false));
+                    world.container.write(&OWNER).0 = Some(OpenContainer::closing(view, false));
                 } else {
                     self.block_station(world, out)?;
                 }
@@ -376,7 +382,7 @@ impl Tradeskills {
             submitted,
             retired,
             ..
-        }) = world.container.0.take()
+        }) = world.container.write(&OWNER).0.take()
         else {
             return Ok(());
         };
@@ -401,7 +407,7 @@ impl Tradeskills {
                     }
                 });
         if current {
-            world.container.0 = Some(Container::Open {
+            world.container.write(&OWNER).0 = Some(Container::Open {
                 view: view.clone(),
                 placement,
                 received: Instant::now(),
@@ -410,7 +416,7 @@ impl Tradeskills {
         } else {
             if same_placement {
                 out.request(&close_request(view))?;
-                world.container.0 = Some(OpenContainer::closing(view, false));
+                world.container.write(&OWNER).0 = Some(OpenContainer::closing(view, false));
             } else {
                 self.block_station(world, out)?;
             }
@@ -419,7 +425,7 @@ impl Tradeskills {
             })));
             if !retired {
                 out.log.send(ClientEvent::World(WorldEvent::ObjectAction {
-                    session_id: world.session_id,
+                    session_id: world.session_id(),
                     drop_id: view.drop_id,
                     error: Some("The server reply did not open the requested station".into()),
                 }))?;
@@ -429,7 +435,9 @@ impl Tradeskills {
     }
 
     fn block_station(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
-        if let Some(Container::Open { view, .. }) = world.container.0.replace(Container::Blocked) {
+        if let Some(Container::Open { view, .. }) =
+            world.container.write(&OWNER).0.replace(Container::Blocked)
+        {
             world.happened(Message::Event(WorldEvent::Objects(ObjectUpdate::Closed {
                 drop_id: view.drop_id,
             })));
@@ -573,7 +581,7 @@ impl Feature for Tradeskills {
             submitted,
             retired,
             ..
-        }) = &mut world.container.0
+        }) = &mut world.container.write(&OWNER).0
         {
             if !*retired && now.saturating_duration_since(*submitted) >= OPEN_WINDOW {
                 *retired = true;
@@ -582,7 +590,7 @@ impl Feature for Tradeskills {
                     drop_id,
                 })));
                 out.log.send(ClientEvent::World(WorldEvent::ObjectAction {
-                    session_id: world.session_id,
+                    session_id: world.session_id(),
                     drop_id,
                     error: Some(
                         "No station open received. Re-enter the zone if the wait persists".into(),
@@ -644,14 +652,16 @@ impl Feature for Tradeskills {
             }
             Message::Event(WorldEvent::Inventory(InventoryUpdate::WorldEmptied)) => {
                 let may_be_combine_clear = std::mem::take(&mut self.station_clear_pending);
-                if let Some(Container::Closing { owned, cleared, .. }) = &mut world.container.0 {
+                if let Some(Container::Closing { owned, cleared, .. }) =
+                    &mut world.container.write(&OWNER).0
+                {
                     if *owned && may_be_combine_clear {
                         // With a reset-only failure this can be the close's only
                         // clear. EQEmu's next matching reply can fence the old
                         // stream after the reset.
                         *cleared = true;
                     } else {
-                        world.container.0 = None;
+                        world.container.write(&OWNER).0 = None;
                     }
                 }
             }
@@ -800,7 +810,7 @@ fn open(
     let error = match checked {
         Ok((actor, placement)) => {
             out.request(&Request::OpenContainer(drop_id))?;
-            world.container.0 = Some(Container::Asked {
+            world.container.write(&OWNER).0 = Some(Container::Asked {
                 drop_id,
                 actor,
                 placement,
@@ -812,7 +822,7 @@ fn open(
         Err(error) => Some(error.to_string()),
     };
     out.log.send(ClientEvent::World(WorldEvent::ObjectAction {
-        session_id: world.session_id,
+        session_id: world.session_id(),
         drop_id,
         error,
     }))
@@ -875,10 +885,10 @@ fn keep_in_reach(
 /// still holds back in the inventory. One still waiting for the server's
 /// answer is forgotten, and that answer closed when it comes.
 fn close(world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
-    match &mut world.container.0 {
+    match &mut world.container.write(&OWNER).0 {
         Some(Container::Open { view, .. }) => {
             out.request(&close_request(view))?;
-            world.container.0 = Some(OpenContainer::closing(view, true));
+            world.container.write(&OWNER).0 = Some(OpenContainer::closing(view, true));
         }
         Some(Container::Asked { retired, .. }) => {
             *retired = true;
@@ -917,7 +927,7 @@ mod tests {
         backpack.rules.bag_type = 5;
         let mut inventory = Inventory::default();
         inventory.apply(InventoryUpdate::Snapshot(vec![kit, backpack]));
-        world.inventory = inventory.into();
+        *world.inventory = inventory.into();
         world
     }
 
@@ -947,9 +957,9 @@ mod tests {
                 object_type: 17,
             },
         ));
-        world.objects = table.into();
+        *world.objects = table.into();
         world.player.admit(testing::player(7));
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         (Features::default(), world)
     }
 
@@ -1115,7 +1125,7 @@ mod tests {
         );
         let mut inventory = Inventory::default();
         inventory.apply(InventoryUpdate::Snapshot(vec![testing::item(4000)]));
-        world.inventory = inventory.into();
+        *world.inventory = inventory.into();
         let before = world.inventory.revision();
         let close = ClientCommand::CloseContainer {
             session_id: 5,
@@ -1168,7 +1178,7 @@ mod tests {
         );
         let mut inventory = Inventory::default();
         inventory.apply(InventoryUpdate::Snapshot(vec![testing::item(4000)]));
-        world.inventory = inventory.into();
+        *world.inventory = inventory.into();
         let now = Instant::now();
         assert_eq!(
             command(&combine(WORLD_CONTAINER.0), &mut features, &mut world),
@@ -1241,9 +1251,9 @@ mod tests {
             kit,
             testing::item(InventorySlot::CURSOR.0),
         ]));
-        on_cursor.inventory = inventory.into();
+        *on_cursor.inventory = inventory.into();
         let mut coins = world();
-        coins.coins = eq_network_game::money::Wallet {
+        *coins.coins = eq_network_game::money::Wallet {
             cursor: eq_network_game::world::Coins {
                 copper: 3,
                 ..Default::default()
@@ -1285,7 +1295,7 @@ mod tests {
         );
         let mut inventory = Inventory::default();
         inventory.apply(InventoryUpdate::Snapshot(vec![testing::item(4000)]));
-        world.inventory = inventory.into();
+        *world.inventory = inventory.into();
         let outcome = testing::run(|out| {
             features
                 .tradeskills

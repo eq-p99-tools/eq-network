@@ -15,8 +15,8 @@ fn zone() -> (Features, World) {
     let server = servers::server_type(ServerProtocol::EqEmu);
     let features = Features::new(server, "Synthetic", AutoEat::default());
     let mut world = World::new(5);
-    world.admitted = Some(Instant::now());
-    world.own_spawn = Some(7);
+    *world.admitted.write(&super::OWNER) = Some(Instant::now());
+    *world.own_spawn = Some(7);
     world.player.admit(testing::player(7));
     let mut spawn = testing::spawn(42, SpawnKind::Npc);
     spawn.position.y = 10.0;

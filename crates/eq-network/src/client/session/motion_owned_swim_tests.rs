@@ -117,8 +117,8 @@ fn typed_swim_uses_normal_owner_sender_and_queues_receipt_after_local_result() {
         .checked_sub(Duration::from_millis(200))
         .unwrap();
     let mut world = World::new(11);
-    world.admitted = Some(start);
-    world.own_spawn = Some(7);
+    *world.admitted = Some(start);
+    *world.own_spawn = Some(7);
     world.player.admit(testing::player(7));
     let mut feature = Motion::new(true, true, None).with_swimming();
     feature.belongings = Some((

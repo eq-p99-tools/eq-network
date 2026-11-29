@@ -3,7 +3,7 @@
 //! server's corrections.
 use super::{
     actions,
-    feature::{Feature, Out, World},
+    feature::{Feature, Out, Owned, World},
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
@@ -21,6 +21,67 @@ use eq_network_game::{
     world::{PlayerState, Position, PostureState, WorldEvent},
 };
 use std::time::{Duration, Instant};
+
+/// What lets this feature, and no other, write its part of the shared world.
+pub(super) struct Owner(());
+
+/// This feature's token for [`super::feature::Owned::write`].
+const OWNER: Owner = Owner(());
+
+/// What other features ask of the player's movement. Outside this feature
+/// the body changes only through these, each named for what it does; a
+/// change that also moves the player's record or the lifecycle is one of
+/// the shared interface's own.
+impl Owned<Body, Owner> {
+    /// Notes where the admission's profile or spawn left the player.
+    pub(super) fn place(&mut self, position: Position) {
+        self.write(&OWNER).place(position);
+    }
+
+    /// Notes the spawn ID the admission gave the player.
+    pub(super) fn own(&mut self, spawn_id: u16) {
+        self.write(&OWNER).own(spawn_id);
+    }
+
+    /// Replaces paced voluntary motion with its stationary stop, as a stun
+    /// or a lying posture does; see [`Body::stop_voluntary`].
+    pub(super) fn stop_voluntary(&mut self) {
+        self.write(&OWNER).stop_voluntary();
+    }
+
+    /// Stops all position updates while the player lies unconscious.
+    pub(super) fn suspend(&mut self) {
+        self.write(&OWNER).suspend();
+    }
+
+    /// Lets a player who woke stand and move again.
+    pub(super) fn resume(&mut self, now: Instant) {
+        self.write(&OWNER).resume(now);
+    }
+
+    /// Sends the movement history before a zone change request, whatever
+    /// its age; see [`Body::report_history`].
+    ///
+    /// # Errors
+    /// Returns an error when the connection fails.
+    pub(super) fn flush_history(
+        &mut self,
+        now: Instant,
+        allowed: bool,
+        out: &mut Out<'_, '_>,
+    ) -> Result<()> {
+        self.write(&OWNER).report_history(now, allowed, true, out)
+    }
+
+    /// Repeats the player's position while a recording-only session runs
+    /// no features; see [`Body::heartbeat`].
+    ///
+    /// # Errors
+    /// Returns an error when the connection fails.
+    pub(super) fn heartbeat(&mut self, now: Instant, out: &mut Out<'_, '_>) -> Result<()> {
+        self.write(&OWNER).heartbeat(now, out)
+    }
+}
 
 /// How the player's position reaches the server: the movement session once the
 /// zone admits the player, or else a stationary heartbeat from where the
@@ -485,7 +546,7 @@ impl Motion {
         let ClientCommand::ClimbReach { per_step, .. } = *command else {
             return Ok(());
         };
-        let Some(motion) = world.body.motion.as_mut() else {
+        let Some(motion) = world.body.write(&OWNER).motion.as_mut() else {
             return out
                 .log
                 .diagnostic("Rejected a climb: the player cannot move yet".into());
@@ -520,7 +581,7 @@ impl Motion {
             self.swim_basis = basis;
             // Queued news follows the original Position/Entered or MotionSent.
             world.happened(Message::Event(WorldEvent::SwimState {
-                session_id: world.session_id,
+                session_id: world.session_id(),
                 position,
                 created,
                 basis,
@@ -568,14 +629,15 @@ impl Motion {
             // first grant of an admission only learns it.
             if self.encumbered.is_some_and(|was| was != encumbered) {
                 out.log.send(ClientEvent::World(WorldEvent::Encumbrance {
-                    session_id: world.session_id,
+                    session_id: world.session_id(),
                     encumbered,
                     string_id,
                 }))?;
             }
             self.encumbered = Some(encumbered);
         }
-        let Some(motion) = world.body.motion.as_mut() else {
+        let session_id = world.session_id();
+        let Some(motion) = world.body.write(&OWNER).motion.as_mut() else {
             return Ok(false);
         };
         // The factor moves with the speeds it also slows, so a changed
@@ -598,7 +660,7 @@ impl Motion {
                         .map(|()| false);
                 }
                 out.log.send(ClientEvent::World(rooted(
-                    world.session_id,
+                    session_id,
                     motion.falls(),
                     jump_factor,
                 )))?;
@@ -624,7 +686,7 @@ impl Motion {
                 // grant carries the receipt again.
                 self.accepted_inputs = None;
                 out.log.send(ClientEvent::World(granted(
-                    world.session_id,
+                    session_id,
                     &speeds,
                     motion.falls(),
                     jump_factor,
@@ -654,7 +716,7 @@ impl Motion {
             return Ok(());
         };
         let accepted = SpeedInputAcceptance {
-            session_id: world.session_id,
+            session_id: world.session_id(),
             revision: self.revision,
             report_id,
             inputs,
@@ -687,7 +749,7 @@ impl Motion {
         else {
             return Ok(());
         };
-        if session_id != world.session_id || revision != self.revision {
+        if session_id != world.session_id() || revision != self.revision {
             return out
                 .log
                 .diagnostic("Rejected obsolete movement inputs".into());
@@ -778,10 +840,10 @@ impl Motion {
         self.accepted_inputs = None;
         self.kept_since = None;
         self.unproven = None;
-        if let Some(motion) = world.body.motion.as_mut() {
+        if let Some(motion) = world.body.write(&OWNER).motion.as_mut() {
             motion.withdraw();
         }
-        let mut event = withdrawn(world.session_id);
+        let mut event = withdrawn(world.session_id());
         if let WorldEvent::MotionState { falls, .. } = &mut event {
             *falls = self.falls && !world.lifecycle.blocks_motion();
         }
@@ -796,7 +858,7 @@ impl Motion {
         self.revision = self.revision.wrapping_add(1);
         self.withdraw_input(world, out)?;
         world.happened(Message::Event(WorldEvent::SpeedInputsRequired {
-            session_id: world.session_id,
+            session_id: world.session_id(),
             revision: self.revision,
         }));
         Ok(())
@@ -876,7 +938,7 @@ impl Motion {
         self.accepted_inputs = None;
         self.revision = self.revision.wrapping_add(1);
         world.happened(Message::Event(WorldEvent::SpeedInputsRequired {
-            session_id: world.session_id,
+            session_id: world.session_id(),
             revision: self.revision,
         }));
     }
@@ -938,7 +1000,7 @@ impl Motion {
             return actions::refuse(&command, reason, out.log);
         }
         let lying = lies_still(world, out);
-        let Some(motion) = world.body.motion.as_mut() else {
+        let Some(motion) = world.body.write(&OWNER).motion.as_mut() else {
             return actions::refuse(
                 &ClientCommand::Move(request.clone()),
                 "The player cannot move yet",
@@ -987,7 +1049,7 @@ impl Motion {
             .motion_refusal(request, passive, may_walk_while_stunned)
         {
             return out.log.send(ClientEvent::World(WorldEvent::MotionSent {
-                session_id: world.session_id,
+                session_id: world.session_id(),
                 created: request.created,
                 position: from,
                 refused: Some(reason.into()),
@@ -1000,7 +1062,7 @@ impl Motion {
         let moves = (to.x, to.y, to.z) != (from.x, from.y, from.z);
         if lying && !passive && (moves || ground.is_some()) {
             return out.log.send(ClientEvent::World(WorldEvent::MotionSent {
-                session_id: world.session_id,
+                session_id: world.session_id(),
                 created: request.created,
                 position: from,
                 refused: Some("The player lies on the ground".into()),
@@ -1076,13 +1138,17 @@ impl Motion {
         if refused.is_none() {
             world
                 .body
+                .write(&OWNER)
                 .record_carrier_support(carrier.map(|(sample, _)| sample));
-            let allowed = !world.validated;
-            world.body.report_history(now, allowed, false, out)?;
+            let allowed = !*world.validated;
+            world
+                .body
+                .write(&OWNER)
+                .report_history(now, allowed, false, out)?;
         }
         // Refused coordinates are never published.
         out.log.send(ClientEvent::World(WorldEvent::MotionSent {
-            session_id: world.session_id,
+            session_id: world.session_id(),
             created: request.created,
             position,
             refused,
@@ -1105,14 +1171,15 @@ impl Motion {
         else {
             return Ok(());
         };
-        let Some(motion) = world.body.motion.as_mut() else {
+        let session_id = world.session_id();
+        let Some(motion) = world.body.write(&OWNER).motion.as_mut() else {
             return out
                 .log
                 .diagnostic("Rejected movement configuration: the player cannot move yet".into());
         };
         match motion.calibrate_fresh(*calibration, *created, Instant::now()) {
             Ok(()) => out.log.send(ClientEvent::World(granted(
-                world.session_id,
+                session_id,
                 calibration,
                 motion.falls(),
                 eq_network_game::movement::full_jump(),
@@ -1136,7 +1203,7 @@ impl Motion {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         let command = ClientCommand::Jump {
-            session_id: world.session_id,
+            session_id: world.session_id(),
             posture,
             created,
         };
@@ -1177,12 +1244,12 @@ impl Motion {
                 if posture == JumpPosture::StandIfDucked
                     && world.posture.current() == Some(PostureState::Ducking)
                 {
-                    if let Some(own) = world.own_spawn {
+                    if let Some(own) = *world.own_spawn {
                         world.posture.set(own, Posture::Standing, out)?;
                     }
                 }
                 out.send(&packet)?;
-                if let Some(motion) = world.body.motion.as_mut() {
+                if let Some(motion) = world.body.write(&OWNER).motion.as_mut() {
                     motion.jumped();
                 }
                 Ok(())
@@ -1220,33 +1287,38 @@ impl Feature for Motion {
     /// counts as fresh. Its updates keep the spacing the client generation
     /// keeps between them.
     fn admitted(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
-        world.body.record_carrier_support(None);
-        if let (Some(player), Some(admitted)) = (world.player.as_ref(), world.admitted) {
-            world.body.motion = Some(
-                MotionSession::new(world.session_id, player.spawn_id, player.position, admitted)?
-                    .with_falls(self.falls)
-                    .with_rooted_jumps(out.wire.dialect().root().jumps)
-                    .with_heading_snapshots(out.wire.dialect().supports_heading_snapshots())
-                    .with_airborne_speed(out.wire.dialect().sends_airborne_speed())
-                    .with_swimming(
-                        self.swimming
-                            && match out.wire.dialect() {
-                                eq_network_game::GameDialect::Titanium => true,
-                                // RoF2's water is not read yet.
-                                eq_network_game::GameDialect::EqMac
-                                | eq_network_game::GameDialect::Rof2 => false,
-                            },
+        world.body.write(&OWNER).record_carrier_support(None);
+        if let (Some(player), Some(admitted)) = (world.player.as_ref(), *world.admitted) {
+            world.body.write(&OWNER).motion = Some(
+                MotionSession::new(
+                    world.session_id(),
+                    player.spawn_id,
+                    player.position,
+                    admitted,
+                )?
+                .with_falls(self.falls)
+                .with_rooted_jumps(out.wire.dialect().root().jumps)
+                .with_heading_snapshots(out.wire.dialect().supports_heading_snapshots())
+                .with_airborne_speed(out.wire.dialect().sends_airborne_speed())
+                .with_swimming(
+                    self.swimming
+                        && match out.wire.dialect() {
+                            eq_network_game::GameDialect::Titanium => true,
+                            // RoF2's water is not read yet.
+                            eq_network_game::GameDialect::EqMac
+                            | eq_network_game::GameDialect::Rof2 => false,
+                        },
+                )
+                .with_gate(out.wire.update_gate())
+                .with_counter(out.wire.update_counter())
+                .with_history(out.wire.sends_movement_history() && !*world.validated)
+                .with_fall_speed(out.wire.fall_speed(*world.gravity))
+                .with_jump(out.wire.jump_speed().map(|speed| {
+                    (
+                        speed,
+                        eq_network_game::movement::gravity_per_second(*world.gravity),
                     )
-                    .with_gate(out.wire.update_gate())
-                    .with_counter(out.wire.update_counter())
-                    .with_history(out.wire.sends_movement_history() && !world.validated)
-                    .with_fall_speed(out.wire.fall_speed(world.gravity))
-                    .with_jump(out.wire.jump_speed().map(|speed| {
-                        (
-                            speed,
-                            eq_network_game::movement::gravity_per_second(world.gravity),
-                        )
-                    })),
+                })),
             );
         }
         self.belongings = Some((
@@ -1284,13 +1356,13 @@ impl Feature for Motion {
             request_id,
         } = *command
         {
-            if session_id != world.session_id || !world.ready() {
+            if session_id != world.session_id() || !world.ready() {
                 return out
                     .log
                     .diagnostic("Ignored movement counter snapshot outside its admission".into());
             }
             return out.log.send(ClientEvent::MovementPacketSnapshot {
-                session_id: world.session_id,
+                session_id: world.session_id(),
                 request_id,
                 run_id: out.log.spell_tables.run_id(),
                 sent: out.log.movement_packets_sent,
@@ -1345,9 +1417,10 @@ impl Feature for Motion {
                 request_id,
                 options,
                 created,
-            } if *session_id == world.session_id => {
+            } if *session_id == world.session_id() => {
                 let result = world
                     .body
+                    .write(&OWNER)
                     .motion
                     .as_mut()
                     .ok_or_else(|| anyhow::anyhow!("The player cannot move yet"))
@@ -1356,7 +1429,7 @@ impl Feature for Motion {
                     Ok(()) => {
                         out.log
                             .send(ClientEvent::World(WorldEvent::MovementOptionsApplied {
-                                session_id: world.session_id,
+                                session_id: world.session_id(),
                                 request_id: *request_id,
                                 options: *options,
                             }))
@@ -1388,7 +1461,7 @@ impl Feature for Motion {
             )?;
         }
         self.grant(world, out)?;
-        if let Some(motion) = world.body.motion.as_mut() {
+        if let Some(motion) = world.body.write(&OWNER).motion.as_mut() {
             motion.set_hold(hold(
                 world.posture.current(),
                 world.control.stunned(),
@@ -1398,9 +1471,12 @@ impl Feature for Motion {
         // A report already due goes before this pass's update: the program
         // checks every frame, so it sends a report as soon as its oldest
         // record is a second old, before the next update comes due.
-        let allowed = !world.validated;
-        world.body.report_history(now, allowed, false, out)?;
-        world.body.heartbeat(now, out)
+        let allowed = !*world.validated;
+        world
+            .body
+            .write(&OWNER)
+            .report_history(now, allowed, false, out)?;
+        world.body.write(&OWNER).heartbeat(now, out)
     }
 
     /// The server's corrections and its reports of the player's stance, and
@@ -1457,11 +1533,11 @@ impl Feature for Motion {
             }
             // The transfers feature has already moved the player.
             WorldEvent::SameZoneRelocated(relocation)
-                if relocation.session_id == world.session_id =>
+                if relocation.session_id == world.session_id() =>
             {
                 self.server_moved(world, out)
             }
-            WorldEvent::LocalPadCrossed(crossing) if crossing.session_id == world.session_id => {
+            WorldEvent::LocalPadCrossed(crossing) if crossing.session_id == world.session_id() => {
                 self.server_moved(world, out)
             }
             // What the player's speeds depend on; the next tick grants them.
@@ -1492,7 +1568,7 @@ impl Feature for Motion {
                 self.unproven = None;
                 self.accepted_inputs = None;
                 out.log
-                    .send(ClientEvent::World(withdrawn(world.session_id)))
+                    .send(ClientEvent::World(withdrawn(world.session_id())))
             }
             _ => Ok(()),
         }
@@ -1580,8 +1656,8 @@ mod tests {
         let mut feature = server.motion(&setup).unwrap().feature;
         let start = Instant::now();
         let mut world = World::new(5);
-        world.admitted = Some(start);
-        world.own_spawn = Some(7);
+        *world.admitted = Some(start);
+        *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
         testing::run_on(server.wire(), |out| feature.admitted(&mut world, out))
             .result
@@ -1680,7 +1756,7 @@ mod tests {
     #[test]
     fn without_movement_the_profile_position_repeats_each_second() {
         let mut world = World::new(5);
-        world.admitted = Some(Instant::now());
+        *world.admitted = Some(Instant::now());
         let mut motion = Motion::new(false, false, None);
         let now = Instant::now();
         for supply_position in [false, true] {
@@ -1725,9 +1801,9 @@ mod tests {
     fn a_manual_calibration_cannot_bypass_authoritative_inputs() {
         let now = Instant::now();
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
-        world.admitted = now.checked_sub(Duration::from_millis(10));
+        *world.admitted = now.checked_sub(Duration::from_millis(10));
         // The host calibrates before the feature has started movement.
         let configure = ClientCommand::ConfigureMotion {
             session_id: 5,
@@ -1756,9 +1832,9 @@ mod tests {
     #[test]
     fn the_server_correcting_the_player_withdraws_movement_until_recalibrated() {
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
-        world.admitted = Some(Instant::now());
+        *world.admitted = Some(Instant::now());
         let mut motion = Motion::new(false, false, None);
         testing::run(|out| motion.admitted(&mut world, out))
             .result
@@ -1811,11 +1887,11 @@ mod tests {
     /// An `EQMac` player, level 50, admitted and not yet granted speeds.
     fn eqmac_admitted() -> (World, Motion) {
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let mut player = testing::player(7);
         (player.run_speed, player.walk_speed, player.level) = (0.7, 0.46, 50);
         world.player.admit(player);
-        world.admitted = Some(Instant::now());
+        *world.admitted = Some(Instant::now());
         let mut motion = Motion::new(true, true, None);
         motion
             .admit(
@@ -2285,14 +2361,14 @@ mod tests {
             per_step,
         };
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
         let mut motion = Motion::new(true, false, None);
         // Before the admission there is no guard to tell.
         let outcome = testing::run(|out| motion.handle(&climb(3.15), &mut world, out));
         outcome.result.unwrap();
         assert!(matches!(outcome.events[..], [ClientEvent::Diagnostic(_)]));
-        world.admitted = Some(Instant::now());
+        *world.admitted = Some(Instant::now());
         testing::run(|out| motion.admitted(&mut world, out))
             .result
             .unwrap();
@@ -2306,11 +2382,11 @@ mod tests {
     #[test]
     fn titanium_grants_the_programs_speeds_with_its_own_wire_values() {
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let mut player = testing::player(7);
         (player.run_speed, player.walk_speed, player.level) = (0.7, 0.46, 50);
         world.player.admit(player);
-        world.admitted = Some(Instant::now());
+        *world.admitted = Some(Instant::now());
         let mut motion = Motion::new(false, false, None);
         let outcome = testing::run(|out| motion.admitted(&mut world, out));
         outcome.result.unwrap();
@@ -2359,9 +2435,9 @@ mod tests {
     #[test]
     fn the_player_dying_withdraws_movement_and_stops_the_body() {
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
-        world.admitted = Some(Instant::now());
+        *world.admitted = Some(Instant::now());
         let mut motion = Motion::new(false, false, None);
         testing::run(|out| motion.admitted(&mut world, out))
             .result
@@ -2445,7 +2521,7 @@ mod tests {
         assert_eq!(world_speed(&world), Some(full));
         assert_eq!(motion.unproven, Some(SpeedInputUnavailable::Inventory));
         // A coin change asks again; long after, the grant is still in force.
-        world.coins = Wallet {
+        *world.coins = Wallet {
             purse: Some(Coins {
                 copper: 400,
                 ..Coins::default()
@@ -2908,7 +2984,7 @@ mod tests {
         let before = world_speed(&world);
         assert!(before.is_some());
         let revision = motion.revision;
-        world.coins = coins(400).into();
+        *world.coins = coins(400).into();
         let outcome = testing::run_on(EQMAC, |out| motion.tick(Instant::now(), &mut world, out));
         outcome.result.unwrap();
         // Asked again, nothing withdrawn, the grant exactly as it was.
@@ -2966,7 +3042,7 @@ mod tests {
         assert!(after < before.unwrap());
         // A request never answered keeps the grant past the notice, and the
         // late answer to it still lands in place.
-        world.coins = coins(500).into();
+        *world.coins = coins(500).into();
         testing::run_on(EQMAC, |out| motion.tick(Instant::now(), &mut world, out))
             .result
             .unwrap();
@@ -2988,13 +3064,13 @@ mod tests {
     ) -> (World, Motion) {
         use eq_network_game::{money::Wallet, world::Coins};
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let mut player = testing::player(7);
         (player.run_speed, player.walk_speed, player.level) = (0.7, 0.46, 50);
         world.player.admit(player);
-        world.admitted = Some(Instant::now());
-        world.inventory = inventory.into();
-        world.coins = Wallet {
+        *world.admitted = Some(Instant::now());
+        *world.inventory = inventory.into();
+        *world.coins = Wallet {
             purse: Some(Coins::default()),
             bank: Some(Coins::default()),
             ..Wallet::default()
@@ -3066,7 +3142,7 @@ mod tests {
         );
         assert_eq!(inventory.queued().count(), 0);
         assert_eq!(weight(&inventory), Ok(1_550));
-        world.inventory = inventory.clone().into();
+        *world.inventory = inventory.clone().into();
         // The grant is kept while the host works the new weight out ...
         let outcome = testing::run(|out| motion.tick(Instant::now(), &mut world, out));
         outcome.result.unwrap();
@@ -3097,7 +3173,7 @@ mod tests {
 
         inventory.apply(InventoryUpdate::Remove(InventorySlot::CURSOR));
         assert_eq!(weight(&inventory), Err(WeightUnavailable::Inventory));
-        world.inventory = inventory.clone().into();
+        *world.inventory = inventory.clone().into();
         let outcome = testing::run(|out| motion.tick(Instant::now(), &mut world, out));
         outcome.result.unwrap();
         // No bound to check: the report is taken as a bound, the weight no
@@ -3111,7 +3187,7 @@ mod tests {
 
         inventory.apply(InventoryUpdate::Snapshot(vec![heavier]));
         assert_eq!(weight(&inventory), Ok(1_500));
-        world.inventory = inventory.into();
+        *world.inventory = inventory.into();
         let outcome = testing::run(|out| motion.handle(&underweight, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(acceptances(&outcome.events), none);
@@ -3169,7 +3245,7 @@ mod tests {
             inventory.carried_weight_tenths(eq_network_game::GameDialect::Titanium, 0),
             Err(WeightUnavailable::Inventory)
         );
-        world.inventory = inventory.into();
+        *world.inventory = inventory.into();
         assert!(world.inventory.ground_drop_projected());
         let outcome = testing::run(|out| motion.tick(Instant::now(), &mut world, out));
         outcome.result.unwrap();

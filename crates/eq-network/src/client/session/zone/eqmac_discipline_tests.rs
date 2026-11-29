@@ -17,8 +17,8 @@ fn setup(protocol: ServerProtocol, class: u32) -> (Features, World) {
     player.class = Some(class);
     player.level = 1;
     world.player.admit(player);
-    world.own_spawn = Some(7);
-    world.admitted = Some(Instant::now());
+    *world.own_spawn = Some(7);
+    *world.admitted.write(&super::OWNER) = Some(Instant::now());
     testing::run_on(servers::server_type(protocol).wire(), |out| {
         features.admitted(&mut world, out)
     })

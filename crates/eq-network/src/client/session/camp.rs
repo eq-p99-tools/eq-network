@@ -74,8 +74,8 @@ impl Camp {
                     ))));
             };
             self.phase = Phase::WaitingForStop {
-                session_id: world.session_id,
-                admitted: world.admitted,
+                session_id: world.session_id(),
+                admitted: *world.admitted,
                 motion_context,
                 stop: None,
             };
@@ -217,10 +217,10 @@ impl Feature for Camp {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         match command {
-            ClientCommand::Camp { session_id, .. } if *session_id == world.session_id => {
+            ClientCommand::Camp { session_id, .. } if *session_id == world.session_id() => {
                 self.request(Instant::now(), world, out)
             }
-            ClientCommand::ExitAtOnce { session_id, .. } if *session_id == world.session_id => {
+            ClientCommand::ExitAtOnce { session_id, .. } if *session_id == world.session_id() => {
                 if !matches!(self.phase, Phase::LoggingOut(_)) {
                     // An explicit departure: no automatic sitting, Camp packet
                     // or countdown, but the same Logout and reply owner.
@@ -275,8 +275,8 @@ impl Feature for Camp {
             ClientCommand::Move(request),
         ) = (&self.phase, command)
         {
-            if *session_id == world.session_id
-                && *admitted == world.admitted
+            if *session_id == world.session_id()
+                && *admitted == *world.admitted
                 && Some(*motion_context) == world.body.stop_context()
                 && world.body.is_trailing_stop(request)
             {
@@ -340,8 +340,8 @@ impl Feature for Camp {
             stop,
         } = self.phase
         {
-            if session_id != world.session_id
-                || admitted != world.admitted
+            if session_id != world.session_id()
+                || admitted != *world.admitted
                 || !world.ready()
                 || world.lifecycle.blocks_motion()
                 || world.body.stop_context() != Some(motion_context)
@@ -546,7 +546,7 @@ mod tests {
         for ending in [click, stand] {
             let mut camp = Camp::default();
             let mut world = World::new(5);
-            world.own_spawn = Some(7);
+            *world.own_spawn = Some(7);
             world.player.admit(testing::player(7));
             world
                 .posture

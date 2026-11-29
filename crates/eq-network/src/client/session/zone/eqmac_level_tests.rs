@@ -26,7 +26,7 @@ fn enter(
     points: u32,
     out: &mut Out<'_, '_>,
 ) -> Result<()> {
-    world.own_spawn = Some(7);
+    *world.own_spawn = Some(7);
     admit(
         profile(level, points),
         &Zone {
@@ -192,7 +192,7 @@ fn eqmac_level_high_water_recovery_and_multi_level_jump_add_at_most_five() {
 fn eqmac_level_staging_uses_the_new_profile_and_resets_on_the_next_admission() {
     let (mut features, mut world) = (features(), World::new(5));
     let outcome = testing::run_on(&wire::EqMac, |out| -> Result<()> {
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         hear(
             vec![Message::Event(WorldEvent::Spawns(vec![testing::spawn(
                 7,

@@ -2,7 +2,6 @@
 //! and the read view other features check their targets against.
 use super::{
     feature::{Feature, Out, World},
-    posture::OwnPosture,
     ClientEvent,
 };
 use anyhow::{ensure, Result};
@@ -16,6 +15,20 @@ use eq_network_game::{
     GameDialect,
 };
 use std::collections::BTreeMap;
+
+/// What lets this feature, and no other, write its part of the shared world.
+pub(super) struct Owner(());
+
+/// This feature's token for [`super::feature::Owned::write`].
+const OWNER: Owner = Owner(());
+
+impl super::feature::Owned<super::sight::Sight, Owner> {
+    /// Whether the player sees the invisible now, when that differs from
+    /// what was last told; the targeting feature tells it.
+    pub(super) fn changed(&mut self) -> Option<bool> {
+        self.write(&OWNER).changed()
+    }
+}
 
 /// The most spawns a Titanium zone can name.
 const MOST_SPAWNS: usize = 65_535;
@@ -189,7 +202,10 @@ impl Entities {
             GameDialect::Titanium | GameDialect::Rof2 => false,
         };
         if copies {
-            if let Some(spawn) = world.own_spawn.and_then(|id| world.spawns.0.get_mut(&id)) {
+            if let Some(spawn) = world
+                .own_spawn
+                .and_then(|id| world.spawns.write(&OWNER).0.get_mut(&id))
+            {
                 spawn.level = level;
             }
         }
@@ -225,7 +241,7 @@ impl Entities {
     }
 
     fn name_the_player(&self, event: &mut WorldEvent, world: &World) {
-        let (GameDialect::EqMac, Some(own)) = (self.dialect, world.own_spawn) else {
+        let (GameDialect::EqMac, Some(own)) = (self.dialect, *world.own_spawn) else {
             return;
         };
         match event {
@@ -305,18 +321,20 @@ impl Feature for Entities {
         };
         // Before admission there is no log; the charm is ignored all the same.
         if self.ignored_charm(event, world).is_none() {
-            world.spawns.apply(event, world.own_spawn);
+            world.spawns.write(&OWNER).apply(event, *world.own_spawn);
         }
-        let carriers = world
-            .carriers
-            .observe(event, self.dialect, std::time::Instant::now());
+        let carriers =
+            world
+                .carriers
+                .write(&OWNER)
+                .observe(event, self.dialect, std::time::Instant::now());
         if !carriers.is_empty() {
             world.happened(Message::Event(WorldEvent::Carriers(carriers)));
         }
         if world.owns_death(event) {
-            world.sight.clear();
+            world.sight.write(&OWNER).clear();
         } else {
-            world.sight.apply(event, world.own_spawn);
+            world.sight.write(&OWNER).apply(event, *world.own_spawn);
         }
         match event {
             WorldEvent::Spawns(_) => {
@@ -364,7 +382,7 @@ impl Feature for Entities {
             out.log
                 .send(ClientEvent::World(WorldEvent::Carriers(carriers)))?;
         }
-        world.posture = OwnPosture::default();
+        world.posture.start_over();
         let entry = out.wire.dialect().entry_stand();
         let mut postures = std::mem::take(&mut self.postures);
         let stood = world.own_spawn.filter(|_| entry.stands);
@@ -429,21 +447,23 @@ impl Feature for Entities {
                 "Ignored a charm of a race-{race} spawn, as the program does (0x453d7b)"
             ))?;
         } else {
-            world.spawns.apply(event, world.own_spawn);
+            world.spawns.write(&OWNER).apply(event, *world.own_spawn);
         }
         if let WorldEvent::Level { current, .. } = event {
             self.copy_own_level(world, *current);
         }
-        let carriers = world
-            .carriers
-            .observe(event, self.dialect, std::time::Instant::now());
+        let carriers =
+            world
+                .carriers
+                .write(&OWNER)
+                .observe(event, self.dialect, std::time::Instant::now());
         if !carriers.is_empty() {
             world.happened(Message::Event(WorldEvent::Carriers(carriers)));
         }
         if world.owns_death(event) {
-            world.sight.clear();
+            world.sight.write(&OWNER).clear();
         } else {
-            world.sight.apply(event, world.own_spawn);
+            world.sight.write(&OWNER).apply(event, *world.own_spawn);
         }
         if let WorldEvent::SpellEffect(effect) = event {
             super::saves::bind_landing(world, effect, out)?;
@@ -455,12 +475,12 @@ impl Feature for Entities {
             GameDialect::EqMac => true,
         };
         if sneak_ends_itself && matches!(event, WorldEvent::HideAndSneakEnded) {
-            if let Some(spawn_id) = world.own_spawn {
+            if let Some(spawn_id) = *world.own_spawn {
                 let ended = WorldEvent::Appearance {
                     spawn_id,
                     change: eq_network_game::appearance::AppearanceChange::Sneaking(false),
                 };
-                world.spawns.apply(&ended, world.own_spawn);
+                world.spawns.write(&OWNER).apply(&ended, *world.own_spawn);
                 out.log.send(ClientEvent::World(ended))?;
             }
             // Visibility has its own authoritative appearance update. A
@@ -540,7 +560,7 @@ mod tests {
     fn staged(record: Option<PostureState>, reported: &[(u16, PostureState)]) -> (Entities, World) {
         let mut entities = Entities::default();
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let mut player = testing::player(7);
         player.posture = record;
         world.player.admit(player);
@@ -1090,7 +1110,7 @@ mod tests {
     fn eqmacs_unnamed_interruptions_and_fades_are_the_players_own() {
         use eq_network_game::buffs::{BuffUpdate, UNKNOWN_SLOT};
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let explained = |dialect, world: &World, event: WorldEvent| {
             let mut message = Message::Event(event);
             Entities::new(dialect).explain(&mut message, world);
@@ -1128,7 +1148,7 @@ mod tests {
             interrupted(9)
         );
         assert_eq!(explained(GameDialect::Titanium, &world, fade(0)), fade(0));
-        world.own_spawn = None;
+        *world.own_spawn = None;
         assert_eq!(
             explained(GameDialect::EqMac, &world, interrupted(0)),
             interrupted(0)
@@ -1150,7 +1170,7 @@ mod tests {
         ] {
             let mut entities = Entities::new(dialect);
             let mut world = World::new(5);
-            world.own_spawn = Some(7);
+            *world.own_spawn = Some(7);
             let mut pet = spawn(8, SpawnKind::Npc);
             pet.race = race;
             entities
@@ -1186,7 +1206,7 @@ mod tests {
     fn another_spawn_dying_leaves_a_corpse_under_the_same_id() {
         let mut entities = Entities::default();
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let spawns = vec![spawn(7, SpawnKind::Player), spawn(8, SpawnKind::Npc)];
         entities
             .admit(&event(WorldEvent::Spawns(spawns)), &mut world)

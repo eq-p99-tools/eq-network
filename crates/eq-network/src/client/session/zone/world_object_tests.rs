@@ -146,7 +146,7 @@ fn eqmac_policy_routes_pickups_and_foreign_removal_cancels_the_wait() {
         let wire = servers::server_type(protocol).wire();
         let (mut features, mut world) = staged(protocol);
         world.player.admit(testing::player(7));
-        world.admitted = Some(Instant::now());
+        *world.admitted.write(&super::OWNER) = Some(Instant::now());
         let pickup = || ClientCommand::PickUp {
             session_id: 5,
             drop_id: 71,
@@ -216,7 +216,7 @@ fn projected_empty_cursor_allows_pickup_without_acknowledging_prior_moves() {
         player.race = 1;
         player.level = 10;
         world.player.admit(player);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         features
             .admit(
                 &Message::Event(WorldEvent::Inventory(InventoryUpdate::Snapshot(vec![
@@ -225,7 +225,7 @@ fn projected_empty_cursor_allows_pickup_without_acknowledging_prior_moves() {
                 &mut world,
             )
             .unwrap();
-        world.admitted = Some(Instant::now());
+        *world.admitted.write(&super::OWNER) = Some(Instant::now());
         let movement = ClientCommand::MoveInventory(InventoryMove {
             sequence: None,
             session_id: 5,
@@ -301,7 +301,7 @@ fn pending_eqmac_pickup_allows_inventory_moves_and_cancellation_preserves_their_
         player.race = 1;
         player.level = 10;
         world.player.admit(player);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         features
             .admit(
                 &Message::Event(WorldEvent::Inventory(InventoryUpdate::Snapshot(vec![
@@ -310,7 +310,7 @@ fn pending_eqmac_pickup_allows_inventory_moves_and_cancellation_preserves_their_
                 &mut world,
             )
             .unwrap();
-        world.admitted = Some(Instant::now());
+        *world.admitted.write(&super::OWNER) = Some(Instant::now());
         let pickup = ClientCommand::PickUp {
             session_id: 5,
             drop_id: 71,
@@ -375,8 +375,8 @@ fn eqmac_snapshot_cancels_the_wait_without_making_a_late_refusal_answer_a_new_pi
         let wire = servers::server_type(protocol).wire();
         let (mut features, mut world) = staged(protocol);
         world.player.admit(testing::player(7));
-        world.own_spawn = Some(7);
-        world.admitted = Some(Instant::now());
+        *world.own_spawn = Some(7);
+        *world.admitted.write(&super::OWNER) = Some(Instant::now());
         testing::run_on(wire, |out| features.admitted(&mut world, out))
             .result
             .unwrap();

@@ -221,7 +221,7 @@ impl Admission for Rof2Admission {
                 handshake.log.name_zone(&name);
                 handshake.log.status(
                     ConnectionState::Zoning,
-                    world.packets,
+                    *world.packets,
                     Some(handshake.session.last_received_seconds()),
                 )?;
                 // Far clip, sky and the rest of the description are not

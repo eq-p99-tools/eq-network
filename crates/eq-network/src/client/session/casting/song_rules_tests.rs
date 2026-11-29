@@ -24,7 +24,7 @@ impl Singer {
     /// clickable items: an instant one in slot 22 and a timed one in 23.
     fn new(casting: Casting, class: u32) -> Self {
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let mut player = testing::player(7);
         player.class = Some(class);
         player.memorized_spells[0] = Some(SONG);
@@ -45,7 +45,7 @@ impl Singer {
         });
         let mut inventory = Inventory::default();
         inventory.apply(InventoryUpdate::Snapshot(items.to_vec()));
-        world.inventory = inventory.into();
+        *world.inventory = inventory.into();
         Self { casting, world }
     }
 
@@ -70,7 +70,7 @@ impl Singer {
 
     fn gem(&self, gem: u8, spell_id: u32) -> ClientCommand {
         ClientCommand::CastSpell {
-            session_id: self.world.session_id,
+            session_id: self.world.session_id(),
             gem,
             spell_id,
             target_id: 7,
@@ -456,7 +456,7 @@ fn each_stop_says_the_programs_line_and_the_mac_rules_say_none() {
     let mut bard = Singer::titanium_bard();
     bard.sing();
     let output = bard.run(&ClientCommand::StopSong {
-        session_id: bard.world.session_id,
+        session_id: bard.world.session_id(),
         created: std::time::Instant::now(),
     });
     assert_eq!(stops(&output), [SONG]);
@@ -472,7 +472,7 @@ fn each_stop_says_the_programs_line_and_the_mac_rules_say_none() {
     let mut mac = Singer::new(Casting::with_song_stop(), BARD_CLASS);
     mac.sing();
     let output = mac.run(&ClientCommand::StopSong {
-        session_id: mac.world.session_id,
+        session_id: mac.world.session_id(),
         created: std::time::Instant::now(),
     });
     assert_eq!(output.sent.len(), 1);

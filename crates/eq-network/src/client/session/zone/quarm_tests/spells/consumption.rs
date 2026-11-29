@@ -56,7 +56,7 @@ fn reply(
     });
     assert!(output.result.unwrap().is_none());
     mirror(host, &output.events);
-    assert_eq!(host, &*world.inventory);
+    assert_eq!(host, &**world.inventory);
     output.events
 }
 
@@ -114,7 +114,7 @@ fn prepare(
     });
     output.result.unwrap();
     mirror(host, &output.events);
-    assert_eq!(host, &*world.inventory);
+    assert_eq!(host, &**world.inventory);
     let command = ClientCommand::ScribeSpell {
         session_id: 5,
         revision: world.inventory.revision(),

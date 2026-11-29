@@ -51,7 +51,7 @@ fn staged_discipline_presence_or_fade_keeps_cancellation_revision_aligned() {
             AutoEat::default(),
         );
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
 
         let admission = testing::run(|out| -> Result<()> {
             let input = staged_discipline_input(faded);
@@ -159,9 +159,9 @@ fn an_exact_empty_discipline_record_releases_the_slot_but_preserves_received_reu
     player.class = Some(1);
     player.level = 55;
     player.disciplines = Some(vec![4499, 4503]);
-    world.own_spawn = Some(7);
+    *world.own_spawn = Some(7);
     world.player.admit(player);
-    world.admitted = Some(Instant::now());
+    *world.admitted.write(&super::OWNER) = Some(Instant::now());
     let slot = |actor: u32, spell, effect, mode| {
         wire.messages(
             0x6a53,

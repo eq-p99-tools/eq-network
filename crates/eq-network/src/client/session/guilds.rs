@@ -122,7 +122,7 @@ impl Guilds {
                 |((character, guild_id), members)| Transfer {
                     character: character.clone(),
                     guild_id: *guild_id,
-                    session_id: world.session_id,
+                    session_id: world.session_id(),
                     destination: (offer.zone_id, offer.instance_id),
                     members: members.clone(),
                 },
@@ -301,8 +301,8 @@ impl Feature for Guilds {
         } else if self.members.is_none() {
             self.members = retained
                 .filter(|retained| {
-                    retained.session_id != world.session_id
-                        && retained.destination == world.zone
+                    retained.session_id != world.session_id()
+                        && retained.destination == *world.zone
                         && self.identity.as_ref().is_some_and(|(name, guild)| {
                             *name == retained.character && *guild == retained.guild_id
                         })
@@ -440,8 +440,8 @@ mod tests {
         player.listing.guild = guild_id;
         player.listing.guild_rank = guild_id.map(|_| GuildRank::Member);
         world.player.admit(player);
-        world.own_spawn = Some(7);
-        world.admitted = Some(std::time::Instant::now());
+        *world.own_spawn = Some(7);
+        *world.admitted = Some(std::time::Instant::now());
         world
     }
 
@@ -510,8 +510,8 @@ mod tests {
 
     fn arrival() -> World {
         let mut world = guild_world(Some(3));
-        world.session_id = 6;
-        world.zone = (2, 3);
+        world.set_session_id(6);
+        *world.zone = (2, 3);
         world
     }
 
@@ -532,8 +532,8 @@ mod tests {
             player.name = name.into();
             player.listing.guild = guild;
             world.player.admit(player);
-            world.session_id = session;
-            world.zone = destination;
+            world.set_session_id(session);
+            *world.zone = destination;
             testing::run(|out| feature.admitted(&mut world, out))
                 .result
                 .unwrap();

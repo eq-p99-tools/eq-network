@@ -117,7 +117,7 @@ fn the_submission_clock_bounds_expiry_without_retry_or_inventory_authority() {
                 if reason == "Ground pickup wait ended; its result is still unknown"
         ));
         assert!(world.objects.ambiguous_pickup_results);
-        assert_eq!(*world.inventory, inventory);
+        assert_eq!(**world.inventory, inventory);
         assert!(world.objects.entries().contains_key(&71));
         let outcome = testing::run_on(wire, |out| {
             objects.tick(deadline + PICKUP_WINDOW, &mut world, out)
@@ -521,7 +521,7 @@ fn replaced_removed_distant_and_fixture_objects_never_send_a_pickup() {
     world.player.admit(testing::player(7));
     let mut inventory = Inventory::default();
     inventory.apply(InventoryUpdate::Snapshot(Vec::new()));
-    world.inventory = inventory.into();
+    *world.inventory = inventory.into();
     let before = command(71);
     let place = |id, model: &[u8], x, objects: &mut GroundObjects, world: &mut World| {
         let messages = read(protocol, eqmac::SPAWN_OPCODE, &placement(id, model, x));

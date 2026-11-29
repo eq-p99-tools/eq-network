@@ -75,7 +75,7 @@ impl SightCatalog for Totals {
 /// Warrior NPC 41 who can kick.
 fn fighting(dice: &Script) -> World {
     let mut world = World::new(5);
-    world.own_spawn = Some(PLAYER);
+    *world.own_spawn = Some(PLAYER);
     world.player.admit(testing::player(PLAYER));
     world
         .spawns
@@ -89,7 +89,7 @@ fn fighting(dice: &Script) -> World {
 }
 
 fn with_totals(world: &mut World, totals: Vec<(u16, i32)>) {
-    world.sight = super::sight::Sight::new(Some(Arc::new(Totals(totals))));
+    *world.sight = super::sight::Sight::new(Some(Arc::new(Totals(totals))));
     let buff = Buff {
         spell_id: 90,
         caster_level: 20,

@@ -43,7 +43,7 @@ impl Feature for Talk {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        if matches!(command, ClientCommand::SendChatInAdmission { session_id, .. } if *session_id != world.session_id)
+        if matches!(command, ClientCommand::SendChatInAdmission { session_id, .. } if *session_id != world.session_id())
         {
             return super::actions::refuse(
                 command,
@@ -63,7 +63,7 @@ impl Feature for Talk {
                 );
             }
             let current = world.target.state();
-            if session_id != world.session_id
+            if session_id != world.session_id()
                 || target != current
                 || !current.available
                 || !current
@@ -99,7 +99,7 @@ impl Feature for Talk {
                 let reason = paced.reason();
                 out.log.send(crate::client::ClientEvent::World(
                     eq_network_game::world::WorldEvent::ChatRefused {
-                        session_id: world.session_id,
+                        session_id: world.session_id(),
                         reason: reason.clone(),
                     },
                 ))?;

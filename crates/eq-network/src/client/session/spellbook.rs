@@ -249,7 +249,7 @@ impl Spellbook {
         if let Some(progress) = self.pending.as_ref().and_then(PendingBookAction::progress) {
             out.log
                 .send(ClientEvent::World(WorldEvent::MemorizationProgress {
-                    session_id: world.session_id,
+                    session_id: world.session_id(),
                     progress: Some(progress),
                 }))?;
         }
@@ -284,7 +284,7 @@ impl Spellbook {
             if let Some(progress) = self.pending.as_ref().and_then(PendingBookAction::progress) {
                 out.log
                     .send(ClientEvent::World(WorldEvent::MemorizationProgress {
-                        session_id: world.session_id,
+                        session_id: world.session_id(),
                         progress: Some(progress),
                     }))?;
             }
@@ -554,7 +554,7 @@ impl Feature for Spellbook {
                 session_id,
                 created,
             } => {
-                if session_id == world.session_id {
+                if session_id == world.session_id() {
                     self.poll(created, world, out)
                 } else {
                     Ok(())
@@ -564,7 +564,7 @@ impl Feature for Spellbook {
                 session_id,
                 memorize_without_sitting,
             } => {
-                if session_id == world.session_id
+                if session_id == world.session_id()
                     && self.memorize_without_sitting != memorize_without_sitting
                 {
                     self.cancel("Spellbook preparation option changed", out)?;
@@ -658,7 +658,7 @@ impl Feature for Spellbook {
                 self.cancel("Server corrected character position", out)
             }
             Message::Event(event) if world.owns_death(event) => self.cancel("Character died", out),
-            Message::ZoneOffer(offer) if offer.local_position(world.zone).is_some() => {
+            Message::ZoneOffer(offer) if offer.local_position(*world.zone).is_some() => {
                 self.cancel("Server relocated character", out)
             }
             _ => Ok(()),
@@ -835,7 +835,7 @@ mod tests {
                 &mut world,
             )
             .unwrap();
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
         (spellbook, world)
     }
@@ -980,7 +980,7 @@ mod tests {
         spellbook
             .admit(&Message::Event(WorldEvent::SpellBook(book)), &mut world)
             .unwrap();
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
         let outcome = testing::run_on(eqmac, |out| spellbook.handle(&memorize(2), &mut world, out));
         outcome.result.unwrap();
@@ -1122,7 +1122,7 @@ mod tests {
             (relocation, "Server relocated character"),
         ] {
             let (mut spellbook, mut world) = memorizing();
-            world.zone = (2, 0);
+            *world.zone = (2, 0);
             let outcome = testing::run(|out| spellbook.observe(&message, &mut world, out));
             outcome.result.unwrap();
             assert_eq!(statuses(&outcome.events), [&cancelled(reason)], "{reason}");
@@ -1194,7 +1194,7 @@ mod tests {
     #[test]
     fn a_scribed_scroll_holds_the_inventory_until_the_server_uses_it_up() {
         let (mut spellbook, mut world) = admitted(None);
-        world.inventory = consumption::tests::scroll_on_cursor().into();
+        *world.inventory = consumption::tests::scroll_on_cursor().into();
         let scribe = ClientCommand::ScribeSpell {
             session_id: 5,
             revision: world.inventory.revision(),
@@ -1252,7 +1252,7 @@ mod tests {
     #[test]
     fn an_unanswered_scribe_releases_the_book_and_the_cursor_and_a_late_answer_still_counts() {
         let (mut spellbook, mut world) = admitted(Some(42));
-        world.inventory = consumption::tests::scroll_on_cursor().into();
+        *world.inventory = consumption::tests::scroll_on_cursor().into();
         let scribe = ClientCommand::ScribeSpell {
             session_id: 5,
             revision: world.inventory.revision(),
@@ -1338,7 +1338,7 @@ mod tests {
     #[test]
     fn a_late_scribe_answer_after_the_player_moved_items_marks_the_inventory_stale() {
         let (mut spellbook, mut world) = admitted(None);
-        world.inventory = consumption::tests::scroll_on_cursor().into();
+        *world.inventory = consumption::tests::scroll_on_cursor().into();
         let scribe = ClientCommand::ScribeSpell {
             session_id: 5,
             revision: world.inventory.revision(),
@@ -1364,7 +1364,7 @@ mod tests {
         scroll.slot = InventorySlot(22);
         inventory.apply(InventoryUpdate::Remove(InventorySlot(30)));
         inventory.apply(InventoryUpdate::Set(vec![scroll]));
-        world.inventory = inventory.into();
+        *world.inventory = inventory.into();
         let scribed = Message::Event(WorldEvent::Spell(SpellUpdate::Slot {
             slot: 2,
             spell_id: 73,
@@ -1401,7 +1401,7 @@ mod tests {
     /// into book slot 2 sent.
     fn scribe_sent() -> (Spellbook, World, ClientCommand) {
         let (mut spellbook, mut world) = admitted(None);
-        world.inventory = consumption::tests::scroll_on_cursor().into();
+        *world.inventory = consumption::tests::scroll_on_cursor().into();
         let scribe = ClientCommand::ScribeSpell {
             session_id: 5,
             revision: world.inventory.revision(),
@@ -1615,7 +1615,7 @@ mod tests {
         assert_eq!(output.sent, []);
         let (mut spellbook, mut world) = admitted(None);
         spellbook.memorize_without_sitting = true;
-        world.inventory = consumption::tests::scroll_on_cursor().into();
+        *world.inventory = consumption::tests::scroll_on_cursor().into();
         let scribe = ClientCommand::ScribeSpell {
             session_id: 5,
             revision: world.inventory.revision(),
@@ -1639,7 +1639,7 @@ mod tests {
     fn a_titanium_scribe_goes_out_at_the_gauges_31st_draw_at_60_a_second() {
         assert_eq!(titanium_scribe_wait(), Duration::from_secs(31) / 60);
         let (mut spellbook, mut world) = admitted(None);
-        world.inventory = consumption::tests::scroll_on_cursor().into();
+        *world.inventory = consumption::tests::scroll_on_cursor().into();
         let scribe = ClientCommand::ScribeSpell {
             session_id: 5,
             revision: world.inventory.revision(),
@@ -1662,7 +1662,7 @@ mod tests {
         assert_eq!(output.sent.len(), 1);
         // The Mac-era program's wait isn't read: it keeps this library's.
         let (mut spellbook, mut world) = admitted(None);
-        world.inventory = consumption::tests::scroll_on_cursor().into();
+        *world.inventory = consumption::tests::scroll_on_cursor().into();
         testing::run_on(&super::super::wire::EqMac, |out| {
             spellbook.handle(&scribe, &mut world, out)
         })

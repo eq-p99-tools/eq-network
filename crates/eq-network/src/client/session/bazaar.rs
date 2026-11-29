@@ -807,8 +807,8 @@ mod tests {
 
     fn in_bazaar() -> World {
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
-        world.zone = (bazaar::ZONE_ID, 0);
+        *world.own_spawn = Some(7);
+        *world.zone = (bazaar::ZONE_ID, 0);
         world
     }
 
@@ -857,7 +857,7 @@ mod tests {
     #[test]
     fn a_search_goes_only_in_the_bazaar() {
         let mut world = in_bazaar();
-        world.zone = (202, 0);
+        *world.zone = (202, 0);
         let mut feature = Bazaar::titanium();
         let outcome = testing::run(|out| feature.handle(&search(), &mut world, out));
         assert_eq!(
@@ -1050,7 +1050,7 @@ mod tests {
         #[test]
         fn a_search_goes_in_the_mac_records_only_in_the_bazaar() {
             let mut world = in_bazaar();
-            world.zone = (202, 0);
+            *world.zone = (202, 0);
             let mut feature = Bazaar::eqmac();
             let outcome = testing::run_on(&super::super::super::wire::EqMac, |out| {
                 feature.handle(&search(), &mut world, out)
@@ -1059,7 +1059,7 @@ mod tests {
                 refused(&outcome).as_deref(),
                 Some("You can search only in the Bazaar.")
             );
-            world.zone = (bazaar::ZONE_ID, 0);
+            *world.zone = (bazaar::ZONE_ID, 0);
             let outcome = testing::run_on(&super::super::super::wire::EqMac, |out| {
                 feature.handle(&search(), &mut world, out)
             });
@@ -1167,9 +1167,9 @@ mod tests {
 
         fn bazaar_world() -> World {
             let mut world = World::new(5);
-            world.own_spawn = Some(7);
+            *world.own_spawn = Some(7);
             world.player.admit(testing::player(7));
-            world.zone = (bazaar::ZONE_ID, 0);
+            *world.zone = (bazaar::ZONE_ID, 0);
             world
                 .spawns
                 .insert(testing::spawn(TRADER, SpawnKind::Player));
@@ -1294,7 +1294,7 @@ mod tests {
                 refused(&testing::run(|out| feature.handle(&click(), world, out)))
             };
             let mut world = bazaar_world();
-            world.zone = (202, 0);
+            *world.zone = (202, 0);
             let mut feature = signed(&world);
             assert_eq!(
                 reason(&mut world, &mut feature).as_deref(),

@@ -50,7 +50,7 @@ use anyhow::Result;
 use eq_network_game::{
     chat::OutboundChat,
     message::Message,
-    raid::{RaidMember, RaidUpdate},
+    raid::{RaidCommand, RaidMember, RaidUpdate},
     request::Request,
     world::WorldEvent,
 };
@@ -335,19 +335,22 @@ impl Raids {
     /// lead or removing.
     fn lead(&self, command: &ClientCommand, out: &mut Out<'_, '_>) -> Result<()> {
         let player = out.sender.name;
-        if let ClientCommand::RaidMove { name, .. }
-        | ClientCommand::RaidMakeLeader { name, .. }
-        | ClientCommand::RaidRemove { name, .. } = command
+        let ClientCommand::Raid(stamped) = command else {
+            return Ok(());
+        };
+        if let RaidCommand::Move { name, .. }
+        | RaidCommand::MakeLeader { name }
+        | RaidCommand::Remove { name } = &stamped.command
         {
             if name.trim().is_empty() {
                 return actions::refuse(command, "Choose a member of your raid first.", out.log);
             }
         }
-        let request = match command {
-            ClientCommand::RaidLock { locked, .. } => self
+        let request = match &stamped.command {
+            RaidCommand::Lock { locked } => self
                 .led(player, "Only the raid's leader may lock or unlock it.")
                 .map(|_| Request::RaidLock(*locked)),
-            ClientCommand::RaidMove { name, group, .. } => {
+            RaidCommand::Move { name, group } => {
                 match self.led(player, "Only the raid's leader may move members.") {
                     Ok(raid) => match raid.member(name) {
                         None => return not_in_raid(command, name, out),
@@ -356,7 +359,7 @@ impl Raids {
                     Err(refusal) => Err(refusal),
                 }
             }
-            ClientCommand::RaidMakeLeader { name, .. } => {
+            RaidCommand::MakeLeader { name } => {
                 match self.led(player, "Only the raid's leader may hand on the lead.") {
                     Ok(raid) => match raid.member(name) {
                         None => return not_in_raid(command, name, out),
@@ -368,7 +371,7 @@ impl Raids {
                     Err(refusal) => Err(refusal),
                 }
             }
-            ClientCommand::RaidRemove { name, .. } => {
+            RaidCommand::Remove { name } => {
                 match self.led(player, "Only the raid's leader may remove members.") {
                     Ok(raid) => match raid.member(name) {
                         None => return not_in_raid(command, name, out),
@@ -377,7 +380,11 @@ impl Raids {
                     Err(refusal) => Err(refusal),
                 }
             }
-            _ => return Ok(()),
+            // The player's own commands, which need no lead.
+            RaidCommand::Invite { .. }
+            | RaidCommand::Accept
+            | RaidCommand::Decline
+            | RaidCommand::Leave => return Ok(()),
         };
         match request {
             Ok(request) => {
@@ -456,17 +463,7 @@ impl Feature for Raids {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(
-            command,
-            ClientCommand::RaidInvite { .. }
-                | ClientCommand::RaidAccept { .. }
-                | ClientCommand::RaidDecline { .. }
-                | ClientCommand::RaidLeave { .. }
-                | ClientCommand::RaidLock { .. }
-                | ClientCommand::RaidMove { .. }
-                | ClientCommand::RaidMakeLeader { .. }
-                | ClientCommand::RaidRemove { .. }
-        )
+        matches!(command, ClientCommand::Raid(_))
     }
 
     /// The player's own raid chat, which the server passes to every other
@@ -506,8 +503,11 @@ impl Feature for Raids {
     ) -> Result<()> {
         let player = out.sender.name;
         self.player = Some(player.to_owned());
-        match command {
-            ClientCommand::RaidInvite { name, .. } => {
+        let ClientCommand::Raid(stamped) = command else {
+            return Ok(());
+        };
+        match &stamped.command {
+            RaidCommand::Invite { name } => {
                 let name = name.trim();
                 if let Some(refusal) = self.refusal(name, player) {
                     return actions::refuse_officially(command, refusal, out.log);
@@ -522,22 +522,22 @@ impl Feature for Raids {
                     out,
                 )
             }
-            ClientCommand::RaidAccept { .. } => {
+            RaidCommand::Accept => {
                 let Some(inviter) = self.invitation.take() else {
                     return actions::refuse(command, "No raid invitation is waiting.", out.log);
                 };
                 out.request(&Request::RaidAccept(inviter.clone()))?;
                 said(RaidUpdate::Accepting { inviter }, out)
             }
-            ClientCommand::RaidDecline { .. } => {
+            RaidCommand::Decline => {
                 let Some(inviter) = self.invitation.take() else {
                     return actions::refuse(command, "No raid invitation is waiting.", out.log);
                 };
                 said(RaidUpdate::Declining { inviter }, out)
             }
             // Removing oneself is leaving.
-            ClientCommand::RaidLeave { .. } => self.leave(command, out),
-            ClientCommand::RaidRemove { name, .. } if name.eq_ignore_ascii_case(player) => {
+            RaidCommand::Leave => self.leave(command, out),
+            RaidCommand::Remove { name } if name.eq_ignore_ascii_case(player) => {
                 self.leave(command, out)
             }
             _ => self.lead(command, out),
@@ -587,7 +587,18 @@ impl Feature for Raids {
 mod tests {
     use super::super::{feature::testing, ClientEvent};
     use super::*;
-    use eq_network_game::raid;
+    use eq_network_game::{raid, stamp::Stamp};
+
+    /// A raid command made now in the tests' admission.
+    fn raid_command(command: RaidCommand) -> ClientCommand {
+        ClientCommand::Raid(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(command),
+        )
+    }
 
     /// What a command sends.
     fn sent(
@@ -611,11 +622,9 @@ mod tests {
             .events
             .iter()
             .find_map(|event| match event {
-                ClientEvent::World(WorldEvent::RaidRefused {
-                    string_id,
-                    arguments,
-                    ..
-                }) => Some((*string_id, arguments.clone())),
+                ClientEvent::World(WorldEvent::RaidRefused(refused)) => {
+                    Some((refused.event.string_id, refused.event.arguments.clone()))
+                }
                 _ => None,
             })
             .expect("a refusal")
@@ -685,7 +694,7 @@ mod tests {
     fn an_invitation_is_answered_once_by_accepting_or_declining() {
         let mut raids = Raids::default();
         let mut world = World::new(5);
-        let accept = ClientCommand::RaidAccept { session_id: 5 };
+        let accept = raid_command(RaidCommand::Accept);
         assert_eq!(sent(&mut raids, &mut world, &accept), []);
         let invited = || RaidUpdate::Invited {
             inviter: "Leader".into(),
@@ -697,7 +706,7 @@ mod tests {
         );
         // Declining tells the server nothing, but answers the invitation.
         hear(&mut raids, &mut world, invited());
-        let decline = ClientCommand::RaidDecline { session_id: 5 };
+        let decline = raid_command(RaidCommand::Decline);
         let declined = testing::run(|out| raids.handle(&decline, &mut world, out));
         assert_eq!(declined.sent, []);
         assert!(declined.events.iter().any(|event| matches!(
@@ -711,10 +720,7 @@ mod tests {
     fn invitations_are_refused_as_the_official_client_refuses_them() {
         let mut raids = Raids::default();
         let mut world = World::new(5);
-        let invite = |name: &str| ClientCommand::RaidInvite {
-            session_id: 5,
-            name: name.into(),
-        };
+        let invite = |name: &str| raid_command(RaidCommand::Invite { name: name.into() });
         assert_eq!(
             sent(&mut raids, &mut world, &invite(" Friend ")),
             [raid::invite("Friend", "Tester").unwrap()]
@@ -765,7 +771,7 @@ mod tests {
         assert_eq!(refused(&mut raids, &mut world, &invite("Friend")), None);
         // Leaving sends the player's own name twice; out of a raid, it is
         // refused.
-        let leave = ClientCommand::RaidLeave { session_id: 5 };
+        let leave = raid_command(RaidCommand::Leave);
         assert_eq!(
             sent(&mut raids, &mut world, &leave),
             [raid::remove("Tester", "Tester").unwrap()]
@@ -780,14 +786,12 @@ mod tests {
         let mut raids = Raids::default();
         let mut world = World::new(5);
         led_raid(&mut raids, &mut world);
-        let lock = |locked| ClientCommand::RaidLock {
-            session_id: 5,
-            locked,
-        };
-        let shift = |name: &str, group| ClientCommand::RaidMove {
-            session_id: 5,
-            name: name.into(),
-            group,
+        let lock = |locked| raid_command(RaidCommand::Lock { locked });
+        let shift = |name: &str, group| {
+            raid_command(RaidCommand::Move {
+                name: name.into(),
+                group,
+            })
         };
         // A move waits for the lock.
         assert_eq!(
@@ -835,19 +839,13 @@ mod tests {
             refused(&mut raids, &mut world, &shift("Friend", Some(4))),
             None
         );
-        let lead = |name: &str| ClientCommand::RaidMakeLeader {
-            session_id: 5,
-            name: name.into(),
-        };
+        let lead = |name: &str| raid_command(RaidCommand::MakeLeader { name: name.into() });
         assert_eq!(
             sent(&mut raids, &mut world, &lead("Other")),
             [raid::make_leader("Tester", "Other").unwrap()]
         );
         assert_eq!(refused(&mut raids, &mut world, &lead("Tester")), None);
-        let remove = |name: &str| ClientCommand::RaidRemove {
-            session_id: 5,
-            name: name.into(),
-        };
+        let remove = |name: &str| raid_command(RaidCommand::Remove { name: name.into() });
         assert_eq!(
             sent(&mut raids, &mut world, &remove("Other")),
             [raid::remove("Tester", "Other").unwrap()]
@@ -1022,10 +1020,9 @@ mod tests {
     fn the_raid_the_player_forms_by_inviting_lists_nothing() {
         let mut raids = Raids::default();
         let mut world = World::new(5);
-        let invite = ClientCommand::RaidInvite {
-            session_id: 5,
+        let invite = raid_command(RaidCommand::Invite {
             name: "Friend".into(),
-        };
+        });
         assert_eq!(sent(&mut raids, &mut world, &invite).len(), 1);
         hear(
             &mut raids,

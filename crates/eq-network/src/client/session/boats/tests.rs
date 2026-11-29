@@ -15,7 +15,7 @@ fn admitted(out: &mut Out<'_, '_>, race: u32) -> (World, CarrierSample) {
     let mut world = World::new(5);
     let now = Instant::now();
     world.player.admit(testing::player(7));
-    world.admitted = Some(now);
+    *world.admitted = Some(now);
     Motion::new(false, false, None)
         .admitted(&mut world, out)
         .unwrap();
@@ -416,7 +416,7 @@ fn mac_control_is_four_bytes_and_releases_on_leaving_zoning_or_dying() {
                     }
                     "zone" => boats.observe(&offer, &mut world, out).unwrap(),
                     _ => {
-                        world.own_spawn = Some(7);
+                        *world.own_spawn = Some(7);
                         boats.observe(&death, &mut world, out).unwrap();
                     }
                 }

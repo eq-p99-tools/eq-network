@@ -46,7 +46,7 @@ pub(super) struct Purchases {
 
 fn publish(world: &World, update: Update, out: &mut Out<'_, '_>) -> Result<()> {
     out.log.send(ClientEvent::World(WorldEvent::PointPurchases {
-        session_id: world.session_id,
+        session_id: world.session_id(),
         update,
     }))
 }
@@ -270,7 +270,7 @@ impl Feature for Purchases {
         let ClientCommand::PointPurchase { session_id, action } = *command else {
             return Ok(());
         };
-        if session_id != world.session_id {
+        if session_id != world.session_id() {
             return actions::refuse(
                 command,
                 "That purchase belongs to another admission.",

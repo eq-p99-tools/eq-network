@@ -36,9 +36,9 @@ fn cancellation_policy_gate_keeps_admission_age_and_lifecycle_boundaries() {
             )
             .unwrap();
         world.player.admit(testing::player(7));
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let now = Instant::now();
-        world.admitted = Some(now);
+        *world.admitted.write(&super::OWNER) = Some(now);
         testing::run(|out| features.admitted(&mut world, out))
             .result
             .unwrap();

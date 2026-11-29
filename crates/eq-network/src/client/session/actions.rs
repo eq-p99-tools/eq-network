@@ -11,7 +11,9 @@ use anyhow::Result;
 use eq_network_game::{
     abilities::Ability,
     inventory::InventorySlot,
+    raid::RaidRefusal,
     spells::BookActionStatus,
+    stamp::Admitted,
     world::{CampStatus, WorldEvent},
 };
 use std::time::{Duration, Instant};
@@ -343,14 +345,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::SetGuildMotd { .. }
         | ClientCommand::GuildMakeLeader { .. }
         | ClientCommand::GuildDemote { .. }
-        | ClientCommand::RaidInvite { .. }
-        | ClientCommand::RaidAccept { .. }
-        | ClientCommand::RaidDecline { .. }
-        | ClientCommand::RaidLeave { .. }
-        | ClientCommand::RaidLock { .. }
-        | ClientCommand::RaidMove { .. }
-        | ClientCommand::RaidMakeLeader { .. }
-        | ClientCommand::RaidRemove { .. }
+        | ClientCommand::Raid(_)
         | ClientCommand::ReadItem { .. }
         // Opening a container holds nothing, and closing one must always be
         // possible.
@@ -407,7 +402,10 @@ pub(super) fn refuse_naming(
     log: &mut Events<'_>,
 ) -> Result<()> {
     if let Some(mut event) = refusal(command, reason) {
-        if let WorldEvent::RaidRefused { arguments, .. }
+        if let WorldEvent::RaidRefused(Admitted {
+            event: RaidRefusal { arguments, .. },
+            ..
+        })
         | WorldEvent::TrainingRefused { arguments, .. } = &mut event
         {
             arguments.extend_from_slice(names);
@@ -422,7 +420,10 @@ pub(super) fn refuse_naming(
         | WorldEvent::CoinsRefused { string_id, .. }
         | WorldEvent::ListingRefused { string_id, .. }
         | WorldEvent::SocialRefused { string_id, .. }
-        | WorldEvent::RaidRefused { string_id, .. }
+        | WorldEvent::RaidRefused(Admitted {
+            event: RaidRefusal { string_id, .. },
+            ..
+        })
         | WorldEvent::AbilityRefused { string_id, .. }
         | WorldEvent::TrainingRefused { string_id, .. } = &mut event
         {
@@ -579,14 +580,6 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::SetGuildMotd { session_id, .. }
         | ClientCommand::GuildMakeLeader { session_id, .. }
         | ClientCommand::GuildDemote { session_id, .. }
-        | ClientCommand::RaidInvite { session_id, .. }
-        | ClientCommand::RaidAccept { session_id }
-        | ClientCommand::RaidDecline { session_id }
-        | ClientCommand::RaidLeave { session_id }
-        | ClientCommand::RaidLock { session_id, .. }
-        | ClientCommand::RaidMove { session_id, .. }
-        | ClientCommand::RaidMakeLeader { session_id, .. }
-        | ClientCommand::RaidRemove { session_id, .. }
         | ClientCommand::ReadItem { session_id, .. }
         | ClientCommand::Combine { session_id, .. }
         | ClientCommand::PointPurchase { session_id, .. }
@@ -598,6 +591,9 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::CrossZoneLine { session_id, .. }
         => {
             return reasoned(command, *session_id, reason.into());
+        }
+        ClientCommand::Raid(stamped) => {
+            return reasoned(command, stamped.stamp.session_id, reason.into());
         }
         ClientCommand::PickUp {
             session_id,
@@ -823,19 +819,14 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             reason,
             string_id: None,
         },
-        ClientCommand::RaidInvite { .. }
-        | ClientCommand::RaidAccept { .. }
-        | ClientCommand::RaidDecline { .. }
-        | ClientCommand::RaidLeave { .. }
-        | ClientCommand::RaidLock { .. }
-        | ClientCommand::RaidMove { .. }
-        | ClientCommand::RaidMakeLeader { .. }
-        | ClientCommand::RaidRemove { .. } => WorldEvent::RaidRefused {
+        ClientCommand::Raid(_) => WorldEvent::RaidRefused(Admitted {
             session_id,
-            reason,
-            string_id: None,
-            arguments: Vec::new(),
-        },
+            event: RaidRefusal {
+                reason,
+                string_id: None,
+                arguments: Vec::new(),
+            },
+        }),
         ClientCommand::ReadItem { .. } => WorldEvent::ReadRefused { session_id, reason },
         ClientCommand::TrainAlternateAdvancement { .. }
         | ClientCommand::ActivateAlternateAdvancement { .. }

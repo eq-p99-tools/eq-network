@@ -317,7 +317,7 @@ mod tests {
         testing::run(|out| feature.handle(&track(TrackAction::Follow(42)), &mut world, out))
             .result
             .unwrap();
-        world.spawns = super::super::entities::Spawns::default();
+        *world.spawns = super::super::entities::Spawns::default();
         let outcome = testing::run(|out| feature.tick(Instant::now(), &mut world, out));
         outcome.result.unwrap();
         assert_eq!(
@@ -333,7 +333,7 @@ mod tests {
         use eq_network_game::zoning::Death;
         let mut world = World::new(5);
         world.player.admit(testing::player(7));
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.spawns.insert(spawn(42, 0.0, 10.0));
         let mut feature = Tracking::default();
         testing::run(|out| feature.handle(&track(TrackAction::Follow(42)), &mut world, out))

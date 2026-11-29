@@ -154,7 +154,7 @@ impl ProgramDuel {
         self.sequence = sequence;
         let question = DuelQuestion {
             id: ConsentId {
-                session_id: world.session_id,
+                session_id: world.session_id(),
                 kind: ConsentKind::Duel,
                 sequence,
             },
@@ -238,7 +238,7 @@ impl ProgramDuel {
     ) -> Result<()> {
         let current = self.question.filter(|question| {
             question.id == offer_id
-                && offer_id.session_id == world.session_id
+                && offer_id.session_id == world.session_id()
                 && self.incoming == Some(question.challenger)
                 && !self.active
                 // Ours: `EQEmu` looks the one named up without checking
@@ -379,14 +379,14 @@ impl Feature for ProgramDuel {
                 session_id,
                 offer_id,
                 accept,
-            } if session_id == world.session_id => {
+            } if session_id == world.session_id() => {
                 self.answer(command, (offer_id, accept), world, out)
             }
             ClientCommand::ChallengeDuel {
                 session_id, target, ..
-            } if session_id == world.session_id => self.duel(target, world, out),
+            } if session_id == world.session_id() => self.duel(target, world, out),
             ClientCommand::DeclineDuel { session_id, .. }
-                if session_id == world.session_id && self.eqmac =>
+                if session_id == world.session_id() && self.eqmac =>
             {
                 self.decline(out)
             }
@@ -453,8 +453,8 @@ mod tests {
 
     fn world() -> World {
         let mut world = World::new(5);
-        world.admitted = Some(Instant::now());
-        world.own_spawn = Some(OWN);
+        *world.admitted = Some(Instant::now());
+        *world.own_spawn = Some(OWN);
         for id in [12, 13] {
             world.spawns.insert(testing::spawn(id, SpawnKind::Player));
         }
@@ -748,7 +748,7 @@ mod tests {
         });
         let mut gone = World::new(5);
         gone.admitted = world.admitted;
-        gone.own_spawn = Some(OWN);
+        *gone.own_spawn = Some(OWN);
         let yes = ClientCommand::AnswerDuel {
             offer_id: question.id,
             session_id: 5,

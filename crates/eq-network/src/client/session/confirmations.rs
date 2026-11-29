@@ -81,7 +81,7 @@ impl<T: Clone + PartialEq> Pending<T> {
         self.sequence = next_sequence;
         let question = ConsentOffer {
             id: ConsentId {
-                session_id: world.session_id,
+                session_id: world.session_id(),
                 kind,
                 sequence: self.sequence,
             },
@@ -94,7 +94,8 @@ impl<T: Clone + PartialEq> Pending<T> {
 
     /// Consumes the exact offer once. A stale answer leaves its replacement.
     pub(super) fn take(&mut self, id: ConsentId, world: &World) -> Option<ConsentOffer<T>> {
-        if id.session_id != world.session_id || !world.ready() || world.lifecycle.blocks_motion() {
+        if id.session_id != world.session_id() || !world.ready() || world.lifecycle.blocks_motion()
+        {
             return None;
         }
         self.current.take_if(|current| current.id == id)
@@ -231,14 +232,14 @@ impl Translocate {
         let Some((_, position)) = world.player_at() else {
             return;
         };
-        if Instant::now() >= accepted.expires_at || accepted.id.session_id != world.session_id {
+        if Instant::now() >= accepted.expires_at || accepted.id.session_id != world.session_id() {
             self.accepted = None;
             return;
         }
         if let Some(move_offer) =
             accepted
                 .offer
-                .p99_completion(completed, world.zone, position.heading)
+                .p99_completion(completed, *world.zone, position.heading)
         {
             self.accepted = None;
             world.happened(Message::ZoneOffer(move_offer));
@@ -352,7 +353,7 @@ mod tests {
     #[test]
     fn replay_history_saturation_never_evicts_an_issued_question() {
         let mut world = World::new(5);
-        world.admitted = Some(Instant::now());
+        *world.admitted = Some(Instant::now());
         let mut pending = Pending::<usize>::default();
         let deadline = Instant::now() + TITANIUM_TIMEOUT;
         for id in 0..MAX_ISSUED_CONSENT {
@@ -439,7 +440,7 @@ mod tests {
     fn replacement_and_duplicate_translocates_require_the_current_identity() {
         let mut feature = Translocate::new(TITANIUM_TIMEOUT);
         let mut world = World::new(5);
-        world.admitted = Some(Instant::now());
+        *world.admitted = Some(Instant::now());
         let offer = |zone| titanium_translocate(&translocate_record(zone)).unwrap();
         let mut see = |offer: &TranslocateOffer| {
             let result = testing::run(|out| {
@@ -503,7 +504,7 @@ mod tests {
     fn an_unanswered_titanium_translocate_declines_once_at_its_deadline() {
         let mut feature = Translocate::new(TITANIUM_TIMEOUT);
         let mut world = World::new(5);
-        world.admitted = Some(Instant::now());
+        *world.admitted = Some(Instant::now());
         let offer = titanium_translocate(&translocate_record(4)).unwrap();
         let opened =
             testing::run(|out| feature.observe(&Message::TranslocateOffer(offer), &mut world, out));
@@ -563,8 +564,8 @@ mod tests {
         let mut player = testing::player(7);
         player.position.heading = 64.0;
         world.player.admit(player);
-        world.zone = (8, 0);
-        world.admitted = Some(Instant::now());
+        *world.zone = (8, 0);
+        *world.admitted = Some(Instant::now());
         let complete = message(4, 1);
         testing::run(|out| feature.observe(&complete, &mut world, out))
             .result
@@ -646,7 +647,7 @@ mod tests {
         ] {
             let mut feature = Translocate::new(TITANIUM_TIMEOUT);
             let mut world = World::new(5);
-            world.admitted = Some(now);
+            *world.admitted = Some(now);
             let opened = testing::run(|out| {
                 feature.observe(&Message::TranslocateOffer(offer.clone()), &mut world, out)
             });

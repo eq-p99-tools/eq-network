@@ -159,6 +159,8 @@ pub mod spell_tables;
 pub mod spells;
 /// Splitting coins with the player's group, at once or as they are looted.
 pub mod split;
+/// The stamp a host's commands carry, and the envelopes that carry it once.
+pub mod stamp;
 /// A quest's word on the player's base stats.
 pub mod stats;
 /// What machine the player enters the world on, as the world is told it.

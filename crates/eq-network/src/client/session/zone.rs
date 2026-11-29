@@ -17,6 +17,12 @@ use eq_network_game::{
 };
 use eq_network_transport::Transport;
 
+/// What lets this feature, and no other, write its part of the shared world.
+pub(in crate::client) struct Owner(());
+
+/// This feature's token for [`super::feature::Owned::write`].
+const OWNER: Owner = Owner(());
+
 /// The zone's features, each offered every command, packet, timer and
 /// event, and what the server type leaves to the player of what they let
 /// the player do.
@@ -171,7 +177,7 @@ impl Features {
         if !self.gameplay_departures && Self::is_departure(command) {
             return Some("Gameplay departures are not offered on this server");
         }
-        actions::stale(command, world.session_id, now)
+        actions::stale(command, world.session_id(), now)
             .or_else(|| world.posture.input_refusal(command))
             .or_else(|| actions::Held::new(self.holds(world, now)).conflict(command))
     }
@@ -195,7 +201,7 @@ impl Features {
     ) -> Result<bool> {
         // Defend this dispatch boundary too: no feature may even observe a
         // queued scoped message from a different admission.
-        if matches!(command, ClientCommand::SendChatInAdmission { session_id, .. } if *session_id != world.session_id)
+        if matches!(command, ClientCommand::SendChatInAdmission { session_id, .. } if *session_id != world.session_id())
         {
             actions::refuse(command, "That was meant for an earlier zone visit", out.log)?;
             return Ok(true);
@@ -392,8 +398,8 @@ fn run_connected(
     let mut progress = Instant::now();
     let session_id = rand::random();
     let mut world = World::for_zone(session_id, config);
-    world.ruleset = context.world_ruleset.get();
-    world.player_trade = std::rc::Rc::clone(&context.player_trade);
+    *world.ruleset.write(&OWNER) = context.world_ruleset.get();
+    *world.player_trade.write(&OWNER) = std::rc::Rc::clone(&context.player_trade);
     let mut recording_only = false;
     let mut reported_recording_offer = false;
     let mut entry_position_superseded = false;
@@ -405,7 +411,7 @@ fn run_connected(
     setup.chat = Some(std::sync::Arc::clone(&context.chat)).filter(|link| link.opened());
     setup.chat_pace = std::sync::Arc::clone(&context.chat_pace);
     setup.guild_roster = context.guild_roster.clone();
-    world.riding = std::sync::Arc::clone(&context.riding);
+    *world.riding.write(&OWNER) = std::sync::Arc::clone(&context.riding);
     let mut features = Features::from_setup(server, &setup);
     let offered = features.capabilities();
     let follows_zones = offered.contains(&Capability::Zoning);
@@ -426,12 +432,12 @@ fn run_connected(
                 } else {
                     ConnectionState::Zoning
                 },
-                world.packets,
+                *world.packets,
                 Some(session.last_received_seconds()),
             )?;
             log.diagnostic(format!(
                 "Zone session: {} application packets, {} communication records",
-                world.packets, log.messages
+                *world.packets, log.messages
             ))?;
             progress = Instant::now();
         }
@@ -540,7 +546,7 @@ fn run_connected(
         let Some(mut packet) = received else {
             continue;
         };
-        world.packets += 1;
+        *world.packets.write(&OWNER) += 1;
         if let Some(shield) = shield.as_ref() {
             shield.spawns(packet.opcode, &mut packet.body, &credentials.key)?;
         }
@@ -605,7 +611,7 @@ fn run_connected(
                     log.send(ClientEvent::Progress(ConnectionStage::Recording))?;
                     log.status(
                         ConnectionState::Connected,
-                        world.packets,
+                        *world.packets,
                         Some(session.last_received_seconds()),
                     )?;
                     continue;
@@ -1014,13 +1020,13 @@ fn admit(
     features.shape(&mut player);
     out.sender.spawn_id = Some(player.spawn_id);
     world.player.admit(player.clone());
-    world.admitted = Some(Instant::now());
-    world.zone_name.clone_from(&zone.name);
+    *world.admitted.write(&OWNER) = Some(Instant::now());
+    world.zone_name.write(&OWNER).clone_from(&zone.name);
     out.log
         .send(ClientEvent::World(crate::world::WorldEvent::Entered {
             capabilities: features.capabilities(),
             choices: features.choices(),
-            session_id: world.session_id,
+            session_id: world.session_id(),
             zone: zone.name.clone(),
             zone_id: world.zone.0,
             player: Box::new(player),
@@ -1036,9 +1042,9 @@ fn admit(
             crate::world::WorldEvent::ZoneDescription(description.clone()),
         ))?;
     }
-    world.gravity = zone.description.as_ref().map(|zone| zone.gravity);
-    world.time_type = zone.sky.map_or(1, |sky| sky.time_type);
-    world.safe_point = zone.description.as_ref().map(|zone| {
+    *world.gravity.write(&OWNER) = zone.description.as_ref().map(|zone| zone.gravity);
+    *world.time_type.write(&OWNER) = zone.sky.map_or(1, |sky| sky.time_type);
+    *world.safe_point.write(&OWNER) = zone.description.as_ref().map(|zone| {
         let [x, y, z] = zone.safe_point;
         crate::world::Position {
             x,
@@ -1196,14 +1202,19 @@ mod tests {
             ClientCommand::Random { .. } => 55,
             ClientCommand::Emote { .. } => 56,
             ClientCommand::Assist { .. } => 57,
-            ClientCommand::RaidInvite { .. } => 58,
-            ClientCommand::RaidAccept { .. } => 59,
-            ClientCommand::RaidDecline { .. } => 60,
-            ClientCommand::RaidLeave { .. } => 61,
-            ClientCommand::RaidLock { .. } => 62,
-            ClientCommand::RaidMove { .. } => 63,
-            ClientCommand::RaidMakeLeader { .. } => 64,
-            ClientCommand::RaidRemove { .. } => 65,
+            ClientCommand::Raid(stamped) => {
+                use eq_network_game::raid::RaidCommand;
+                match stamped.command {
+                    RaidCommand::Invite { .. } => 58,
+                    RaidCommand::Accept => 59,
+                    RaidCommand::Decline => 60,
+                    RaidCommand::Leave => 61,
+                    RaidCommand::Lock { .. } => 62,
+                    RaidCommand::Move { .. } => 63,
+                    RaidCommand::MakeLeader { .. } => 64,
+                    RaidCommand::Remove { .. } => 65,
+                }
+            }
             ClientCommand::EnvironmentalDamage { .. } => 66,
             ClientCommand::BledOut { .. } => 67,
             ClientCommand::AnswerSacrifice { .. } => 68,
@@ -1249,7 +1260,13 @@ mod tests {
         reason = "one literal for each kind of command"
     )]
     fn zone_commands() -> Vec<ClientCommand> {
+        use eq_network_game::raid::RaidCommand;
         let (session_id, created) = (1, Instant::now());
+        let stamp = eq_network_game::stamp::Stamp {
+            session_id,
+            created,
+        };
+        let raid = |command| ClientCommand::Raid(stamp.on(command));
         let position = crate::world::Position::default();
         let inventory = super::super::combat::test_ranged_inventory(
             eq_network_game::combat::ranged::RangedKind::Archery,
@@ -1960,30 +1977,23 @@ mod tests {
                 session_id,
                 spawn_id: 300,
             },
-            ClientCommand::RaidInvite {
-                session_id,
+            raid(RaidCommand::Invite {
                 name: "Friend".into(),
-            },
-            ClientCommand::RaidAccept { session_id },
-            ClientCommand::RaidDecline { session_id },
-            ClientCommand::RaidLeave { session_id },
-            ClientCommand::RaidLock {
-                session_id,
-                locked: true,
-            },
-            ClientCommand::RaidMove {
-                session_id,
+            }),
+            raid(RaidCommand::Accept),
+            raid(RaidCommand::Decline),
+            raid(RaidCommand::Leave),
+            raid(RaidCommand::Lock { locked: true }),
+            raid(RaidCommand::Move {
                 name: "Friend".into(),
                 group: Some(0),
-            },
-            ClientCommand::RaidMakeLeader {
-                session_id,
+            }),
+            raid(RaidCommand::MakeLeader {
                 name: "Friend".into(),
-            },
-            ClientCommand::RaidRemove {
-                session_id,
+            }),
+            raid(RaidCommand::Remove {
                 name: "Friend".into(),
-            },
+            }),
             ClientCommand::ReadItem {
                 session_id,
                 revision: reading_inventory.revision(),
@@ -2132,11 +2142,11 @@ mod tests {
             let mut world = World::for_zone(5, &config);
             let player = testing::player(7);
             let position = player.position;
-            world.own_spawn = Some(7);
+            *world.own_spawn = Some(7);
             world.body.own(7);
             world.body.place(position);
             world.player.admit(player.clone());
-            world.admitted = Some(Instant::now());
+            *world.admitted.write(&OWNER) = Some(Instant::now());
             let mut setup = servers::Setup::new("Tester", config.auto_eat);
             setup.local_only = local_only;
             let server = servers::server_type(protocol);
@@ -2202,11 +2212,11 @@ mod tests {
         let mut world = World::for_zone(5, &config);
         let player = testing::player(7);
         let origin = player.position;
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.body.own(7);
         world.body.place(origin);
         world.player.admit(player.clone());
-        world.admitted = Some(Instant::now());
+        *world.admitted.write(&OWNER) = Some(Instant::now());
         let mut setup = servers::Setup::new("Tester", config.auto_eat);
         setup.local_only = true;
         let mut features = Features::from_setup(servers::server_type(config.protocol), &setup);
@@ -2358,7 +2368,7 @@ mod tests {
             (true, 4, "That was meant for an earlier zone visit"),
             (true, 5, "The player cannot move yet"),
         ] {
-            world.admitted = ready.then_some(created);
+            *world.admitted.write(&OWNER) = ready.then_some(created);
             let command = ClientCommand::Move(MovementRequest::new(
                 MovementMode::Forward,
                 session_id,
@@ -2511,8 +2521,8 @@ mod tests {
         let now = Instant::now();
         let mut world = World::new(5);
         world.player.admit(testing::player(7));
-        world.own_spawn = Some(7);
-        world.admitted = Some(now);
+        *world.own_spawn = Some(7);
+        *world.admitted.write(&OWNER) = Some(now);
         let exit = ClientCommand::ExitAtOnce {
             session_id: 5,
             created: now,
@@ -2557,8 +2567,8 @@ mod tests {
         let now = Instant::now();
         let mut world = World::new(5);
         world.player.admit(testing::player(7));
-        world.own_spawn = Some(7);
-        world.admitted = Some(now);
+        *world.own_spawn = Some(7);
+        *world.admitted.write(&OWNER) = Some(now);
         let options = ClientCommand::SetMovementOptions {
             session_id: 5,
             request_id: 7,
@@ -2727,7 +2737,7 @@ mod tests {
             description: None,
         };
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let bind = eq_network_game::zoning::BindPoint {
             zone_id: 2,
             position: crate::world::Position::default(),
@@ -2745,7 +2755,7 @@ mod tests {
             admit(testing::player(7), &zone, &mut features, &mut world, out)?;
             let mut inventory = Inventory::default();
             inventory.apply(InventoryUpdate::Snapshot(Vec::new()));
-            world.inventory = inventory.into();
+            *world.inventory = inventory.into();
             let report = Message::Event(WorldEvent::HitPoints {
                 spawn_id: 7,
                 current: -11,
@@ -2851,8 +2861,8 @@ mod tests {
             gameplay_departures: false,
         };
         let mut world = World::new(5);
-        world.admitted = Some(Instant::now());
-        world.own_spawn = Some(7);
+        *world.admitted.write(&OWNER) = Some(Instant::now());
+        *world.own_spawn = Some(7);
         let mut player = testing::player(7);
         player.memorized_spells[0] = Some(202);
         player.memorized_spells[1] = Some(203);
@@ -2929,8 +2939,8 @@ mod tests {
             gameplay_departures: false,
         };
         let mut world = World::new(5);
-        world.admitted = Some(Instant::now());
-        world.own_spawn = Some(7);
+        *world.admitted.write(&OWNER) = Some(Instant::now());
+        *world.own_spawn = Some(7);
         let mut player = testing::player(7);
         player.memorized_spells[0] = Some(202);
         world.player.admit(player);
@@ -3016,8 +3026,8 @@ mod tests {
             gameplay_departures: false,
         };
         let mut world = World::new(5);
-        world.admitted = Some(Instant::now());
-        world.own_spawn = Some(7);
+        *world.admitted.write(&OWNER) = Some(Instant::now());
+        *world.own_spawn = Some(7);
         let mut player = testing::player(7);
         player.memorized_spells[2] = Some(202);
         world.player.admit(player);
@@ -3145,7 +3155,7 @@ mod tests {
             gameplay_departures: false,
         };
         let mut world = World::new(5);
-        world.admitted = Some(Instant::now());
+        *world.admitted.write(&OWNER) = Some(Instant::now());
         let outcome = testing::run(|out| {
             hear(
                 vec![Message::Withheld],
@@ -3352,7 +3362,7 @@ mod tests {
             let mut features =
                 Features::new(server, "Tester", eq_network_game::food::AutoEat::default());
             let mut world = World::new(5);
-            world.admitted = Some(Instant::now());
+            *world.admitted.write(&OWNER) = Some(Instant::now());
             let result = testing::run(|out| {
                 hear(
                     read_messages(
@@ -3696,9 +3706,9 @@ mod tests {
             .retain(|feature| !feature.capabilities().contains(&Capability::Moving));
         assert!(!features.capabilities().contains(&Capability::Moving));
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
-        world.admitted = Some(Instant::now());
+        *world.admitted.write(&OWNER) = Some(Instant::now());
         let sit = ClientCommand::SetPosture {
             session_id: 5,
             spawn_id: 7,
@@ -3752,9 +3762,9 @@ mod tests {
         let mut features =
             Features::new(server, "Tester", eq_network_game::food::AutoEat::default());
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
-        world.admitted = Some(Instant::now());
+        *world.admitted.write(&OWNER) = Some(Instant::now());
         let output = testing::run_on(server.wire(), |out| -> Result<()> {
             features.admitted(&mut world, out)?;
             features.handle(
@@ -3805,7 +3815,7 @@ mod tests {
         let mut player = testing::player(7);
         player.name = "Tester".into();
         world.player.admit(player);
-        world.admitted = Some(Instant::now());
+        *world.admitted.write(&OWNER) = Some(Instant::now());
         let invite_packet = group::invite("Tester", "Leader").unwrap();
         let offered = testing::run_on(server.wire(), |out| {
             hear(
@@ -3902,7 +3912,7 @@ mod tests {
         let mut player = testing::player(8);
         player.name = "Tester".into();
         next_world.player.admit(player);
-        next_world.admitted = Some(Instant::now());
+        *next_world.admitted = Some(Instant::now());
         assert!(next.refusal(&accept, &next_world, Instant::now()).is_some());
         let unassigned = ClientCommand::FollowGroup {
             session_id: 6,
@@ -3937,7 +3947,7 @@ mod tests {
     fn a_mac_silent_skill_update_is_the_player_s_only_for_their_spawn() {
         use eq_network_game::training::{SpawnSkill, EQMAC_SKILL_OPCODE};
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let mut own = eq_network_game::message::eqmac(
             EQMAC_SKILL_OPCODE,
             &[7, 0, 0, 0, 30, 0, 0, 0, 51, 0, 0, 0],
@@ -4002,7 +4012,7 @@ mod tests {
             gameplay_departures: false,
         };
         let mut world = World::new(5);
-        world.admitted = Some(Instant::now());
+        *world.admitted.write(&OWNER) = Some(Instant::now());
         let output = super::super::feature::testing::run(|out| {
             features.handle(
                 &ClientCommand::MovementPacketSnapshot {

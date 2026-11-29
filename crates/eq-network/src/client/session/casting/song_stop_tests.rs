@@ -10,7 +10,7 @@ struct Bard {
 impl Bard {
     fn new() -> Self {
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let mut player = testing::player(7);
         player.class = Some(BARD_CLASS);
         player.memorized_spells[0] = Some(202);
@@ -28,7 +28,7 @@ impl Bard {
 
     fn cast(&mut self, gem: u8, spell_id: u32) {
         let command = ClientCommand::CastSpell {
-            session_id: self.world.session_id,
+            session_id: self.world.session_id(),
             gem,
             spell_id,
             target_id: 7,
@@ -42,7 +42,7 @@ impl Bard {
 
     fn stop_command(&self) -> ClientCommand {
         ClientCommand::StopSong {
-            session_id: self.world.session_id,
+            session_id: self.world.session_id(),
             created: Instant::now(),
         }
     }
@@ -433,7 +433,7 @@ fn an_items_song_not_of_the_class_stops_here_only() {
         items.push(item);
     }
     inventory.apply(InventoryUpdate::Snapshot(items));
-    bard.world.inventory = inventory.into();
+    *bard.world.inventory = inventory.into();
     let used = |bard: &mut Bard, slot| {
         let command = ClientCommand::UseItem(ItemUse {
             installed_class_spell: None,
@@ -546,13 +546,13 @@ fn a_start_from_an_earlier_zone_visits_spawn_changes_nothing() {
     // The player was spawn 7; on this visit they are 9, and 7 is someone
     // else.
     let mut bard = Bard::new();
-    bard.world.own_spawn = Some(9);
+    *bard.world.own_spawn = Some(9);
     let mut player = testing::player(9);
     player.class = Some(BARD_CLASS);
     player.memorized_spells[0] = Some(202);
     bard.world.player.admit(player);
     let command = ClientCommand::CastSpell {
-        session_id: bard.world.session_id,
+        session_id: bard.world.session_id(),
         gem: 0,
         spell_id: 202,
         target_id: 9,
@@ -623,7 +623,7 @@ fn an_items_song_is_left_to_its_records_cast_time() {
     item.charges = 1;
     let mut inventory = Inventory::default();
     inventory.apply(InventoryUpdate::Snapshot(vec![item]));
-    bard.world.inventory = inventory.into();
+    *bard.world.inventory = inventory.into();
     let command = ClientCommand::UseItem(ItemUse {
         installed_class_spell: None,
         request_id: 1,
@@ -688,7 +688,7 @@ fn item_song(word: Option<bool>) -> Bard {
     item.charges = 1;
     let mut inventory = Inventory::default();
     inventory.apply(InventoryUpdate::Snapshot(vec![item]));
-    bard.world.inventory = inventory.into();
+    *bard.world.inventory = inventory.into();
     let command = ClientCommand::UseItem(ItemUse {
         installed_class_spell: word,
         request_id: 1,
@@ -746,7 +746,7 @@ fn the_hosts_word_never_starts_a_song_or_sends_a_stop_alone() {
     item.charges = 1;
     let mut inventory = Inventory::default();
     inventory.apply(InventoryUpdate::Snapshot(vec![item]));
-    bard.world.inventory = inventory.into();
+    *bard.world.inventory = inventory.into();
     let command = ClientCommand::UseItem(ItemUse {
         installed_class_spell: Some(true),
         request_id: 1,

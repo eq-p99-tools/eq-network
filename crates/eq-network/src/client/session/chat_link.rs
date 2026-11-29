@@ -587,7 +587,7 @@ impl Feature for Channels {
         else {
             return Ok(());
         };
-        if *session_id != world.session_id {
+        if *session_id != world.session_id() {
             return super::actions::refuse(
                 command,
                 "That was meant for an earlier zone visit",

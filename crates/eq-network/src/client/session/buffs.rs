@@ -412,7 +412,7 @@ mod tests {
 
     fn fixture() -> (Buffs, World, ClientCommand) {
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
         let mut buffs = Buffs::default();
         buffs.snapshot(&[None, None, None, Some(buff(42))]);

@@ -23,14 +23,14 @@ fn ranged_setup(protocol: ServerProtocol, kind: RangedKind) -> (Features, World)
     let mut target = testing::spawn(8, SpawnKind::Npc);
     target.position.x = 50.0;
     world.spawns.insert(target);
-    world.target = 8.into();
-    world.inventory = super::super::combat::test_ranged_inventory(kind).into();
+    *world.target = 8.into();
+    *world.inventory = super::super::combat::test_ranged_inventory(kind).into();
     (features, world)
 }
 
 fn ranged_attack(world: &World) -> RangedAttack {
     RangedAttack {
-        session_id: world.session_id,
+        session_id: world.session_id(),
         target: world.target.state(),
         loadout: RangedLoadout::current(&world.inventory).unwrap(),
         created: Instant::now(),
@@ -228,7 +228,7 @@ fn ranged_refuses_stale_target_loadout_and_admission_and_unavailable_actions() {
                     )
                 });
                 output.result.unwrap();
-                assert_eq!(*world.target, attack.target.spawn_id);
+                assert_eq!(**world.target, attack.target.spawn_id);
                 assert_ne!(world.target.state().revision, attack.target.revision);
             }
             "new item revision" => {
@@ -237,7 +237,7 @@ fn ranged_refuses_stale_target_loadout_and_admission_and_unavailable_actions() {
                 refreshed.apply(eq_network_game::inventory::InventoryUpdate::Snapshot(
                     identical,
                 ));
-                world.inventory = refreshed.into();
+                *world.inventory = refreshed.into();
             }
             "old admission" => attack.session_id -= 1,
             "dead" => world.lifecycle.mark_dead(),
@@ -300,9 +300,9 @@ fn setup(protocol: ServerProtocol) -> (Features, World) {
         eq_network_game::food::AutoEat::default(),
     );
     let mut world = World::new(5);
-    world.own_spawn = Some(7);
+    *world.own_spawn = Some(7);
     world.player.admit(testing::player(7));
-    world.admitted = Some(Instant::now());
+    *world.admitted.write(&super::OWNER) = Some(Instant::now());
     world.spawns.insert(testing::spawn(8, SpawnKind::Npc));
     (features, world)
 }
@@ -332,7 +332,7 @@ fn command(
     out: &mut Out<'_, '_>,
 ) -> Result<()> {
     let now = Instant::now();
-    if let Some(reason) = actions::stale(command, world.session_id, now)
+    if let Some(reason) = actions::stale(command, world.session_id(), now)
         .or_else(|| actions::Held::new(features.holds(world, now)).conflict(command))
     {
         return actions::refuse(command, reason, out.log);
@@ -395,7 +395,7 @@ fn eqmac_toggles_send_notice_then_toggle_without_inventing_a_hit() {
 fn considering_self_or_a_distant_visible_spawn_does_not_change_the_target() {
     for &protocol in SERVERS {
         let (mut features, mut world) = setup(protocol);
-        world.target = super::super::targeting::Target::from(8);
+        *world.target = super::super::targeting::Target::from(8);
         let mut distant = testing::spawn(9, SpawnKind::Npc);
         distant.position.x = 10_000.0;
         world.spawns.insert(distant);
@@ -418,7 +418,7 @@ fn considering_self_or_a_distant_visible_spawn_does_not_change_the_target() {
                 )
             );
             assert_eq!(output.events.len(), 1);
-            assert_eq!(*world.target, Some(8));
+            assert_eq!(**world.target, Some(8));
         }
     }
 }
@@ -430,8 +430,8 @@ fn unavailable_stale_dead_and_zoning_requests_never_reach_the_wire() {
             let (mut features, mut world) = setup(protocol);
             let mut request = attack(true);
             match case {
-                0 => world.admitted = None,
-                1 => world.own_spawn = None,
+                0 => *world.admitted = None,
+                1 => *world.own_spawn = None,
                 2 => world.lifecycle.mark_dead(),
                 3 => {
                     world
@@ -457,7 +457,7 @@ fn unavailable_stale_dead_and_zoning_requests_never_reach_the_wire() {
                     world.spawns.insert(hidden);
                     request = consider(7, 9);
                 }
-                7 => world.session_id = 6,
+                7 => world.set_session_id(6),
                 8 => {
                     request = ClientCommand::AutoAttack {
                         session_id: 5,
@@ -473,7 +473,7 @@ fn unavailable_stale_dead_and_zoning_requests_never_reach_the_wire() {
                         created: Instant::now() + Duration::from_secs(2),
                     }
                 }
-                10 => world.player = super::super::character::PlayerRecord::default(),
+                10 => *world.player = super::super::character::PlayerRecord::default(),
                 _ => unreachable!(),
             }
             let output = testing::run_on(servers::server_type(protocol).wire(), |out| {
@@ -494,7 +494,7 @@ fn server_records_alone_report_considerations_hits_and_avoidance() {
     for &protocol in SERVERS {
         let (mut features, mut world) = setup(protocol);
         // A delayed assessment belongs to its response ID, not a newer target.
-        world.target = super::super::targeting::Target::from(9);
+        *world.target = super::super::targeting::Target::from(9);
         let wire = servers::server_type(protocol).wire();
         let item_rules = servers::server_type(protocol).item_rules();
         let mut response = [0u8; 24];
@@ -517,7 +517,7 @@ fn server_records_alone_report_considerations_hits_and_avoidance() {
             if value.target_id == 8 && value.faction == 9
                 && value.color == combat::ConColor::Other(77) && value.hit_points.is_none())
         );
-        assert_eq!(*world.target, Some(9));
+        assert_eq!(**world.target, Some(9));
         for (raw, expected) in [
             (12i32, DamageOutcome::Hit(12)),
             (-4, DamageOutcome::Dodge),

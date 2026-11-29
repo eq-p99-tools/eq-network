@@ -406,7 +406,7 @@ fn a_new_admission_discards_old_waits_and_late_trade_authority() {
         .result
         .unwrap();
     sent(&mut belongings, &mut world, &buy(3));
-    world.session_id = 6;
+    world.set_session_id(6);
     belongings
         .admit(
             &Message::Event(WorldEvent::Coins(Coins::from_copper(900))),

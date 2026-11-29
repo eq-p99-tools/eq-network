@@ -12,8 +12,8 @@ fn setup(protocol: ServerProtocol) -> (Features, World) {
     );
     let mut world = World::new(5);
     world.player.admit(testing::player(7));
-    world.own_spawn = Some(7);
-    world.admitted = Some(Instant::now());
+    *world.own_spawn = Some(7);
+    *world.admitted.write(&super::OWNER) = Some(Instant::now());
     testing::run_on(servers::server_type(protocol).wire(), |out| {
         features.admitted(&mut world, out)
     })

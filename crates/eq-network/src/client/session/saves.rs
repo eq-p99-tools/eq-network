@@ -139,14 +139,14 @@ pub(super) fn bind_landing(
         position,
         self_cast: effect.caster_id == effect.target_id,
         caster_gm,
-        time_type: world.time_type,
+        time_type: *world.time_type,
         server_permits: false,
     };
     match binding::titanium_landing(&bind) {
         Landing::Saves => event(world, zoning::save_reason::BIND_LANDED, out),
         Landing::Binds => Ok(()),
         Landing::Refused(string_id) => out.log.send(ClientEvent::World(WorldEvent::BindRefused {
-            session_id: world.session_id,
+            session_id: world.session_id(),
             string_id,
         })),
     }
@@ -183,7 +183,7 @@ mod tests {
         let motion = MotionSession::new(5, 7, player.position, Instant::now()).unwrap();
         world.body.admit(motion);
         world.player.admit(player);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world
     }
 
@@ -273,7 +273,7 @@ mod tests {
         refused(&world, Withheld::Dead);
 
         let mut world = standing(ServerProtocol::EqEmu);
-        world.own_spawn = None;
+        *world.own_spawn = None;
         refused(&world, Withheld::NoSpawn);
         let mut config = ClientConfig::new("Example", "Fixture", "Local", "Tester");
         config.protocol = ServerProtocol::EqEmu;
@@ -284,7 +284,7 @@ mod tests {
         refused(&world, Withheld::Pending);
 
         let mut world = standing(ServerProtocol::EqEmu);
-        world.exchange = Exchanging::from(Exchange {
+        *world.exchange = Exchanging::from(Exchange {
             with: 42,
             partner: Partner::Npc,
             stage: Stage::Open,
@@ -368,9 +368,9 @@ mod tests {
     /// server of this type, with the bind catalog.
     fn binding(protocol: ServerProtocol) -> World {
         let mut world = standing(protocol);
-        world.zone = (2, 0);
-        world.time_type = 0;
-        world.sight = super::super::sight::Sight::new(Some(std::sync::Arc::new(Binds)));
+        *world.zone = (2, 0);
+        *world.time_type = 0;
+        *world.sight = super::super::sight::Sight::new(Some(std::sync::Arc::new(Binds)));
         world
     }
 
@@ -437,25 +437,25 @@ mod tests {
         assert_eq!(lands(&world, &effect), (vec![], vec![]));
         // A catalog that doesn't know, the default, sends nothing.
         let mut world = binding(ServerProtocol::EqEmu);
-        world.sight = super::super::sight::Sight::default();
+        *world.sight = super::super::sight::Sight::default();
         assert_eq!(lands(&world, &landing(35, 7, 7)), (vec![], vec![]));
     }
 
     #[test]
     fn a_no_bind_zone_says_0x69_and_a_later_era_zone_0x103() {
         let mut world = binding(ServerProtocol::EqEmu);
-        world.zone = (202, 0);
+        *world.zone = (202, 0);
         assert_eq!(
             lands(&world, &landing(35, 7, 7)),
             (vec![], vec![refused(binding::NO_BIND_HERE)])
         );
-        world.zone = (110, 0);
+        *world.zone = (110, 0);
         assert_eq!(
             lands(&world, &landing(35, 7, 7)),
             (vec![], vec![refused(binding::CANNOT_BIND_HERE)])
         );
         // The zone header's time type 1 lets it through.
-        world.time_type = 1;
+        *world.time_type = 1;
         assert_eq!(
             lands(&world, &landing(35, 7, 7)).0,
             [saved(&world, zoning::save_reason::BIND_LANDED)]
@@ -472,10 +472,10 @@ mod tests {
             (vec![], vec![refused(binding::CANNOT_BIND_HERE)])
         );
         // Time type 2 binds without a save.
-        world.time_type = 2;
+        *world.time_type = 2;
         assert_eq!(lands(&world, &landing(35, 9, 7)), (vec![], vec![]));
         // A GM caster's bind saves.
-        world.time_type = 0;
+        *world.time_type = 0;
         let mut gm = testing::spawn(9, SpawnKind::Player);
         gm.appearance.titanium_gm = Some(1);
         world.spawns.insert(gm);
@@ -490,7 +490,7 @@ mod tests {
         let world = binding(ServerProtocol::Project1999);
         assert_eq!(lands(&world, &landing(35, 7, 7)), (vec![], vec![]));
         let mut world = binding(ServerProtocol::Project1999);
-        world.zone = (110, 0);
+        *world.zone = (110, 0);
         assert_eq!(
             lands(&world, &landing(35, 7, 7)),
             (vec![], vec![refused(binding::CANNOT_BIND_HERE)])

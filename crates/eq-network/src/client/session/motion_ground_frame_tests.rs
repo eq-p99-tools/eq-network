@@ -13,8 +13,8 @@ use eq_network_game::movement::{HeadingUpdate, MovementMode};
 
 fn world(start: Instant, wire: &'static dyn Wire) -> World {
     let mut world = World::new(5);
-    world.admitted = Some(start);
-    world.own_spawn = Some(7);
+    *world.admitted = Some(start);
+    *world.own_spawn = Some(7);
     world.player.admit(testing::player(7));
     let mut owner = MotionSession::new(5, 7, Position::default(), start)
         .unwrap()
@@ -406,7 +406,7 @@ fn counter_snapshot_requires_the_exact_live_admission_and_bypasses_motion_refres
     for (admitted, session_id) in [(false, 5), (true, 6), (true, 5)] {
         let mut world = world(start, &Titanium);
         if !admitted {
-            world.admitted = None;
+            *world.admitted = None;
         }
         let before = world.body.position();
         let mut feature = Motion::new(true, false, None);

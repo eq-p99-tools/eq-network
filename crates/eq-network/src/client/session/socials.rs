@@ -101,7 +101,7 @@ impl Socials {
         let states = self
             .stances
             .or_else(|| {
-                let own = world.own_spawn?;
+                let own = (*world.own_spawn)?;
                 world.spawns.get(own).map(|spawn| spawn.appearance.states)
             })
             .unwrap_or_default();
@@ -644,7 +644,7 @@ mod tests {
     fn titles_are_asked_for_once_and_chosen_only_from_the_latest_list() {
         use eq_network_game::names::{set_title, TitleChoice};
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let mut feature = Titles::default();
         let refused = |outcome: &testing::Outcome<Result<()>>| {
             outcome.sent.is_empty()
@@ -748,7 +748,7 @@ mod tests {
     #[test]
     fn a_surname_goes_to_the_server_as_given() {
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let mut feature = Surnames::default();
         let mut run = |world: &mut World, surname: &str| {
             let command = ClientCommand::Surname {
@@ -866,7 +866,7 @@ mod tests {
     fn a_late_assist_answer_releases_the_wait_without_selecting_a_target() {
         let mut feature = Socials::project1999();
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world
             .spawns
             .insert(testing::spawn(8, crate::world::SpawnKind::Player));
@@ -911,7 +911,7 @@ mod tests {
             created: Instant::now(),
         }));
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let roll = |low, high| ClientCommand::Random {
             session_id: 5,
             low,
@@ -1019,7 +1019,7 @@ mod tests {
     fn sheathe_and_aggressive_flip_their_bit_in_two_opcodes_and_say_nothing() {
         use eq_network_game::appearance::titanium_player_state;
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let mut own = testing::spawn(7, eq_network_game::world::SpawnKind::Player);
         own.appearance.states = SpawnStates::WEAPON_SHEATHED;
         world.spawns.insert(own);
@@ -1096,7 +1096,7 @@ mod tests {
     #[test]
     fn dice_emotes_and_assists_go_to_the_server() {
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let run = |world: &mut World, command: ClientCommand| {
             testing::run(|out| Socials::default().handle(&command, world, out))
         };
@@ -1191,7 +1191,7 @@ mod tests {
         let report = testing::run(|out| feature.handle(&animate, &mut world, out));
         report.result.unwrap();
         assert_eq!(report.sent, []);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.posture.observed(PostureState::Sitting);
         let report = testing::run(|out| feature.handle(&animate, &mut world, out));
         report.result.unwrap();
@@ -1229,7 +1229,7 @@ mod tests {
     fn a_project1999_social_emote_drops_one_leading_space_and_echoes_nothing() {
         let mut feature = Socials::project1999();
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let social = |text: &str| ClientCommand::SocialEmote {
             session_id: 5,
             text: text.into(),

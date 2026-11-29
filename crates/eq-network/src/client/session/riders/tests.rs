@@ -20,11 +20,11 @@ fn admitted(out: &mut Out<'_, '_>) -> World {
 /// The player, spawn 7, admitted where the profile put them.
 fn admitted_at(out: &mut Out<'_, '_>, position: Position) -> World {
     let mut world = World::new(5);
-    world.own_spawn = Some(7);
+    *world.own_spawn = Some(7);
     let mut player = testing::player(7);
     player.position = position;
     world.player.admit(player);
-    world.admitted = Some(Instant::now());
+    *world.admitted = Some(Instant::now());
     Motion::new(false, false, None)
         .admitted(&mut world, out)
         .unwrap();
@@ -83,7 +83,7 @@ fn the_first_linked_tick_boards_and_two_unlinked_ticks_leave() {
     let riding = Arc::new(Riding::default());
     let outcome = testing::run(|out| {
         let mut world = admitted(out);
-        world.riding = Arc::clone(&riding);
+        *world.riding = Arc::clone(&riding);
         let sample = boat(&mut world, 8, BOAT, Position::default());
         let mut riders = Riders::default();
         riders.admitted(&mut world, out).unwrap();
@@ -124,7 +124,7 @@ fn the_mac_era_boards_at_once_and_leaves_after_two_unlinked_samples() {
     let riding = Arc::new(Riding::default());
     let outcome = testing::run_on(mac_wire(), |out| {
         let mut world = admitted(out);
-        world.riding = Arc::clone(&riding);
+        *world.riding = Arc::clone(&riding);
         let sample = boat(&mut world, 8, BOAT, Position::default());
         let mut riders = Riders::for_generation(GameDialect::EqMac);
         riders.admitted(&mut world, out).unwrap();
@@ -156,7 +156,7 @@ fn a_mac_era_link_that_flickers_once_stays_aboard() {
     let flicker = |off: usize| {
         testing::run_on(mac_wire(), |out| {
             let mut world = admitted(out);
-            world.riding = Arc::new(Riding::default());
+            *world.riding = Arc::new(Riding::default());
             let sample = boat(&mut world, 8, BOAT, Position::default());
             let mut riders = Riders::for_generation(GameDialect::EqMac);
             riders.admitted(&mut world, out).unwrap();
@@ -210,7 +210,7 @@ fn a_boarding_kept_across_zones_leaves_once_no_boat_is_underfoot() {
     });
     let outcome = testing::run(|out| {
         let mut world = admitted(out);
-        world.riding = Arc::clone(&riding);
+        *world.riding = Arc::clone(&riding);
         let mut riders = Riders::default();
         riders.admitted(&mut world, out).unwrap();
         let start = Instant::now() + TICK;
@@ -242,7 +242,7 @@ fn only_a_transfer_naming_the_saved_boat_zones_with_it_and_only_once() {
         let mut riders = Riders::default();
         // No boat saved: the program does nothing.
         riders.observe(&transfer(BOAT), &mut world, out).unwrap();
-        world.vehicle = Some(BOAT.into());
+        *world.vehicle.write(&super::OWNER) = Some(BOAT.into());
         riders
             .observe(&transfer("Stormbreaker"), &mut world, out)
             .unwrap();
@@ -266,7 +266,7 @@ fn only_a_transfer_naming_the_saved_boat_zones_with_it_and_only_once() {
 fn a_transfer_before_admission_is_not_taken() {
     let outcome = testing::run(|out| {
         let mut world = World::new(5);
-        world.vehicle = Some(BOAT.into());
+        *world.vehicle.write(&super::OWNER) = Some(BOAT.into());
         Riders::default()
             .observe(&transfer(BOAT), &mut world, out)
             .unwrap();
@@ -327,7 +327,7 @@ const PROFILE: Position = Position {
 fn aboard(out: &mut Out<'_, '_>, riders: &mut Riders) -> (World, CarrierSample) {
     let mut world = admitted_at(out, PROFILE);
     world.riding.saved(DECK.z);
-    world.safe_point = Some(Position {
+    *world.safe_point = Some(Position {
         x: -5.0,
         y: 6.0,
         z: 7.0,
@@ -347,7 +347,7 @@ fn a_boat_in_at_the_profile_holds_the_player_for_one_placement_on_it() {
     let outcome = testing::run(|out| {
         let (mut world, sample) = aboard(out, &mut riders);
         assert!(matches!(
-            world.arrival,
+            *world.arrival,
             Some(Pending::Aboard { sample: held, local, .. }) if held == sample && local == DECK
         ));
         assert!(world.motion_held());
@@ -449,7 +449,7 @@ fn a_placement_away_from_the_boat_or_none_goes_to_the_safe_point() {
 fn a_missing_boat_is_asked_for_and_the_wait_ends_at_the_safe_point() {
     let outcome = testing::run(|out| {
         let mut world = admitted(out);
-        world.safe_point = Some(Position::default());
+        *world.safe_point = Some(Position::default());
         let mut riders = Riders::default();
         // The boat comes in only after the profile: the one lookup missed it.
         riders
@@ -457,7 +457,7 @@ fn a_missing_boat_is_asked_for_and_the_wait_ends_at_the_safe_point() {
             .unwrap();
         boat(&mut world, 8, BOAT, AT);
         riders.admitted(&mut world, out).unwrap();
-        let Some(Pending::Waiting { until }) = world.arrival else {
+        let Some(Pending::Waiting { until }) = *world.arrival else {
             panic!("the arrival waits");
         };
         assert!(world.motion_held());
@@ -534,7 +534,7 @@ fn the_server_carrying_a_waiting_rider_on_zones_them_with_the_boat_and_no_save()
 fn a_transfer_to_a_zone_no_id_can_name_is_dropped_with_a_word() {
     let outcome = testing::run(|out| {
         let mut world = admitted(out);
-        world.vehicle = Some(BOAT.into());
+        *world.vehicle.write(&super::OWNER) = Some(BOAT.into());
         let message = Message::VehicleTransfer(Transfer {
             name: BOAT.into(),
             zone_id: 70_000,
@@ -576,7 +576,7 @@ fn a_host_that_never_places_the_player_aboard_ends_at_the_safe_point() {
     let mut riders = Riders::default();
     let outcome = testing::run(|out| {
         let (mut world, _) = aboard(out, &mut riders);
-        let Some(Pending::Aboard { until, .. }) = world.arrival else {
+        let Some(Pending::Aboard { until, .. }) = *world.arrival else {
             panic!("the arrival is held aboard");
         };
         riders
@@ -613,7 +613,7 @@ fn a_refused_carry_on_from_the_wait_ends_at_the_safe_point() {
     };
     let outcome = testing::run(|out| {
         let mut world = admitted(out);
-        world.safe_point = Some(safe);
+        *world.safe_point = Some(safe);
         let mut riders = Riders::default();
         riders
             .admit(&Message::VehicleName(Some(BOAT.into())), &mut world)
@@ -672,8 +672,8 @@ fn the_saved_z_outlives_the_boat_until_the_next_save() {
     riding.saved(4.0);
     assert_eq!(riding.saved_z(), Some(4.0));
     let mut world = World::new(5);
-    world.riding = Arc::new(riding);
-    world.vehicle = Some(BOAT.into());
+    *world.riding = Arc::new(riding);
+    *world.vehicle.write(&super::OWNER) = Some(BOAT.into());
     // Leaving the boat doesn't write the record's third field (R49-22f).
     world.forget_vehicle();
     assert_eq!(
@@ -695,7 +695,7 @@ const MAC_PROFILE: Position = Position {
 /// profile when `boat_in` holds.
 fn mac_arrival(out: &mut Out<'_, '_>, riders: &mut Riders, boat_in: bool) -> World {
     let mut world = admitted_at(out, MAC_PROFILE);
-    world.safe_point = Some(Position {
+    *world.safe_point = Some(Position {
         x: -5.0,
         y: 6.0,
         z: 7.0,
@@ -720,7 +720,7 @@ fn a_mac_era_rider_is_placed_once_at_the_profiles_world_point_on_the_boat() {
         let mut world = mac_arrival(out, &mut riders, true);
         let local = carrier_local(AT, MAC_PROFILE);
         assert!(matches!(
-            world.arrival,
+            *world.arrival,
             Some(Pending::Aboard { local: held, .. }) if held == local
         ));
         assert!(world.motion_held());
@@ -789,16 +789,16 @@ fn a_mac_era_rider_waits_for_a_missing_boat_without_asking_and_boards_it_when_it
     let mut riders = Riders::for_generation(GameDialect::EqMac);
     let outcome = testing::run_on(mac_wire(), |out| {
         let mut world = mac_arrival(out, &mut riders, false);
-        let Some(Pending::Waiting { until }) = world.arrival else {
+        let Some(Pending::Waiting { until }) = *world.arrival else {
             panic!("the arrival waits");
         };
         assert!(world.motion_held());
         let before = until.checked_sub(Duration::from_secs(30)).unwrap();
         riders.tick(before, &mut world, out).unwrap();
-        assert!(matches!(world.arrival, Some(Pending::Waiting { .. })));
+        assert!(matches!(*world.arrival, Some(Pending::Waiting { .. })));
         boat(&mut world, 8, "SirensBane02", AT);
         riders.tick(before, &mut world, out).unwrap();
-        assert!(matches!(world.arrival, Some(Pending::Aboard { .. })));
+        assert!(matches!(*world.arrival, Some(Pending::Aboard { .. })));
         let restored = carrier_world(AT, carrier_local(AT, MAC_PROFILE));
         riders
             .handle(&placement(Some(restored)), &mut world, out)
@@ -825,7 +825,7 @@ fn a_mac_era_wait_ends_at_the_safe_point_after_60_s() {
     let mut riders = Riders::for_generation(GameDialect::EqMac);
     let outcome = testing::run_on(mac_wire(), |out| {
         let mut world = mac_arrival(out, &mut riders, false);
-        let Some(Pending::Waiting { until }) = world.arrival else {
+        let Some(Pending::Waiting { until }) = *world.arrival else {
             panic!("the arrival waits");
         };
         riders.tick(until, &mut world, out).unwrap();

@@ -33,8 +33,8 @@ impl CastStream {
             gameplay_departures: false,
         };
         let mut world = World::new(session_id);
-        world.admitted = Some(Instant::now());
-        world.own_spawn = Some(OWN);
+        *world.admitted.write(&super::OWNER) = Some(Instant::now());
+        *world.own_spawn = Some(OWN);
         let mut player = testing::player(OWN);
         player.memorized_spells[0] = Some(u32::from(REQUESTED));
         world.player.admit(player);
@@ -60,11 +60,11 @@ impl CastStream {
         item.charges = 1;
         let mut inventory = Inventory::default();
         inventory.apply(InventoryUpdate::Snapshot(vec![item]));
-        self.world.inventory = inventory.into();
+        *self.world.inventory = inventory.into();
         ClientCommand::UseItem(ItemUse {
             installed_class_spell: None,
             request_id: 1,
-            session_id: self.world.session_id,
+            session_id: self.world.session_id(),
             revision: self.world.inventory.revision(),
             slot,
             target_id: OWN,
@@ -74,7 +74,7 @@ impl CastStream {
 
     fn gem(&self) -> ClientCommand {
         ClientCommand::CastSpell {
-            session_id: self.world.session_id,
+            session_id: self.world.session_id(),
             gem: 0,
             spell_id: u32::from(REQUESTED),
             target_id: OWN,

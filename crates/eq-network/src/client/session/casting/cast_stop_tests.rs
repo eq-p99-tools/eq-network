@@ -4,7 +4,7 @@ use super::*;
 
 fn caster(class: u32) -> (Casting, World) {
     let mut world = World::new(5);
-    world.own_spawn = Some(7);
+    *world.own_spawn = Some(7);
     let mut player = testing::player(7);
     player.class = Some(class);
     player.memorized_spells[0] = Some(202);
@@ -17,7 +17,7 @@ fn caster(class: u32) -> (Casting, World) {
 
 fn stop_cast(world: &World) -> ClientCommand {
     ClientCommand::StopCasting {
-        session_id: world.session_id,
+        session_id: world.session_id(),
         created: Instant::now(),
     }
 }
@@ -70,7 +70,7 @@ fn a_bards_cast_stop_is_the_song_stop() {
 #[test]
 fn without_the_own_spawn_or_the_offer_nothing_is_sent() {
     let (mut casting, mut world) = caster(2);
-    world.own_spawn = None;
+    *world.own_spawn = None;
     let stop = stop_cast(&world);
     let output = testing::run(|out| casting.handle(&stop, &mut world, out));
     assert_eq!(output.sent, []);

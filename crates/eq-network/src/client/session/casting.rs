@@ -596,7 +596,7 @@ impl Casting {
             self.guard.stop_deadline = Some(Instant::now() + SONG_STOP_WAIT);
             Ok(())
         } else {
-            report_unconfirmed_stop(world.session_id, None, out)
+            report_unconfirmed_stop(world.session_id(), None, out)
         }
     }
 
@@ -648,7 +648,7 @@ impl Casting {
         }
         self.told_singing = singing;
         out.log.send(ClientEvent::World(WorldEvent::Singing {
-            session_id: world.session_id,
+            session_id: world.session_id(),
             spell_id: singing,
         }))
     }
@@ -681,7 +681,7 @@ impl Casting {
             return Ok(());
         }
         out.log.send(ClientEvent::World(WorldEvent::SongStopped {
-            session_id: world.session_id,
+            session_id: world.session_id(),
             spell_id: song.spell,
             string_id,
         }))
@@ -717,12 +717,12 @@ impl Casting {
             if pending {
                 out.log.send(ClientEvent::World(WorldEvent::CastPending {
                     gem: None,
-                    session_id: world.session_id,
+                    session_id: world.session_id(),
                     spell_id: None,
                 }))?;
             }
             out.log.send(ClientEvent::World(WorldEvent::CastCleared {
-                session_id: world.session_id,
+                session_id: world.session_id(),
                 spell_id: spell,
             }))?;
         }
@@ -1006,7 +1006,7 @@ impl Casting {
     ) -> Result<()> {
         self.guard.submitted(spell_id, Some(source), Instant::now());
         out.log.send(ClientEvent::World(WorldEvent::CastPending {
-            session_id: world.session_id,
+            session_id: world.session_id(),
             spell_id: Some(spell_id),
             gem: match source {
                 Source::Gem(gem) => Some(gem),
@@ -1144,7 +1144,7 @@ impl Feature for Casting {
                     .player
                     .as_ref()
                     .map(|player| player.spawn_id)
-                    .or(world.own_spawn)
+                    .or(*world.own_spawn)
             })
             .flatten();
         self.disciplines.observe(message, own, now, !world.ready());
@@ -1153,7 +1153,7 @@ impl Feature for Casting {
 
     fn admitted(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
         self.report_knight_reuse(Instant::now(), world, out)?;
-        self.disciplines.report(world.session_id, out)
+        self.disciplines.report(world.session_id(), out)
     }
 
     fn handle(
@@ -1194,14 +1194,14 @@ impl Feature for Casting {
     fn tick(&mut self, now: Instant, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
         self.report_singing(world, out)?;
         if let Some(spell) = self.guard.expire_song_stop(now) {
-            return report_unconfirmed_stop(world.session_id, Some(spell), out);
+            return report_unconfirmed_stop(world.session_id(), Some(spell), out);
         }
         let Some(spell_id) = self.guard.expire(now) else {
             return Ok(());
         };
         out.log
             .send(ClientEvent::World(WorldEvent::CastRequestUnconfirmed {
-                session_id: world.session_id,
+                session_id: world.session_id(),
                 spell_id,
             }))?;
         out.log
@@ -1270,17 +1270,17 @@ impl Feature for Casting {
                 let pending = self.guard.pending();
                 let event = match self.guard.observe(own, update) {
                     Some(Followup::LateBegin(requested_spell)) => Some(WorldEvent::CastLateBegin {
-                        session_id: world.session_id,
+                        session_id: world.session_id(),
                         requested_spell,
                     }),
                     Some(Followup::Superseded(spell_id)) => Some(WorldEvent::CastSuperseded {
-                        session_id: world.session_id,
+                        session_id: world.session_id(),
                         spell_id,
                     }),
                     None if pending.is_some() && self.guard.pending().is_none() => {
                         Some(WorldEvent::CastPending {
                             gem: None,
-                            session_id: world.session_id,
+                            session_id: world.session_id(),
                             spell_id: None,
                         })
                     }
@@ -1381,7 +1381,7 @@ mod tests {
     fn a_received_interrupt_resolves_a_requested_song_stop() {
         let mut casting = Casting::with_song_stop();
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let mut player = testing::player(7);
         player.class = Some(BARD_CLASS);
         player.memorized_spells[2] = Some(202);
@@ -1488,7 +1488,7 @@ mod tests {
 
         let mut casting = Casting::with_song_stop();
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let mut player = testing::player(7);
         player.class = Some(BARD_CLASS);
         player.memorized_spells[2] = Some(202);
@@ -1508,7 +1508,7 @@ mod tests {
         item.charges = 1;
         let mut inventory = Inventory::default();
         inventory.apply(InventoryUpdate::Snapshot(vec![item]));
-        world.inventory = inventory.into();
+        *world.inventory = inventory.into();
         let now = Instant::now();
         let item = ClientCommand::UseItem(ItemUse {
             installed_class_spell: None,
@@ -1562,7 +1562,7 @@ mod tests {
     fn a_memorized_spell_goes_out_and_holds_casting_until_answered() {
         let mut casting = Casting::default();
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let mut player = testing::player(7);
         player.memorized_spells[0] = Some(202);
         world.player.admit(player);
@@ -1609,7 +1609,7 @@ mod tests {
     fn titanium_refuses_a_cast_while_the_player_lies() {
         let mut casting = Casting::default();
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let mut player = testing::player(7);
         player.memorized_spells[0] = Some(202);
         world.player.admit(player);
@@ -1679,7 +1679,7 @@ mod tests {
     fn titanium_refuses_an_item_click_while_the_player_lies() {
         let mut casting = Casting::default();
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
         world.posture.observed(PostureState::Lying);
         let item = ClientCommand::UseItem(ItemUse {
@@ -1711,7 +1711,7 @@ mod tests {
         let eqmac = &super::super::wire::EqMac;
         let mut casting = Casting::default();
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let mut player = testing::player(7);
         player.memorized_spells[0] = Some(202);
         world.player.admit(player);

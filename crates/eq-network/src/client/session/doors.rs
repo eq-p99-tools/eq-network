@@ -18,6 +18,12 @@ use eq_network_game::{
 };
 use std::{collections::BTreeMap, time::Instant};
 
+/// What lets this feature, and no other, write its part of the shared world.
+pub(super) struct Owner(());
+
+/// This feature's token for [`super::feature::Owned::write`].
+const OWNER: Owner = Owner(());
+
 /// The zone's doors in this admission.
 pub(super) struct Doors {
     table: eq_network_game::doors::Doors,
@@ -100,12 +106,12 @@ impl Doors {
     fn follow(&mut self, update: &DoorUpdate, now: Instant, world: &mut World) {
         match update {
             DoorUpdate::RemoveAll => {
-                world.lifts.clear();
+                world.lifts.write(&OWNER).clear();
                 self.return_clicks.clear();
             }
             DoorUpdate::Spawn(doors) => {
                 for door in doors {
-                    world.lifts.spawned(door, now);
+                    world.lifts.write(&OWNER).spawned(door, now);
                     // A type 40 or 45 door spawned away from its rest
                     // schedules no return click. The program's mover takes
                     // its click path for these once the delay since spawn
@@ -119,7 +125,7 @@ impl Doors {
                 let Some(door) = self.table.entries().get(id) else {
                     return;
                 };
-                world.lifts.moved(door, now);
+                world.lifts.write(&OWNER).moved(door, now);
                 match titanium::returns_at(door, now).filter(|_| titanium::returns_by_click(door)) {
                     Some(at) => self.return_clicks.insert(*id, at),
                     None => self.return_clicks.remove(id),
@@ -319,7 +325,7 @@ impl Feature for Doors {
         if let ClientCommand::DoorRadii { radii, .. } = command {
             // The host's radius for each door model it draws: the lift
             // carry's rider reach (recording checklist 6.426).
-            world.lifts.set_radii(radii);
+            world.lifts.write(&OWNER).set_radii(radii);
             return Ok(());
         }
         let ClientCommand::ClickDoor { door_id, .. } = command else {
@@ -340,7 +346,7 @@ impl Feature for Doors {
             ),
         };
         out.log.send(ClientEvent::World(DoorAction {
-            session_id: world.session_id,
+            session_id: world.session_id(),
             door_id: *door_id,
             error,
             string_id,
@@ -906,7 +912,7 @@ mod tests {
                 .admit(&Message::Event(spawn.clone()), &mut world)
                 .unwrap();
             world.player.admit(testing::player(7));
-            world.inventory = inventory.into();
+            *world.inventory = inventory.into();
             let before = world.inventory.items().clone();
             let outcome = testing::run(|out| doors.handle(&click(), &mut world, out));
             outcome.result.unwrap();
@@ -937,7 +943,7 @@ mod tests {
         world.player.admit(testing::player(7));
         let mut key = testing::item(InventorySlot::CURSOR.0);
         key.details.id = 0x0B1E_55ED;
-        world.inventory = loaded(vec![key]).into();
+        *world.inventory = loaded(vec![key]).into();
         assert_eq!(
             doors
                 .click(&click(), &world, eq_network_game::reach::TITANIUM.doors)
@@ -981,7 +987,7 @@ mod tests {
             world.player.admit(player);
             let mut inventory = Inventory::default();
             inventory.apply(InventoryUpdate::Snapshot(vec![item]));
-            world.inventory = inventory.into();
+            *world.inventory = inventory.into();
             let outcome = testing::run(|out| doors.handle(&click(), &mut world, out));
             outcome.result.unwrap();
             assert_eq!(&outcome.sent[0].body[4..8], &skill.to_le_bytes());

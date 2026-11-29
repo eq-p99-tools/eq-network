@@ -59,6 +59,12 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// What lets this feature, and no other, write its part of the shared world.
+pub(super) struct Owner(());
+
+/// This feature's token for [`super::feature::Owned::write`].
+const OWNER: Owner = Owner(());
+
 /// The character tick that names the boat underfoot (0x422198).
 const TICK: Duration = Duration::from_secs(1);
 /// Unlinked ticks in a row before the boat is forgotten; on the Mac era,
@@ -116,6 +122,34 @@ pub(super) enum Pending {
         /// When the program gives up and uses the safe point.
         until: Instant,
     },
+}
+
+/// What other features ask of the riding state. Outside this feature it
+/// changes only here, and in the shared interface's refused transfer.
+impl World {
+    /// Forgets the vehicle. The z the last save carried stays: only the
+    /// next save writes it (read R49-22f).
+    pub(super) fn forget_vehicle(&mut self) {
+        *self.vehicle.write(&OWNER) = None;
+    }
+
+    /// The server places the player itself, by a zone command or the move
+    /// home after death: the boat is forgotten before anything else
+    /// (Titanium 0x456110; read R36 B; 0x4564ba), and no arrival aboard is
+    /// awaited any longer.
+    pub(super) fn server_places_player(&mut self) {
+        self.forget_vehicle();
+        *self.arrival.write(&OWNER) = None;
+        *self.carried_from.write(&OWNER) = CarriedFrom::Elsewhere;
+    }
+}
+
+impl super::feature::Owned<CarriedFrom, Owner> {
+    /// Where the transfer under way began, taken for the save before
+    /// leaving: the next transfer begins elsewhere unless the wait says so.
+    pub(super) fn take(&mut self) -> CarriedFrom {
+        std::mem::take(self.write(&OWNER))
+    }
 }
 
 /// Where a transfer under way began, for the save before leaving.
@@ -194,7 +228,7 @@ impl Riders {
 
     fn publish(arrival: Arrival, world: &World, out: &mut Out<'_, '_>) -> Result<()> {
         out.log.send(ClientEvent::World(WorldEvent::Arrival {
-            session_id: world.session_id,
+            session_id: world.session_id(),
             arrival,
         }))
     }
@@ -213,7 +247,7 @@ impl Riders {
     /// The program's safe point: the vehicle forgotten, the player at the
     /// zone's safe point, nothing sent (0x43d7c5).
     pub(super) fn safe_point(world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
-        world.arrival = None;
+        *world.arrival.write(&OWNER) = None;
         world.forget_vehicle();
         let position = world
             .safe_point
@@ -267,7 +301,7 @@ impl Riders {
         if restored.is_some_and(|(first, retry)| {
             Self::swept_from(first, position) || retries && Self::swept_from(retry, position)
         }) {
-            world.arrival = None;
+            *world.arrival.write(&OWNER) = None;
             Self::place(position, world, out)?;
             return Self::publish(Arrival::Placed { position }, world, out);
         }
@@ -281,7 +315,7 @@ impl Riders {
 
     /// At admission: the profile's vehicle found, or asked for.
     fn arrive(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
-        world.vehicle = self.profiled.take();
+        *world.vehicle.write(&OWNER) = self.profiled.take();
         let Some(name) = world.vehicle.clone() else {
             return Ok(());
         };
@@ -301,7 +335,7 @@ impl Riders {
             // 5; read 9c).
             GameDialect::EqMac => {}
         }
-        world.arrival = Some(Pending::Waiting {
+        *world.arrival.write(&OWNER) = Some(Pending::Waiting {
             until: Instant::now() + WAIT,
         });
         Self::publish(Arrival::Waiting { name }, world, out)
@@ -332,7 +366,7 @@ impl Riders {
                 carrier_local(pose, profile)
             }
         };
-        world.arrival = Some(Pending::Aboard {
+        *world.arrival.write(&OWNER) = Some(Pending::Aboard {
             sample,
             local,
             until: Instant::now() + WAIT,
@@ -390,7 +424,7 @@ impl Riders {
                 transfer.zone_id
             ));
         };
-        let from_wait = matches!(world.arrival, Some(Pending::Waiting { .. }));
+        let from_wait = matches!(*world.arrival, Some(Pending::Waiting { .. }));
         // The program passes the profile's last saved position; this
         // session passes the accepted one (inferred, 6.478). The save after
         // the approval carries the place in the boat's frame.
@@ -398,7 +432,7 @@ impl Riders {
             .body
             .position()
             .context("vehicle transfer without a position")?;
-        world.arrival = None;
+        *world.arrival.write(&OWNER) = None;
         Transfers::start(
             ZoneOffer {
                 zone_id,
@@ -414,7 +448,7 @@ impl Riders {
         // Carried on from the wait, the program sends no save at the
         // approval and keeps the name (0x4976bf; R36 §2).
         if from_wait {
-            world.carried_from = CarriedFrom::Wait;
+            *world.carried_from.write(&OWNER) = CarriedFrom::Wait;
         }
         Ok(())
     }
@@ -438,7 +472,7 @@ impl Riders {
     /// slower side.
     fn check_the_frame(world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
         if let Some(name) = Self::boat_underfoot(world) {
-            world.vehicle = Some(name.clone());
+            *world.vehicle.write(&OWNER) = Some(name.clone());
             if !world.riding.aboard.swap(true, Ordering::Relaxed) {
                 out.request(&Request::BoardBoat(name))?;
             }
@@ -456,7 +490,7 @@ impl Riders {
         let boat = Self::boat_underfoot(world);
         if let Some(name) = boat {
             self.unlinked = 0;
-            world.vehicle = Some(name.clone());
+            *world.vehicle.write(&OWNER) = Some(name.clone());
             if !world.riding.aboard.swap(true, Ordering::Relaxed) {
                 out.request(&Request::BoardBoat(name))?;
             }
@@ -520,7 +554,7 @@ impl Feature for Riders {
 
     fn tick(&mut self, now: Instant, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
         if matches!(
-            world.arrival,
+            *world.arrival,
             Some(Pending::Waiting { until } | Pending::Aboard { until, .. }) if now >= until
         ) {
             return Self::safe_point(world, out);
@@ -529,7 +563,7 @@ impl Feature for Riders {
             GameDialect::Titanium | GameDialect::Rof2 => false,
             GameDialect::EqMac => true,
         };
-        if looks_again && matches!(world.arrival, Some(Pending::Waiting { .. })) {
+        if looks_again && matches!(*world.arrival, Some(Pending::Waiting { .. })) {
             return self.look_again(world, out);
         }
         // No frames run while the arrival is held, nor in a transfer.
@@ -557,7 +591,7 @@ impl Feature for Riders {
             Message::VehicleTransfer(transfer) => Self::carried(transfer, world, out),
             Message::Event(WorldEvent::Death(death)) if world.is_player(death.spawn_id) => {
                 // Death forgets the boat and any arrival (0x4564ba).
-                world.arrival = None;
+                *world.arrival.write(&OWNER) = None;
                 world.forget_vehicle();
                 Ok(())
             }

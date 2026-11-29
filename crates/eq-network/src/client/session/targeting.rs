@@ -10,6 +10,12 @@ use eq_network_game::{
     appearance::AppearanceChange, message::Message, targets::TargetState, world::WorldEvent,
 };
 
+/// What lets this feature, and no other, write its part of the shared world.
+pub(super) struct Owner(());
+
+/// This feature's token for [`super::feature::Owned::write`].
+const OWNER: Owner = Owner(());
+
 /// The session's selected spawn. A submitted choice or an assist selection
 /// does not establish the server's stored target. Every feature reads this
 /// state; only the targeting feature changes it.
@@ -74,14 +80,14 @@ impl Targeting {
             let unseen = id.is_some_and(|id| {
                 !world.is_player(id) && !world.spawns.all().any(|spawn| spawn.spawn_id == id)
             });
-            world.target.set(*id, available, unseen);
+            world.target.write(&OWNER).set(*id, available, unseen);
             return true;
         }
         if world.owns_death(event) {
-            world.target.set(None, true, false);
+            world.target.write(&OWNER).set(None, true, false);
             return true;
         }
-        let Some(id) = *world.target else {
+        let Some(id) = **world.target else {
             return false;
         };
         if world.is_player(id) {
@@ -94,7 +100,7 @@ impl Targeting {
             WorldEvent::Despawn(gone) if *gone == id => false,
             _ => return false,
         };
-        world.target.set(Some(id), available, false);
+        world.target.write(&OWNER).set(Some(id), available, false);
         true
     }
 
@@ -103,18 +109,18 @@ impl Targeting {
             return false;
         };
         world.happened(Message::Event(WorldEvent::ObserverSight {
-            session_id: world.session_id,
+            session_id: world.session_id(),
             sees_invisible,
         }));
         true
     }
 
     fn lost_visibility(world: &mut World) -> bool {
-        let Some(id) = *world.target else {
+        let Some(id) = **world.target else {
             return false;
         };
         if world.target.state().available && !world.visible(id) {
-            world.target.set(Some(id), false, false);
+            world.target.write(&OWNER).set(Some(id), false, false);
             return true;
         }
         false
@@ -122,7 +128,7 @@ impl Targeting {
 
     fn target_event(world: &World) -> WorldEvent {
         WorldEvent::TargetChanged {
-            session_id: world.session_id,
+            session_id: world.session_id(),
             request_id: world.target.request_id,
             state: world.target.state(),
         }
@@ -160,13 +166,13 @@ impl Feature for Targeting {
         else {
             return Ok(());
         };
-        let fresh = session_id == world.session_id && request_id > world.target.request_id;
+        let fresh = session_id == world.session_id() && request_id > world.target.request_id;
         if fresh {
-            world.target.request_id = request_id;
+            world.target.write(&OWNER).request_id = request_id;
         }
         let available = spawn_id.is_none_or(|id| world.visible(id));
         let pet_changed = expected_pet
-            .is_some_and(|pet| Some(pet) != world.own_pet || Some(pet.spawn_id) != spawn_id);
+            .is_some_and(|pet| Some(pet) != *world.own_pet || Some(pet.spawn_id) != spawn_id);
         if !available || !fresh || pet_changed {
             out.log
                 .send(ClientEvent::World(WorldEvent::TargetRejected {
@@ -186,7 +192,7 @@ impl Feature for Targeting {
             return out.log.diagnostic("Rejected an unavailable target".into());
         }
         if out.command(command)? {
-            world.target.set(spawn_id, true, false);
+            world.target.write(&OWNER).set(spawn_id, true, false);
             out.log.send(ClientEvent::World(WorldEvent::TargetSent {
                 session_id,
                 request_id,
@@ -217,7 +223,7 @@ impl Feature for Targeting {
     fn admitted(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
         if let Some(sees_invisible) = world.sight.changed() {
             out.log.send(ClientEvent::World(WorldEvent::ObserverSight {
-                session_id: world.session_id,
+                session_id: world.session_id(),
                 sees_invisible,
             }))?;
         }
@@ -258,13 +264,13 @@ impl Feature for Targeting {
             // server's stored target. It does not toggle auto-attack.
             if world.visible(*id) {
                 let select = ClientCommand::SelectTarget {
-                    session_id: world.session_id,
+                    session_id: world.session_id(),
                     request_id: world.target.request_id,
                     spawn_id: Some(*id),
                     expected_pet: None,
                 };
                 if out.command(&select)? {
-                    world.target.set(Some(*id), true, false);
+                    world.target.write(&OWNER).set(Some(*id), true, false);
                     world.happened(Message::Event(Self::target_event(world)));
                 }
             }
@@ -279,7 +285,7 @@ impl Feature for Targeting {
             | WorldEvent::Appearance {
                 spawn_id,
                 change: AppearanceChange::TitaniumGm(_),
-            } => *world.target == Some(*spawn_id),
+            } => **world.target == Some(*spawn_id),
             WorldEvent::Death(death) => world
                 .target
                 .state()
@@ -317,12 +323,12 @@ mod tests {
     fn the_target_follows_the_one_the_server_sets() {
         let mut targeting = Targeting;
         let mut world = World::new(5);
-        world.target = Target::from(8);
+        *world.target.write(&OWNER) = Target::from(8);
         for spawn_id in [Some(9), None] {
             let set = Message::Event(WorldEvent::Target(spawn_id));
             let outcome = testing::run(|out| targeting.observe(&set, &mut world, out));
             outcome.result.unwrap();
-            assert_eq!(*world.target, spawn_id);
+            assert_eq!(**world.target, spawn_id);
             assert_eq!(outcome.sent, []);
         }
     }
@@ -331,7 +337,7 @@ mod tests {
     fn only_the_player_or_a_spawn_they_can_see_is_targeted() {
         let mut targeting = Targeting;
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         world.spawns.insert(testing::spawn(8, SpawnKind::Npc));
         let mut hidden = testing::spawn(9, SpawnKind::Npc);
         hidden.invisible = true;

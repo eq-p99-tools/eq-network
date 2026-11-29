@@ -30,7 +30,7 @@ impl Boats {
         if let Some(control) = &self.control {
             out.log
                 .send(ClientEvent::World(WorldEvent::BoatControlState {
-                    session_id: world.session_id,
+                    session_id: world.session_id(),
                     state: control.state(),
                 }))?;
         }
@@ -52,7 +52,7 @@ impl Boats {
             .latest(vessel.spawn_id)
             .is_none_or(|report| report.sample().incarnation != vessel.incarnation)
         {
-            self.control(world.session_id).retired(vessel);
+            self.control(world.session_id()).retired(vessel);
             self.publish(world, out)?;
             return out
                 .log
@@ -60,14 +60,19 @@ impl Boats {
         }
         // Release intent withdraws local authority before attempting transport.
         if intent == Intent::Release {
-            self.control(world.session_id).cancel();
+            self.control(world.session_id()).cancel();
         }
         out.request(&Request::ControlBoat {
             spawn_id: vessel.spawn_id,
             intent,
         })?;
-        self.control(world.session_id)
-            .submitted(world.session_id, vessel, intent, now, now + WAIT);
+        self.control(world.session_id()).submitted(
+            world.session_id(),
+            vessel,
+            intent,
+            now,
+            now + WAIT,
+        );
         self.publish(world, out)
     }
 
@@ -295,7 +300,7 @@ impl Feature for Boats {
                 return self.release(world, out);
             }
             Message::Event(WorldEvent::BoatControl(packet)) => {
-                control.received(world.session_id, *packet, Instant::now());
+                control.received(world.session_id(), *packet, Instant::now());
             }
             Message::Event(WorldEvent::Spawns(spawns)) => {
                 if let Some(vessel) = control

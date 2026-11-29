@@ -166,7 +166,7 @@ impl Feature for Corpses {
             let sent = self
                 .auto_consent
                 .as_mut()
-                .filter(|_| session_id == world.session_id && world.player.as_ref().is_some());
+                .filter(|_| session_id == world.session_id() && world.player.as_ref().is_some());
             let Some(sent) = sent else {
                 return actions::refuse(
                     command,
@@ -253,7 +253,7 @@ mod tests {
         use corpses::ConsentAudience::{Group, Guild, Raid};
         let mut world = World::new(5);
         world.player.admit(testing::player(7));
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let mut corpse = Corpses::titanium_eqemu();
         for (audience, kind) in [(Group, 40), (Raid, 41), (Guild, 42)] {
             for enabled in [true, false] {
@@ -320,7 +320,7 @@ mod tests {
     /// Player 7, "Tester", with their corpse (4) and an NPC's (5) nearby.
     fn world() -> World {
         let mut world = World::new(5);
-        world.own_spawn = Some(7);
+        *world.own_spawn = Some(7);
         let mut player = testing::player(7);
         player.name = "Tester".into();
         world.player.admit(player);
