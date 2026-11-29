@@ -161,6 +161,16 @@ pub fn leadership_cost(ability: u8, rank: u8) -> Option<u8> {
     costs.get(usize::from(rank)).copied()
 }
 
+/// The Titanium window requires Mark NPC before Delegate Mark NPC.
+#[must_use]
+pub fn leadership_prerequisite(ability: u8, ranks: &[u8; 32]) -> bool {
+    match ability {
+        4 => ranks[0] >= 1,
+        20 => ranks[16] >= 1,
+        _ => true,
+    }
+}
+
 fn word(body: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(body.get(at..at + 4)?.try_into().ok()?))
 }

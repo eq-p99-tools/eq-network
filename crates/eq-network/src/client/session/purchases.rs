@@ -6,8 +6,8 @@ use eq_network_game::{
     inventory::InventoryUpdate,
     message::Message,
     purchases::{
-        leadership_cost, Action, AdventureCatalog, AdventurePoints, Update,
-        ADVENTURE_MERCHANT_CLASS,
+        leadership_cost, leadership_prerequisite, Action, AdventureCatalog, AdventurePoints,
+        Update, ADVENTURE_MERCHANT_CLASS,
     },
     request::Request,
     world::{Capability, SpawnKind, WorldEvent},
@@ -148,6 +148,13 @@ impl Purchases {
                     || leadership_cost(ability, rank) != Some(cost)
                 {
                     return Err("That leadership rank or price is no longer current.");
+                }
+                if self
+                    .leadership
+                    .as_ref()
+                    .is_some_and(|ranks| !leadership_prerequisite(ability, ranks))
+                {
+                    return Err("Train Mark NPC in this leadership pool first.");
                 }
                 if self
                     .leadership_points
