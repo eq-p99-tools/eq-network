@@ -1077,6 +1077,7 @@ mod tests {
     use eq_network_game::group::GroupCommand;
     use eq_network_game::listing::ListingCommand;
     use eq_network_game::loot::LootCommand;
+    use eq_network_game::socials::SocialCommand;
     use eq_network_game::{
         chat::OutboundChat,
         inventory::{InventoryMove, InventorySlot, ItemUse, MoveQuantity},
@@ -1138,9 +1139,18 @@ mod tests {
             ClientCommand::RangedAttack(_) => 82,
             ClientCommand::StopSong { .. } => 83,
             ClientCommand::StopCasting { .. } => 108,
-            ClientCommand::YellForHelp { .. } => 109,
-            ClientCommand::EmoteAnimation { .. } => 110,
-            ClientCommand::SocialEmote { .. } => 111,
+            ClientCommand::Social(Stamped {
+                command: SocialCommand::YellForHelp,
+                ..
+            }) => 109,
+            ClientCommand::Social(Stamped {
+                command: SocialCommand::Animate { .. },
+                ..
+            }) => 110,
+            ClientCommand::Social(Stamped {
+                command: SocialCommand::SocialEmote { .. },
+                ..
+            }) => 111,
             ClientCommand::ApplyPoison { .. } => 112,
             ClientCommand::ChatChannel { .. } => 121,
             ClientCommand::LookForGroup { .. } => 123,
@@ -1232,7 +1242,10 @@ mod tests {
             }) => 143,
             ClientCommand::UseBeltItem(_) => 144,
             ClientCommand::AskDisciplineReuse { .. } => 145,
-            ClientCommand::ToggleStance { .. } => 146,
+            ClientCommand::Social(Stamped {
+                command: SocialCommand::ToggleStance { .. },
+                ..
+            }) => 146,
             ClientCommand::UseAbility { .. } => 33,
             ClientCommand::Consume { .. } => 34,
             ClientCommand::WhoAll { .. } => 35,
@@ -1301,9 +1314,18 @@ mod tests {
                 command: ListingCommand::ToggleRoleplay,
                 ..
             }) => 54,
-            ClientCommand::Random { .. } => 55,
-            ClientCommand::Emote { .. } => 56,
-            ClientCommand::Assist { .. } => 57,
+            ClientCommand::Social(Stamped {
+                command: SocialCommand::Random { .. },
+                ..
+            }) => 55,
+            ClientCommand::Social(Stamped {
+                command: SocialCommand::Emote { .. },
+                ..
+            }) => 56,
+            ClientCommand::Social(Stamped {
+                command: SocialCommand::Assist { .. },
+                ..
+            }) => 57,
             ClientCommand::Raid(stamped) => {
                 use eq_network_game::raid::RaidCommand;
                 match stamped.command {
@@ -1448,10 +1470,13 @@ mod tests {
                 session_id,
                 created,
             },
-            ClientCommand::YellForHelp {
-                session_id,
-                created,
-            },
+            ClientCommand::Social(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(SocialCommand::YellForHelp),
+            ),
             ClientCommand::SendPetition {
                 session_id,
                 text: "A synthetic petition.".into(),
@@ -1608,15 +1633,16 @@ mod tests {
                 timed_self: true,
                 created,
             },
-            ClientCommand::EmoteAnimation {
-                session_id,
-                animation: 0x4d,
-                created,
-            },
-            ClientCommand::SocialEmote {
-                session_id,
+            ClientCommand::Social(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(SocialCommand::Animate { animation: 0x4d }),
+            ),
+            ClientCommand::Social(Stamp::now(session_id).on(SocialCommand::SocialEmote {
                 text: " smiles.".into(),
-            },
+            })),
             ClientCommand::UseKnightAbility {
                 session_id,
                 ability: eq_network_game::knights::KnightAbility::HarmTouch,
@@ -1852,11 +1878,15 @@ mod tests {
                 session_id,
                 created,
             },
-            ClientCommand::ToggleStance {
-                session_id,
-                stance: eq_network_game::appearance::Stance::Sheathed,
-                created,
-            },
+            ClientCommand::Social(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(SocialCommand::ToggleStance {
+                    stance: eq_network_game::appearance::Stance::Sheathed,
+                }),
+            ),
             ClientCommand::AcceptTask {
                 session_id,
                 task_id: 9,
@@ -2043,11 +2073,9 @@ mod tests {
                 session_id,
                 radii: Vec::new(),
             },
-            ClientCommand::Random {
-                session_id,
-                low: 1,
-                high: 6,
-            },
+            ClientCommand::Social(
+                Stamp::now(session_id).on(SocialCommand::Random { low: 1, high: 6 }),
+            ),
             ClientCommand::Surname {
                 session_id,
                 surname: "Exemplum".into(),
@@ -2099,14 +2127,12 @@ mod tests {
             ClientCommand::Bandolier(
                 Stamp::now(session_id).on(BandolierCommand::ClearPotion { slot: 0 }),
             ),
-            ClientCommand::Emote {
-                session_id,
+            ClientCommand::Social(Stamp::now(session_id).on(SocialCommand::Emote {
                 text: "waves.".into(),
-            },
-            ClientCommand::Assist {
-                session_id,
-                spawn_id: 300,
-            },
+            })),
+            ClientCommand::Social(
+                Stamp::now(session_id).on(SocialCommand::Assist { spawn_id: 300 }),
+            ),
             raid(RaidCommand::Invite {
                 name: "Friend".into(),
             }),

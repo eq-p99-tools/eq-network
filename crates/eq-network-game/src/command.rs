@@ -3,6 +3,7 @@
 use crate::bandolier::BandolierCommand;
 use crate::corpses::CorpseCommand;
 use crate::loot::LootCommand;
+use crate::socials::SocialCommand;
 use crate::spells::SpellbookCommand;
 use crate::{chat, chat::OutboundChat, GameDialect};
 use crate::{guild::GuildCommand, stamp::Stamp, stamp::Stamped};
@@ -227,14 +228,8 @@ pub enum GameCommand {
         /// When the player asked.
         created: std::time::Instant,
     },
-    /// Titanium's `/yell` (0x46791a, read R45): a call for help to the
-    /// players nearby, with no target or posture test.
-    YellForHelp {
-        /// Current zone admission.
-        session_id: u64,
-        /// When the player asked.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Social(crate::stamp::Stamped<crate::socials::SocialCommand>),
     /// Send a petition to the server's staff ([`crate::reports::petition`]).
     /// A person reads it, so the session sends one of a kind in any 10
     /// seconds, whether it was typed or came from a script.
@@ -821,15 +816,6 @@ pub enum GameCommand {
         /// Whether the helm shows.
         show: bool,
     },
-    /// Roll a die from the lowest to the highest number: `/random`.
-    Random {
-        /// Current zone admission.
-        session_id: u64,
-        /// The lowest number.
-        low: u32,
-        /// The highest.
-        high: u32,
-    },
     /// Ask the server for this last name: `/surname`. The case is left as
     /// given, since `EQEmu` and TAKP set it themselves; the server answers
     /// with [`crate::world::WorldEvent::SurnameAnswer`] or a line of its own.
@@ -893,42 +879,6 @@ pub enum GameCommand {
     EndBrowse {
         /// Current zone admission.
         session_id: u64,
-    },
-    /// Emote, in the player's own words: `/emote`.
-    Emote {
-        /// Current zone admission.
-        session_id: u64,
-        /// What the player does, after their name.
-        text: String,
-    },
-    /// A social emote such as `/smile`, its text exactly as Titanium's
-    /// worker 0x49e0c1 builds it, leading space and all (read R47b). Sent as
-    /// it is, with no local echo: the client prints the player's own line,
-    /// and the server sends the others theirs.
-    SocialEmote {
-        /// Current zone admission.
-        session_id: u64,
-        /// The text after the player's name, as the program sends it.
-        text: String,
-    },
-    /// The animation an emote command plays (Titanium 0x49e0c1, read R47),
-    /// sent after its [`GameCommand::SocialEmote`]: the program sends it only
-    /// while the player stands still, and the session sends nothing unless
-    /// the player stands.
-    EmoteAnimation {
-        /// Current zone admission.
-        session_id: u64,
-        /// The animation's number.
-        animation: u8,
-        /// When the player asked.
-        created: std::time::Instant,
-    },
-    /// Take the target of this spawn: `/assist`.
-    Assist {
-        /// Current zone admission.
-        session_id: u64,
-        /// Whose target to take.
-        spawn_id: u16,
     },
     /// A raid command: inviting, answering an invitation, leaving, and the
     /// raid leader's own; see [`RaidCommand`](crate::raid::RaidCommand).
@@ -1013,17 +963,6 @@ pub enum GameCommand {
         /// read R48b b).
         timed_self: bool,
         /// When the player requested it.
-        created: std::time::Instant,
-    },
-    /// Titanium's `/sheathe` (0x465dea) or `/aggressive` (0x465e51): flip
-    /// one bit of the player's own state word and tell the server (read
-    /// R49-6n). No line; the server's echo changes how the player stands.
-    ToggleStance {
-        /// Current zone admission.
-        session_id: u64,
-        /// Which one.
-        stance: crate::appearance::Stance,
-        /// When the player asked.
         created: std::time::Instant,
     },
     /// Ask when a discipline may next be used: `EQMac`'s bare `/disc`
@@ -1226,12 +1165,10 @@ impl GameCommand {
             Self::CastSpell { .. } => "CastSpell",
             Self::StopSong { .. } => "StopSong",
             Self::StopCasting { .. } => "StopCasting",
-            Self::YellForHelp { .. } => "YellForHelp",
+            Self::Social(stamped) => stamped.command.name(),
             Self::SendPetition { .. } => "SendPetition",
             Self::ReportBug { .. } => "ReportBug",
             Self::SendFeedback { .. } => "SendFeedback",
-            Self::EmoteAnimation { .. } => "EmoteAnimation",
-            Self::SocialEmote { .. } => "SocialEmote",
             Self::SetPosture { .. } => "SetPosture",
             Self::FeignLanded { .. } => "FeignLanded",
             Self::OwnHitPoints { .. } => "OwnHitPoints",
@@ -1270,7 +1207,6 @@ impl GameCommand {
             Self::UseKnightAbility { .. } => "UseKnightAbility",
             Self::Shield { .. } => "Shield",
             Self::AskDisciplineReuse { .. } => "AskDisciplineReuse",
-            Self::ToggleStance { .. } => "ToggleStance",
             Self::AcceptTask { .. } => "AcceptTask",
             Self::DeclineTasks { .. } => "DeclineTasks",
             Self::CancelTask { .. } => "CancelTask",
@@ -1298,7 +1234,6 @@ impl GameCommand {
             Self::Listing(stamped) => stamped.command.name(),
             Self::LookForGroup { .. } => "LookForGroup",
             Self::ShowHelm { .. } => "ShowHelm",
-            Self::Random { .. } => "Random",
             Self::Surname { .. } => "Surname",
             Self::RequestTitles { .. } => "RequestTitles",
             Self::SetTitle { .. } => "SetTitle",
@@ -1308,8 +1243,6 @@ impl GameCommand {
             Self::BrowseTrader { .. } => "BrowseTrader",
             Self::EndBrowse { .. } => "EndBrowse",
             Self::Bandolier(stamped) => stamped.command.name(),
-            Self::Emote { .. } => "Emote",
-            Self::Assist { .. } => "Assist",
             Self::Raid(stamped) => stamped.command.name(),
             Self::WhoAll { .. } => "WhoAll",
             Self::WhoFriends { .. } => "WhoFriends",
@@ -1409,7 +1342,10 @@ impl GameCommand {
             | Self::UseKnightAbility { session_id, .. }
             | Self::Shield { session_id, .. }
             | Self::AskDisciplineReuse { session_id, .. }
-            | Self::ToggleStance { session_id, .. }
+            | Self::Social(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::AcceptTask { session_id, .. }
             | Self::DeclineTasks { session_id }
             | Self::CancelTask { session_id, .. }
@@ -1430,14 +1366,11 @@ impl GameCommand {
             | Self::DropInvisibility { session_id, .. }
             | Self::StopSong { session_id, .. }
             | Self::StopCasting { session_id, .. }
-            | Self::YellForHelp { session_id, .. }
             | Self::ChallengeDuel { session_id, .. }
             | Self::DeclineDuel { session_id, .. }
             | Self::SendPetition { session_id, .. }
             | Self::ReportBug { session_id, .. }
             | Self::SendFeedback { session_id, .. }
-            | Self::EmoteAnimation { session_id, .. }
-            | Self::SocialEmote { session_id, .. }
             | Self::Group(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -1448,7 +1381,6 @@ impl GameCommand {
             })
             | Self::LookForGroup { session_id, .. }
             | Self::ShowHelm { session_id, .. }
-            | Self::Random { session_id, .. }
             | Self::Surname { session_id, .. }
             | Self::RequestTitles { session_id }
             | Self::SetTitle { session_id, .. }
@@ -1464,8 +1396,6 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::Emote { session_id, .. }
-            | Self::Assist { session_id, .. }
             | Self::WhoFriends { session_id, .. }
             | Self::ChangeCoins { session_id, .. }
             | Self::Track { session_id, .. }
@@ -1528,7 +1458,10 @@ impl GameCommand {
             Self::RangedAttack(_) => Capability::RangedCombat,
             Self::StopSong { .. } => Capability::StoppingSongs,
             Self::StopCasting { .. } => Capability::StoppingCasts,
-            Self::YellForHelp { .. } => Capability::Yelling,
+            Self::Social(Stamped {
+                command: SocialCommand::YellForHelp,
+                ..
+            }) => Capability::Yelling,
             Self::SendPetition { .. } => Capability::Petitioning,
             Self::ReportBug { .. } => Capability::ReportingBugs,
             Self::SendFeedback { .. } => Capability::SendingFeedback,
@@ -1606,7 +1539,10 @@ impl GameCommand {
             Self::UseKnightAbility { .. } => Capability::KnightAbilities,
             Self::Shield { .. } => Capability::Shielding,
             Self::AskDisciplineReuse { .. } => Capability::DisciplineReuse,
-            Self::ToggleStance { .. } => Capability::WeaponStances,
+            Self::Social(Stamped {
+                command: SocialCommand::ToggleStance { .. },
+                ..
+            }) => Capability::WeaponStances,
             Self::AcceptTask { .. }
             | Self::DeclineTasks { .. }
             | Self::CancelTask { .. }
@@ -1645,7 +1581,10 @@ impl GameCommand {
             Self::Listing(_) => Capability::Listing,
             Self::LookForGroup { .. } => Capability::LookingForGroup,
             Self::ShowHelm { .. } => Capability::ShowingHelm,
-            Self::Random { .. } => Capability::Rolling,
+            Self::Social(Stamped {
+                command: SocialCommand::Random { .. },
+                ..
+            }) => Capability::Rolling,
             Self::Surname { .. } => Capability::Surnaming,
             Self::RequestTitles { .. } | Self::SetTitle { .. } => Capability::Titling,
             Self::Advancement(_) => Capability::AlternateAdvancement,
@@ -1663,10 +1602,17 @@ impl GameCommand {
                 command: BandolierCommand::SetPotion { .. } | BandolierCommand::ClearPotion { .. },
                 ..
             }) => Capability::PotionBelt,
-            Self::Emote { .. } | Self::SocialEmote { .. } | Self::EmoteAnimation { .. } => {
-                Capability::Emoting
-            }
-            Self::Assist { .. } => Capability::Assisting,
+            Self::Social(Stamped {
+                command:
+                    SocialCommand::Emote { .. }
+                    | SocialCommand::SocialEmote { .. }
+                    | SocialCommand::Animate { .. },
+                ..
+            }) => Capability::Emoting,
+            Self::Social(Stamped {
+                command: SocialCommand::Assist { .. },
+                ..
+            }) => Capability::Assisting,
             Self::Raid(_) => Capability::Raiding,
             Self::ReadItem { .. } => Capability::Reading,
             Self::Combine { container, .. } => crate::tradeskills::combine_capability(*container),
@@ -1696,6 +1642,13 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Social(stamped) => {
+                if stamped.command.expires() {
+                    Some(stamped.stamp.created)
+                } else {
+                    None
+                }
+            }
             Self::Looting(stamped) => {
                 if stamped.command.expires() {
                     Some(stamped.stamp.created)
@@ -1736,7 +1689,6 @@ impl GameCommand {
             | Self::Listing(_)
             | Self::LookForGroup { .. }
             | Self::ShowHelm { .. }
-            | Self::Random { .. }
             | Self::Surname { .. }
             | Self::RequestTitles { .. }
             | Self::SetTitle { .. }
@@ -1746,9 +1698,6 @@ impl GameCommand {
             | Self::BrowseTrader { .. }
             | Self::EndBrowse { .. }
             | Self::Bandolier(_)
-            | Self::Emote { .. }
-            | Self::SocialEmote { .. }
-            | Self::Assist { .. }
             | Self::WhoFriends { .. }
             | Self::ChangeCoins { .. }
             | Self::Track { .. }
@@ -1789,13 +1738,11 @@ impl GameCommand {
             | Self::CastSpell { created, .. }
             | Self::StopSong { created, .. }
             | Self::StopCasting { created, .. }
-            | Self::YellForHelp { created, .. }
             | Self::ChallengeDuel { created, .. }
             | Self::DeclineDuel { created, .. }
             | Self::SendPetition { created, .. }
             | Self::ReportBug { created, .. }
             | Self::SendFeedback { created, .. }
-            | Self::EmoteAnimation { created, .. }
             | Self::SetPosture { created, .. }
             | Self::FeignLanded { created, .. }
             | Self::OwnHitPoints { created, .. }
@@ -1820,7 +1767,6 @@ impl GameCommand {
             | Self::UseKnightAbility { created, .. }
             | Self::Shield { created, .. }
             | Self::AskDisciplineReuse { created, .. }
-            | Self::ToggleStance { created, .. }
             | Self::AcceptTask { created, .. }
             | Self::CancelTask { created, .. }
             | Self::AskTaskHistory { created, .. }
@@ -2051,7 +1997,7 @@ pub fn encode(
         | GameCommand::UseKnightAbility { .. }
         | GameCommand::Shield { .. }
         | GameCommand::AskDisciplineReuse { .. }
-        | GameCommand::ToggleStance { .. }
+        | GameCommand::Social(_)
         | GameCommand::AcceptTask { .. }
         | GameCommand::DeclineTasks { .. }
         | GameCommand::CancelTask { .. }
@@ -2074,16 +2020,13 @@ pub fn encode(
         | GameCommand::DropInvisibility { .. }
         | GameCommand::StopSong { .. }
         | GameCommand::StopCasting { .. }
-        | GameCommand::YellForHelp { .. }
         | GameCommand::SendPetition { .. }
         | GameCommand::ReportBug { .. }
         | GameCommand::SendFeedback { .. }
-        | GameCommand::EmoteAnimation { .. }
         | GameCommand::Group(_)
         | GameCommand::Listing(_)
         | GameCommand::LookForGroup { .. }
         | GameCommand::ShowHelm { .. }
-        | GameCommand::Random { .. }
         | GameCommand::Surname { .. }
         | GameCommand::RequestTitles { .. }
         | GameCommand::SetTitle { .. }
@@ -2093,9 +2036,6 @@ pub fn encode(
         | GameCommand::BrowseTrader { .. }
         | GameCommand::EndBrowse { .. }
         | GameCommand::Bandolier(_)
-        | GameCommand::Emote { .. }
-        | GameCommand::SocialEmote { .. }
-        | GameCommand::Assist { .. }
         | GameCommand::WhoFriends { .. }
         | GameCommand::ChangeCoins { .. }
         | GameCommand::Track { .. }

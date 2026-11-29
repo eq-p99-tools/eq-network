@@ -748,7 +748,7 @@ pub enum Capability {
     /// bare `/disc`.
     DisciplineReuse,
     /// Titanium's `/sheathe` and `/aggressive`
-    /// ([`crate::command::GameCommand::ToggleStance`]).
+    /// ([`crate::socials::SocialCommand::ToggleStance`]).
     WeaponStances,
     /// A Bard's `/melody` (read R49-33 c). The host keeps the list and
     /// presses the gems, as the program does; the session only says where

@@ -15,6 +15,7 @@ use super::{
 };
 use crate::client::RecordEvent;
 use anyhow::Result;
+use eq_network_game::socials::SocialCommand;
 use eq_network_game::{
     appearance::{AppearanceChange, SpawnStates, Stance},
     message::Message,
@@ -145,25 +146,18 @@ impl Feature for Socials {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        if self.eqmac {
-            return matches!(
-                command,
-                ClientCommand::Random { .. }
-                    | ClientCommand::Assist { .. }
-                    | ClientCommand::Emote { .. }
-                    | ClientCommand::SocialEmote { .. }
-                    | ClientCommand::YellForHelp { .. }
-            );
+        let ClientCommand::Social(stamped) = command else {
+            return false;
+        };
+        match stamped.command {
+            SocialCommand::Random { .. }
+            | SocialCommand::Emote { .. }
+            | SocialCommand::SocialEmote { .. }
+            | SocialCommand::Assist { .. }
+            | SocialCommand::YellForHelp => true,
+            SocialCommand::Animate { .. } => !self.eqmac,
+            SocialCommand::ToggleStance { .. } => !self.eqmac && self.weapon_stances(),
         }
-        matches!(
-            command,
-            ClientCommand::Random { .. }
-                | ClientCommand::Emote { .. }
-                | ClientCommand::SocialEmote { .. }
-                | ClientCommand::Assist { .. }
-                | ClientCommand::YellForHelp { .. }
-                | ClientCommand::EmoteAnimation { .. }
-        ) || (self.weapon_stances() && matches!(command, ClientCommand::ToggleStance { .. }))
     }
 
     fn explain(&mut self, message: &mut Message, world: &World) {
@@ -225,8 +219,11 @@ impl Feature for Socials {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        match command {
-            ClientCommand::Random { low, high, .. } => {
+        let ClientCommand::Social(stamped) = command else {
+            return Ok(());
+        };
+        match &stamped.command {
+            SocialCommand::Random { low, high, .. } => {
                 let (mut low, mut high) = (*low, *high);
                 if self.bounded_rolls() {
                     if low.max(high) > P99_ROLL_MAX {
@@ -242,15 +239,15 @@ impl Feature for Socials {
                 }
                 out.request(&Request::Random { low, high })
             }
-            ClientCommand::YellForHelp { .. } => out.request(&Request::YellForHelp),
-            ClientCommand::ToggleStance { stance, .. } => self.toggle_stance(*stance, world, out),
+            SocialCommand::YellForHelp => out.request(&Request::YellForHelp),
+            SocialCommand::ToggleStance { stance, .. } => self.toggle_stance(*stance, world, out),
             // The program sends the animation only while the player stands
             // still (0x49e0c1, read R47); the host checks the stillness, and
             // the session sends nothing for a player it knows isn't standing.
-            ClientCommand::EmoteAnimation { animation, .. } => animate(*animation, world, out),
-            ClientCommand::Emote { text, .. } => self.emote(command, text, out),
-            ClientCommand::SocialEmote { text, .. } => self.social_emote(command, text, out),
-            ClientCommand::Assist { spawn_id, .. } => {
+            SocialCommand::Animate { animation, .. } => animate(*animation, world, out),
+            SocialCommand::Emote { text, .. } => self.emote(command, text, out),
+            SocialCommand::SocialEmote { text, .. } => self.social_emote(command, text, out),
+            SocialCommand::Assist { spawn_id, .. } => {
                 if world.own_spawn == Some(*spawn_id) {
                     return actions::refuse_officially(
                         command,
@@ -293,7 +290,6 @@ impl Feature for Socials {
                 });
                 Ok(())
             }
-            _ => Ok(()),
         }
     }
 }
@@ -639,6 +635,7 @@ impl Feature for Titles {
 mod tests {
     use super::super::{feature::testing, ClientEvent};
     use super::*;
+    use eq_network_game::stamp::Stamp;
 
     #[test]
     fn titles_are_asked_for_once_and_chosen_only_from_the_latest_list() {
@@ -876,10 +873,8 @@ mod tests {
             sent: Instant::now().checked_sub(ASSIST_SELECTION).unwrap(),
             superseded: false,
         });
-        let command = ClientCommand::Assist {
-            session_id: 5,
-            spawn_id: 8,
-        };
+        let command =
+            ClientCommand::Social(Stamp::now(5).on(SocialCommand::Assist { spawn_id: 8 }));
         let held = testing::run(|out| feature.handle(&command, &mut world, out));
         assert_eq!(held.sent, []);
         let mut answer =
@@ -905,17 +900,17 @@ mod tests {
             ]
         );
         // An emote's animation stays Titanium's.
-        assert!(!feature.owns(&ClientCommand::EmoteAnimation {
-            session_id: 5,
-            animation: 0x4d,
-            created: Instant::now(),
-        }));
+        assert!(!feature.owns(&ClientCommand::Social(
+            Stamp {
+                session_id: 5,
+                created: Instant::now()
+            }
+            .on(SocialCommand::Animate { animation: 0x4d })
+        )));
         let mut world = World::new(5);
         *world.own_spawn = Some(7);
-        let roll = |low, high| ClientCommand::Random {
-            session_id: 5,
-            low,
-            high,
+        let roll = |low, high| {
+            ClientCommand::Social(Stamp::now(5).on(SocialCommand::Random { low, high }))
         };
         let run = |feature: &mut Socials, command: &ClientCommand, world: &mut World| {
             let outcome = testing::run_on(wire, |out| feature.handle(command, world, out));
@@ -928,10 +923,8 @@ mod tests {
             [socials::eqmac_random(1, 6)]
         );
         assert_eq!(run(&mut feature, &roll(0, 32_001), &mut world).sent, []);
-        let assist = |spawn_id| ClientCommand::Assist {
-            session_id: 5,
-            spawn_id,
-        };
+        let assist =
+            |spawn_id| ClientCommand::Social(Stamp::now(5).on(SocialCommand::Assist { spawn_id }));
         assert_eq!(
             run(&mut feature, &assist(300), &mut world).sent,
             [socials::eqmac_assist(300)]
@@ -963,10 +956,9 @@ mod tests {
         let wire = &super::super::wire::EqMac;
         let mut feature = Socials::eqmac();
         let mut world = World::new(5);
-        let emote = ClientCommand::Emote {
-            session_id: 5,
+        let emote = ClientCommand::Social(Stamp::now(5).on(SocialCommand::Emote {
             text: "waves.".into(),
-        };
+        }));
         let outcome = testing::run_on(wire, |out| feature.handle(&emote, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(outcome.sent.len(), 1);
@@ -985,28 +977,27 @@ mod tests {
             )
         )));
         // A social emote leads with 0xffff and goes as built, unechoed.
-        let social = ClientCommand::SocialEmote {
-            session_id: 5,
+        let social = ClientCommand::Social(Stamp::now(5).on(SocialCommand::SocialEmote {
             text: " nudges you.".into(),
-        };
+        }));
         let outcome = testing::run_on(wire, |out| feature.handle(&social, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(&outcome.sent[0].body[..14], b"\xff\xff nudges you.");
         assert_eq!(outcome.sent[0].body.len(), 1026);
         // Too long, or no words: nothing goes.
         for text in ["   ".to_owned(), "a".repeat(socials::EMOTE_LONGEST)] {
-            let emote = ClientCommand::Emote {
-                session_id: 5,
-                text,
-            };
+            let emote = ClientCommand::Social(Stamp::now(5).on(SocialCommand::Emote { text }));
             let outcome = testing::run_on(wire, |out| feature.handle(&emote, &mut world, out));
             assert_eq!(outcome.sent, []);
         }
         // A yell is empty on its own opcode.
-        let yell = ClientCommand::YellForHelp {
-            session_id: 5,
-            created: Instant::now(),
-        };
+        let yell = ClientCommand::Social(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(SocialCommand::YellForHelp),
+        );
         let outcome = testing::run_on(wire, |out| feature.handle(&yell, &mut world, out));
         assert_eq!(outcome.sent, [socials::eqmac_yell()]);
         assert_eq!(
@@ -1025,11 +1016,13 @@ mod tests {
         world.spawns.insert(own);
         let mut feature = Socials::default();
         let toggle = |feature: &mut Socials, world: &mut World, stance| {
-            let command = ClientCommand::ToggleStance {
-                session_id: 5,
-                stance,
-                created: Instant::now(),
-            };
+            let command = ClientCommand::Social(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(SocialCommand::ToggleStance { stance }),
+            );
             testing::run(|out| feature.handle(&command, world, out))
         };
         // The spawn says the weapon is sheathed: the first /sheathe draws it.
@@ -1077,11 +1070,15 @@ mod tests {
 
         // P99 and the Mac servers offer neither: P99's first use is
         // attended, and the EQMac program's forms are unread.
-        let command = ClientCommand::ToggleStance {
-            session_id: 5,
-            stance: Stance::Sheathed,
-            created: Instant::now(),
-        };
+        let command = ClientCommand::Social(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(SocialCommand::ToggleStance {
+                stance: Stance::Sheathed,
+            }),
+        );
         assert!(Socials::default().owns(&command));
         assert!(!Socials::project1999().owns(&command));
         assert!(!Socials::eqmac().owns(&command));
@@ -1102,19 +1099,14 @@ mod tests {
         };
         let rolled = run(
             &mut world,
-            ClientCommand::Random {
-                session_id: 5,
-                low: 1,
-                high: 6,
-            },
+            ClientCommand::Social(Stamp::now(5).on(SocialCommand::Random { low: 1, high: 6 })),
         );
         assert_eq!(rolled.sent, [socials::random(1, 6)]);
         let emoted = run(
             &mut world,
-            ClientCommand::Emote {
-                session_id: 5,
+            ClientCommand::Social(Stamp::now(5).on(SocialCommand::Emote {
                 text: " waves. ".into(),
-            },
+            })),
         );
         assert_eq!(emoted.sent, [socials::emote("waves.").unwrap()]);
         // The player hears it as the others do.
@@ -1124,20 +1116,16 @@ mod tests {
             .any(|event| matches!(event, ClientEvent::Record(_))));
         let refused = run(
             &mut world,
-            ClientCommand::Emote {
-                session_id: 5,
-                text: "  ".into(),
-            },
+            ClientCommand::Social(Stamp::now(5).on(SocialCommand::Emote { text: "  ".into() })),
         );
         assert_eq!(refused.sent, []);
         // A social emote goes as it was built, trailing space too, and
         // nothing is echoed: the client prints its own line.
         let social = run(
             &mut world,
-            ClientCommand::SocialEmote {
-                session_id: 5,
+            ClientCommand::Social(Stamp::now(5).on(SocialCommand::SocialEmote {
                 text: " nudges ".into(),
-            },
+            })),
         );
         assert_eq!(social.sent, [socials::social_emote(" nudges ").unwrap()]);
         assert!(!social
@@ -1146,27 +1134,20 @@ mod tests {
             .any(|event| matches!(event, ClientEvent::Record(_))));
         let silent = run(
             &mut world,
-            ClientCommand::SocialEmote {
-                session_id: 5,
-                text: " ".into(),
-            },
+            ClientCommand::Social(
+                Stamp::now(5).on(SocialCommand::SocialEmote { text: " ".into() }),
+            ),
         );
         assert_eq!(silent.sent, []);
         let assisted = run(
             &mut world,
-            ClientCommand::Assist {
-                session_id: 5,
-                spawn_id: 300,
-            },
+            ClientCommand::Social(Stamp::now(5).on(SocialCommand::Assist { spawn_id: 300 })),
         );
         assert_eq!(assisted.sent, [socials::assist(300)]);
         // Not oneself.
         let own = run(
             &mut world,
-            ClientCommand::Assist {
-                session_id: 5,
-                spawn_id: 7,
-            },
+            ClientCommand::Social(Stamp::now(5).on(SocialCommand::Assist { spawn_id: 7 })),
         );
         assert_eq!(own.sent, []);
         assert!(own.events.iter().any(|event| matches!(
@@ -1180,11 +1161,13 @@ mod tests {
 
     #[test]
     fn an_emote_animation_goes_out_only_for_a_spawned_player_not_known_to_sit() {
-        let animate = ClientCommand::EmoteAnimation {
-            session_id: 5,
-            animation: 0x4d,
-            created: Instant::now(),
-        };
+        let animate = ClientCommand::Social(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(SocialCommand::Animate { animation: 0x4d }),
+        );
         let mut feature = Socials::default();
         assert!(feature.owns(&animate));
         let mut world = World::new(5);
@@ -1207,10 +1190,13 @@ mod tests {
 
     #[test]
     fn a_yell_sends_the_empty_yell_for_help_with_no_target_or_posture_test() {
-        let yell = ClientCommand::YellForHelp {
-            session_id: 5,
-            created: Instant::now(),
-        };
+        let yell = ClientCommand::Social(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(SocialCommand::YellForHelp),
+        );
         for mut feature in [Socials::default(), Socials::project1999()] {
             // No target, no own spawn, sitting or not: the handler tests none.
             let mut world = World::new(5);
@@ -1230,9 +1216,10 @@ mod tests {
         let mut feature = Socials::project1999();
         let mut world = World::new(5);
         *world.own_spawn = Some(7);
-        let social = |text: &str| ClientCommand::SocialEmote {
-            session_id: 5,
-            text: text.into(),
+        let social = |text: &str| {
+            ClientCommand::Social(
+                Stamp::now(5).on(SocialCommand::SocialEmote { text: text.into() }),
+            )
         };
         let nudged = testing::run(|out| feature.handle(&social(" nudges "), &mut world, out));
         assert_eq!(

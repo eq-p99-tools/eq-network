@@ -277,13 +277,12 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::StopSong { .. }
         // Stopping a cast must work during one; a yell holds nothing.
         | ClientCommand::StopCasting { .. }
-        | ClientCommand::YellForHelp { .. }
+        | ClientCommand::Social(_)
         // Nor does a shield: the server keeps its recast. Nor does asking
         // about a discipline's reuse, which the server answers.
         | ClientCommand::Shield { .. }
         | ClientCommand::AskDisciplineReuse { .. }
         // Nor does a weapon stance, one state bit.
-        | ClientCommand::ToggleStance { .. }
         // Nor do the journal's requests: the journal paces its own.
         | ClientCommand::AcceptTask { .. }
         | ClientCommand::DeclineTasks { .. }
@@ -297,7 +296,6 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::SendPetition { .. }
         | ClientCommand::ReportBug { .. }
         | ClientCommand::SendFeedback { .. }
-        | ClientCommand::EmoteAnimation { .. }
         | ClientCommand::AutoAttack { .. }
         | ClientCommand::SelectTarget { .. }
         | ClientCommand::WhoAll { .. }
@@ -315,7 +313,6 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Listing(_)
         | ClientCommand::LookForGroup { .. }
         | ClientCommand::ShowHelm { .. }
-        | ClientCommand::Random { .. }
         | ClientCommand::Surname { .. }
         | ClientCommand::RequestTitles { .. }
         | ClientCommand::SetTitle { .. }
@@ -327,9 +324,6 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::BrowseTrader { .. }
         | ClientCommand::EndBrowse { .. }
         | ClientCommand::Bandolier(Stamped { command: BandolierCommand::Clear { .. } | BandolierCommand::SetPotion { .. } | BandolierCommand::ClearPotion { .. }, .. })
-        | ClientCommand::Emote { .. }
-        | ClientCommand::SocialEmote { .. }
-        | ClientCommand::Assist { .. }
         | ClientCommand::WhoFriends { .. }
         | ClientCommand::Track { .. }
         | ClientCommand::ChangeCoins { .. }
@@ -515,7 +509,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Listing(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::LookForGroup { session_id, .. }
         | ClientCommand::ShowHelm { session_id, .. }
-        | ClientCommand::Random { session_id, .. }
+        | ClientCommand::Social(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Surname { session_id, .. }
         | ClientCommand::RequestTitles { session_id }
         | ClientCommand::SetTitle { session_id, .. }
@@ -525,10 +519,8 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::BrowseTrader { session_id, .. }
         | ClientCommand::EndBrowse { session_id }
         | ClientCommand::Bandolier(Stamped { stamp: Stamp { session_id, .. }, .. })
-        | ClientCommand::YellForHelp { session_id, .. }
         | ClientCommand::Shield { session_id, .. }
         | ClientCommand::AskDisciplineReuse { session_id, .. }
-        | ClientCommand::ToggleStance { session_id, .. }
         | ClientCommand::AcceptTask { session_id, .. }
         | ClientCommand::DeclineTasks { session_id }
         | ClientCommand::CancelTask { session_id, .. }
@@ -539,10 +531,6 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::SendPetition { session_id, .. }
         | ClientCommand::ReportBug { session_id, .. }
         | ClientCommand::SendFeedback { session_id, .. }
-        | ClientCommand::EmoteAnimation { session_id, .. }
-        | ClientCommand::Emote { session_id, .. }
-        | ClientCommand::SocialEmote { session_id, .. }
-        | ClientCommand::Assist { session_id, .. }
         | ClientCommand::ChangeCoins { session_id, .. }
         | ClientCommand::SplitCoins { session_id, .. }
         | ClientCommand::SetAutoSplit { session_id, .. }
@@ -748,20 +736,14 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             report: eq_network_game::reports::ReportKind::Feedback,
             reason,
         },
-        ClientCommand::Random { .. }
+        ClientCommand::Social(_)
         | ClientCommand::Surname { .. }
         | ClientCommand::RequestTitles { .. }
         | ClientCommand::SetTitle { .. }
-        | ClientCommand::YellForHelp { .. }
         | ClientCommand::Shield { .. }
         | ClientCommand::AskDisciplineReuse { .. }
-        | ClientCommand::ToggleStance { .. }
         | ClientCommand::ChallengeDuel { .. }
-        | ClientCommand::DeclineDuel { .. }
-        | ClientCommand::EmoteAnimation { .. }
-        | ClientCommand::Emote { .. }
-        | ClientCommand::SocialEmote { .. }
-        | ClientCommand::Assist { .. } => WorldEvent::SocialRefused {
+        | ClientCommand::DeclineDuel { .. } => WorldEvent::SocialRefused {
             session_id,
             reason,
             string_id: None,
