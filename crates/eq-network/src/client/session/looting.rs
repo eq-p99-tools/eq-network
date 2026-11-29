@@ -6,6 +6,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::{loot::LootCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{
     loot::{LootRequest, LootRequestStatus, LootResponse, LootUpdate},
     message::Message,
@@ -27,19 +28,21 @@ pub(super) const EQMAC_ITEM_PACE: Duration = Duration::from_millis(10);
 /// Retains original host context even when shared validation rejects a command.
 fn disposition(command: &ClientCommand, status: LootRequestStatus) -> Option<WorldEvent> {
     let (session_id, request) = match *command {
-        ClientCommand::Loot {
-            session_id,
-            corpse_id,
-            ..
-        } => (session_id, LootRequest::Open { corpse_id }),
-        ClientCommand::LootItem {
-            session_id,
-            corpse_id,
-            own_id,
-            place,
-            auto,
-            ..
-        } => (
+        ClientCommand::Looting(Stamped {
+            stamp: Stamp { session_id, .. },
+            command: LootCommand::Open { corpse_id, .. },
+        }) => (session_id, LootRequest::Open { corpse_id }),
+        ClientCommand::Looting(Stamped {
+            stamp: Stamp { session_id, .. },
+            command:
+                LootCommand::Take {
+                    corpse_id,
+                    own_id,
+                    place,
+                    auto,
+                    ..
+                },
+        }) => (
             session_id,
             LootRequest::Item {
                 corpse_id,
@@ -48,10 +51,10 @@ fn disposition(command: &ClientCommand, status: LootRequestStatus) -> Option<Wor
                 auto,
             },
         ),
-        ClientCommand::EndLoot {
-            session_id,
-            corpse_id,
-        } => (session_id, LootRequest::Close { corpse_id }),
+        ClientCommand::Looting(Stamped {
+            stamp: Stamp { session_id, .. },
+            command: LootCommand::End { corpse_id },
+        }) => (session_id, LootRequest::Close { corpse_id }),
         _ => return None,
     };
     Some(WorldEvent::LootRequest {
@@ -140,7 +143,10 @@ impl Looting {
             self.corpse = None;
             self.session = Some(world.session_id());
         }
-        if let ClientCommand::Loot { corpse_id, .. } = *command {
+        let ClientCommand::Looting(stamped) = command else {
+            return Ok(());
+        };
+        if let LootCommand::Open { corpse_id } = stamped.command {
             if self.corpse.is_some() {
                 return actions::refuse(command, "Close the current corpse first.", out.log);
             }
@@ -165,8 +171,9 @@ impl Looting {
         let Some(corpse) = self.corpse.as_mut() else {
             return actions::refuse(command, "No corpse is open.", out.log);
         };
-        match *command {
-            ClientCommand::LootItem {
+        match stamped.command {
+            LootCommand::Open { .. } => (),
+            LootCommand::Take {
                 corpse_id,
                 own_id,
                 place,
@@ -213,7 +220,7 @@ impl Looting {
                     corpse.last_item = Some(now);
                 }
             }
-            ClientCommand::EndLoot { corpse_id, .. } => {
+            LootCommand::End { corpse_id } => {
                 if corpse.id != corpse_id || corpse.closing {
                     return actions::refuse(command, "That corpse is not open.", out.log);
                 }
@@ -221,7 +228,6 @@ impl Looting {
                     corpse.closing = true;
                 }
             }
-            _ => (),
         }
         Ok(())
     }
@@ -263,12 +269,7 @@ impl Feature for Looting {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(
-            command,
-            ClientCommand::Loot { .. }
-                | ClientCommand::LootItem { .. }
-                | ClientCommand::EndLoot { .. }
-        )
+        matches!(command, ClientCommand::Looting(_))
     }
 
     /// Opens only a corpse the player can see; the server judges the rest.
@@ -381,24 +382,32 @@ mod tests {
         *world.own_spawn = Some(7);
         world.spawns.insert(testing::spawn(8, SpawnKind::NpcCorpse));
         let start = Instant::now();
-        let open = ClientCommand::Loot {
-            session_id: 5,
-            corpse_id: 8,
-            created: start,
-        };
+        let open = ClientCommand::Looting(
+            Stamp {
+                session_id: 5,
+                created: start,
+            }
+            .on(LootCommand::Open { corpse_id: 8 }),
+        );
         testing::run(|out| looting.handle_at(&open, &mut world, out, start))
             .result
             .unwrap();
         let corpse = looting.corpse.as_mut().unwrap();
         corpse.listing = Listing::Ready;
         corpse.places.extend([0, 1, 2]);
-        let take = |place| ClientCommand::LootItem {
-            session_id: 5,
-            corpse_id: 8,
-            own_id: 7,
-            place,
-            auto: true,
-            created: start,
+        let take = |place| {
+            ClientCommand::Looting(
+                Stamp {
+                    session_id: 5,
+                    created: start,
+                }
+                .on(LootCommand::Take {
+                    corpse_id: 8,
+                    own_id: 7,
+                    place,
+                    auto: true,
+                }),
+            )
         };
         let at = |millis| start + Duration::from_millis(millis);
         for (place, millis, sent) in [(0, 0, 1), (1, 9, 0), (1, 10, 1), (2, 15, 0), (2, 20, 1)] {
@@ -428,20 +437,21 @@ mod tests {
         let mut world = World::new(5);
         world.spawns.insert(testing::spawn(8, SpawnKind::NpcCorpse));
         world.spawns.insert(testing::spawn(9, SpawnKind::Npc));
-        let loot = |corpse_id| ClientCommand::Loot {
-            session_id: 5,
-            corpse_id,
-            created: Instant::now(),
+        let loot = |corpse_id| {
+            ClientCommand::Looting(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(LootCommand::Open { corpse_id }),
+            )
         };
         for (corpse_id, sent) in [(8, 1), (9, 0), (10, 0)] {
             let outcome = testing::run(|out| looting.handle(&loot(corpse_id), &mut world, out));
             outcome.result.unwrap();
             assert_eq!(outcome.sent.len(), sent, "corpse {corpse_id}");
         }
-        let close = ClientCommand::EndLoot {
-            session_id: 5,
-            corpse_id: 8,
-        };
+        let close = ClientCommand::Looting(Stamp::now(5).on(LootCommand::End { corpse_id: 8 }));
         let outcome = testing::run(|out| looting.handle(&close, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(outcome.sent.len(), 1);

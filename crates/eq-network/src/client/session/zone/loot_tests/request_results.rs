@@ -1,6 +1,7 @@
 //! Local request results through the production action gate and loot owner.
 use super::*;
 use eq_network_game::loot::{LootRequest, LootRequestStatus};
+use eq_network_game::{loot::LootCommand, stamp::Stamp, stamp::Stamped};
 
 fn command(
     features: &mut Features,
@@ -66,22 +67,28 @@ fn local_loot_refusals_retain_every_original_action_field() {
     let created = Instant::now();
     let cases = [
         (
-            ClientCommand::Loot {
-                session_id: 5,
-                corpse_id: 71,
-                created,
-            },
+            ClientCommand::Looting(
+                Stamp {
+                    session_id: 5,
+                    created,
+                }
+                .on(LootCommand::Open { corpse_id: 71 }),
+            ),
             LootRequest::Open { corpse_id: 71 },
         ),
         (
-            ClientCommand::LootItem {
-                session_id: 5,
-                corpse_id: 71,
-                own_id: 17,
-                place: 13,
-                auto: true,
-                created,
-            },
+            ClientCommand::Looting(
+                Stamp {
+                    session_id: 5,
+                    created,
+                }
+                .on(LootCommand::Take {
+                    corpse_id: 71,
+                    own_id: 17,
+                    place: 13,
+                    auto: true,
+                }),
+            ),
             LootRequest::Item {
                 corpse_id: 71,
                 own_id: 17,
@@ -90,10 +97,7 @@ fn local_loot_refusals_retain_every_original_action_field() {
             },
         ),
         (
-            ClientCommand::EndLoot {
-                session_id: 5,
-                corpse_id: 71,
-            },
+            ClientCommand::Looting(Stamp::now(5).on(LootCommand::End { corpse_id: 71 })),
             LootRequest::Close { corpse_id: 71 },
         ),
     ];
@@ -165,14 +169,18 @@ fn expired_and_newer_identical_loot_actions_keep_their_creation_context() {
         now,
         now + Duration::from_secs(2),
     ] {
-        let request = ClientCommand::LootItem {
-            session_id: 5,
-            corpse_id: 9,
-            own_id: 7,
-            place: 0,
-            auto: false,
-            created,
-        };
+        let request = ClientCommand::Looting(
+            Stamp {
+                session_id: 5,
+                created,
+            }
+            .on(LootCommand::Take {
+                corpse_id: 9,
+                own_id: 7,
+                place: 0,
+                auto: false,
+            }),
+        );
         let output = testing::run_on(&EqMac, |out| {
             command(&mut features, &mut world, &request, out)
         });
@@ -214,14 +222,30 @@ fn loot_controller_refusals_send_no_packet_or_inventory_change() {
         .unwrap();
         let mut request = take();
         match (case, &mut request) {
-            (0, ClientCommand::LootItem { corpse_id, .. }) => *corpse_id = 10,
-            (1, ClientCommand::LootItem { own_id, .. }) => *own_id = 10,
-            (2, ClientCommand::LootItem { place, .. }) => *place = 10,
+            (
+                0,
+                ClientCommand::Looting(Stamped {
+                    command: LootCommand::Take { corpse_id, .. },
+                    ..
+                }),
+            ) => *corpse_id = 10,
+            (
+                1,
+                ClientCommand::Looting(Stamped {
+                    command: LootCommand::Take { own_id, .. },
+                    ..
+                }),
+            ) => *own_id = 10,
+            (
+                2,
+                ClientCommand::Looting(Stamped {
+                    command: LootCommand::Take { place, .. },
+                    ..
+                }),
+            ) => *place = 10,
             (8, _) => {
-                request = ClientCommand::EndLoot {
-                    session_id: 5,
-                    corpse_id: 10,
-                }
+                request =
+                    ClientCommand::Looting(Stamp::now(5).on(LootCommand::End { corpse_id: 10 }));
             }
             (9, _) => request = close(),
             (10, _) => request = open(),
@@ -277,11 +301,13 @@ fn successful_loot_actions_report_submission_without_delivery() {
 fn encoding_loot_refusal_is_typed_once_and_does_not_open_a_corpse() {
     let (mut features, mut world) = setup(SpawnKind::NpcCorpse);
     world.spawns.insert(testing::spawn(0, SpawnKind::NpcCorpse));
-    let request = ClientCommand::Loot {
-        session_id: 5,
-        corpse_id: 0,
-        created: Instant::now(),
-    };
+    let request = ClientCommand::Looting(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(LootCommand::Open { corpse_id: 0 }),
+    );
     let output = testing::run_on(&EqMac, |out| {
         command(&mut features, &mut world, &request, out)
     });

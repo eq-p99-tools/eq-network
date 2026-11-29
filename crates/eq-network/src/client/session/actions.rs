@@ -9,6 +9,7 @@
 use super::{casting, ClientCommand, ClientEvent, Events};
 use anyhow::Result;
 use eq_network_game::bandolier::BandolierCommand;
+use eq_network_game::loot::LootCommand;
 use eq_network_game::spells::SpellbookCommand;
 use eq_network_game::{
     abilities::Ability,
@@ -164,7 +165,10 @@ fn touches_cursor_or_station(command: &ClientCommand) -> bool {
             command: SpellbookCommand::Scribe { .. },
             ..
         })
-        | ClientCommand::LootItem { .. }
+        | ClientCommand::Looting(Stamped {
+            command: LootCommand::Take { .. },
+            ..
+        })
         | ClientCommand::Buy { .. }
         | ClientCommand::AcceptTrade { .. }
         | ClientCommand::Combine { .. } => true,
@@ -255,9 +259,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::ExitAtOnce { .. }
         // A death holds nothing: whatever was under way ends with it.
         | ClientCommand::BledOut { .. }
-        | ClientCommand::Loot { .. }
-        | ClientCommand::LootItem { .. }
-        | ClientCommand::EndLoot { .. }
+        | ClientCommand::Looting(_)
         | ClientCommand::Shop { .. }
         // Asking holds nothing, and closing a window must always be possible;
         // coins are not items.
@@ -455,9 +457,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::RangedAttack(_) => {
             return super::combat::rejected(command, reason);
         }
-        ClientCommand::Loot { .. }
-        | ClientCommand::LootItem { .. }
-        | ClientCommand::EndLoot { .. } => return super::looting::rejected(command, reason),
+        ClientCommand::Looting(_) => return super::looting::rejected(command, reason),
         ClientCommand::UseItem(request) => WorldEvent::ItemUseAction {
             session_id: request.session_id,
             request_id: request.request_id,
@@ -897,9 +897,8 @@ mod tests {
         assert_eq!(stale(&cross(ago(249)), 1, now), None);
         assert!(stale(&cross(ago(250)), 1, now).is_some());
         // A command that may wait only has to name this admission.
-        let close = |session_id| ClientCommand::EndLoot {
-            session_id,
-            corpse_id: 7,
+        let close = |session_id| {
+            ClientCommand::Looting(Stamp::now(session_id).on(LootCommand::End { corpse_id: 7 }))
         };
         assert_eq!(stale(&close(1), 1, now), None);
         assert!(stale(&close(2), 1, now).is_some());

@@ -2,6 +2,7 @@
 
 use crate::bandolier::BandolierCommand;
 use crate::corpses::CorpseCommand;
+use crate::loot::LootCommand;
 use crate::spells::SpellbookCommand;
 use crate::{chat, chat::OutboundChat, GameDialect};
 use crate::{guild::GuildCommand, stamp::Stamp, stamp::Stamped};
@@ -392,37 +393,8 @@ pub enum GameCommand {
         /// Reject delayed reports instead of replaying them after a stall.
         created: std::time::Instant,
     },
-    /// Open a nearby corpse for looting.
-    Loot {
-        /// Current zone admission.
-        session_id: u64,
-        /// Corpse entity.
-        corpse_id: u16,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
-    /// Take one item from the open corpse.
-    LootItem {
-        /// Current zone admission.
-        session_id: u64,
-        /// Corpse entity.
-        corpse_id: u16,
-        /// Own spawn identifier from this admission.
-        own_id: u16,
-        /// The item's place on the corpse, from 0, as the loot listed it.
-        place: u16,
-        /// Place directly into the inventory instead of on the cursor.
-        auto: bool,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
-    /// Close the loot window.
-    EndLoot {
-        /// Current zone admission.
-        session_id: u64,
-        /// Corpse entity.
-        corpse_id: u16,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Looting(crate::stamp::Stamped<crate::loot::LootCommand>),
     /// Open or close a merchant window.
     Shop {
         /// Current zone admission.
@@ -1273,9 +1245,7 @@ impl GameCommand {
             Self::Consider { .. } => "Consider",
             Self::Camp { .. } => "Camp",
             Self::BledOut { .. } => "BledOut",
-            Self::Loot { .. } => "Loot",
-            Self::LootItem { .. } => "LootItem",
-            Self::EndLoot { .. } => "EndLoot",
+            Self::Looting(stamped) => stamped.command.name(),
             Self::Shop { .. } => "Shop",
             Self::Buy { .. } => "Buy",
             Self::Sell { .. } => "Sell",
@@ -1409,9 +1379,10 @@ impl GameCommand {
             | Self::Consider { session_id, .. }
             | Self::Camp { session_id, .. }
             | Self::BledOut { session_id, .. }
-            | Self::Loot { session_id, .. }
-            | Self::LootItem { session_id, .. }
-            | Self::EndLoot { session_id, .. }
+            | Self::Looting(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Shop { session_id, .. }
             | Self::Buy { session_id, .. }
             | Self::Sell { session_id, .. }
@@ -1613,7 +1584,7 @@ impl GameCommand {
             Self::Consider { .. } | Self::AutoAttack { .. } => Capability::Combat,
             Self::Camp { .. } | Self::ExitAtOnce { .. } => Capability::Camping,
             Self::BledOut { .. } => Capability::BleedingOut,
-            Self::Loot { .. } | Self::LootItem { .. } | Self::EndLoot { .. } => Capability::Looting,
+            Self::Looting(_) => Capability::Looting,
             Self::Shop { .. } | Self::Buy { .. } | Self::Sell { .. } => Capability::Trading,
             Self::SetPlayerTrade { .. }
             | Self::OfferTrade { .. }
@@ -1725,6 +1696,13 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Looting(stamped) => {
+                if stamped.command.expires() {
+                    Some(stamped.stamp.created)
+                } else {
+                    None
+                }
+            }
             Self::LiquidDamage { observation, .. } => Some(observation.sampled_at),
             Self::SelectServer { .. }
             | Self::SelectCharacter { .. }
@@ -1735,7 +1713,6 @@ impl GameCommand {
             | Self::SendChat(_)
             | Self::SendChatInAdmission { .. }
             | Self::InspectItem { .. }
-            | Self::EndLoot { .. }
             | Self::CancelTrade { .. }
             | Self::AutoEat { .. }
             | Self::PoisonWait { .. }
@@ -1827,8 +1804,6 @@ impl GameCommand {
             | Self::Camp { created, .. }
             | Self::ExitAtOnce { created, .. }
             | Self::BledOut { created, .. }
-            | Self::Loot { created, .. }
-            | Self::LootItem { created, .. }
             | Self::Shop { created, .. }
             | Self::Buy { created, .. }
             | Self::Sell { created, .. }
@@ -1895,21 +1870,31 @@ fn encode_cast(
 /// `EQMac`'s corpse and merchant requests, in the generation's layouts.
 fn encode_eqmac_trade(command: &GameCommand) -> Result<EncodedCommand> {
     let (opcode, body) = match command {
-        GameCommand::Loot { corpse_id, .. } => (
+        GameCommand::Looting(Stamped {
+            command: LootCommand::Open { corpse_id, .. },
+            ..
+        }) => (
             crate::loot::eqmac::REQUEST_OPCODE,
             crate::loot::eqmac::request(*corpse_id)?.to_vec(),
         ),
-        GameCommand::LootItem {
-            corpse_id,
-            own_id,
-            place,
-            auto,
+        GameCommand::Looting(Stamped {
+            command:
+                LootCommand::Take {
+                    corpse_id,
+                    own_id,
+                    place,
+                    auto,
+                    ..
+                },
             ..
-        } => (
+        }) => (
             crate::loot::eqmac::ITEM_OPCODE,
             crate::loot::eqmac::item_request(*corpse_id, *own_id, *place, *auto)?.to_vec(),
         ),
-        GameCommand::EndLoot { corpse_id, .. } => (
+        GameCommand::Looting(Stamped {
+            command: LootCommand::End { corpse_id, .. },
+            ..
+        }) => (
             crate::loot::eqmac::END_OPCODE,
             crate::loot::eqmac::request(*corpse_id)?.to_vec(),
         ),
@@ -2017,9 +2002,7 @@ pub fn encode(
         GameCommand::Consider { .. } | GameCommand::AutoAttack { .. } => {
             encode_combat(dialect, command)
         }
-        GameCommand::Loot { .. }
-        | GameCommand::LootItem { .. }
-        | GameCommand::EndLoot { .. }
+        GameCommand::Looting(_)
         | GameCommand::Shop { .. }
         | GameCommand::Buy { .. }
         | GameCommand::Sell { .. } => encode_trade(dialect, command),
@@ -2228,21 +2211,31 @@ fn encode_trade(dialect: GameDialect, command: &GameCommand) -> Result<EncodedCo
         GameDialect::Rof2 => anyhow::bail!("not built for RoF2 yet"),
     }
     let (opcode, body) = match command {
-        GameCommand::Loot { corpse_id, .. } => (
+        GameCommand::Looting(Stamped {
+            command: LootCommand::Open { corpse_id, .. },
+            ..
+        }) => (
             crate::loot::REQUEST_OPCODE,
             crate::loot::request(*corpse_id)?.to_vec(),
         ),
-        GameCommand::LootItem {
-            corpse_id,
-            own_id,
-            place,
-            auto,
+        GameCommand::Looting(Stamped {
+            command:
+                LootCommand::Take {
+                    corpse_id,
+                    own_id,
+                    place,
+                    auto,
+                    ..
+                },
             ..
-        } => (
+        }) => (
             crate::loot::ITEM_OPCODE,
             crate::loot::item_request(*corpse_id, *own_id, *place, *auto)?.to_vec(),
         ),
-        GameCommand::EndLoot { corpse_id, .. } => (
+        GameCommand::Looting(Stamped {
+            command: LootCommand::End { corpse_id, .. },
+            ..
+        }) => (
             crate::loot::END_OPCODE,
             crate::loot::end(*corpse_id)?.to_vec(),
         ),
@@ -2444,6 +2437,10 @@ mod tests {
     #[test]
     fn corpse_and_merchant_commands_use_each_generations_opcodes() {
         let created = std::time::Instant::now();
+        let stamp = Stamp {
+            session_id: 1,
+            created,
+        };
         // Each generation's corpse and merchant opcodes and lengths.
         let eqmac = [
             Some((0x4e40, 2)),
@@ -2456,31 +2453,22 @@ mod tests {
         ];
         for ((command, opcode, length), eqmac) in [
             (
-                GameCommand::Loot {
-                    session_id: 1,
-                    corpse_id: 9,
-                    created,
-                },
+                GameCommand::Looting(stamp.on(LootCommand::Open { corpse_id: 9 })),
                 0x6f90,
                 4,
             ),
             (
-                GameCommand::LootItem {
-                    session_id: 1,
+                GameCommand::Looting(stamp.on(LootCommand::Take {
                     corpse_id: 9,
                     own_id: 7,
                     place: 0,
                     auto: true,
-                    created,
-                },
+                })),
                 0x7081,
                 16,
             ),
             (
-                GameCommand::EndLoot {
-                    session_id: 1,
-                    corpse_id: 9,
-                },
+                GameCommand::Looting(stamp.on(LootCommand::End { corpse_id: 9 })),
                 0x2316,
                 4,
             ),

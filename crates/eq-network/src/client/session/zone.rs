@@ -1076,6 +1076,7 @@ mod tests {
     use eq_network_game::corpses::CorpseCommand;
     use eq_network_game::group::GroupCommand;
     use eq_network_game::listing::ListingCommand;
+    use eq_network_game::loot::LootCommand;
     use eq_network_game::{
         chat::OutboundChat,
         inventory::{InventoryMove, InventorySlot, ItemUse, MoveQuantity},
@@ -1155,9 +1156,18 @@ mod tests {
             ClientCommand::InspectItem { .. } => 15,
             ClientCommand::Consider { .. } => 16,
             ClientCommand::Camp { .. } => 17,
-            ClientCommand::Loot { .. } => 18,
-            ClientCommand::LootItem { .. } => 19,
-            ClientCommand::EndLoot { .. } => 20,
+            ClientCommand::Looting(Stamped {
+                command: LootCommand::Open { .. },
+                ..
+            }) => 18,
+            ClientCommand::Looting(Stamped {
+                command: LootCommand::Take { .. },
+                ..
+            }) => 19,
+            ClientCommand::Looting(Stamped {
+                command: LootCommand::End { .. },
+                ..
+            }) => 20,
             ClientCommand::Shop { .. } => 21,
             ClientCommand::Buy { .. } => 22,
             ClientCommand::Sell { .. } => 23,
@@ -1699,23 +1709,26 @@ mod tests {
                 session_id,
                 created,
             },
-            ClientCommand::Loot {
-                session_id,
-                corpse_id: 8,
-                created,
-            },
-            ClientCommand::LootItem {
-                session_id,
-                corpse_id: 8,
-                own_id: 7,
-                place: 0,
-                auto: true,
-                created,
-            },
-            ClientCommand::EndLoot {
-                session_id,
-                corpse_id: 8,
-            },
+            ClientCommand::Looting(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(LootCommand::Open { corpse_id: 8 }),
+            ),
+            ClientCommand::Looting(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(LootCommand::Take {
+                    corpse_id: 8,
+                    own_id: 7,
+                    place: 0,
+                    auto: true,
+                }),
+            ),
+            ClientCommand::Looting(Stamp::now(session_id).on(LootCommand::End { corpse_id: 8 })),
             ClientCommand::Shop {
                 session_id,
                 merchant_id: 9,

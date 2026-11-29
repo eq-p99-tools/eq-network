@@ -163,6 +163,7 @@ mod tests {
     };
     use super::*;
     use crate::client::{ClientConfig, ServerProtocol};
+    use eq_network_game::loot::LootCommand;
     use eq_network_game::{
         command::EncodedCommand,
         exchange::Partner,
@@ -337,11 +338,13 @@ mod tests {
         };
         // No loot open: the close is withheld, and nothing saves.
         assert_eq!(deliver(&mut looting, &mut world), []);
-        let open = ClientCommand::Loot {
-            session_id: 5,
-            corpse_id: 8,
-            created: Instant::now(),
-        };
+        let open = ClientCommand::Looting(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(LootCommand::Open { corpse_id: 8 }),
+        );
         testing::run(|out| looting.handle(&open, &mut world, out))
             .result
             .unwrap();
