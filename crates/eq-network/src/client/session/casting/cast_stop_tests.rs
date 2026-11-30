@@ -1,6 +1,7 @@
 //! Titanium's `/stopcast` (0x46a75a, read R45).
 use super::super::feature::testing;
 use super::*;
+use eq_network_game::{spells::CastCommand, stamp::Stamp};
 
 fn caster(class: u32) -> (Casting, World) {
     let mut world = World::new(5);
@@ -16,22 +17,29 @@ fn caster(class: u32) -> (Casting, World) {
 }
 
 fn stop_cast(world: &World) -> ClientCommand {
-    ClientCommand::StopCasting {
-        session_id: world.session_id(),
-        created: Instant::now(),
-    }
+    ClientCommand::Casting(
+        Stamp {
+            session_id: world.session_id(),
+            created: Instant::now(),
+        }
+        .on(CastCommand::Stop),
+    )
 }
 
 #[test]
 fn a_cast_stop_sends_the_empty_mana_change_mid_cast_and_holds_nothing() {
     let (mut casting, mut world) = caster(2);
-    let cast = ClientCommand::CastSpell {
-        session_id: 5,
-        gem: 0,
-        spell_id: 202,
-        target_id: 7,
-        created: Instant::now(),
-    };
+    let cast = ClientCommand::Casting(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(CastCommand::Spell {
+            gem: 0,
+            spell_id: 202,
+            target_id: 7,
+        }),
+    );
     testing::run(|out| casting.handle(&cast, &mut world, out))
         .result
         .unwrap();

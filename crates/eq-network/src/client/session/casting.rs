@@ -14,6 +14,7 @@ use eq_network_game::{
     spells::{SpellUpdate, ITEM_CAST_SLOT},
     world::{PostureState, WorldEvent},
 };
+use eq_network_game::{spells::CastCommand, stamp::Stamp, stamp::Stamped};
 use std::time::{Duration, Instant};
 
 mod disciplines;
@@ -48,21 +49,14 @@ fn lying_refusal(world: &World, out: &Out<'_, '_>) -> Option<u32> {
 /// Reports only cast rejections, preserving the caller's admission for host filtering.
 pub(super) fn rejected(command: &ClientCommand, reason: &str) -> Option<crate::world::WorldEvent> {
     let (session_id, spell_id) = match *command {
-        ClientCommand::CastSpell {
-            session_id,
-            spell_id,
-            ..
-        }
-        | ClientCommand::UseDiscipline {
-            session_id,
-            spell_id,
-            ..
-        } => (session_id, spell_id),
-        ClientCommand::UseKnightAbility {
-            session_id,
-            ability,
-            ..
-        } => (session_id, ability.spell()),
+        ClientCommand::Casting(Stamped {
+            stamp: Stamp { session_id, .. },
+            command: CastCommand::Spell { spell_id, .. } | CastCommand::Discipline { spell_id, .. },
+        }) => (session_id, spell_id),
+        ClientCommand::Casting(Stamped {
+            stamp: Stamp { session_id, .. },
+            command: CastCommand::KnightAbility { ability, .. },
+        }) => (session_id, ability.spell()),
         _ => return None,
     };
     Some(crate::world::WorldEvent::CastRejected {
@@ -793,13 +787,16 @@ impl Casting {
         world: &World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let ClientCommand::CastSpell {
-            session_id,
-            gem,
-            spell_id,
-            target_id,
-            ..
-        } = command
+        let ClientCommand::Casting(Stamped {
+            stamp: Stamp { session_id, .. },
+            command:
+                CastCommand::Spell {
+                    gem,
+                    spell_id,
+                    target_id,
+                    ..
+                },
+        }) = command
         else {
             return Ok(());
         };
@@ -1111,14 +1108,9 @@ impl Feature for Casting {
         }
         matches!(
             command,
-            ClientCommand::CastSpell { .. }
+            ClientCommand::Casting(_)
                 | ClientCommand::UseItem(_)
                 | ClientCommand::DropInvisibility { .. }
-                | ClientCommand::StopSong { .. }
-                | ClientCommand::StopCasting { .. }
-                | ClientCommand::UseKnightAbility { .. }
-                | ClientCommand::UseDiscipline { .. }
-                | ClientCommand::AskDisciplineReuse { .. }
         )
     }
 
@@ -1163,19 +1155,36 @@ impl Feature for Casting {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         let handled = match command {
-            ClientCommand::StopSong { .. } => self.stop_song(world, out),
-            ClientCommand::StopCasting { .. } => self.stop_cast(world, out),
-            ClientCommand::UseKnightAbility {
-                ability, target, ..
-            } => self.knight(command, *ability, *target, Instant::now(), world, out),
-            ClientCommand::AskDisciplineReuse { .. } => self.ask_discipline_reuse(command, out),
-            ClientCommand::UseDiscipline {
-                spell_id,
-                timer,
-                target_id,
-                timed_self,
+            ClientCommand::Casting(Stamped {
+                command: CastCommand::StopSong,
                 ..
-            } => self.use_discipline(
+            }) => self.stop_song(world, out),
+            ClientCommand::Casting(Stamped {
+                command: CastCommand::Stop,
+                ..
+            }) => self.stop_cast(world, out),
+            ClientCommand::Casting(Stamped {
+                command:
+                    CastCommand::KnightAbility {
+                        ability, target, ..
+                    },
+                ..
+            }) => self.knight(command, *ability, *target, Instant::now(), world, out),
+            ClientCommand::Casting(Stamped {
+                command: CastCommand::AskDisciplineReuse,
+                ..
+            }) => self.ask_discipline_reuse(command, out),
+            ClientCommand::Casting(Stamped {
+                command:
+                    CastCommand::Discipline {
+                        spell_id,
+                        timer,
+                        target_id,
+                        timed_self,
+                        ..
+                    },
+                ..
+            }) => self.use_discipline(
                 command,
                 (*spell_id, *timer, *target_id, *timed_self),
                 world,
@@ -1388,17 +1397,24 @@ mod tests {
         player.memorized_spells[2] = Some(202);
         world.player.admit(player);
         let now = Instant::now();
-        let cast = ClientCommand::CastSpell {
-            session_id: 5,
-            gem: 2,
-            spell_id: 202,
-            target_id: 7,
-            created: now,
-        };
-        let stop = ClientCommand::StopSong {
-            session_id: 5,
-            created: now,
-        };
+        let cast = ClientCommand::Casting(
+            Stamp {
+                session_id: 5,
+                created: now,
+            }
+            .on(CastCommand::Spell {
+                gem: 2,
+                spell_id: 202,
+                target_id: 7,
+            }),
+        );
+        let stop = ClientCommand::Casting(
+            Stamp {
+                session_id: 5,
+                created: now,
+            }
+            .on(CastCommand::StopSong),
+        );
         assert!(casting.owns(&stop));
         assert!(!casting.guard.blocks(&stop));
 
@@ -1520,10 +1536,13 @@ mod tests {
             target_id: 7,
             created: now,
         });
-        let stop = ClientCommand::StopSong {
-            session_id: 5,
-            created: now,
-        };
+        let stop = ClientCommand::Casting(
+            Stamp {
+                session_id: 5,
+                created: now,
+            }
+            .on(CastCommand::StopSong),
+        );
 
         let output = testing::run(|out| casting.handle(&item, &mut world, out));
         output.result.unwrap();
@@ -1567,12 +1586,18 @@ mod tests {
         let mut player = testing::player(7);
         player.memorized_spells[0] = Some(202);
         world.player.admit(player);
-        let cast = |gem| ClientCommand::CastSpell {
-            session_id: 5,
-            gem,
-            spell_id: 202,
-            target_id: 7,
-            created: Instant::now(),
+        let cast = |gem| {
+            ClientCommand::Casting(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(CastCommand::Spell {
+                    gem,
+                    spell_id: 202,
+                    target_id: 7,
+                }),
+            )
         };
         let outcome = testing::run(|out| casting.handle(&cast(0), &mut world, out));
         outcome.result.unwrap();
@@ -1615,13 +1640,17 @@ mod tests {
         player.memorized_spells[0] = Some(202);
         world.player.admit(player);
         world.posture.observed(PostureState::Lying);
-        let cast = ClientCommand::CastSpell {
-            session_id: 5,
-            gem: 0,
-            spell_id: 202,
-            target_id: 7,
-            created: Instant::now(),
-        };
+        let cast = ClientCommand::Casting(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(CastCommand::Spell {
+                gem: 0,
+                spell_id: 202,
+                target_id: 7,
+            }),
+        );
         let outcome = testing::run(|out| casting.handle(&cast, &mut world, out));
         outcome.result.unwrap();
         assert!(outcome.sent.is_empty(), "sent {:?}", outcome.sent);
@@ -1716,13 +1745,17 @@ mod tests {
         let mut player = testing::player(7);
         player.memorized_spells[0] = Some(202);
         world.player.admit(player);
-        let cast = ClientCommand::CastSpell {
-            session_id: 5,
-            gem: 0,
-            spell_id: 202,
-            target_id: 7,
-            created: Instant::now(),
-        };
+        let cast = ClientCommand::Casting(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(CastCommand::Spell {
+                gem: 0,
+                spell_id: 202,
+                target_id: 7,
+            }),
+        );
         let outcome = testing::run_on(eqmac, |out| casting.handle(&cast, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(outcome.sent.len(), 1);
@@ -1743,13 +1776,17 @@ mod tests {
 
     #[test]
     fn rejection_preserves_request_identity_without_changing_cast_exclusion() {
-        let request = ClientCommand::CastSpell {
-            session_id: 12,
-            gem: 0,
-            spell_id: 73,
-            target_id: 7,
-            created: Instant::now(),
-        };
+        let request = ClientCommand::Casting(
+            Stamp {
+                session_id: 12,
+                created: Instant::now(),
+            }
+            .on(CastCommand::Spell {
+                gem: 0,
+                spell_id: 73,
+                target_id: 7,
+            }),
+        );
         let mut guard = CastGuard::default();
         guard.submitted(42, None, Instant::now());
         assert!(matches!(rejected(&request, "Target unavailable"),
@@ -1956,13 +1993,17 @@ mod tests {
     fn confirmed_cast_blocks_spell_commands_but_allows_ducking_and_targeting() {
         let created = std::time::Instant::now();
         let commands = [
-            ClientCommand::CastSpell {
-                session_id: 1,
-                gem: 0,
-                spell_id: 73,
-                target_id: 12,
-                created,
-            },
+            ClientCommand::Casting(
+                Stamp {
+                    session_id: 1,
+                    created,
+                }
+                .on(CastCommand::Spell {
+                    gem: 0,
+                    spell_id: 73,
+                    target_id: 12,
+                }),
+            ),
             ClientCommand::Spellbook(
                 Stamp {
                     session_id: 1,

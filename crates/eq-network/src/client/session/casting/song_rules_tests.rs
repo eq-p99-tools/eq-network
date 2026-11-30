@@ -8,6 +8,7 @@ use eq_network_game::abilities::Ability;
 use eq_network_game::inventory::{
     ClickEffect, ClickKind, Inventory, InventoryMove, InventorySlot, InventoryUpdate, MoveQuantity,
 };
+use eq_network_game::spells::CastCommand;
 use eq_network_game::{spells::SpellbookCommand, stamp::Stamp, stamp::Stamped};
 
 const SONG: u32 = 202;
@@ -70,13 +71,17 @@ impl Singer {
     }
 
     fn gem(&self, gem: u8, spell_id: u32) -> ClientCommand {
-        ClientCommand::CastSpell {
-            session_id: self.world.session_id(),
-            gem,
-            spell_id,
-            target_id: 7,
-            created: Instant::now(),
-        }
+        ClientCommand::Casting(
+            Stamp {
+                session_id: self.world.session_id(),
+                created: Instant::now(),
+            }
+            .on(CastCommand::Spell {
+                gem,
+                spell_id,
+                target_id: 7,
+            }),
+        )
     }
 
     /// Sings the first gem's song until its own start keeps it.
@@ -256,10 +261,13 @@ fn the_host_is_told_when_a_bard_starts_and_stops_singing() {
     assert_eq!(singing(&bard.hear(&began(SONG, 3000)).events), [Some(SONG)]);
     // Unchanged news tells nothing again.
     assert_eq!(singing(&bard.hear(&began(SONG, 3000)).events), []);
-    let stop = ClientCommand::StopSong {
-        session_id: 5,
-        created: Instant::now(),
-    };
+    let stop = ClientCommand::Casting(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(CastCommand::StopSong),
+    );
     assert_eq!(singing(&bard.run(&stop).events), [None]);
 
     // Neither a non-Bard nor the Mac rules ever tell it.
@@ -456,10 +464,13 @@ fn a_melody_step_the_stop_then_the_next_gem_casts() {
     )));
     assert!(!bard.casting.guard.active());
     assert!(bard.casting.song.is_some());
-    let stop = ClientCommand::StopSong {
-        session_id: 5,
-        created: Instant::now(),
-    };
+    let stop = ClientCommand::Casting(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(CastCommand::StopSong),
+    );
     let output = bard.run(&stop);
     assert_eq!(output.sent.len(), 1);
     assert_eq!(output.sent[0].opcode, 0x4839);
@@ -474,10 +485,13 @@ fn each_stop_says_the_programs_line_and_the_mac_rules_say_none() {
     // The player's own stop.
     let mut bard = Singer::titanium_bard();
     bard.sing();
-    let output = bard.run(&ClientCommand::StopSong {
-        session_id: bard.world.session_id(),
-        created: std::time::Instant::now(),
-    });
+    let output = bard.run(&ClientCommand::Casting(
+        Stamp {
+            session_id: bard.world.session_id(),
+            created: std::time::Instant::now(),
+        }
+        .on(CastCommand::StopSong),
+    ));
     assert_eq!(stops(&output), [SONG]);
     // The server's cast update ending the song (mode 3).
     let mut bard = Singer::titanium_bard();
@@ -490,10 +504,13 @@ fn each_stop_says_the_programs_line_and_the_mac_rules_say_none() {
     // The Mac-era program is unread: its stops say nothing.
     let mut mac = Singer::new(Casting::with_song_stop(), BARD_CLASS);
     mac.sing();
-    let output = mac.run(&ClientCommand::StopSong {
-        session_id: mac.world.session_id(),
-        created: std::time::Instant::now(),
-    });
+    let output = mac.run(&ClientCommand::Casting(
+        Stamp {
+            session_id: mac.world.session_id(),
+            created: std::time::Instant::now(),
+        }
+        .on(CastCommand::StopSong),
+    ));
     assert_eq!(output.sent.len(), 1);
     assert_eq!(stops(&output), Vec::<u32>::new());
 }

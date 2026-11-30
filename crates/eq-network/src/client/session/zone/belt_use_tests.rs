@@ -5,6 +5,7 @@ use eq_network_game::{
     bandolier::{BeltItem, BeltUse, BELT_SLOTS},
     inventory::{ClickEffect, ClickKind, Inventory, InventoryItem, InventoryUpdate, CAST_OPCODE},
 };
+use eq_network_game::{spells::CastCommand, stamp::Stamp};
 
 const SPELL: u32 = 2706;
 const OWN: u16 = 7;
@@ -85,13 +86,17 @@ impl Belt {
     fn held(&self) -> bool {
         self.features
             .refusal(
-                &ClientCommand::CastSpell {
-                    session_id: 5,
-                    gem: 0,
-                    spell_id: SPELL,
-                    target_id: OWN,
-                    created: Instant::now(),
-                },
+                &ClientCommand::Casting(
+                    Stamp {
+                        session_id: 5,
+                        created: Instant::now(),
+                    }
+                    .on(CastCommand::Spell {
+                        gem: 0,
+                        spell_id: SPELL,
+                        target_id: OWN,
+                    }),
+                ),
                 &self.world,
                 Instant::now(),
             )

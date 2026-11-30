@@ -11,6 +11,7 @@ use crate::money::CoinCommand;
 use crate::names::NameCommand;
 use crate::reports::ReportCommand;
 use crate::socials::SocialCommand;
+use crate::spells::CastCommand;
 use crate::spells::SpellbookCommand;
 use crate::who::WhoCommand;
 use crate::{chat, chat::OutboundChat, GameDialect};
@@ -218,41 +219,12 @@ pub enum GameCommand {
     },
     /// Cancel an explicit beneficial buff, with current provider classification.
     CancelBuff(crate::buffs::cancel::Request),
-    /// Request a manual stop of the current Bard song.
-    StopSong {
-        /// Current zone admission.
-        session_id: u64,
-        /// When the player requested the stop.
-        created: std::time::Instant,
-    },
-    /// Titanium's `/stopcast` (0x46a75a, read R45): a Bard stops the song
-    /// as [`GameCommand::StopSong`] does; anyone else sends the empty
-    /// `OP_ManaChange`, and the cast ends when the server answers. The
-    /// program refuses a mounted player, which the session doesn't decode:
-    /// the host must refuse this for one (recording checklist 6.487).
-    StopCasting {
-        /// Current zone admission.
-        session_id: u64,
-        /// When the player asked.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Casting(crate::stamp::Stamped<crate::spells::CastCommand>),
     /// What the player asks of this feature, under one stamp.
     Social(crate::stamp::Stamped<crate::socials::SocialCommand>),
     /// What the player asks of this feature, under one stamp.
     Report(crate::stamp::Stamped<crate::reports::ReportCommand>),
-    /// Cast a memorized spell; the server decides completion and resource use.
-    CastSpell {
-        /// Current zone admission.
-        session_id: u64,
-        /// Zero-based memorized slot, 0 through 7.
-        gem: u8,
-        /// Spell currently occupying the slot.
-        spell_id: u32,
-        /// Explicit target, scoped to this zone.
-        target_id: u16,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
     /// Change the active player's posture.
     SetPosture {
         /// Current zone admission.
@@ -684,51 +656,6 @@ pub enum GameCommand {
     },
     /// Fire or throw once with the current ranged loadout.
     RangedAttack(crate::combat::ranged::RangedAttack),
-    /// Use a discipline the server listed for the player (Titanium
-    /// 0x4bb39d, read R48): the ordinary cast with the discipline slot. The
-    /// host judges class, level and the spell's own refusals from its spell
-    /// data; the session refuses a spell the server didn't list, one whose
-    /// timer runs, and a timed self one while a discipline is active. On
-    /// TAKP and Quarm the session sends the servers' number for the spell
-    /// and class ([`crate::disciplines::eqmac`]) and refuses only a spell
-    /// with none; the timer and target fields are unused there.
-    UseDiscipline {
-        /// Admission where the player selected the discipline.
-        session_id: u64,
-        /// The discipline's spell, which must be in the server's list.
-        spell_id: u32,
-        /// The reuse timer the spell names (its spell data's timer slot).
-        timer: u32,
-        /// The cast's target: the current target's spawn, or 0 with none,
-        /// for a self spell too (read R48b a).
-        target_id: u16,
-        /// Whether the spell has a duration and targets its caster: only
-        /// such a discipline is refused while one is active (0x4bb039,
-        /// read R48b b).
-        timed_self: bool,
-        /// When the player requested it.
-        created: std::time::Instant,
-    },
-    /// Ask when a discipline may next be used: `EQMac`'s bare `/disc`
-    /// ([`crate::disciplines::eqmac::REUSE_QUESTION`]). The server answers
-    /// with a line; the session keeps no timer of its own.
-    AskDisciplineReuse {
-        /// Current zone admission.
-        session_id: u64,
-        /// When the player asked.
-        created: std::time::Instant,
-    },
-    /// Cast a Paladin or Shadow Knight class ability at the selected target.
-    UseKnightAbility {
-        /// Admission in which the ability was chosen.
-        session_id: u64,
-        /// Which class ability was selected.
-        ability: crate::knights::KnightAbility,
-        /// The settled target selection, including an explicit self target.
-        target: crate::targets::TargetState,
-        /// When the player requested the action.
-        created: std::time::Instant,
-    },
     /// A Warrior's `/shield` of another player
     /// ([`crate::shielding`]). The server checks the level, class, recast,
     /// target and distance, and answers each case with a line of its own.
@@ -873,9 +800,7 @@ impl GameCommand {
             Self::CrossZoneLine { .. } => "CrossZoneLine",
             Self::FinishLocalPad { .. } => "FinishLocalPad",
             Self::CancelBuff(_) => "CancelBuff",
-            Self::CastSpell { .. } => "CastSpell",
-            Self::StopSong { .. } => "StopSong",
-            Self::StopCasting { .. } => "StopCasting",
+            Self::Casting(stamped) => stamped.command.name(),
             Self::Social(stamped) => stamped.command.name(),
             Self::Report(stamped) => stamped.command.name(),
             Self::SetPosture { .. } => "SetPosture",
@@ -907,11 +832,8 @@ impl GameCommand {
             Self::SetMovementOptions { .. } => "SetMovementOptions",
             Self::ExitAtOnce { .. } => "ExitAtOnce",
             Self::UseAbility { .. } => "UseAbility",
-            Self::UseKnightAbility { .. } => "UseKnightAbility",
             Self::Shield { .. } => "Shield",
-            Self::AskDisciplineReuse { .. } => "AskDisciplineReuse",
             Self::Task(stamped) => stamped.command.name(),
-            Self::UseDiscipline { .. } => "UseDiscipline",
             Self::PointPurchase { .. } => "PointPurchase",
             Self::Corpse(stamped) => stamped.command.name(),
             Self::Pet { .. } => "Pet",
@@ -990,7 +912,10 @@ impl GameCommand {
             | Self::CloseContainer { session_id, .. }
             | Self::CrossZoneLine { session_id, .. }
             | Self::FinishLocalPad { session_id, .. }
-            | Self::CastSpell { session_id, .. }
+            | Self::Casting(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::SetPosture { session_id, .. }
             | Self::FeignLanded { session_id, .. }
             | Self::OwnHitPoints { session_id, .. }
@@ -1028,9 +953,7 @@ impl GameCommand {
             | Self::SetMovementOptions { session_id, .. }
             | Self::ExitAtOnce { session_id, .. }
             | Self::UseAbility { session_id, .. }
-            | Self::UseKnightAbility { session_id, .. }
             | Self::Shield { session_id, .. }
-            | Self::AskDisciplineReuse { session_id, .. }
             | Self::Social(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -1039,7 +962,6 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::UseDiscipline { session_id, .. }
             | Self::Who(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -1059,8 +981,6 @@ impl GameCommand {
                 ..
             })
             | Self::DropInvisibility { session_id, .. }
-            | Self::StopSong { session_id, .. }
-            | Self::StopCasting { session_id, .. }
             | Self::Report(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -1147,8 +1067,14 @@ impl GameCommand {
             }) => Capability::GameplayDepartures,
             Self::CancelBuff(_) => Capability::CancellingBuffs,
             Self::RangedAttack(_) => Capability::RangedCombat,
-            Self::StopSong { .. } => Capability::StoppingSongs,
-            Self::StopCasting { .. } => Capability::StoppingCasts,
+            Self::Casting(Stamped {
+                command: CastCommand::StopSong,
+                ..
+            }) => Capability::StoppingSongs,
+            Self::Casting(Stamped {
+                command: CastCommand::Stop,
+                ..
+            }) => Capability::StoppingCasts,
             Self::Social(Stamped {
                 command: SocialCommand::YellForHelp,
                 ..
@@ -1174,9 +1100,12 @@ impl GameCommand {
                 ..
             }) => Capability::MovingSpells,
             // An item's click effect is a cast.
-            Self::CastSpell { .. } | Self::UseItem(_) | Self::DropInvisibility { .. } => {
-                Capability::Casting
-            }
+            Self::Casting(Stamped {
+                command: CastCommand::Spell { .. },
+                ..
+            })
+            | Self::UseItem(_)
+            | Self::DropInvisibility { .. } => Capability::Casting,
             Self::UseBeltItem(_) => Capability::UsingPotionBelt,
             Self::BoatControl { .. } => Capability::BoatControl,
             Self::ArrivalPlacement { .. } => Capability::BoatRiding,
@@ -1239,15 +1168,24 @@ impl GameCommand {
             }) => Capability::DestroyingCoins,
             Self::SelectTarget { .. } => Capability::Targeting,
             Self::UseAbility { .. } => Capability::Abilities,
-            Self::UseKnightAbility { .. } => Capability::KnightAbilities,
+            Self::Casting(Stamped {
+                command: CastCommand::KnightAbility { .. },
+                ..
+            }) => Capability::KnightAbilities,
             Self::Shield { .. } => Capability::Shielding,
-            Self::AskDisciplineReuse { .. } => Capability::DisciplineReuse,
+            Self::Casting(Stamped {
+                command: CastCommand::AskDisciplineReuse,
+                ..
+            }) => Capability::DisciplineReuse,
             Self::Social(Stamped {
                 command: SocialCommand::ToggleStance { .. },
                 ..
             }) => Capability::WeaponStances,
             Self::Task(_) => Capability::Tasks,
-            Self::UseDiscipline { .. } => Capability::UsingDisciplines,
+            Self::Casting(Stamped {
+                command: CastCommand::Discipline { .. },
+                ..
+            }) => Capability::UsingDisciplines,
             Self::Who(Stamped {
                 command: WhoCommand::All { .. },
                 ..
@@ -1377,6 +1315,7 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Casting(stamped) => Some(stamped.stamp.created),
             Self::Inspect(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Duel(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Coins(stamped) => stale(stamped.command.expires(), stamped.stamp),
@@ -1443,9 +1382,6 @@ impl GameCommand {
             | Self::CloseContainer { created, .. }
             | Self::CrossZoneLine { created, .. }
             | Self::FinishLocalPad { created, .. }
-            | Self::CastSpell { created, .. }
-            | Self::StopSong { created, .. }
-            | Self::StopCasting { created, .. }
             | Self::SetPosture { created, .. }
             | Self::FeignLanded { created, .. }
             | Self::OwnHitPoints { created, .. }
@@ -1460,10 +1396,7 @@ impl GameCommand {
             | Self::ApplyPoison { created, .. }
             | Self::ChatChannel { created, .. }
             | Self::UseAbility { created, .. }
-            | Self::UseKnightAbility { created, .. }
             | Self::Shield { created, .. }
-            | Self::AskDisciplineReuse { created, .. }
-            | Self::UseDiscipline { created, .. }
             | Self::Pet { created, .. }
             | Self::Training { created, .. }
             | Self::ReadItem { created, .. }
@@ -1632,12 +1565,16 @@ pub fn encode(
         GameCommand::DepopLocalNpc { .. } => {
             anyhow::bail!("local fixture cleanup requires the admitted target")
         }
-        GameCommand::CastSpell {
-            gem,
-            spell_id,
-            target_id,
+        GameCommand::Casting(Stamped {
+            command:
+                CastCommand::Spell {
+                    gem,
+                    spell_id,
+                    target_id,
+                    ..
+                },
             ..
-        } => encode_cast(dialect, *gem, *spell_id, *target_id),
+        }) => encode_cast(dialect, *gem, *spell_id, *target_id),
         GameCommand::SetPosture {
             spawn_id, posture, ..
         } => encode_posture(dialect, *spawn_id, *posture),
@@ -1695,12 +1632,18 @@ pub fn encode(
         | GameCommand::Spellbook(_)
         | GameCommand::ExitAtOnce { .. }
         | GameCommand::UseAbility { .. }
-        | GameCommand::UseKnightAbility { .. }
+        | GameCommand::Casting(Stamped {
+            command:
+                CastCommand::KnightAbility { .. }
+                | CastCommand::AskDisciplineReuse
+                | CastCommand::Discipline { .. }
+                | CastCommand::StopSong
+                | CastCommand::Stop,
+            ..
+        })
         | GameCommand::Shield { .. }
-        | GameCommand::AskDisciplineReuse { .. }
         | GameCommand::Social(_)
         | GameCommand::Task(_)
-        | GameCommand::UseDiscipline { .. }
         | GameCommand::Who(_)
         | GameCommand::Pet { .. }
         | GameCommand::Training { .. }
@@ -1711,8 +1654,6 @@ pub fn encode(
         | GameCommand::RespondToPopup { .. }
         | GameCommand::Inspect(_)
         | GameCommand::DropInvisibility { .. }
-        | GameCommand::StopSong { .. }
-        | GameCommand::StopCasting { .. }
         | GameCommand::Report(_)
         | GameCommand::Group(_)
         | GameCommand::Listing(_)
@@ -1956,13 +1897,17 @@ mod tests {
 
     #[test]
     fn spell_cast_preserves_full_inventory_sentinel_and_rejects_invalid_gems() {
-        let mut cast = GameCommand::CastSpell {
-            session_id: 7,
-            gem: 2,
-            spell_id: 42,
-            target_id: 19,
-            created: std::time::Instant::now(),
-        };
+        let mut cast = GameCommand::Casting(
+            Stamp {
+                session_id: 7,
+                created: std::time::Instant::now(),
+            }
+            .on(CastCommand::Spell {
+                gem: 2,
+                spell_id: 42,
+                target_id: 19,
+            }),
+        );
         let packet = encode(GameDialect::Titanium, &cast, "Example").unwrap();
         assert_eq!(packet.opcode, 0x304b);
         assert_eq!(packet.body.len(), 20);
@@ -1973,7 +1918,11 @@ mod tests {
         let packet = encode(GameDialect::EqMac, &cast, "Example").unwrap();
         assert_eq!(packet.opcode, 0x7e41);
         assert_eq!(packet.body, [2, 0, 42, 0, 255, 255, 19, 0, 0, 0, 0, 0]);
-        if let GameCommand::CastSpell { gem, .. } = &mut cast {
+        if let GameCommand::Casting(Stamped {
+            command: CastCommand::Spell { gem, .. },
+            ..
+        }) = &mut cast
+        {
             *gem = 8;
         }
         assert!(encode(GameDialect::Titanium, &cast, "Example").is_err());

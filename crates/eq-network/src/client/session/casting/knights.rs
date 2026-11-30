@@ -235,6 +235,7 @@ impl Casting {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use eq_network_game::{spells::CastCommand, stamp::Stamp};
 
     use crate::client::session::{
         feature::{testing, Feature},
@@ -251,11 +252,14 @@ mod tests {
         world.player.admit(player);
         *world.target = Target::from(7);
         let mut casting = Casting::with_titanium_combat(false, Duration::from_mins(72));
-        let command = |target, ability| ClientCommand::UseKnightAbility {
-            session_id: 5,
-            ability,
-            target,
-            created: Instant::now(),
+        let command = |target, ability| {
+            ClientCommand::Casting(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(CastCommand::KnightAbility { ability, target }),
+            )
         };
         let selected = world.target.state();
         let stale = TargetState {
@@ -315,12 +319,16 @@ mod tests {
         *world.target = Target::from(7);
         world.posture.observed(crate::world::PostureState::Lying);
         let mut casting = Casting::with_titanium_combat(false, Duration::from_mins(72));
-        let heal = ClientCommand::UseKnightAbility {
-            session_id: 5,
-            ability: KnightAbility::LayOnHands,
-            target: world.target.state(),
-            created: Instant::now(),
-        };
+        let heal = ClientCommand::Casting(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(CastCommand::KnightAbility {
+                ability: KnightAbility::LayOnHands,
+                target: world.target.state(),
+            }),
+        );
         let output = testing::run(|out| casting.handle(&heal, &mut world, out));
         output.result.unwrap();
         assert_eq!(output.sent, []);
@@ -459,12 +467,13 @@ mod tests {
         let send = |casting: &mut Casting, world: &World, at| {
             testing::run(|out| {
                 casting.knight(
-                    &ClientCommand::UseKnightAbility {
-                        session_id: 5,
-                        ability,
-                        target,
-                        created: at,
-                    },
+                    &ClientCommand::Casting(
+                        Stamp {
+                            session_id: 5,
+                            created: at,
+                        }
+                        .on(CastCommand::KnightAbility { ability, target }),
+                    ),
                     ability,
                     target,
                     at,
@@ -533,12 +542,13 @@ mod tests {
         let send = |casting: &mut Casting, world: &World, at| {
             testing::run(|out| {
                 casting.knight(
-                    &ClientCommand::UseKnightAbility {
-                        session_id: 5,
-                        ability,
-                        target,
-                        created: at,
-                    },
+                    &ClientCommand::Casting(
+                        Stamp {
+                            session_id: 5,
+                            created: at,
+                        }
+                        .on(CastCommand::KnightAbility { ability, target }),
+                    ),
                     ability,
                     target,
                     at,

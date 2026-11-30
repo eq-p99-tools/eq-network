@@ -744,7 +744,7 @@ pub enum Capability {
     /// [`crate::alternate_advancement::AdvancementCommand::SetSplit`]).
     AlternateAdvancement,
     /// Asking when a discipline may next be used
-    /// ([`crate::command::GameCommand::AskDisciplineReuse`]): `EQMac`'s
+    /// ([`crate::spells::CastCommand::AskDisciplineReuse`]): `EQMac`'s
     /// bare `/disc`.
     DisciplineReuse,
     /// Titanium's `/sheathe` and `/aggressive`

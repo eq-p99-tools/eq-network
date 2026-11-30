@@ -1649,6 +1649,7 @@ mod tests {
     use super::super::{actions::Held, feature::testing};
     use super::*;
     use eq_network_game::exchange::TradeCommand;
+    use eq_network_game::spells::CastCommand;
     use eq_network_game::stamp::Stamp;
     use eq_network_game::{
         food::Shortage,
@@ -3627,13 +3628,17 @@ mod tests {
             held.conflict(&sell),
             Some("Wait for the merchant to answer")
         );
-        let cast = ClientCommand::CastSpell {
-            session_id: 5,
-            gem: 0,
-            spell_id: 202,
-            target_id: 7,
-            created: Instant::now(),
-        };
+        let cast = ClientCommand::Casting(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(CastCommand::Spell {
+                gem: 0,
+                spell_id: 202,
+                target_id: 7,
+            }),
+        );
         assert_eq!(held.conflict(&cast), None);
         // The echo is the only notice that the item left.
         let echo = Message::Event(WorldEvent::Merchant(MerchantUpdate::Sold {

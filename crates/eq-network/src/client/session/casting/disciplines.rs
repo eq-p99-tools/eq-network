@@ -237,16 +237,21 @@ mod tests {
     use super::*;
     use crate::client::session::feature::{testing, Feature};
     use eq_network_game::disciplines::{Discipline, Reuse};
+    use eq_network_game::{spells::CastCommand, stamp::Stamp};
 
     fn use_spell(spell_id: u32, target_id: u16) -> ClientCommand {
-        ClientCommand::UseDiscipline {
-            session_id: 1,
-            spell_id,
-            timer: 1,
-            target_id,
-            timed_self: true,
-            created: Instant::now(),
-        }
+        ClientCommand::Casting(
+            Stamp {
+                session_id: 1,
+                created: Instant::now(),
+            }
+            .on(CastCommand::Discipline {
+                spell_id,
+                timer: 1,
+                target_id,
+                timed_self: true,
+            }),
+        )
     }
 
     #[test]
@@ -287,13 +292,19 @@ mod tests {
         let mut player = testing::player(7);
         player.disciplines = Some(vec![4585, 4586]);
         world.player.admit(player);
-        let command = |spell_id, target_id, timed_self| ClientCommand::UseDiscipline {
-            session_id: 1,
-            spell_id,
-            timer: 1,
-            target_id,
-            timed_self,
-            created: Instant::now(),
+        let command = |spell_id, target_id, timed_self| {
+            ClientCommand::Casting(
+                Stamp {
+                    session_id: 1,
+                    created: Instant::now(),
+                }
+                .on(CastCommand::Discipline {
+                    spell_id,
+                    timer: 1,
+                    target_id,
+                    timed_self,
+                }),
+            )
         };
         let mut casting = Casting::with_titanium_combat(false, Duration::from_mins(72));
         let report = testing::run(|out| casting.handle(&command(4585, 0, true), &mut world, out));

@@ -15,6 +15,7 @@ use eq_network_game::inspection::InspectCommand;
 use eq_network_game::loot::LootCommand;
 use eq_network_game::merchant::MerchantCommand;
 use eq_network_game::reports::ReportCommand;
+use eq_network_game::spells::CastCommand;
 use eq_network_game::spells::SpellbookCommand;
 use eq_network_game::{
     abilities::Ability,
@@ -144,7 +145,7 @@ fn goes_during_song(command: &ClientCommand) -> bool {
         | ClientCommand::RangedAttack(_)
         // A gem click while singing stops the song and casts nothing
         // (0x4ecb56): the casting feature does that, so it must reach it.
-        | ClientCommand::CastSpell { .. }
+        | ClientCommand::Casting(Stamped { command: CastCommand::Spell { .. }, .. })
         // [I] The answer leaves the song alone; the request's own gate is
         // unread (R49-48 a, 6.542). A forget waits on no cast at all, only
         // on a pending request (R49-34 d).
@@ -199,9 +200,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
     };
     match command {
         ClientCommand::Merchant(Stamped { command: MerchantCommand::Shop { open: true, .. }, .. }) => &[Shopping],
-        ClientCommand::CastSpell { .. }
-        | ClientCommand::UseKnightAbility { .. }
-        | ClientCommand::UseDiscipline { .. } => &[Casting],
+        ClientCommand::Casting(Stamped { command: CastCommand::Spell { .. } | CastCommand::KnightAbility { .. } | CastCommand::Discipline { .. }, .. }) => &[Casting],
         // `EQEmu` ignores a strike during a cast. A Bard's song holds
         // `Song` instead, which a strike passes (R49-21d).
         ClientCommand::UseAbility { ability, .. } => match ability {
@@ -284,14 +283,13 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::LiquidDamage { .. }
         // Nor does dropping invisibility, which goes before the cast.
         | ClientCommand::DropInvisibility { .. }
-        | ClientCommand::StopSong { .. }
-        // Stopping a cast must work during one; a yell holds nothing.
-        | ClientCommand::StopCasting { .. }
+        // Stopping a cast must work during one, and asking about a
+        // discipline's reuse holds nothing: the server answers it.
+        | ClientCommand::Casting(Stamped { command: CastCommand::StopSong | CastCommand::Stop | CastCommand::AskDisciplineReuse, .. })
+        // A yell holds nothing.
         | ClientCommand::Social(_)
-        // Nor does a shield: the server keeps its recast. Nor does asking
-        // about a discipline's reuse, which the server answers.
+        // Nor does a shield: the server keeps its recast.
         | ClientCommand::Shield { .. }
-        | ClientCommand::AskDisciplineReuse { .. }
         // Nor does a weapon stance, one state bit.
         // Nor do the journal's requests: the journal paces its own.
         | ClientCommand::Task(_)
@@ -432,9 +430,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
             session_id: Some(*session_id),
             reason: reason.into(),
         },
-        ClientCommand::CastSpell { .. }
-        | ClientCommand::UseKnightAbility { .. }
-        | ClientCommand::UseDiscipline { .. } => {
+        ClientCommand::Casting(Stamped { command: CastCommand::Spell { .. } | CastCommand::KnightAbility { .. } | CastCommand::Discipline { .. }, .. }) => {
             return casting::rejected(command, reason);
         }
         ClientCommand::Consider { .. }
@@ -501,7 +497,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Bazaar(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Bandolier(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Shield { session_id, .. }
-        | ClientCommand::AskDisciplineReuse { session_id, .. }
+        | ClientCommand::Casting(Stamped { stamp: Stamp { session_id, .. }, command: CastCommand::AskDisciplineReuse })
         | ClientCommand::Task(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Report(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Guild(Stamped { stamp: Stamp { session_id, .. }, .. })
@@ -580,8 +576,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::EnvironmentalDamage { .. }
         | ClientCommand::LiquidDamage { .. }
         | ClientCommand::DropInvisibility { .. }
-        | ClientCommand::StopSong { .. }
-        | ClientCommand::StopCasting { .. }
+        | ClientCommand::Casting(Stamped { command: CastCommand::StopSong | CastCommand::Stop, .. })
         | ClientCommand::Who(_)
         | ClientCommand::Track { .. }
         | ClientCommand::ConfigureMotion { .. }
@@ -718,7 +713,10 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
         ClientCommand::Social(_)
         | ClientCommand::Name(_)
         | ClientCommand::Shield { .. }
-        | ClientCommand::AskDisciplineReuse { .. }
+        | ClientCommand::Casting(Stamped {
+            command: CastCommand::AskDisciplineReuse,
+            ..
+        })
         | ClientCommand::Duel(Stamped {
             command: DuelCommand::Challenge { .. } | DuelCommand::Decline,
             ..
@@ -884,13 +882,17 @@ mod tests {
     }
 
     fn cast() -> ClientCommand {
-        ClientCommand::CastSpell {
-            session_id: 1,
-            gem: 0,
-            spell_id: 42,
-            target_id: 7,
-            created: Instant::now(),
-        }
+        ClientCommand::Casting(
+            Stamp {
+                session_id: 1,
+                created: Instant::now(),
+            }
+            .on(CastCommand::Spell {
+                gem: 0,
+                spell_id: 42,
+                target_id: 7,
+            }),
+        )
     }
 
     fn memorize() -> ClientCommand {

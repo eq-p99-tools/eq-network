@@ -3,6 +3,7 @@
 use super::*;
 use crate::client::{session::feature::testing, ServerProtocol};
 use eq_network_game::{food::AutoEat, world::WorldEvent};
+use eq_network_game::{spells::CastCommand, stamp::Stamp};
 
 const MAC: [ServerProtocol; 2] = [ServerProtocol::Takp, ServerProtocol::Quarm];
 const WARRIOR: u32 = 1;
@@ -39,21 +40,28 @@ fn command(
 }
 
 fn discipline(spell_id: u32) -> ClientCommand {
-    ClientCommand::UseDiscipline {
-        session_id: 5,
-        spell_id,
-        timer: 1,
-        target_id: 0,
-        timed_self: true,
-        created: Instant::now(),
-    }
+    ClientCommand::Casting(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(CastCommand::Discipline {
+            spell_id,
+            timer: 1,
+            target_id: 0,
+            timed_self: true,
+        }),
+    )
 }
 
 fn reuse() -> ClientCommand {
-    ClientCommand::AskDisciplineReuse {
-        session_id: 5,
-        created: Instant::now(),
-    }
+    ClientCommand::Casting(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(CastCommand::AskDisciplineReuse),
+    )
 }
 
 fn sent(outcome: &testing::Outcome<Result<bool>>) -> Vec<(u16, Vec<u8>)> {

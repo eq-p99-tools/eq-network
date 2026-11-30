@@ -1,6 +1,7 @@
 use super::super::feature::{testing, Sink};
 use super::*;
 use eq_network_game::command::EncodedCommand;
+use eq_network_game::{spells::CastCommand, stamp::Stamp};
 
 struct Bard {
     casting: Casting,
@@ -27,13 +28,17 @@ impl Bard {
     }
 
     fn cast(&mut self, gem: u8, spell_id: u32) {
-        let command = ClientCommand::CastSpell {
-            session_id: self.world.session_id(),
-            gem,
-            spell_id,
-            target_id: 7,
-            created: Instant::now(),
-        };
+        let command = ClientCommand::Casting(
+            Stamp {
+                session_id: self.world.session_id(),
+                created: Instant::now(),
+            }
+            .on(CastCommand::Spell {
+                gem,
+                spell_id,
+                target_id: 7,
+            }),
+        );
         assert!(!self.casting.guard.blocks(&command));
         let output = self.command(&command);
         output.result.unwrap();
@@ -41,10 +46,13 @@ impl Bard {
     }
 
     fn stop_command(&self) -> ClientCommand {
-        ClientCommand::StopSong {
-            session_id: self.world.session_id(),
-            created: Instant::now(),
-        }
+        ClientCommand::Casting(
+            Stamp {
+                session_id: self.world.session_id(),
+                created: Instant::now(),
+            }
+            .on(CastCommand::StopSong),
+        )
     }
 
     fn stop(&mut self) -> Instant {
@@ -551,13 +559,17 @@ fn a_start_from_an_earlier_zone_visits_spawn_changes_nothing() {
     player.class = Some(BARD_CLASS);
     player.memorized_spells[0] = Some(202);
     bard.world.player.admit(player);
-    let command = ClientCommand::CastSpell {
-        session_id: bard.world.session_id(),
-        gem: 0,
-        spell_id: 202,
-        target_id: 9,
-        created: Instant::now(),
-    };
+    let command = ClientCommand::Casting(
+        Stamp {
+            session_id: bard.world.session_id(),
+            created: Instant::now(),
+        }
+        .on(CastCommand::Spell {
+            gem: 0,
+            spell_id: 202,
+            target_id: 9,
+        }),
+    );
     bard.command(&command).result.unwrap();
     bard.hear(began_in(7, 202, 0));
     assert!(bard.casting.song.is_some());

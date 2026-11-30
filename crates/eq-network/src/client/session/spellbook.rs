@@ -17,6 +17,7 @@ use super::{
 use anyhow::{bail, ensure, Context, Result};
 use consumption::ScribeConsumption;
 use edits::BookEdits;
+use eq_network_game::spells::CastCommand;
 use eq_network_game::{
     command::Posture,
     inventory::{Inventory, InventoryUpdate},
@@ -507,9 +508,12 @@ impl Feature for Spellbook {
                 command,
                 ClientCommand::Move(_)
                     | ClientCommand::SwimFrame { .. }
-                    | ClientCommand::CastSpell { .. }
-                    | ClientCommand::UseKnightAbility { .. }
-                    | ClientCommand::UseDiscipline { .. }
+                    | ClientCommand::Casting(Stamped {
+                        command: CastCommand::Spell { .. }
+                            | CastCommand::KnightAbility { .. }
+                            | CastCommand::Discipline { .. },
+                        ..
+                    })
                     | ClientCommand::UseItem(_)
                     | ClientCommand::UseBeltItem(_)
                     | ClientCommand::SetPosture { .. }
@@ -1097,13 +1101,17 @@ mod tests {
                 posture: Posture::Standing,
                 created,
             },
-            ClientCommand::CastSpell {
-                session_id: 5,
-                gem: 0,
-                spell_id: 202,
-                target_id: 7,
-                created,
-            },
+            ClientCommand::Casting(
+                Stamp {
+                    session_id: 5,
+                    created,
+                }
+                .on(CastCommand::Spell {
+                    gem: 0,
+                    spell_id: 202,
+                    target_id: 7,
+                }),
+            ),
         ] {
             let (mut spellbook, mut world) = memorizing();
             for expected in [

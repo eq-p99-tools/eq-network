@@ -1,6 +1,7 @@
 //! Quarm's spell requests and authoritative replies through its actual features.
 mod consumption;
 use super::*;
+use eq_network_game::spells::CastCommand;
 use eq_network_game::{command::Posture, inventory::InventorySlot, spells::SpellBook};
 use eq_network_game::{spells::SpellbookCommand, stamp::Stamp};
 
@@ -25,13 +26,17 @@ fn caster() -> (Features, World) {
 }
 
 fn cast(spell_id: u32, target_id: u16) -> ClientCommand {
-    ClientCommand::CastSpell {
-        session_id: 5,
-        gem: 0,
-        spell_id,
-        target_id,
-        created: Instant::now(),
-    }
+    ClientCommand::Casting(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(CastCommand::Spell {
+            gem: 0,
+            spell_id,
+            target_id,
+        }),
+    )
 }
 
 /// Feed wire replies through the same explanation and observation path as a zone.

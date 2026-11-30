@@ -1086,6 +1086,7 @@ mod tests {
     use eq_network_game::names::NameCommand;
     use eq_network_game::reports::ReportCommand;
     use eq_network_game::socials::SocialCommand;
+    use eq_network_game::spells::CastCommand;
     use eq_network_game::tasks::TaskCommand;
     use eq_network_game::who::WhoCommand;
     use eq_network_game::{
@@ -1142,13 +1143,28 @@ mod tests {
                 command: SpellbookCommand::Poll,
                 ..
             }) => 154,
-            ClientCommand::CastSpell { .. } => 11,
-            ClientCommand::UseKnightAbility { .. } => 87,
-            ClientCommand::UseDiscipline { .. } => 88,
+            ClientCommand::Casting(Stamped {
+                command: CastCommand::Spell { .. },
+                ..
+            }) => 11,
+            ClientCommand::Casting(Stamped {
+                command: CastCommand::KnightAbility { .. },
+                ..
+            }) => 87,
+            ClientCommand::Casting(Stamped {
+                command: CastCommand::Discipline { .. },
+                ..
+            }) => 88,
             ClientCommand::CancelBuff(_) => 81,
             ClientCommand::RangedAttack(_) => 82,
-            ClientCommand::StopSong { .. } => 83,
-            ClientCommand::StopCasting { .. } => 108,
+            ClientCommand::Casting(Stamped {
+                command: CastCommand::StopSong,
+                ..
+            }) => 83,
+            ClientCommand::Casting(Stamped {
+                command: CastCommand::Stop,
+                ..
+            }) => 108,
             ClientCommand::Social(Stamped {
                 command: SocialCommand::YellForHelp,
                 ..
@@ -1311,7 +1327,10 @@ mod tests {
                 ..
             }) => 143,
             ClientCommand::UseBeltItem(_) => 144,
-            ClientCommand::AskDisciplineReuse { .. } => 145,
+            ClientCommand::Casting(Stamped {
+                command: CastCommand::AskDisciplineReuse,
+                ..
+            }) => 145,
             ClientCommand::Social(Stamped {
                 command: SocialCommand::ToggleStance { .. },
                 ..
@@ -1577,14 +1596,20 @@ mod tests {
                 request: MovementRequest::new(MovementMode::Swim, session_id, position, created),
                 controls: Box::new(controls),
             },
-            ClientCommand::StopSong {
-                session_id,
-                created,
-            },
-            ClientCommand::StopCasting {
-                session_id,
-                created,
-            },
+            ClientCommand::Casting(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(CastCommand::StopSong),
+            ),
+            ClientCommand::Casting(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(CastCommand::Stop),
+            ),
             ClientCommand::Social(
                 Stamp {
                     session_id,
@@ -1752,14 +1777,18 @@ mod tests {
                 }
                 .on(SpellbookCommand::Poll),
             ),
-            ClientCommand::UseDiscipline {
-                session_id,
-                spell_id: 4503,
-                timer: 1,
-                target_id: 7,
-                timed_self: true,
-                created,
-            },
+            ClientCommand::Casting(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(CastCommand::Discipline {
+                    spell_id: 4503,
+                    timer: 1,
+                    target_id: 7,
+                    timed_self: true,
+                }),
+            ),
             ClientCommand::Social(
                 Stamp {
                     session_id,
@@ -1770,23 +1799,31 @@ mod tests {
             ClientCommand::Social(Stamp::now(session_id).on(SocialCommand::SocialEmote {
                 text: " smiles.".into(),
             })),
-            ClientCommand::UseKnightAbility {
-                session_id,
-                ability: eq_network_game::knights::KnightAbility::HarmTouch,
-                target: eq_network_game::targets::TargetState {
-                    revision: 1,
-                    spawn_id: Some(7),
-                    available: true,
-                },
-                created,
-            },
-            ClientCommand::CastSpell {
-                session_id,
-                gem: 0,
-                spell_id: 202,
-                target_id: 7,
-                created,
-            },
+            ClientCommand::Casting(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(CastCommand::KnightAbility {
+                    ability: eq_network_game::knights::KnightAbility::HarmTouch,
+                    target: eq_network_game::targets::TargetState {
+                        revision: 1,
+                        spawn_id: Some(7),
+                        available: true,
+                    },
+                }),
+            ),
+            ClientCommand::Casting(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(CastCommand::Spell {
+                    gem: 0,
+                    spell_id: 202,
+                    target_id: 7,
+                }),
+            ),
             ClientCommand::SetPosture {
                 session_id,
                 spawn_id: 7,
@@ -2025,10 +2062,13 @@ mod tests {
                 spawn_id: 9,
                 created,
             },
-            ClientCommand::AskDisciplineReuse {
-                session_id,
-                created,
-            },
+            ClientCommand::Casting(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(CastCommand::AskDisciplineReuse),
+            ),
             ClientCommand::Social(
                 Stamp {
                     session_id,
@@ -3175,13 +3215,17 @@ mod tests {
         player.memorized_spells[0] = Some(202);
         player.memorized_spells[1] = Some(203);
         world.player.admit(player);
-        let cast = ClientCommand::CastSpell {
-            session_id: 5,
-            gem: 0,
-            spell_id: 202,
-            target_id: 7,
-            created: Instant::now(),
-        };
+        let cast = ClientCommand::Casting(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(CastCommand::Spell {
+                gem: 0,
+                spell_id: 202,
+                target_id: 7,
+            }),
+        );
         let forget = ClientCommand::Spellbook(
             Stamp {
                 session_id: 5,
@@ -3260,12 +3304,18 @@ mod tests {
         let mut player = testing::player(7);
         player.memorized_spells[0] = Some(202);
         world.player.admit(player);
-        let cast = || ClientCommand::CastSpell {
-            session_id: 5,
-            gem: 0,
-            spell_id: 202,
-            target_id: 7,
-            created: Instant::now(),
+        let cast = || {
+            ClientCommand::Casting(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(CastCommand::Spell {
+                    gem: 0,
+                    spell_id: 202,
+                    target_id: 7,
+                }),
+            )
         };
         let began = WorldEvent::Spell(SpellUpdate::Began {
             caster_id: 7,
@@ -3347,12 +3397,18 @@ mod tests {
         let mut player = testing::player(7);
         player.memorized_spells[2] = Some(202);
         world.player.admit(player);
-        let cast = || ClientCommand::CastSpell {
-            session_id: 5,
-            gem: 2,
-            spell_id: 202,
-            target_id: 7,
-            created: Instant::now(),
+        let cast = || {
+            ClientCommand::Casting(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(CastCommand::Spell {
+                    gem: 2,
+                    spell_id: 202,
+                    target_id: 7,
+                }),
+            )
         };
         let began = |caster_id| {
             WorldEvent::Spell(SpellUpdate::Began {
