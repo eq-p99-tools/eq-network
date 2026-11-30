@@ -4,6 +4,7 @@ use crate::client::session::{
     motion::Motion,
     servers::{server_type, Setup},
 };
+use eq_network_game::{boats::BoatCommand, stamp::Stamp};
 use eq_network_game::{
     boats::{Action, ControlBoat},
     movement::CarrierSample,
@@ -31,14 +32,18 @@ fn admitted(out: &mut Out<'_, '_>, race: u32) -> (World, CarrierSample) {
 }
 
 fn acquire(sample: CarrierSample, position: Position) -> ClientCommand {
-    ClientCommand::BoatControl {
-        session_id: 5,
-        request: BoatRequest::Acquire {
-            support: sample,
-            position,
-        },
-        created: Instant::now(),
-    }
+    ClientCommand::Boat(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(BoatCommand::Control {
+            request: BoatRequest::Acquire {
+                support: sample,
+                position,
+            },
+        }),
+    )
 }
 
 #[test]
@@ -73,11 +78,15 @@ fn acquire_and_support_loss_send_only_control_requests_and_late_echo_never_resto
         ));
         boats
             .handle(
-                &ClientCommand::BoatControl {
-                    session_id: 5,
-                    request: BoatRequest::Support(None),
-                    created: Instant::now(),
-                },
+                &ClientCommand::Boat(
+                    Stamp {
+                        session_id: 5,
+                        created: Instant::now(),
+                    }
+                    .on(BoatCommand::Control {
+                        request: BoatRequest::Support(None),
+                    }),
+                ),
                 &mut world,
                 out,
             )

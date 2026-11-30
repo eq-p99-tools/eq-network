@@ -4,6 +4,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::{ensure, Result};
+use eq_network_game::{boats::BoatCommand, stamp::Stamp};
 use eq_network_game::{
     boats::{Control, ControlState, Intent, Request as BoatRequest, Vessel},
     message::Message,
@@ -185,7 +186,7 @@ impl Feature for Boats {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(command, ClientCommand::BoatControl { .. })
+        matches!(command, ClientCommand::Boat(_))
     }
 
     fn handle(
@@ -194,9 +195,10 @@ impl Feature for Boats {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let ClientCommand::BoatControl {
-            request, created, ..
-        } = command
+        let ClientCommand::Boat(Stamped {
+            stamp: Stamp { created, .. },
+            command: BoatCommand::Control { request, .. },
+        }) = command
         else {
             return Ok(());
         };

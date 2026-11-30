@@ -1085,6 +1085,7 @@ mod tests {
     use eq_network_game::alternate_advancement::AdvancementCommand;
     use eq_network_game::bandolier::BandolierCommand;
     use eq_network_game::bazaar::BazaarCommand;
+    use eq_network_game::boats::BoatCommand;
     use eq_network_game::combat::CombatCommand;
     use eq_network_game::command::PostureCommand;
     use eq_network_game::confirmations::AnswerCommand;
@@ -1306,7 +1307,7 @@ mod tests {
                 command: MotionCommand::Configure { .. },
                 ..
             }) => 27,
-            ClientCommand::BoatControl { .. } => 106,
+            ClientCommand::Boat(_) => 106,
             ClientCommand::Zoning(Stamped {
                 command: ZoningCommand::Arrival { .. },
                 ..
@@ -1858,11 +1859,15 @@ mod tests {
                 target_id: 7,
                 created,
             }),
-            ClientCommand::BoatControl {
-                session_id,
-                created,
-                request: eq_network_game::boats::Request::Release,
-            },
+            ClientCommand::Boat(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(BoatCommand::Control {
+                    request: eq_network_game::boats::Request::Release,
+                }),
+            ),
             ClientCommand::Zoning(
                 Stamp {
                     session_id,

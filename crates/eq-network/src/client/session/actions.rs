@@ -354,7 +354,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Poison(Stamped { command: PoisonCommand::Wait { .. }, .. })
         | ClientCommand::ChooseServerFilters { .. }
         | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::SetOptions { .. } | SpellbookCommand::Poll, .. })
-        | ClientCommand::BoatControl { .. }
+        | ClientCommand::Boat(_)
         | ClientCommand::Move(_) | ClientCommand::GroundFrame { .. } | ClientCommand::SwimFrame { .. } => &[],
     }
 }
@@ -553,7 +553,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::SelectCharacter { .. }
         | ClientCommand::GenerateName { .. }
         | ClientCommand::CreateCharacter { .. }
-        | ClientCommand::BoatControl { .. }
+        | ClientCommand::Boat(_)
         | ClientCommand::Zoning(Stamped { command: ZoningCommand::Arrival { .. }, .. })
         | ClientCommand::Posture(_)
         // The host reports the player's life and death on its own; nobody

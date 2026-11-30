@@ -132,15 +132,8 @@ pub enum GameCommand {
     /// Use the item a potion belt slot names, as an item click from the
     /// first slot the player wears or carries it in (6.568).
     UseBeltItem(crate::bandolier::BeltUse),
-    /// Acquire or release a supported vessel, or refresh its floor link.
-    BoatControl {
-        /// Current zone admission.
-        session_id: u64,
-        /// Source-backed control intent; steering is separate.
-        request: crate::boats::Request,
-        /// Queued input expires.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Boat(crate::stamp::Stamped<crate::boats::BoatCommand>),
     /// What the player asks of this feature, under one stamp.
     Zoning(crate::stamp::Stamped<crate::zoning::ZoningCommand>),
     /// What the player asks of this feature, under one stamp.
@@ -313,7 +306,7 @@ impl GameCommand {
             Self::UseItem(..) => "UseItem",
             Self::UseBeltItem(..) => "UseBeltItem",
             Self::Door(stamped) => stamped.command.name(),
-            Self::BoatControl { .. } => "BoatControl",
+            Self::Boat(stamped) => stamped.command.name(),
             Self::Zoning(stamped) => stamped.command.name(),
             Self::Item(stamped) => stamped.command.name(),
             Self::Container(stamped) => stamped.command.name(),
@@ -399,7 +392,10 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::BoatControl { session_id, .. }
+            | Self::Boat(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Zoning(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -627,7 +623,7 @@ impl GameCommand {
             | Self::UseItem(_)
             | Self::DropInvisibility { .. } => Capability::Casting,
             Self::UseBeltItem(_) => Capability::UsingPotionBelt,
-            Self::BoatControl { .. } => Capability::BoatControl,
+            Self::Boat(_) => Capability::BoatControl,
             Self::Zoning(Stamped {
                 command: ZoningCommand::Arrival { .. },
                 ..
@@ -928,6 +924,7 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Boat(stamped) => Some(stamped.stamp.created),
             Self::Answer(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Skill(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Vitals(stamped) => Some(stamped.stamp.created),
@@ -993,7 +990,7 @@ impl GameCommand {
             | Self::GroundFrame { request, .. }
             | Self::SwimFrame { request, .. } => Some(request.created),
             Self::Spellbook(stamped) => stale(stamped.command.expires(), stamped.stamp),
-            Self::BoatControl { created, .. } | Self::Pet { created, .. } => Some(*created),
+            Self::Pet { created, .. } => Some(*created),
         }
     }
 }
@@ -1202,7 +1199,7 @@ pub fn encode(
         GameCommand::MoveInventory(_)
         | GameCommand::DestroyItem(_)
         | GameCommand::DropItem(_)
-        | GameCommand::BoatControl { .. }
+        | GameCommand::Boat(_)
         | GameCommand::Zoning(_)
         | GameCommand::Door(_)
         | GameCommand::Item(Stamped {
