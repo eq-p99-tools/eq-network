@@ -809,7 +809,6 @@ mod tests {
     use super::super::{feature::testing, ClientEvent};
     use super::*;
     use eq_network_game::bazaar::{BazaarCriteria, BazaarListing};
-    use eq_network_game::stamp::Stamp;
 
     fn in_bazaar() -> World {
         let mut world = World::new(5);

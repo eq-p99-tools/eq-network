@@ -2303,64 +2303,40 @@ mod tests {
                 4,
             ),
             (
-                GameCommand::Merchant(
-                    Stamp {
-                        session_id: 1,
-                        created,
-                    }
-                    .on(MerchantCommand::Shop {
-                        merchant_id: 9,
-                        own_id: 7,
-                        open: true,
-                    }),
-                ),
+                GameCommand::Merchant(stamp.on(MerchantCommand::Shop {
+                    merchant_id: 9,
+                    own_id: 7,
+                    open: true,
+                })),
                 0x45f9,
                 16,
             ),
             (
-                GameCommand::Merchant(
-                    Stamp {
-                        session_id: 1,
-                        created,
-                    }
-                    .on(MerchantCommand::Shop {
-                        merchant_id: 9,
-                        own_id: 7,
-                        open: false,
-                    }),
-                ),
+                GameCommand::Merchant(stamp.on(MerchantCommand::Shop {
+                    merchant_id: 9,
+                    own_id: 7,
+                    open: false,
+                })),
                 0x7e03,
                 8,
             ),
             (
-                GameCommand::Merchant(
-                    Stamp {
-                        session_id: 1,
-                        created,
-                    }
-                    .on(MerchantCommand::Buy {
-                        merchant_id: 9,
-                        own_id: 7,
-                        slot: 2,
-                        quantity: 1,
-                    }),
-                ),
+                GameCommand::Merchant(stamp.on(MerchantCommand::Buy {
+                    merchant_id: 9,
+                    own_id: 7,
+                    slot: 2,
+                    quantity: 1,
+                })),
                 0x221e,
                 24,
             ),
             (
-                GameCommand::Merchant(
-                    Stamp {
-                        session_id: 1,
-                        created,
-                    }
-                    .on(MerchantCommand::Sell {
-                        merchant_id: 9,
-                        own_id: 7,
-                        slot: 23,
-                        quantity: 1,
-                    }),
-                ),
+                GameCommand::Merchant(stamp.on(MerchantCommand::Sell {
+                    merchant_id: 9,
+                    own_id: 7,
+                    slot: 23,
+                    quantity: 1,
+                })),
                 0x0e13,
                 16,
             ),
