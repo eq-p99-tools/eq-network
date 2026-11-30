@@ -431,6 +431,7 @@ fn run_connected(
     let offered = features.capabilities();
     let follows_zones = offered.contains(&Capability::Zoning);
     let repeats_position = offered.contains(&Capability::Moving);
+    let mut pacing = pacing::Pacing::default();
     loop {
         if stop.is_cancelled() || duration.is_some_and(|limit| connected.elapsed() >= limit) {
             session.close()?;
@@ -454,6 +455,9 @@ fn run_connected(
                 "Zone session: {} application packets, {} communication records",
                 *world.packets, log.messages
             ))?;
+            if let Some(paced) = pacing.report() {
+                log.diagnostic(paced)?;
+            }
             progress = Instant::now();
         }
         ensure!(
@@ -461,6 +465,8 @@ fn run_connected(
             "zone admission timed out while {}",
             admission.stage()
         );
+        // Timers and commands are served once a turn, from here on.
+        let gap = pacing.turn(Instant::now());
         let speaker = sender(&config.character, &world);
         {
             let mut out = Out {
@@ -508,6 +514,7 @@ fn run_connected(
                 }
             }
         }
+        pacing.took(commands.len(), gap);
         // Apply opt-outs before any due send. Death and transfers invalidate
         // a queued reply; a fresh admission never inherits one.
         let may_reply = context.answer_list_polls.get()
@@ -1070,6 +1077,8 @@ fn admit(
         zone.name
     ))
 }
+
+mod pacing;
 
 #[cfg(test)]
 mod tests;
