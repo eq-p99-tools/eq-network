@@ -8,6 +8,7 @@
 use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
+use eq_network_game::movement::MotionCommand;
 use eq_network_game::{command::PostureCommand, stamp::Stamp};
 use eq_network_game::{
     food::{AutoEat, Nourishment},
@@ -79,8 +80,7 @@ fn asked(world: &mut World) -> Option<u64> {
 }
 
 fn ready(revision: u64, weight: u16) -> ClientCommand {
-    ClientCommand::SpeedInputs {
-        session_id: 5,
+    ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
         revision,
         report_id: revision,
         state: SpeedInputState::Ready(SpeedInputs {
@@ -92,7 +92,7 @@ fn ready(revision: u64, weight: u16) -> ClientCommand {
             weight,
             capacity: 100,
         }),
-    }
+    }))
 }
 
 fn speed(world: &mut World) -> Option<f32> {

@@ -6,6 +6,7 @@ use super::{
     servers, CharacterSession, ClientCommand, ClientEvent, ConnectionStage, ConnectionState,
     DecodeError, Duration, Events, Instant, RecordEvent, Result, Shield, ZoneExit,
 };
+use eq_network_game::movement::MotionCommand;
 use eq_network_game::{spells::SpellbookCommand, stamp::Stamped};
 
 use super::admission::{Handshake, HandshakeComplete, Zone};
@@ -188,11 +189,13 @@ impl Features {
     const fn is_departure(command: &ClientCommand) -> bool {
         matches!(
             command,
-            ClientCommand::SetMovementOptions { .. }
-                | ClientCommand::Spellbook(Stamped {
-                    command: SpellbookCommand::SetOptions { .. },
-                    ..
-                })
+            ClientCommand::Motion(Stamped {
+                command: MotionCommand::Options { .. },
+                ..
+            }) | ClientCommand::Spellbook(Stamped {
+                command: SpellbookCommand::SetOptions { .. },
+                ..
+            })
         )
     }
 
@@ -215,7 +218,13 @@ impl Features {
             actions::refuse(command, "The zone connection ended", out.log)?;
             return Ok(true);
         }
-        if matches!(command, ClientCommand::MovementPacketSnapshot { .. }) {
+        if matches!(
+            command,
+            ClientCommand::Motion(Stamped {
+                command: MotionCommand::PacketSnapshot { .. },
+                ..
+            })
+        ) {
             // An observation is not a player action. Bypass gameplay notice
             // and after-command hooks as well as the owner's motion refresh.
             let Some(owner) = self
@@ -1272,7 +1281,10 @@ mod tests {
                 command: TargetCommand::Select { .. },
                 ..
             }) => 26,
-            ClientCommand::ConfigureMotion { .. } => 27,
+            ClientCommand::Motion(Stamped {
+                command: MotionCommand::Configure { .. },
+                ..
+            }) => 27,
             ClientCommand::BoatControl { .. } => 106,
             ClientCommand::Zoning(Stamped {
                 command: ZoningCommand::Arrival { .. },
@@ -1437,7 +1449,10 @@ mod tests {
                 command: SettingCommand::ListPolls { .. },
                 ..
             }) => 76,
-            ClientCommand::SetMovementOptions { .. } => 77,
+            ClientCommand::Motion(Stamped {
+                command: MotionCommand::Options { .. },
+                ..
+            }) => 77,
             ClientCommand::Spellbook(Stamped {
                 command: SpellbookCommand::SetOptions { .. },
                 ..
@@ -1551,13 +1566,22 @@ mod tests {
             // The login server's, before the world.
             ClientCommand::SelectServer { .. } => 70,
             ClientCommand::DropInvisibility { .. } => 71,
-            ClientCommand::SpeedInputs { .. } => 72,
+            ClientCommand::Motion(Stamped {
+                command: MotionCommand::SpeedInputs { .. },
+                ..
+            }) => 72,
             ClientCommand::Setting(Stamped {
                 command: SettingCommand::ShowHelm { .. },
                 ..
             }) => 73,
-            ClientCommand::ClimbReach { .. } => 74,
-            ClientCommand::MovementPacketSnapshot { .. } => 153,
+            ClientCommand::Motion(Stamped {
+                command: MotionCommand::ClimbReach { .. },
+                ..
+            }) => 74,
+            ClientCommand::Motion(Stamped {
+                command: MotionCommand::PacketSnapshot { .. },
+                ..
+            }) => 153,
             ClientCommand::Door(Stamped {
                 command: DoorCommand::Radii { .. },
                 ..
@@ -2101,23 +2125,26 @@ mod tests {
                 spawn_id: None,
                 expected_pet: None,
             })),
-            ClientCommand::ConfigureMotion {
-                session_id,
-                calibration: MotionCalibration {
-                    swim_backward_units_per_second: None,
-                    swim: None,
-                    diagonal: DiagonalRates::default(),
-                    units_per_second: 6.0,
-                    velocity_scale: 0.05,
-                    animation: 12,
-                    backward: None,
-                    walk: None,
-                    strafe: None,
-                },
-                created,
-            },
-            ClientCommand::SpeedInputs {
-                session_id,
+            ClientCommand::Motion(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(MotionCommand::Configure {
+                    calibration: MotionCalibration {
+                        swim_backward_units_per_second: None,
+                        swim: None,
+                        diagonal: DiagonalRates::default(),
+                        units_per_second: 6.0,
+                        velocity_scale: 0.05,
+                        animation: 12,
+                        backward: None,
+                        walk: None,
+                        strafe: None,
+                    },
+                }),
+            ),
+            ClientCommand::Motion(Stamp::now(session_id).on(MotionCommand::SpeedInputs {
                 revision: 1,
                 report_id: 1,
                 state: eq_network_game::movement::SpeedInputState::Ready(
@@ -2128,7 +2155,7 @@ mod tests {
                         capacity: 100,
                     },
                 ),
-            },
+            })),
             ClientCommand::Move(MovementRequest {
                 mode: MovementMode::Forward,
                 heading: eq_network_game::movement::HeadingUpdate::Rate,
@@ -2281,12 +2308,16 @@ mod tests {
             ClientCommand::Setting(Stamp::now(session_id).on(SettingCommand::ServerFilters {
                 filters: eq_network_game::filters::ServerFilters::default(),
             })),
-            ClientCommand::SetMovementOptions {
-                session_id,
-                request_id: 1,
-                options: eq_network_game::movement::MovementOptions::default(),
-                created,
-            },
+            ClientCommand::Motion(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(MotionCommand::Options {
+                    request_id: 1,
+                    options: eq_network_game::movement::MovementOptions::default(),
+                }),
+            ),
             ClientCommand::Spellbook(Stamp::now(session_id).on(SpellbookCommand::SetOptions {
                 memorize_without_sitting: false,
             })),
@@ -2402,14 +2433,12 @@ mod tests {
             ClientCommand::Setting(
                 Stamp::now(session_id).on(SettingCommand::ShowHelm { show: true }),
             ),
-            ClientCommand::ClimbReach {
-                session_id,
-                per_step: 3.15,
-            },
-            ClientCommand::MovementPacketSnapshot {
-                session_id,
-                request_id: 1,
-            },
+            ClientCommand::Motion(
+                Stamp::now(session_id).on(MotionCommand::ClimbReach { per_step: 3.15 }),
+            ),
+            ClientCommand::Motion(
+                Stamp::now(session_id).on(MotionCommand::PacketSnapshot { request_id: 1 }),
+            ),
             ClientCommand::Door(
                 Stamp::now(session_id).on(DoorCommand::Radii { radii: Vec::new() }),
             ),
@@ -3049,12 +3078,16 @@ mod tests {
         assert!(features.refusal(&foreign, &world, now).is_some());
         world.lifecycle.mark_dead();
         assert!(features.refusal(&exit, &world, now).is_some());
-        let options = ClientCommand::SetMovementOptions {
-            session_id: 5,
-            request_id: 7,
-            options: eq_network_game::movement::MovementOptions::default(),
-            created: now,
-        };
+        let options = ClientCommand::Motion(
+            Stamp {
+                session_id: 5,
+                created: now,
+            }
+            .on(MotionCommand::Options {
+                request_id: 7,
+                options: eq_network_game::movement::MovementOptions::default(),
+            }),
+        );
         let reason = features.refusal(&options, &world, now).unwrap();
         let output = testing::run(|out| actions::refuse(&options, reason, out.log));
         output.result.unwrap();
@@ -3080,12 +3113,16 @@ mod tests {
         world.player.admit(testing::player(7));
         *world.own_spawn = Some(7);
         *world.admitted.write(&OWNER) = Some(now);
-        let options = ClientCommand::SetMovementOptions {
-            session_id: 5,
-            request_id: 7,
-            options: eq_network_game::movement::MovementOptions::default(),
-            created: now,
-        };
+        let options = ClientCommand::Motion(
+            Stamp {
+                session_id: 5,
+                created: now,
+            }
+            .on(MotionCommand::Options {
+                request_id: 7,
+                options: eq_network_game::movement::MovementOptions::default(),
+            }),
+        );
         let book = ClientCommand::Spellbook(Stamp::now(5).on(SpellbookCommand::SetOptions {
             memorize_without_sitting: true,
         }));
@@ -4582,10 +4619,9 @@ mod tests {
         *world.admitted.write(&OWNER) = Some(Instant::now());
         let output = super::super::feature::testing::run(|out| {
             features.handle(
-                &ClientCommand::MovementPacketSnapshot {
-                    session_id: 5,
-                    request_id: 7,
-                },
+                &ClientCommand::Motion(
+                    Stamp::now(5).on(MotionCommand::PacketSnapshot { request_id: 7 }),
+                ),
                 &mut world,
                 out,
             )

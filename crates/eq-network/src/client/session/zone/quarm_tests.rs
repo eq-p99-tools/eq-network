@@ -133,6 +133,7 @@ use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
 use eq_network_game::command::PostureCommand;
+use eq_network_game::movement::MotionCommand;
 use eq_network_game::{
     food::AutoEat,
     inventory::InventoryUpdate,
@@ -231,8 +232,7 @@ fn quarm_moves_and_jumps_with_eqmac_packets_and_obeys_corrections() {
     assert!(features.capabilities().contains(&Capability::Moving));
     assert!(features.capabilities().contains(&Capability::Inventory));
     let mut position = world.body.position().unwrap();
-    let report = ClientCommand::SpeedInputs {
-        session_id: 5,
+    let report = ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
         revision: 1,
         report_id: 1,
         state: eq_network_game::movement::SpeedInputState::Ready(
@@ -243,7 +243,7 @@ fn quarm_moves_and_jumps_with_eqmac_packets_and_obeys_corrections() {
                 capacity: 100,
             },
         ),
-    };
+    }));
     let output = testing::run_on(server.wire(), |out| {
         features.handle(&report, &mut world, out)
     });

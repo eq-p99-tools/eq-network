@@ -2,6 +2,7 @@
 use super::*;
 use crate::client::session::{control::Stuns, feature::testing};
 use eq_network_game::movement::{DiagonalRates, MovementMode};
+use eq_network_game::{movement::MotionCommand, stamp::Stamp};
 use std::time::Duration;
 
 fn setup(start: Instant) -> World {
@@ -304,12 +305,16 @@ fn movement_policy_feedback_is_local_and_refusals_keep_prior_policy() {
         run_speed_multiplier: eq_network_game::movement::RunSpeedMultiplier::MAX,
         ..Default::default()
     };
-    let command = ClientCommand::SetMovementOptions {
-        session_id: 12,
-        request_id: 42,
-        options,
-        created: Instant::now(),
-    };
+    let command = ClientCommand::Motion(
+        Stamp {
+            session_id: 12,
+            created: Instant::now(),
+        }
+        .on(MotionCommand::Options {
+            request_id: 42,
+            options,
+        }),
+    );
     let output = testing::run(|out| owner.handle(&command, &mut world, out));
     output.result.unwrap();
     assert_eq!(output.sent, []);
@@ -320,12 +325,16 @@ fn movement_policy_feedback_is_local_and_refusals_keep_prior_policy() {
     );
     assert_eq!(world.body.motion.as_ref().unwrap().options(), options);
     // A stale local option result is a refusal, not a reset or server packet.
-    let old = ClientCommand::SetMovementOptions {
-        session_id: 12,
-        request_id: 43,
-        options: eq_network_game::movement::MovementOptions::default(),
-        created: start.checked_sub(Duration::from_millis(1)).unwrap(),
-    };
+    let old = ClientCommand::Motion(
+        Stamp {
+            session_id: 12,
+            created: start.checked_sub(Duration::from_millis(1)).unwrap(),
+        }
+        .on(MotionCommand::Options {
+            request_id: 43,
+            options: eq_network_game::movement::MovementOptions::default(),
+        }),
+    );
     let output = testing::run(|out| owner.handle(&old, &mut world, out));
     output.result.unwrap();
     assert_eq!(output.sent, []);

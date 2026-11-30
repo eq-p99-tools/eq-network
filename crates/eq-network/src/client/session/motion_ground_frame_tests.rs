@@ -10,6 +10,7 @@ use crate::client::session::{
     wire::{EqMac, Titanium, Wire},
 };
 use eq_network_game::movement::{HeadingUpdate, MovementMode};
+use eq_network_game::{movement::MotionCommand, stamp::Stamp};
 
 fn world(start: Instant, wire: &'static dyn Wire) -> World {
     let mut world = World::new(5);
@@ -311,10 +312,9 @@ fn counter_snapshot_boundaries_are_current_timestamped_and_do_not_change_movemen
             if observe {
                 feature
                     .handle(
-                        &ClientCommand::MovementPacketSnapshot {
-                            session_id: 5,
-                            request_id: 41,
-                        },
+                        &ClientCommand::Motion(
+                            Stamp::now(5).on(MotionCommand::PacketSnapshot { request_id: 41 }),
+                        ),
                         &mut world,
                         out,
                     )
@@ -340,10 +340,9 @@ fn counter_snapshot_boundaries_are_current_timestamped_and_do_not_change_movemen
             if observe {
                 feature
                     .handle(
-                        &ClientCommand::MovementPacketSnapshot {
-                            session_id: 5,
-                            request_id: 42,
-                        },
+                        &ClientCommand::Motion(
+                            Stamp::now(5).on(MotionCommand::PacketSnapshot { request_id: 42 }),
+                        ),
                         &mut world,
                         out,
                     )
@@ -414,10 +413,9 @@ fn counter_snapshot_requires_the_exact_live_admission_and_bypasses_motion_refres
             out.log.movement_packets_sent = 7;
             feature
                 .handle(
-                    &ClientCommand::MovementPacketSnapshot {
-                        session_id,
-                        request_id: 99,
-                    },
+                    &ClientCommand::Motion(
+                        Stamp::now(session_id).on(MotionCommand::PacketSnapshot { request_id: 99 }),
+                    ),
                     &mut world,
                     out,
                 )

@@ -10,6 +10,7 @@ use crate::inspection::InspectCommand;
 use crate::loot::LootCommand;
 use crate::merchant::MerchantCommand;
 use crate::money::CoinCommand;
+use crate::movement::MotionCommand;
 use crate::names::NameCommand;
 use crate::reports::ReportCommand;
 use crate::settings::SettingCommand;
@@ -267,17 +268,8 @@ pub enum GameCommand {
     },
     /// What the player asks of this feature, under one stamp.
     Poison(crate::stamp::Stamped<crate::poisons::PoisonCommand>),
-    /// Explicit movement departures. Defaults preserve ordinary movement.
-    SetMovementOptions {
-        /// Current zone admission.
-        session_id: u64,
-        /// Caller identity returned in local application/refusal feedback.
-        request_id: u64,
-        /// Choices applied only after the movement prerequisites are known.
-        options: crate::movement::MovementOptions,
-        /// Caller stamp: subsequent same-frame movement keeps its elapsed budget.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Motion(crate::stamp::Stamped<crate::movement::MotionCommand>),
     /// What the player asks of this feature, under one stamp.
     Setting(crate::stamp::Stamped<crate::settings::SettingCommand>),
     /// Use an ability on the unchanged expected target, or on the player.
@@ -404,53 +396,6 @@ pub enum GameCommand {
     RangedAttack(crate::combat::ranged::RangedAttack),
     /// What the player asks of this feature, under one stamp.
     Task(crate::stamp::Stamped<crate::tasks::TaskCommand>),
-    /// Install independently measured motion values for this admission.
-    /// Generations with a known speed rule reject this override and require
-    /// [`Self::SpeedInputs`]. This is only for a generation whose rule is unread.
-    ConfigureMotion {
-        /// Current zone-admission identifier.
-        session_id: u64,
-        /// World-to-wire conversion measured for the current movement mode.
-        calibration: crate::movement::MotionCalibration,
-        /// Creation time prevents queued configuration from surviving a reset.
-        created: std::time::Instant,
-    },
-    /// What the player's speeds depend on that the host works out itself:
-    /// the movement rate of their buffs and what they carry. Until the first
-    /// report the player cannot move on a server whose speeds the session
-    /// works out itself.
-    SpeedInputs {
-        /// Current zone-admission identifier.
-        session_id: u64,
-        /// Echo the latest `WorldEvent::SpeedInputsRequired` revision.
-        revision: u64,
-        /// Opaque host identity for this logical report. Retries reuse it;
-        /// changing the state or revision requires a fresh identity, including
-        /// recovery to identical values after an unavailable report.
-        report_id: u64,
-        /// Complete inputs or explicit withdrawal, never guessed zeroes.
-        state: crate::movement::SpeedInputState,
-    },
-    /// Read the worker's submitted-position counter without changing motion.
-    MovementPacketSnapshot {
-        /// Admission this observation must belong to.
-        session_id: u64,
-        /// Host-chosen correlation identity, not an admission or report stamp.
-        request_id: u64,
-    },
-    /// How far the player's body climbs in one 50 ms program step, in world
-    /// units, which the host works out from the player's model and the
-    /// client generation's floor sweep: the session's movement guard lets a
-    /// grounded sample rise that far in each step it spans
-    /// ([`crate::movement::MovementGuard::set_climb`]). Until the host sends
-    /// one, a grounded sample rises one riser.
-    ClimbReach {
-        /// Current zone-admission identifier.
-        session_id: u64,
-        /// The climb a step, in world units; a value that is not a positive
-        /// number is ignored.
-        per_step: f32,
-    },
     /// Propose fresh motion for the current zone session.
     Move(crate::movement::MovementRequest),
     /// An ordinary water step with the actual ordered integrator calls from
@@ -533,7 +478,7 @@ impl GameCommand {
             Self::Food(stamped) => stamped.command.name(),
             Self::Poison(stamped) => stamped.command.name(),
             Self::ChatChannel { .. } => "ChatChannel",
-            Self::SetMovementOptions { .. } => "SetMovementOptions",
+            Self::Motion(stamped) => stamped.command.name(),
             Self::UseAbility { .. } => "UseAbility",
             Self::Task(stamped) => stamped.command.name(),
             Self::PointPurchase { .. } => "PointPurchase",
@@ -558,10 +503,6 @@ impl GameCommand {
             Self::Track { .. } => "Track",
             Self::Guild(stamped) => stamped.command.name(),
             Self::RangedAttack(_) => "RangedAttack",
-            Self::ConfigureMotion { .. } => "ConfigureMotion",
-            Self::SpeedInputs { .. } => "SpeedInputs",
-            Self::ClimbReach { .. } => "ClimbReach",
-            Self::MovementPacketSnapshot { .. } => "MovementPacketSnapshot",
             Self::Move(..) => "Move",
             Self::GroundFrame { .. } => "GroundFrame",
             Self::SwimFrame { .. } => "SwimFrame",
@@ -663,7 +604,10 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::SetMovementOptions { session_id, .. }
+            | Self::Motion(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::UseAbility { session_id, .. }
             | Self::Social(Stamped {
                 stamp: Stamp { session_id, .. },
@@ -736,11 +680,7 @@ impl GameCommand {
             | Self::Target(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
-            })
-            | Self::ConfigureMotion { session_id, .. }
-            | Self::SpeedInputs { session_id, .. }
-            | Self::MovementPacketSnapshot { session_id, .. }
-            | Self::ClimbReach { session_id, .. } => Some(*session_id),
+            }) => Some(*session_id),
         }
     }
 
@@ -771,7 +711,10 @@ impl GameCommand {
             }) => Capability::Spellbook,
             // Explicit departures from the official client's behaviour are
             // offered only where the server type permits them.
-            Self::SetMovementOptions { .. }
+            Self::Motion(Stamped {
+                command: MotionCommand::Options { .. },
+                ..
+            })
             | Self::Spellbook(Stamped {
                 command: SpellbookCommand::SetOptions { .. },
                 ..
@@ -837,10 +780,14 @@ impl GameCommand {
             Self::Move(_)
             | Self::GroundFrame { .. }
             | Self::SwimFrame { .. }
-            | Self::ConfigureMotion { .. }
-            | Self::SpeedInputs { .. }
-            | Self::ClimbReach { .. }
-            | Self::MovementPacketSnapshot { .. } => Capability::Moving,
+            | Self::Motion(Stamped {
+                command:
+                    MotionCommand::Configure { .. }
+                    | MotionCommand::SpeedInputs { .. }
+                    | MotionCommand::ClimbReach { .. }
+                    | MotionCommand::PacketSnapshot { .. },
+                ..
+            }) => Capability::Moving,
             // Only a server that takes falls from the client lets the player jump.
             Self::Posture(Stamped {
                 command: PostureCommand::Jump { .. },
@@ -1073,6 +1020,7 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Motion(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Door(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Food(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Leave(stamped) => Some(stamped.stamp.created),
@@ -1105,9 +1053,6 @@ impl GameCommand {
             | Self::Setting(_)
             | Self::EnvironmentalDamage { .. }
             // The latest report stands however long it waited.
-            | Self::SpeedInputs { .. }
-            | Self::ClimbReach { .. }
-            | Self::MovementPacketSnapshot { .. }
             | Self::Who(_)
             | Self::AnswerResurrection { .. }
             | Self::Consent(_)
@@ -1141,9 +1086,7 @@ impl GameCommand {
             | Self::UseAbility { created, .. }
             | Self::Pet { created, .. }
             | Self::Training { created, .. }
-            | Self::ReadItem { created, .. }
-            | Self::ConfigureMotion { created, .. }
-            | Self::SetMovementOptions { created, .. } => Some(*created),
+            | Self::ReadItem { created, .. } => Some(*created),
         }
     }
 }
@@ -1365,16 +1308,12 @@ pub fn encode(
         })
         | GameCommand::EnvironmentalDamage { .. }
         | GameCommand::LiquidDamage { .. }
-        | GameCommand::ConfigureMotion { .. }
-        | GameCommand::SpeedInputs { .. }
+        | GameCommand::Motion(_)
         | GameCommand::OwnHitPoints { .. }
-        | GameCommand::ClimbReach { .. }
-        | GameCommand::MovementPacketSnapshot { .. }
         | GameCommand::Food(_)
         | GameCommand::Poison(_)
         | GameCommand::ChatChannel { .. }
         | GameCommand::Setting(_)
-        | GameCommand::SetMovementOptions { .. }
         | GameCommand::Spellbook(_)
         | GameCommand::Leave(_)
         | GameCommand::UseAbility { .. }

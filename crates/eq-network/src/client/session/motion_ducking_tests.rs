@@ -4,6 +4,7 @@ use super::super::posture::Stances;
 use super::*;
 use crate::client::session::feature::testing;
 use eq_network_game::command;
+use eq_network_game::movement::MotionCommand;
 use eq_network_game::movement::{titanium_jump, MovementMode};
 use eq_network_game::{command::PostureCommand, stamp::Stamp};
 use std::time::Duration;
@@ -49,8 +50,7 @@ fn admitted(wire: &'static dyn super::super::wire::Wire, posture: PostureState) 
 }
 
 fn inputs(rate: i16) -> ClientCommand {
-    ClientCommand::SpeedInputs {
-        session_id: 5,
+    ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
         revision: 1,
         report_id: 1,
         state: SpeedInputState::Ready(SpeedInputs {
@@ -62,7 +62,7 @@ fn inputs(rate: i16) -> ClientCommand {
             weight: 0,
             capacity: 100,
         }),
-    }
+    }))
 }
 
 fn close(left: f32, right: f32) -> bool {

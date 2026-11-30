@@ -18,6 +18,7 @@ use eq_network_game::food::FoodCommand;
 use eq_network_game::inspection::InspectCommand;
 use eq_network_game::loot::LootCommand;
 use eq_network_game::merchant::MerchantCommand;
+use eq_network_game::movement::MotionCommand;
 use eq_network_game::poisons::PoisonCommand;
 use eq_network_game::reports::ReportCommand;
 use eq_network_game::settings::SettingCommand;
@@ -46,7 +47,10 @@ fn freshness(command: &ClientCommand) -> Duration {
             command: ZoningCommand::CrossLine { .. },
             ..
         })
-        | ClientCommand::ConfigureMotion { .. }
+        | ClientCommand::Motion(Stamped {
+            command: MotionCommand::Configure { .. },
+            ..
+        })
         | ClientCommand::LiquidDamage { .. } => Duration::from_millis(250),
         _ => Duration::from_secs(1),
     }
@@ -340,14 +344,10 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Container(Stamped { command: ContainerCommand::Open { .. } | ContainerCommand::Close { .. }, .. })
         | ClientCommand::PointPurchase { .. }
         | ClientCommand::Corpse(_)
-        | ClientCommand::ConfigureMotion { .. }
-        | ClientCommand::SpeedInputs { .. }
-        | ClientCommand::ClimbReach { .. }
-        | ClientCommand::MovementPacketSnapshot { .. }
+        | ClientCommand::Motion(_)
         | ClientCommand::Food(Stamped { command: FoodCommand::AutoEat { .. }, .. })
         | ClientCommand::Poison(Stamped { command: PoisonCommand::Wait { .. }, .. })
         | ClientCommand::ChooseServerFilters { .. }
-        | ClientCommand::SetMovementOptions { .. }
         | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::SetOptions { .. } | SpellbookCommand::Poll, .. })
         | ClientCommand::BoatControl { .. }
         | ClientCommand::Move(_) | ClientCommand::GroundFrame { .. } | ClientCommand::SwimFrame { .. } => &[],
@@ -534,7 +534,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
             error,
             string_id: None,
         },
-        ClientCommand::SetMovementOptions { session_id, request_id, .. } => WorldEvent::MovementOptionsRefused {
+        ClientCommand::Motion(Stamped { stamp: Stamp { session_id, .. }, command: MotionCommand::Options { request_id, .. } }) => WorldEvent::MovementOptionsRefused {
             session_id: *session_id,
             request_id: *request_id,
             reason: reason.into(),
@@ -570,10 +570,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Casting(Stamped { command: CastCommand::StopSong | CastCommand::Stop, .. })
         | ClientCommand::Who(_)
         | ClientCommand::Track { .. }
-        | ClientCommand::ConfigureMotion { .. }
-        | ClientCommand::SpeedInputs { .. }
-        | ClientCommand::ClimbReach { .. }
-        | ClientCommand::MovementPacketSnapshot { .. }
+        | ClientCommand::Motion(Stamped { command: MotionCommand::Configure { .. } | MotionCommand::SpeedInputs { .. } | MotionCommand::ClimbReach { .. } | MotionCommand::PacketSnapshot { .. }, .. })
         | ClientCommand::Door(Stamped { command: DoorCommand::Radii { .. }, .. })
         | ClientCommand::Food(Stamped { command: FoodCommand::AutoEat { .. }, .. })
         | ClientCommand::Poison(Stamped { command: PoisonCommand::Wait { .. }, .. })

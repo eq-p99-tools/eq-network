@@ -1254,7 +1254,7 @@ pub enum WorldEvent {
     SpeedInputsRequired {
         /// Current zone admission.
         session_id: u64,
-        /// Opaque revision to echo in `GameCommand::SpeedInputs`.
+        /// Opaque revision to echo in `crate::movement::MotionCommand::SpeedInputs`.
         revision: u64,
     },
     /// The local session accepted exact ready inputs and evaluated their grant,

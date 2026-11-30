@@ -118,7 +118,7 @@ pub(super) trait Wire: Sync {
     /// How fast the generation's client lets the player move, from what the
     /// session knows of them: None from the rule when the player can't
     /// move. No rule where it is unread, and then only a host's
-    /// [`ClientCommand::ConfigureMotion`] grants movement.
+    /// [`eq_network_game::movement::MotionCommand::Configure`] grants movement.
     fn speeds(&self) -> Option<SpeedRule> {
         None
     }

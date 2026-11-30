@@ -1,5 +1,6 @@
 //! Wholly synthetic records through decoding, explanation, worker and host projection.
 use super::*;
+use eq_network_game::movement::MotionCommand;
 use eq_network_game::{
     inventory::{Inventory, InventoryMove, MoveQuantity, WeightUnavailable},
     movement::{SpeedInputState, SpeedInputs},
@@ -182,8 +183,7 @@ fn two_scribes_consume_only_their_scrolls_and_recover_a_current_movement_grant()
             })
             .next_back()
             .expect("consumption requests fresh speed inputs");
-        let command = ClientCommand::SpeedInputs {
-            session_id: 5,
+        let command = ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
             revision,
             report_id: 1,
             state: SpeedInputState::Ready(SpeedInputs {
@@ -192,7 +192,7 @@ fn two_scribes_consume_only_their_scrolls_and_recover_a_current_movement_grant()
                 weight: u16::try_from(weight / 10).unwrap(),
                 capacity: 90,
             }),
-        };
+        }));
         assert!(features.refusal(&command, &world, Instant::now()).is_none());
         send(&mut features, &mut world, &command);
         assert!(world.body.motion_mut().unwrap().calibration().is_some());
