@@ -6,6 +6,7 @@ use crate::chat::ChatCommand;
 use crate::combat::CombatCommand;
 use crate::confirmations::ConsentCommand;
 use crate::confirmations::DuelCommand;
+use crate::control::VitalsCommand;
 use crate::corpses::CorpseCommand;
 use crate::inspection::InspectCommand;
 use crate::items::ItemCommand;
@@ -155,18 +156,8 @@ pub enum GameCommand {
     Report(crate::stamp::Stamped<crate::reports::ReportCommand>),
     /// What the player asks of this feature, under one stamp.
     Posture(crate::stamp::Stamped<PostureCommand>),
-    /// Count a received own-HP report with the equipped item HP the host
-    /// derived from complete worker inventory facts. Titanium's unconscious
-    /// transition belongs to the existing posture owner; no death is inferred.
-    /// The worker refuses a basis that does not match its latest HP report.
-    OwnHitPoints {
-        /// Current zone admission.
-        session_id: u64,
-        /// Received report and the equipment contribution, never predicted HP.
-        basis: crate::control::HitPointBasis,
-        /// Reject delayed counts rather than applying them in a later state.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Vitals(crate::stamp::Stamped<crate::control::VitalsCommand>),
     /// Move an inventory item using the admitted session state.
     MoveInventory(crate::inventory::InventoryMove),
     /// Explicitly destroy the confirmed whole cursor item or stack.
@@ -183,17 +174,6 @@ pub enum GameCommand {
     Combat(crate::stamp::Stamped<crate::combat::CombatCommand>),
     /// What the player asks of this feature, under one stamp.
     Leave(crate::stamp::Stamped<crate::zoning::LeaveCommand>),
-    /// Report that the player bled out: the server left their death to the
-    /// client, and their HP, with what equipped items add, reached its
-    /// threshold ([`crate::world::WorldEvent::DeathThreshold`]) on the
-    /// server's report, with no death named for them. A host sends it once;
-    /// the player is then dead, as if the server had said so.
-    BledOut {
-        /// Current zone admission.
-        session_id: u64,
-        /// Reject delayed reports instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
     /// What the player asks of this feature, under one stamp.
     Looting(crate::stamp::Stamped<crate::loot::LootCommand>),
     /// What the player asks of this feature, under one stamp.
@@ -413,7 +393,7 @@ impl GameCommand {
             Self::Social(stamped) => stamped.command.name(),
             Self::Report(stamped) => stamped.command.name(),
             Self::Posture(stamped) => stamped.command.name(),
-            Self::OwnHitPoints { .. } => "OwnHitPoints",
+            Self::Vitals(stamped) => stamped.command.name(),
             Self::MoveInventory(..) => "MoveInventory",
             Self::DestroyItem(..) => "DestroyItem",
             Self::DropItem(..) => "DropItem",
@@ -422,7 +402,6 @@ impl GameCommand {
             Self::Target(stamped) => stamped.command.name(),
             Self::Combat(stamped) => stamped.command.name(),
             Self::Leave(stamped) => stamped.command.name(),
-            Self::BledOut { .. } => "BledOut",
             Self::Looting(stamped) => stamped.command.name(),
             Self::Merchant(stamped) => stamped.command.name(),
             Self::Trade(stamped) => stamped.command.name(),
@@ -520,7 +499,10 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::OwnHitPoints { session_id, .. }
+            | Self::Vitals(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Combat(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -529,7 +511,6 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::BledOut { session_id, .. }
             | Self::Looting(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -734,7 +715,10 @@ impl GameCommand {
                 command: PostureCommand::Set { .. } | PostureCommand::FeignLanded { .. },
                 ..
             })
-            | Self::OwnHitPoints { .. } => Capability::Posture,
+            | Self::Vitals(Stamped {
+                command: VitalsCommand::HitPoints { .. },
+                ..
+            }) => Capability::Posture,
             Self::Move(_)
             | Self::GroundFrame { .. }
             | Self::SwimFrame { .. }
@@ -793,7 +777,10 @@ impl GameCommand {
                 ..
             }) => Capability::Combat,
             Self::Leave(_) => Capability::Camping,
-            Self::BledOut { .. } => Capability::BleedingOut,
+            Self::Vitals(Stamped {
+                command: VitalsCommand::BledOut,
+                ..
+            }) => Capability::BleedingOut,
             Self::Looting(_) => Capability::Looting,
             Self::Merchant(_) => Capability::Trading,
             Self::Trade(_) => Capability::Giving,
@@ -990,6 +977,7 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Vitals(stamped) => Some(stamped.stamp.created),
             Self::Item(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Chat(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Motion(stamped) => stale(stamped.command.expires(), stamped.stamp),
@@ -1049,8 +1037,6 @@ impl GameCommand {
             Self::Spellbook(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::RespondToPopup { created, .. }
             | Self::BoatControl { created, .. }
-            | Self::OwnHitPoints { created, .. }
-            | Self::BledOut { created, .. }
             | Self::UseAbility { created, .. }
             | Self::Pet { created, .. }
             | Self::Training { created, .. } => Some(*created),
@@ -1282,7 +1268,7 @@ pub fn encode(
         | GameCommand::EnvironmentalDamage { .. }
         | GameCommand::LiquidDamage { .. }
         | GameCommand::Motion(_)
-        | GameCommand::OwnHitPoints { .. }
+        | GameCommand::Vitals(_)
         | GameCommand::Food(_)
         | GameCommand::Poison(_)
         | GameCommand::Chat(Stamped {
@@ -1330,8 +1316,7 @@ pub fn encode(
         | GameCommand::PointPurchase { .. }
         | GameCommand::Corpse(_)
         | GameCommand::UseItem(_)
-        | GameCommand::UseBeltItem(_)
-        | GameCommand::BledOut { .. } => {
+        | GameCommand::UseBeltItem(_) => {
             anyhow::bail!("this command requires the admitted session controller")
         }
         GameCommand::SendChat(message) => {

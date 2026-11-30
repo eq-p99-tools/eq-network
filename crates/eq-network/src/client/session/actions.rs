@@ -289,7 +289,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Door(_)
         | ClientCommand::Zoning(_)
         | ClientCommand::Posture(_)
-        | ClientCommand::OwnHitPoints { .. }
+        | ClientCommand::Vitals(_)
         | ClientCommand::SendChat(_)
         | ClientCommand::Chat(_)
         // The chat server's link is its own connection.
@@ -298,7 +298,6 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Combat(_)
         | ClientCommand::Leave(_)
         // A death holds nothing: whatever was under way ends with it.
-        | ClientCommand::BledOut { .. }
         | ClientCommand::Looting(_)
         | ClientCommand::Merchant(Stamped { command: MerchantCommand::Shop { .. }, .. })
         // Asking holds nothing, and closing a window must always be possible;
@@ -556,7 +555,9 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::BoatControl { .. }
         | ClientCommand::Zoning(Stamped { command: ZoningCommand::Arrival { .. }, .. })
         | ClientCommand::Posture(_)
-        | ClientCommand::OwnHitPoints { .. }
+        // The host reports the player's life and death on its own; nobody
+        // waits on either.
+        | ClientCommand::Vitals(_)
         | ClientCommand::SendChat(_)
         | ClientCommand::Chat(Stamped { command: ChatCommand::InAdmission { .. }, .. })
         | ClientCommand::Target(Stamped { command: TargetCommand::DepopLocalNpc { .. }, .. })
@@ -575,9 +576,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Poison(Stamped { command: PoisonCommand::Wait { .. }, .. })
         | ClientCommand::Setting(Stamped { command: SettingCommand::ListPolls { .. }, .. })
         | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::SetOptions { .. } | SpellbookCommand::Poll, .. })
-        | ClientCommand::Container(Stamped { command: ContainerCommand::Close { .. }, .. })
-        // The host sends a death report on its own; nobody waits on it.
-        | ClientCommand::BledOut { .. } => return None,
+        | ClientCommand::Container(Stamped { command: ContainerCommand::Close { .. }, .. }) => return None,
     })
 }
 

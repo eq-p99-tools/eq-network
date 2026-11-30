@@ -257,6 +257,38 @@ pub fn eqmac_berserk(opcode: u16, body: &[u8]) -> Result<Option<bool>> {
     Ok(Some(berserk))
 }
 
+/// What the host reports about the player's own life. Each arrives under
+/// one [`Stamp`](crate::stamp::Stamp) in a
+/// [`Stamped`](crate::stamp::Stamped) envelope, and each grows stale with age.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VitalsCommand {
+    /// Count a received own-HP report with the equipped item HP the host
+    /// derived from complete worker inventory facts. Titanium's unconscious
+    /// transition belongs to the existing posture owner; no death is inferred.
+    /// The worker refuses a basis that does not match its latest HP report.
+    HitPoints {
+        /// Received report and the equipment contribution, never predicted HP.
+        basis: HitPointBasis,
+    },
+    /// Report that the player bled out: the server left their death to the
+    /// client, and their HP, with what equipped items add, reached its
+    /// threshold ([`crate::world::WorldEvent::DeathThreshold`]) on the
+    /// server's report, with no death named for them. A host sends it once;
+    /// the player is then dead, as if the server had said so.
+    BledOut,
+}
+
+impl VitalsCommand {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::HitPoints { .. } => "OwnHitPoints",
+            Self::BledOut => "BledOut",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

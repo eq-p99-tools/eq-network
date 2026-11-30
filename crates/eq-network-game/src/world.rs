@@ -591,7 +591,7 @@ pub enum Capability {
     /// and freezing where the server type takes those too.
     EnvironmentalDamage,
     /// Telling the server the player bled out
-    /// ([`crate::command::GameCommand::BledOut`]): the client's own report of
+    /// ([`crate::control::VitalsCommand::BledOut`]): the client's own report of
     /// a death the server leaves to it, at the HP it takes as death
     /// ([`WorldEvent::DeathThreshold`], named once the session can count
     /// what the player's items add).
@@ -2026,7 +2026,7 @@ pub enum WorldEvent {
     /// counts what the player's items add on this server type. A host whose
     /// own HP, with what equipped items add, reaches it on the server's
     /// report, with no death named for the player, reports the death
-    /// ([`crate::command::GameCommand::BledOut`]); with no threshold named,
+    /// ([`crate::control::VitalsCommand::BledOut`]); with no threshold named,
     /// a host asks for none.
     DeathThreshold(i32),
     /// An ability was not used, and why: the server would have ignored it.

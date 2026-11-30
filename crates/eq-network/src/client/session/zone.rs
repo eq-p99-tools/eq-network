@@ -1088,6 +1088,7 @@ mod tests {
     use eq_network_game::command::PostureCommand;
     use eq_network_game::confirmations::ConsentCommand;
     use eq_network_game::confirmations::DuelCommand;
+    use eq_network_game::control::VitalsCommand;
     use eq_network_game::corpses::CorpseCommand;
     use eq_network_game::doors::DoorCommand;
     use eq_network_game::exchange::TradeCommand;
@@ -1238,7 +1239,10 @@ mod tests {
                 command: PostureCommand::FeignLanded { .. },
                 ..
             }) => 104,
-            ClientCommand::OwnHitPoints { .. } => 155,
+            ClientCommand::Vitals(Stamped {
+                command: VitalsCommand::HitPoints { .. },
+                ..
+            }) => 155,
             ClientCommand::MoveInventory(_) => 13,
             ClientCommand::DestroyItem(_) => 80,
             ClientCommand::DropItem(_) => 86,
@@ -1547,7 +1551,10 @@ mod tests {
                 }
             }
             ClientCommand::EnvironmentalDamage { .. } => 66,
-            ClientCommand::BledOut { .. } => 67,
+            ClientCommand::Vitals(Stamped {
+                command: VitalsCommand::BledOut,
+                ..
+            }) => 67,
             ClientCommand::Consent(Stamped {
                 command: ConsentCommand::Sacrifice { .. },
                 ..
@@ -1993,19 +2000,23 @@ mod tests {
                 }
                 .on(PostureCommand::FeignLanded { spawn_id: 7 }),
             ),
-            ClientCommand::OwnHitPoints {
-                session_id,
-                basis: eq_network_game::control::HitPointBasis {
-                    reported_current: 100,
-                    reported_maximum: 100,
-                    item_hit_points: 0,
-                    inventory_revision: 0,
-                    local_damage: 0,
-                    local_base: None,
-                    damage_floor: None,
-                },
-                created,
-            },
+            ClientCommand::Vitals(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(VitalsCommand::HitPoints {
+                    basis: eq_network_game::control::HitPointBasis {
+                        reported_current: 100,
+                        reported_maximum: 100,
+                        item_hit_points: 0,
+                        inventory_revision: 0,
+                        local_damage: 0,
+                        local_base: None,
+                        damage_floor: None,
+                    },
+                }),
+            ),
             ClientCommand::MoveInventory(InventoryMove {
                 sequence: None,
                 session_id,
@@ -2062,10 +2073,13 @@ mod tests {
                 }
                 .on(LeaveCommand::Camp),
             ),
-            ClientCommand::BledOut {
-                session_id,
-                created,
-            },
+            ClientCommand::Vitals(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(VitalsCommand::BledOut),
+            ),
             ClientCommand::Looting(
                 Stamp {
                     session_id,
@@ -3339,10 +3353,13 @@ mod tests {
                 items: ItemHitPoints::LeftOutOfCurrent,
             });
             assert!(hear(vec![report], &mut features, &mut world, out, true)?.is_none());
-            let bled_out = ClientCommand::BledOut {
-                session_id: 5,
-                created: Instant::now(),
-            };
+            let bled_out = ClientCommand::Vitals(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(VitalsCommand::BledOut),
+            );
             assert!(features.handle(&bled_out, &mut world, out)?);
             assert!(settle(&mut features, &mut world, out, true)?.is_none());
             if world.lifecycle.is_dead() {

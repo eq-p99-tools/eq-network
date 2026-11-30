@@ -6,6 +6,7 @@ use eq_network_game::{
     movement::{MotionSession, MovementOptions, PostureOptions},
     world::PostureState,
 };
+use eq_network_game::{control::VitalsCommand, stamp::Stamp};
 
 fn seated_world(posture: PostureState, stay_seated: bool) -> World {
     let mut config = ClientConfig::new("Example", "Fixture", "Local", "Tester");
@@ -91,18 +92,24 @@ fn submitted_drowning_at_one_hp_lies_holds_reports_and_wakes_without_inventing_d
     let output = testing::run(|out| -> Result<()> {
         enter(&feature, &world, out)?;
         Stances.observe(&hit_points(1), &mut world, out)?;
-        let count = |world: &World| ClientCommand::OwnHitPoints {
-            session_id: 5,
-            created: Instant::now(),
-            basis: HitPointBasis {
-                reported_current: 1,
-                reported_maximum: 100,
-                item_hit_points: 0,
-                inventory_revision: world.inventory.revision(),
-                local_damage: 0,
-                local_base: None,
-                damage_floor: Some(-10),
-            },
+        let count = |world: &World| {
+            ClientCommand::Vitals(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(VitalsCommand::HitPoints {
+                    basis: HitPointBasis {
+                        reported_current: 1,
+                        reported_maximum: 100,
+                        item_hit_points: 0,
+                        inventory_revision: world.inventory.revision(),
+                        local_damage: 0,
+                        local_base: None,
+                        damage_floor: Some(-10),
+                    },
+                }),
+            )
         };
         Stances.handle(&count(&world), &mut world, out)?;
         for tick in 0..8 {
