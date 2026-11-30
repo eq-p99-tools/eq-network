@@ -2,6 +2,7 @@
 //! and features (6.603 G1, G2).
 use super::*;
 use crate::client::{session::feature::testing, ServerProtocol};
+use eq_network_game::combat::CombatCommand;
 use eq_network_game::{food::AutoEat, world::WorldEvent};
 use eq_network_game::{spells::CastCommand, stamp::Stamp};
 
@@ -174,10 +175,14 @@ fn titanium_takes_no_bare_disc() {
 fn a_mac_shield_names_its_target_in_two_bytes() {
     for protocol in MAC {
         let (mut features, mut world) = setup(protocol, WARRIOR);
-        let shield = |spawn_id| ClientCommand::Shield {
-            session_id: 5,
-            spawn_id,
-            created: Instant::now(),
+        let shield = |spawn_id| {
+            ClientCommand::Combat(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(CombatCommand::Shield { spawn_id }),
+            )
         };
         let outcome = command(protocol, &mut features, &mut world, &shield(0));
         assert_eq!(sent(&outcome), [], "{protocol:?}");

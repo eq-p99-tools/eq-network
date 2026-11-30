@@ -431,6 +431,7 @@ impl GameDialect {
 #[cfg(test)]
 mod tests {
     use super::GameDialect;
+    use crate::{combat::CombatCommand, stamp::Stamp};
 
     #[test]
     fn titanium_reads_its_old_name_and_writes_its_new_one() {
@@ -470,17 +471,23 @@ mod tests {
                 spawn_id: Some(7),
                 expected_pet: None,
             },
-            GameCommand::AutoAttack {
-                session_id: 1,
-                enabled: true,
-                created: now,
-            },
-            GameCommand::Consider {
-                session_id: 1,
-                own_id: 7,
-                target_id: 8,
-                created: now,
-            },
+            GameCommand::Combat(
+                Stamp {
+                    session_id: 1,
+                    created: now,
+                }
+                .on(CombatCommand::AutoAttack { enabled: true }),
+            ),
+            GameCommand::Combat(
+                Stamp {
+                    session_id: 1,
+                    created: now,
+                }
+                .on(CombatCommand::Consider {
+                    own_id: 7,
+                    target_id: 8,
+                }),
+            ),
         ] {
             refused(command::encode(rof2, &request, "Tester").map(drop));
         }

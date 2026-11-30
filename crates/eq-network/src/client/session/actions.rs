@@ -9,6 +9,7 @@
 use super::{casting, ClientCommand, ClientEvent, Events};
 use anyhow::Result;
 use eq_network_game::bandolier::BandolierCommand;
+use eq_network_game::combat::CombatCommand;
 use eq_network_game::confirmations::ConsentCommand;
 use eq_network_game::confirmations::DuelCommand;
 use eq_network_game::exchange::TradeCommand;
@@ -275,7 +276,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::ChatChannel { .. }
         | ClientCommand::DepopLocalNpc { .. }
         | ClientCommand::InspectItem { .. }
-        | ClientCommand::Consider { .. }
+        | ClientCommand::Combat(_)
         | ClientCommand::Camp { .. }
         | ClientCommand::ExitAtOnce { .. }
         // A death holds nothing: whatever was under way ends with it.
@@ -298,7 +299,6 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // A yell holds nothing.
         | ClientCommand::Social(_)
         // Nor does a shield: the server keeps its recast.
-        | ClientCommand::Shield { .. }
         // Nor does a weapon stance, one state bit.
         // Nor do the journal's requests: the journal paces its own.
         | ClientCommand::Task(_)
@@ -306,7 +306,6 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Duel(_)
         // A report to the staff holds nothing back either.
         | ClientCommand::Report(_)
-        | ClientCommand::AutoAttack { .. }
         | ClientCommand::SelectTarget { .. }
         | ClientCommand::Who(_)
         | ClientCommand::Pet { .. }
@@ -437,8 +436,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         ClientCommand::Casting(Stamped { command: CastCommand::Spell { .. } | CastCommand::KnightAbility { .. } | CastCommand::Discipline { .. }, .. }) => {
             return casting::rejected(command, reason);
         }
-        ClientCommand::Consider { .. }
-        | ClientCommand::AutoAttack { .. }
+        ClientCommand::Combat(Stamped { command: CombatCommand::Consider { .. } | CombatCommand::AutoAttack { .. }, .. })
         | ClientCommand::RangedAttack(_) => {
             return super::combat::rejected(command, reason);
         }
@@ -498,7 +496,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Advancement(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Bazaar(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Bandolier(Stamped { stamp: Stamp { session_id, .. }, .. })
-        | ClientCommand::Shield { session_id, .. }
+        | ClientCommand::Combat(Stamped { stamp: Stamp { session_id, .. }, command: CombatCommand::Shield { .. } })
         | ClientCommand::Casting(Stamped { stamp: Stamp { session_id, .. }, command: CastCommand::AskDisciplineReuse })
         | ClientCommand::Task(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Report(Stamped { stamp: Stamp { session_id, .. }, .. })
@@ -719,7 +717,10 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
         },
         ClientCommand::Social(_)
         | ClientCommand::Name(_)
-        | ClientCommand::Shield { .. }
+        | ClientCommand::Combat(Stamped {
+            command: CombatCommand::Shield { .. },
+            ..
+        })
         | ClientCommand::Casting(Stamped {
             command: CastCommand::AskDisciplineReuse,
             ..

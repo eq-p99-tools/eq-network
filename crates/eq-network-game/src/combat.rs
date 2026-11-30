@@ -500,6 +500,44 @@ fn word(body: &[u8], offset: usize) -> Result<u32> {
     Ok(u32::from_le_bytes(bytes.try_into()?))
 }
 
+/// What the player does in a fight. Each arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope, and each grows stale with age.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CombatCommand {
+    /// Ask the server how a visible entity regards this character.
+    Consider {
+        /// Own spawn identifier from this admission.
+        own_id: u16,
+        /// Visible entity to consider.
+        target_id: u16,
+    },
+    /// Start or stop melee auto-attack against the current server-side target.
+    AutoAttack {
+        /// Whether auto-attack should be on.
+        enabled: bool,
+    },
+    /// A Warrior's `/shield` of another player
+    /// ([`crate::shielding`]). The server checks the level, class, recast,
+    /// target and distance, and answers each case with a line of its own.
+    Shield {
+        /// The player to shield.
+        spawn_id: u16,
+    },
+}
+
+impl CombatCommand {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Consider { .. } => "Consider",
+            Self::AutoAttack { .. } => "AutoAttack",
+            Self::Shield { .. } => "Shield",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

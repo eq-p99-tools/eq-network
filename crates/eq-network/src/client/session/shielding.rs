@@ -15,6 +15,7 @@ use super::{
 };
 use anyhow::Result;
 use eq_network_game::request::Request;
+use eq_network_game::{combat::CombatCommand, stamp::Stamped};
 use std::time::{Duration, Instant};
 
 /// The least time between two shields sent: the settling time of the
@@ -34,7 +35,13 @@ impl Feature for Shielding {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(command, ClientCommand::Shield { .. })
+        matches!(
+            command,
+            ClientCommand::Combat(Stamped {
+                command: CombatCommand::Shield { .. },
+                ..
+            })
+        )
     }
 
     fn handle(
@@ -43,7 +50,11 @@ impl Feature for Shielding {
         _world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let ClientCommand::Shield { spawn_id, .. } = command else {
+        let ClientCommand::Combat(Stamped {
+            command: CombatCommand::Shield { spawn_id, .. },
+            ..
+        }) = command
+        else {
             return Ok(());
         };
         if *spawn_id == 0 {
@@ -66,14 +77,17 @@ impl Feature for Shielding {
 mod tests {
     use super::super::{feature::testing, ClientEvent};
     use super::*;
+    use eq_network_game::stamp::Stamp;
     use eq_network_game::world::WorldEvent;
 
     fn shield(spawn_id: u16) -> ClientCommand {
-        ClientCommand::Shield {
-            session_id: 5,
-            spawn_id,
-            created: Instant::now(),
-        }
+        ClientCommand::Combat(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(CombatCommand::Shield { spawn_id }),
+        )
     }
 
     fn refused(outcome: &testing::Outcome<Result<()>>) -> bool {

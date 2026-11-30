@@ -1,6 +1,7 @@
 //! Normal combat through the actual server feature assembly and wire codecs.
 use super::*;
 use crate::client::{session::feature::testing, ServerProtocol};
+use eq_network_game::{combat::CombatCommand, stamp::Stamp};
 use eq_network_game::{
     combat::{
         self,
@@ -308,20 +309,23 @@ fn setup(protocol: ServerProtocol) -> (Features, World) {
 }
 
 fn attack(enabled: bool) -> ClientCommand {
-    ClientCommand::AutoAttack {
-        session_id: 5,
-        enabled,
-        created: Instant::now(),
-    }
+    ClientCommand::Combat(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(CombatCommand::AutoAttack { enabled }),
+    )
 }
 
 fn consider(own_id: u16, target_id: u16) -> ClientCommand {
-    ClientCommand::Consider {
-        session_id: 5,
-        own_id,
-        target_id,
-        created: Instant::now(),
-    }
+    ClientCommand::Combat(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(CombatCommand::Consider { own_id, target_id }),
+    )
 }
 
 /// The same shared stale/hold/owner/refusal path used by the zone loop.
@@ -459,19 +463,25 @@ fn unavailable_stale_dead_and_zoning_requests_never_reach_the_wire() {
                 }
                 7 => world.set_session_id(6),
                 8 => {
-                    request = ClientCommand::AutoAttack {
-                        session_id: 5,
-                        enabled: true,
-                        created: Instant::now().checked_sub(Duration::from_secs(2)).unwrap(),
-                    }
+                    request = ClientCommand::Combat(
+                        Stamp {
+                            session_id: 5,
+                            created: Instant::now().checked_sub(Duration::from_secs(2)).unwrap(),
+                        }
+                        .on(CombatCommand::AutoAttack { enabled: true }),
+                    );
                 }
                 9 => {
-                    request = ClientCommand::Consider {
-                        session_id: 5,
-                        own_id: 7,
-                        target_id: 8,
-                        created: Instant::now() + Duration::from_secs(2),
-                    }
+                    request = ClientCommand::Combat(
+                        Stamp {
+                            session_id: 5,
+                            created: Instant::now() + Duration::from_secs(2),
+                        }
+                        .on(CombatCommand::Consider {
+                            own_id: 7,
+                            target_id: 8,
+                        }),
+                    );
                 }
                 10 => *world.player = super::super::character::PlayerRecord::default(),
                 _ => unreachable!(),

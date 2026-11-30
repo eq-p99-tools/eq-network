@@ -706,7 +706,7 @@ pub enum Capability {
     /// Saying the player looks for a group, `/lfg` ([`crate::listing`]).
     LookingForGroup,
     /// A Warrior's `/shield` of another player
-    /// ([`crate::command::GameCommand::Shield`]).
+    /// ([`crate::combat::CombatCommand::Shield`]).
     Shielding,
     /// Asking which titles the player may choose, and choosing one or a
     /// suffix ([`crate::names::NameCommand::RequestTitles`],

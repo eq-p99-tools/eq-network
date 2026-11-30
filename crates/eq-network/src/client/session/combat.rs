@@ -7,6 +7,7 @@ use super::{
 };
 use anyhow::Result;
 use eq_network_game::GameDialect;
+use eq_network_game::{combat::CombatCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{
     combat::{CombatRequest, CombatRequestStatus},
     message::Message,
@@ -24,16 +25,14 @@ const OWNER: Owner = Owner(());
 /// The normal combat request carried by a command, with its admission.
 fn request(command: &ClientCommand) -> Option<(u64, CombatRequest)> {
     match *command {
-        ClientCommand::Consider {
-            session_id,
-            target_id,
-            ..
-        } => Some((session_id, CombatRequest::Consider { target_id })),
-        ClientCommand::AutoAttack {
-            session_id,
-            enabled,
-            ..
-        } => Some((session_id, CombatRequest::AutoAttack { enabled })),
+        ClientCommand::Combat(Stamped {
+            stamp: Stamp { session_id, .. },
+            command: CombatCommand::Consider { target_id, .. },
+        }) => Some((session_id, CombatRequest::Consider { target_id })),
+        ClientCommand::Combat(Stamped {
+            stamp: Stamp { session_id, .. },
+            command: CombatCommand::AutoAttack { enabled, .. },
+        }) => Some((session_id, CombatRequest::AutoAttack { enabled })),
         ClientCommand::RangedAttack(attack) => Some((
             attack.session_id,
             CombatRequest::RangedAttack {
@@ -101,9 +100,10 @@ impl Feature for Combat {
     fn owns(&self, command: &ClientCommand) -> bool {
         matches!(
             command,
-            ClientCommand::Consider { .. }
-                | ClientCommand::AutoAttack { .. }
-                | ClientCommand::RangedAttack(_)
+            ClientCommand::Combat(Stamped {
+                command: CombatCommand::Consider { .. } | CombatCommand::AutoAttack { .. },
+                ..
+            }) | ClientCommand::RangedAttack(_)
         )
     }
 
@@ -131,9 +131,12 @@ impl Feature for Combat {
         if let Some(reason) = reason {
             return super::actions::refuse(command, reason, out.log);
         }
-        if let ClientCommand::Consider {
-            own_id, target_id, ..
-        } = *command
+        if let ClientCommand::Combat(Stamped {
+            command: CombatCommand::Consider {
+                own_id, target_id, ..
+            },
+            ..
+        }) = *command
         {
             if !world.is_player(own_id) || !world.visible(target_id) {
                 return super::actions::refuse(
@@ -143,7 +146,11 @@ impl Feature for Combat {
                 );
             }
         }
-        if let ClientCommand::AutoAttack { enabled, .. } = *command {
+        if let ClientCommand::Combat(Stamped {
+            command: CombatCommand::AutoAttack { enabled, .. },
+            ..
+        }) = *command
+        {
             if self.attack_notice {
                 out.request(&Request::AttackNotice { enabled })?;
             }
@@ -157,7 +164,11 @@ impl Feature for Combat {
             out.command(command)?
         };
         if sent {
-            if let ClientCommand::AutoAttack { enabled, .. } = *command {
+            if let ClientCommand::Combat(Stamped {
+                command: CombatCommand::AutoAttack { enabled, .. },
+                ..
+            }) = *command
+            {
                 *world.attacking.write(&OWNER) = enabled;
             }
             out.log.send(ClientEvent::World(WorldEvent::CombatRequest {
@@ -285,11 +296,13 @@ mod tests {
         *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
         *world.admitted = Some(Instant::now());
-        let attack = ClientCommand::AutoAttack {
-            session_id: 5,
-            enabled: true,
-            created: Instant::now(),
-        };
+        let attack = ClientCommand::Combat(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(CombatCommand::AutoAttack { enabled: true }),
+        );
         let outcome = testing::run(|out| {
             out.wire = &super::super::wire::EqMac;
             combat.handle(&attack, &mut world, out)
@@ -317,11 +330,14 @@ mod tests {
         world.player.admit(testing::player(7));
         *world.admitted = Some(Instant::now());
         world.spawns.insert(testing::spawn(8, SpawnKind::Npc));
-        let consider = |own_id, target_id| ClientCommand::Consider {
-            session_id: 5,
-            own_id,
-            target_id,
-            created: Instant::now(),
+        let consider = |own_id, target_id| {
+            ClientCommand::Combat(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(CombatCommand::Consider { own_id, target_id }),
+            )
         };
         for (command, sent) in [
             (consider(7, 8), 1),
@@ -333,11 +349,13 @@ mod tests {
             outcome.result.unwrap();
             assert_eq!(outcome.sent.len(), sent, "{command:?}");
         }
-        let attack = ClientCommand::AutoAttack {
-            session_id: 5,
-            enabled: true,
-            created: Instant::now(),
-        };
+        let attack = ClientCommand::Combat(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(CombatCommand::AutoAttack { enabled: true }),
+        );
         let outcome = testing::run(|out| combat.handle(&attack, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(outcome.sent.len(), 1);

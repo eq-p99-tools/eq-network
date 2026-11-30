@@ -2,6 +2,7 @@
 
 use crate::bandolier::BandolierCommand;
 use crate::bazaar::BazaarCommand;
+use crate::combat::CombatCommand;
 use crate::confirmations::ConsentCommand;
 use crate::confirmations::DuelCommand;
 use crate::corpses::CorpseCommand;
@@ -292,17 +293,8 @@ pub enum GameCommand {
         /// Exact hexadecimal link header received in chat.
         link_body: String,
     },
-    /// Ask the server how a visible entity regards this character.
-    Consider {
-        /// Current zone admission.
-        session_id: u64,
-        /// Own spawn identifier from this admission.
-        own_id: u16,
-        /// Visible entity to consider.
-        target_id: u16,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Combat(crate::stamp::Stamped<crate::combat::CombatCommand>),
     /// Sit-and-wait logout to character selection, abandoned by standing or moving.
     Camp {
         /// Current zone admission.
@@ -541,28 +533,8 @@ pub enum GameCommand {
     },
     /// What the player asks of this feature, under one stamp.
     Guild(crate::stamp::Stamped<crate::guild::GuildCommand>),
-    /// Start or stop melee auto-attack against the current server-side target.
-    AutoAttack {
-        /// Current zone admission.
-        session_id: u64,
-        /// Whether auto-attack should be on.
-        enabled: bool,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
     /// Fire or throw once with the current ranged loadout.
     RangedAttack(crate::combat::ranged::RangedAttack),
-    /// A Warrior's `/shield` of another player
-    /// ([`crate::shielding`]). The server checks the level, class, recast,
-    /// target and distance, and answers each case with a line of its own.
-    Shield {
-        /// Current zone admission.
-        session_id: u64,
-        /// The player to shield.
-        spawn_id: u16,
-        /// When the player asked.
-        created: std::time::Instant,
-    },
     /// What the player asks of this feature, under one stamp.
     Task(crate::stamp::Stamped<crate::tasks::TaskCommand>),
     /// Select or clear a target in the current zone session, without attacking.
@@ -708,7 +680,7 @@ impl GameCommand {
             Self::SendChatInAdmission { .. } => "SendChatInAdmission",
             Self::DepopLocalNpc { .. } => "DepopLocalNpc",
             Self::InspectItem { .. } => "InspectItem",
-            Self::Consider { .. } => "Consider",
+            Self::Combat(stamped) => stamped.command.name(),
             Self::Camp { .. } => "Camp",
             Self::BledOut { .. } => "BledOut",
             Self::Looting(stamped) => stamped.command.name(),
@@ -725,7 +697,6 @@ impl GameCommand {
             Self::SetMovementOptions { .. } => "SetMovementOptions",
             Self::ExitAtOnce { .. } => "ExitAtOnce",
             Self::UseAbility { .. } => "UseAbility",
-            Self::Shield { .. } => "Shield",
             Self::Task(stamped) => stamped.command.name(),
             Self::PointPurchase { .. } => "PointPurchase",
             Self::Corpse(stamped) => stamped.command.name(),
@@ -748,7 +719,6 @@ impl GameCommand {
             Self::Who(stamped) => stamped.command.name(),
             Self::Track { .. } => "Track",
             Self::Guild(stamped) => stamped.command.name(),
-            Self::AutoAttack { .. } => "AutoAttack",
             Self::RangedAttack(_) => "RangedAttack",
             Self::SelectTarget { .. } => "SelectTarget",
             Self::ConfigureMotion { .. } => "ConfigureMotion",
@@ -811,7 +781,10 @@ impl GameCommand {
             | Self::FeignLanded { session_id, .. }
             | Self::OwnHitPoints { session_id, .. }
             | Self::InspectItem { session_id, .. }
-            | Self::Consider { session_id, .. }
+            | Self::Combat(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Camp { session_id, .. }
             | Self::BledOut { session_id, .. }
             | Self::Looting(Stamped {
@@ -833,7 +806,6 @@ impl GameCommand {
             | Self::Jump { session_id, .. }
             | Self::EnvironmentalDamage { session_id, .. }
             | Self::LiquidDamage { session_id, .. }
-            | Self::AutoAttack { session_id, .. }
             | Self::Consume { session_id, .. }
             | Self::Poison(Stamped {
                 stamp: Stamp { session_id, .. },
@@ -848,7 +820,6 @@ impl GameCommand {
             | Self::SetMovementOptions { session_id, .. }
             | Self::ExitAtOnce { session_id, .. }
             | Self::UseAbility { session_id, .. }
-            | Self::Shield { session_id, .. }
             | Self::Social(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -1043,7 +1014,10 @@ impl GameCommand {
             | Self::SendChatInAdmission { .. }
             | Self::InspectItem { .. }
             | Self::DepopLocalNpc { .. } => Capability::Talking,
-            Self::Consider { .. } | Self::AutoAttack { .. } => Capability::Combat,
+            Self::Combat(Stamped {
+                command: CombatCommand::Consider { .. } | CombatCommand::AutoAttack { .. },
+                ..
+            }) => Capability::Combat,
             Self::Camp { .. } | Self::ExitAtOnce { .. } => Capability::Camping,
             Self::BledOut { .. } => Capability::BleedingOut,
             Self::Looting(_) => Capability::Looting,
@@ -1072,7 +1046,10 @@ impl GameCommand {
                 command: CastCommand::KnightAbility { .. },
                 ..
             }) => Capability::KnightAbilities,
-            Self::Shield { .. } => Capability::Shielding,
+            Self::Combat(Stamped {
+                command: CombatCommand::Shield { .. },
+                ..
+            }) => Capability::Shielding,
             Self::Casting(Stamped {
                 command: CastCommand::AskDisciplineReuse,
                 ..
@@ -1233,6 +1210,7 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Combat(stamped) => Some(stamped.stamp.created),
             Self::Poison(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Container(stamped) => Some(stamped.stamp.created),
             Self::Casting(stamped) => Some(stamped.stamp.created),
@@ -1298,17 +1276,14 @@ impl GameCommand {
             | Self::SetPosture { created, .. }
             | Self::FeignLanded { created, .. }
             | Self::OwnHitPoints { created, .. }
-            | Self::Consider { created, .. }
             | Self::DepopLocalNpc { created, .. }
             | Self::Camp { created, .. }
             | Self::ExitAtOnce { created, .. }
             | Self::BledOut { created, .. }
             | Self::Jump { created, .. }
-            | Self::AutoAttack { created, .. }
             | Self::Consume { created, .. }
             | Self::ChatChannel { created, .. }
             | Self::UseAbility { created, .. }
-            | Self::Shield { created, .. }
             | Self::Pet { created, .. }
             | Self::Training { created, .. }
             | Self::ReadItem { created, .. }
@@ -1501,9 +1476,10 @@ pub fn encode(
             GameDialect::Rof2 => anyhow::bail!("not built for RoF2 yet"),
         }),
         GameCommand::SelectTarget { spawn_id, .. } => encode_target(dialect, *spawn_id),
-        GameCommand::Consider { .. } | GameCommand::AutoAttack { .. } => {
-            encode_combat(dialect, command)
-        }
+        GameCommand::Combat(Stamped {
+            command: CombatCommand::Consider { .. } | CombatCommand::AutoAttack { .. },
+            ..
+        }) => encode_combat(dialect, command),
         GameCommand::Looting(_) | GameCommand::Merchant(_) => encode_trade(dialect, command),
         // What these send depends on the admitted session's state.
         GameCommand::MoveInventory(_)
@@ -1549,7 +1525,10 @@ pub fn encode(
                 | CastCommand::Stop,
             ..
         })
-        | GameCommand::Shield { .. }
+        | GameCommand::Combat(Stamped {
+            command: CombatCommand::Shield { .. },
+            ..
+        })
         | GameCommand::Social(_)
         | GameCommand::Task(_)
         | GameCommand::Who(_)
@@ -1769,9 +1748,13 @@ fn encode_combat(dialect: GameDialect, command: &GameCommand) -> Result<EncodedC
     match (dialect, command) {
         (
             dialect,
-            GameCommand::Consider {
-                own_id, target_id, ..
-            },
+            GameCommand::Combat(Stamped {
+                command:
+                    CombatCommand::Consider {
+                        own_id, target_id, ..
+                    },
+                ..
+            }),
         ) => Ok(match dialect {
             GameDialect::Titanium => EncodedCommand {
                 opcode: combat::CONSIDER_OPCODE,
@@ -1783,7 +1766,13 @@ fn encode_combat(dialect: GameDialect, command: &GameCommand) -> Result<EncodedC
             },
             GameDialect::Rof2 => anyhow::bail!("not built for RoF2 yet"),
         }),
-        (dialect, GameCommand::AutoAttack { enabled, .. }) => Ok(EncodedCommand {
+        (
+            dialect,
+            GameCommand::Combat(Stamped {
+                command: CombatCommand::AutoAttack { enabled, .. },
+                ..
+            }),
+        ) => Ok(EncodedCommand {
             opcode: match dialect {
                 GameDialect::Titanium => combat::AUTO_ATTACK_OPCODE,
                 GameDialect::EqMac => combat::EQMAC_AUTO_ATTACK_OPCODE,
@@ -1902,23 +1891,29 @@ mod tests {
     #[test]
     fn consider_and_auto_attack_use_each_generations_combat_packets() {
         let created = std::time::Instant::now();
-        let consider = GameCommand::Consider {
-            session_id: 1,
-            own_id: 7,
-            target_id: 9,
-            created,
-        };
+        let consider = GameCommand::Combat(
+            Stamp {
+                session_id: 1,
+                created,
+            }
+            .on(CombatCommand::Consider {
+                own_id: 7,
+                target_id: 9,
+            }),
+        );
         let packet = encode(GameDialect::Titanium, &consider, "Example").unwrap();
         assert_eq!((packet.opcode, packet.body.len()), (0x65ca, 28));
         assert_eq!(&packet.body[4..8], &[9, 0, 0, 0]);
         let packet = encode(GameDialect::EqMac, &consider, "Example").unwrap();
         assert_eq!((packet.opcode, packet.body.len()), (0x3741, 24));
         assert_eq!(&packet.body[..4], &[7, 0, 9, 0]);
-        let attack = GameCommand::AutoAttack {
-            session_id: 1,
-            enabled: true,
-            created,
-        };
+        let attack = GameCommand::Combat(
+            Stamp {
+                session_id: 1,
+                created,
+            }
+            .on(CombatCommand::AutoAttack { enabled: true }),
+        );
         let packet = encode(GameDialect::Titanium, &attack, "Example").unwrap();
         assert_eq!((packet.opcode, packet.body), (0x5e55, vec![1, 0, 0, 0]));
         let packet = encode(GameDialect::EqMac, &attack, "Example").unwrap();

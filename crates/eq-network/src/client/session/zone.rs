@@ -1074,6 +1074,7 @@ mod tests {
     use eq_network_game::alternate_advancement::AdvancementCommand;
     use eq_network_game::bandolier::BandolierCommand;
     use eq_network_game::bazaar::BazaarCommand;
+    use eq_network_game::combat::CombatCommand;
     use eq_network_game::confirmations::ConsentCommand;
     use eq_network_game::confirmations::DuelCommand;
     use eq_network_game::corpses::CorpseCommand;
@@ -1203,7 +1204,10 @@ mod tests {
             ClientCommand::SendChat(_) => 14,
             ClientCommand::SendChatInAdmission { .. } => 105,
             ClientCommand::InspectItem { .. } => 15,
-            ClientCommand::Consider { .. } => 16,
+            ClientCommand::Combat(Stamped {
+                command: CombatCommand::Consider { .. },
+                ..
+            }) => 16,
             ClientCommand::Camp { .. } => 17,
             ClientCommand::Looting(Stamped {
                 command: LootCommand::Open { .. },
@@ -1230,7 +1234,10 @@ mod tests {
                 ..
             }) => 23,
             ClientCommand::Jump { .. } => 24,
-            ClientCommand::AutoAttack { .. } => 25,
+            ClientCommand::Combat(Stamped {
+                command: CombatCommand::AutoAttack { .. },
+                ..
+            }) => 25,
             ClientCommand::SelectTarget { .. } => 26,
             ClientCommand::ConfigureMotion { .. } => 27,
             ClientCommand::BoatControl { .. } => 106,
@@ -1262,7 +1269,10 @@ mod tests {
                 command: CoinCommand::Destroy { .. },
                 ..
             }) => 122,
-            ClientCommand::Shield { .. } => 124,
+            ClientCommand::Combat(Stamped {
+                command: CombatCommand::Shield { .. },
+                ..
+            }) => 124,
             ClientCommand::Name(Stamped {
                 command: NameCommand::RequestTitles,
                 ..
@@ -1922,12 +1932,16 @@ mod tests {
                 session_id,
                 link_body: String::new(),
             },
-            ClientCommand::Consider {
-                session_id,
-                own_id: 7,
-                target_id: 8,
-                created,
-            },
+            ClientCommand::Combat(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(CombatCommand::Consider {
+                    own_id: 7,
+                    target_id: 8,
+                }),
+            ),
             ClientCommand::Camp {
                 session_id,
                 created,
@@ -1996,11 +2010,13 @@ mod tests {
                 posture: eq_network_game::command::JumpPosture::Keep,
                 created,
             },
-            ClientCommand::AutoAttack {
-                session_id,
-                enabled: true,
-                created,
-            },
+            ClientCommand::Combat(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(CombatCommand::AutoAttack { enabled: true }),
+            ),
             ClientCommand::SelectTarget {
                 request_id: 1,
                 session_id,
@@ -2094,11 +2110,13 @@ mod tests {
                     },
                 }),
             ),
-            ClientCommand::Shield {
-                session_id,
-                spawn_id: 9,
-                created,
-            },
+            ClientCommand::Combat(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(CombatCommand::Shield { spawn_id: 9 }),
+            ),
             ClientCommand::Casting(
                 Stamp {
                     session_id,
