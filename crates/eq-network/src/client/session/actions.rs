@@ -275,8 +275,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // Asking holds nothing, and closing a window must always be possible;
         // coins are not items.
         | ClientCommand::Trade(Stamped { command: TradeCommand::Offer { .. } | TradeCommand::Cancel | TradeCommand::SetPolicy { .. }, .. })
-        | ClientCommand::MoveCoins { .. }
-        | ClientCommand::DestroyCoins { .. }
+        | ClientCommand::Coins(_)
         | ClientCommand::Jump { .. }
         // Damage done holds nothing back.
         | ClientCommand::EnvironmentalDamage { .. }
@@ -329,9 +328,6 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Bandolier(Stamped { command: BandolierCommand::Clear { .. } | BandolierCommand::SetPotion { .. } | BandolierCommand::ClearPotion { .. }, .. })
         | ClientCommand::WhoFriends { .. }
         | ClientCommand::Track { .. }
-        | ClientCommand::ChangeCoins { .. }
-        | ClientCommand::SplitCoins { .. }
-        | ClientCommand::SetAutoSplit { .. }
         | ClientCommand::Guild(_)
         | ClientCommand::Raid(_)
         | ClientCommand::ReadItem { .. }
@@ -490,8 +486,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         },
         ClientCommand::Merchant(Stamped { stamp: Stamp { session_id, .. }, command: MerchantCommand::Buy { .. } | MerchantCommand::Sell { .. } })
         | ClientCommand::Trade(Stamped { stamp: Stamp { session_id, .. }, command: TradeCommand::Offer { .. } | TradeCommand::Accept })
-        | ClientCommand::MoveCoins { session_id, .. }
-        | ClientCommand::DestroyCoins { session_id, .. }
+        | ClientCommand::Coins(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Consume { session_id, .. }
         | ClientCommand::ApplyPoison { session_id, .. }
         | ClientCommand::ChatChannel { session_id, .. }
@@ -526,9 +521,6 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::ChallengeDuel { session_id, .. }
         | ClientCommand::DeclineDuel { session_id, .. }
         | ClientCommand::Report(Stamped { stamp: Stamp { session_id, .. }, .. })
-        | ClientCommand::ChangeCoins { session_id, .. }
-        | ClientCommand::SplitCoins { session_id, .. }
-        | ClientCommand::SetAutoSplit { session_id, .. }
         | ClientCommand::Guild(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::ReadItem { session_id, .. }
         | ClientCommand::Combine { session_id, .. }
@@ -642,11 +634,7 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             command: TradeCommand::Offer { .. } | TradeCommand::Accept,
             ..
         }) => WorldEvent::ExchangeRefused { session_id, reason },
-        ClientCommand::MoveCoins { .. }
-        | ClientCommand::DestroyCoins { .. }
-        | ClientCommand::ChangeCoins { .. }
-        | ClientCommand::SplitCoins { .. }
-        | ClientCommand::SetAutoSplit { .. } => WorldEvent::CoinsRefused {
+        ClientCommand::Coins(_) => WorldEvent::CoinsRefused {
             session_id,
             reason,
             string_id: None,

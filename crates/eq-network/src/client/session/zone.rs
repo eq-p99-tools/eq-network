@@ -1079,6 +1079,7 @@ mod tests {
     use eq_network_game::listing::ListingCommand;
     use eq_network_game::loot::LootCommand;
     use eq_network_game::merchant::MerchantCommand;
+    use eq_network_game::money::CoinCommand;
     use eq_network_game::reports::ReportCommand;
     use eq_network_game::socials::SocialCommand;
     use eq_network_game::tasks::TaskCommand;
@@ -1219,8 +1220,14 @@ mod tests {
                 command: TradeCommand::Cancel,
                 ..
             }) => 31,
-            ClientCommand::MoveCoins { .. } => 32,
-            ClientCommand::DestroyCoins { .. } => 122,
+            ClientCommand::Coins(Stamped {
+                command: CoinCommand::Move { .. },
+                ..
+            }) => 32,
+            ClientCommand::Coins(Stamped {
+                command: CoinCommand::Destroy { .. },
+                ..
+            }) => 122,
             ClientCommand::Shield { .. } => 124,
             ClientCommand::RequestTitles { .. } => 125,
             ClientCommand::SetTitle { .. } => 126,
@@ -1412,9 +1419,18 @@ mod tests {
             ClientCommand::InspectSpawn { .. } => 149,
             ClientCommand::WhoFriends { .. } => 92,
             ClientCommand::Track { .. } => 103,
-            ClientCommand::ChangeCoins { .. } => 93,
-            ClientCommand::SplitCoins { .. } => 94,
-            ClientCommand::SetAutoSplit { .. } => 95,
+            ClientCommand::Coins(Stamped {
+                command: CoinCommand::Change,
+                ..
+            }) => 93,
+            ClientCommand::Coins(Stamped {
+                command: CoinCommand::Split { .. },
+                ..
+            }) => 94,
+            ClientCommand::Coins(Stamped {
+                command: CoinCommand::SetAutoSplit { .. },
+                ..
+            }) => 95,
             ClientCommand::Guild(Stamped {
                 command: GuildCommand::RequestMotd,
                 ..
@@ -1927,25 +1943,33 @@ mod tests {
                 .on(TradeCommand::Accept),
             ),
             ClientCommand::Trade(Stamp::now(session_id).on(TradeCommand::Cancel)),
-            ClientCommand::MoveCoins {
-                session_id,
-                transfer: eq_network_game::money::CoinTransfer {
-                    from: eq_network_game::money::CoinPlace::Purse,
-                    to: eq_network_game::money::CoinPlace::Cursor,
-                    coin: eq_network_game::money::Coin::Gold,
-                    into: eq_network_game::money::Coin::Gold,
-                    amount: 2,
-                },
-                created,
-            },
-            ClientCommand::DestroyCoins {
-                session_id,
-                destroy: eq_network_game::money::CoinDestroy {
-                    coin: eq_network_game::money::Coin::Gold,
-                    amount: 2,
-                },
-                created,
-            },
+            ClientCommand::Coins(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(CoinCommand::Move {
+                    transfer: eq_network_game::money::CoinTransfer {
+                        from: eq_network_game::money::CoinPlace::Purse,
+                        to: eq_network_game::money::CoinPlace::Cursor,
+                        coin: eq_network_game::money::Coin::Gold,
+                        into: eq_network_game::money::Coin::Gold,
+                        amount: 2,
+                    },
+                }),
+            ),
+            ClientCommand::Coins(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(CoinCommand::Destroy {
+                    destroy: eq_network_game::money::CoinDestroy {
+                        coin: eq_network_game::money::Coin::Gold,
+                        amount: 2,
+                    },
+                }),
+            ),
             ClientCommand::Shield {
                 session_id,
                 spawn_id: 9,
@@ -2305,18 +2329,14 @@ mod tests {
                 session_id,
                 action: eq_network_game::tracking::TrackAction::Stop,
             },
-            ClientCommand::ChangeCoins { session_id },
-            ClientCommand::SplitCoins {
-                session_id,
+            ClientCommand::Coins(Stamp::now(session_id).on(CoinCommand::Change)),
+            ClientCommand::Coins(Stamp::now(session_id).on(CoinCommand::Split {
                 coins: eq_network_game::world::Coins {
                     platinum: 1,
                     ..eq_network_game::world::Coins::default()
                 },
-            },
-            ClientCommand::SetAutoSplit {
-                session_id,
-                on: true,
-            },
+            })),
+            ClientCommand::Coins(Stamp::now(session_id).on(CoinCommand::SetAutoSplit { on: true })),
             ClientCommand::Guild(Stamp::now(session_id).on(GuildCommand::RequestMotd)),
             ClientCommand::Guild(Stamp::now(session_id).on(GuildCommand::AnswerInvite {
                 inviter: "Friend".into(),

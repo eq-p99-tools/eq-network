@@ -701,7 +701,7 @@ pub enum Capability {
     /// [`WorldEvent::ChannelLink`].
     ChatChannels,
     /// Destroying coins from the cursor
-    /// ([`crate::command::GameCommand::DestroyCoins`]).
+    /// ([`crate::money::CoinCommand::Destroy`]).
     DestroyingCoins,
     /// Saying the player looks for a group, `/lfg` ([`crate::listing`]).
     LookingForGroup,

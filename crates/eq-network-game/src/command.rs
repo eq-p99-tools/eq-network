@@ -4,6 +4,7 @@ use crate::bandolier::BandolierCommand;
 use crate::corpses::CorpseCommand;
 use crate::loot::LootCommand;
 use crate::merchant::MerchantCommand;
+use crate::money::CoinCommand;
 use crate::reports::ReportCommand;
 use crate::socials::SocialCommand;
 use crate::spells::SpellbookCommand;
@@ -364,24 +365,8 @@ pub enum GameCommand {
     Merchant(crate::stamp::Stamped<crate::merchant::MerchantCommand>),
     /// What the player asks of this feature, under one stamp.
     Trade(crate::stamp::Stamped<crate::exchange::TradeCommand>),
-    /// Move coins between the purse, the cursor, the bank and a trade window.
-    MoveCoins {
-        /// Current zone admission.
-        session_id: u64,
-        /// The move.
-        transfer: crate::money::CoinTransfer,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
-    /// Destroy coins of one kind from the cursor.
-    DestroyCoins {
-        /// Current zone admission.
-        session_id: u64,
-        /// What is destroyed.
-        destroy: crate::money::CoinDestroy,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Coins(crate::stamp::Stamped<crate::money::CoinCommand>),
     /// Announce a jump the client is simulating; only sessions that accept falls
     /// send it.
     Jump {
@@ -792,13 +777,6 @@ pub enum GameCommand {
         /// The names on the player's friends list.
         names: Vec<String>,
     },
-    /// Ask the banker nearest the player to change the purse's and the
-    /// bank's coins into the fewest coins of the largest kinds: the bank
-    /// window's Change button.
-    ChangeCoins {
-        /// Current zone admission.
-        session_id: u64,
-    },
     /// Tracking's window: ask for the list again, follow a spawn from it,
     /// or stop following (`/stoptracking`); see [`crate::tracking`].
     Track {
@@ -806,21 +784,6 @@ pub enum GameCommand {
         session_id: u64,
         /// What to do.
         action: crate::tracking::TrackAction,
-    },
-    /// Share coins from the purse with the player's group: `/split`.
-    SplitCoins {
-        /// Current zone admission.
-        session_id: u64,
-        /// The coins to share, which leave the purse at once.
-        coins: crate::world::Coins,
-    },
-    /// Share the coins the player loots with their group, or stop:
-    /// `/autosplit`.
-    SetAutoSplit {
-        /// Current zone admission.
-        session_id: u64,
-        /// Whether looted coins are shared.
-        on: bool,
     },
     /// What the player asks of this feature, under one stamp.
     Guild(crate::stamp::Stamped<crate::guild::GuildCommand>),
@@ -1052,8 +1015,7 @@ impl GameCommand {
             Self::Looting(stamped) => stamped.command.name(),
             Self::Merchant(stamped) => stamped.command.name(),
             Self::Trade(stamped) => stamped.command.name(),
-            Self::MoveCoins { .. } => "MoveCoins",
-            Self::DestroyCoins { .. } => "DestroyCoins",
+            Self::Coins(stamped) => stamped.command.name(),
             Self::Jump { .. } => "Jump",
             Self::EnvironmentalDamage { .. } => "EnvironmentalDamage",
             Self::LiquidDamage { .. } => "LiquidDamage",
@@ -1104,10 +1066,7 @@ impl GameCommand {
             Self::Raid(stamped) => stamped.command.name(),
             Self::WhoAll { .. } => "WhoAll",
             Self::WhoFriends { .. } => "WhoFriends",
-            Self::ChangeCoins { .. } => "ChangeCoins",
             Self::Track { .. } => "Track",
-            Self::SplitCoins { .. } => "SplitCoins",
-            Self::SetAutoSplit { .. } => "SetAutoSplit",
             Self::Guild(stamped) => stamped.command.name(),
             Self::AutoAttack { .. } => "AutoAttack",
             Self::RangedAttack(_) => "RangedAttack",
@@ -1182,8 +1141,10 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::MoveCoins { session_id, .. }
-            | Self::DestroyCoins { session_id, .. }
+            | Self::Coins(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Jump { session_id, .. }
             | Self::EnvironmentalDamage { session_id, .. }
             | Self::LiquidDamage { session_id, .. }
@@ -1256,10 +1217,7 @@ impl GameCommand {
                 ..
             })
             | Self::WhoFriends { session_id, .. }
-            | Self::ChangeCoins { session_id, .. }
             | Self::Track { session_id, .. }
-            | Self::SplitCoins { session_id, .. }
-            | Self::SetAutoSplit { session_id, .. }
             | Self::Guild(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -1389,7 +1347,10 @@ impl GameCommand {
             Self::Merchant(_) => Capability::Trading,
             Self::Trade(_) => Capability::Giving,
             // Coins go into a trade window only where the player can give.
-            Self::MoveCoins { transfer, .. } => {
+            Self::Coins(Stamped {
+                command: CoinCommand::Move { transfer, .. },
+                ..
+            }) => {
                 if matches!(transfer.from, crate::money::CoinPlace::Trade)
                     || matches!(transfer.to, crate::money::CoinPlace::Trade)
                 {
@@ -1398,7 +1359,10 @@ impl GameCommand {
                     Capability::Inventory
                 }
             }
-            Self::DestroyCoins { .. } => Capability::DestroyingCoins,
+            Self::Coins(Stamped {
+                command: CoinCommand::Destroy { .. },
+                ..
+            }) => Capability::DestroyingCoins,
             Self::SelectTarget { .. } => Capability::Targeting,
             Self::UseAbility { .. } => Capability::Abilities,
             Self::UseKnightAbility { .. } => Capability::KnightAbilities,
@@ -1412,9 +1376,15 @@ impl GameCommand {
             Self::UseDiscipline { .. } => Capability::UsingDisciplines,
             Self::WhoAll { .. } => Capability::Who,
             Self::WhoFriends { .. } => Capability::FriendsWho,
-            Self::ChangeCoins { .. } => Capability::BankerChange,
+            Self::Coins(Stamped {
+                command: CoinCommand::Change,
+                ..
+            }) => Capability::BankerChange,
             Self::Track { .. } => Capability::Tracking,
-            Self::SplitCoins { .. } | Self::SetAutoSplit { .. } => Capability::Splitting,
+            Self::Coins(Stamped {
+                command: CoinCommand::Split { .. } | CoinCommand::SetAutoSplit { .. },
+                ..
+            }) => Capability::Splitting,
             Self::Guild(Stamped {
                 command: GuildCommand::RequestMotd | GuildCommand::AnswerInvite { .. },
                 ..
@@ -1503,6 +1473,7 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Coins(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Trade(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Merchant(stamped) => Some(stamped.stamp.created),
             Self::Report(stamped) => Some(stamped.stamp.created),
@@ -1550,10 +1521,7 @@ impl GameCommand {
             | Self::EndBrowse { .. }
             | Self::Bandolier(_)
             | Self::WhoFriends { .. }
-            | Self::ChangeCoins { .. }
             | Self::Track { .. }
-            | Self::SplitCoins { .. }
-            | Self::SetAutoSplit { .. }
             | Self::Guild(_)
             | Self::Raid(_)
             | Self::PointPurchase { .. }
@@ -1592,8 +1560,6 @@ impl GameCommand {
             | Self::Camp { created, .. }
             | Self::ExitAtOnce { created, .. }
             | Self::BledOut { created, .. }
-            | Self::MoveCoins { created, .. }
-            | Self::DestroyCoins { created, .. }
             | Self::Jump { created, .. }
             | Self::AutoAttack { created, .. }
             | Self::Consume { created, .. }
@@ -1808,8 +1774,7 @@ pub fn encode(
         | GameCommand::OpenContainer { .. }
         | GameCommand::CloseContainer { .. }
         | GameCommand::Trade(_)
-        | GameCommand::MoveCoins { .. }
-        | GameCommand::DestroyCoins { .. }
+        | GameCommand::Coins(_)
         | GameCommand::Move(_)
         | GameCommand::GroundFrame { .. }
         | GameCommand::SwimFrame { .. }
@@ -1873,10 +1838,7 @@ pub fn encode(
         | GameCommand::EndBrowse { .. }
         | GameCommand::Bandolier(_)
         | GameCommand::WhoFriends { .. }
-        | GameCommand::ChangeCoins { .. }
         | GameCommand::Track { .. }
-        | GameCommand::SplitCoins { .. }
-        | GameCommand::SetAutoSplit { .. }
         | GameCommand::Guild(_)
         | GameCommand::Raid(_)
         | GameCommand::ReadItem { .. }
