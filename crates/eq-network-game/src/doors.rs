@@ -470,6 +470,54 @@ pub(crate) fn door_table(
     Ok(DoorUpdate::Spawn(doors))
 }
 
+/// What the player and the host do about doors. Each arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope. A click grows stale with age; the host's door radii never do.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DoorCommand {
+    /// Use an ordinary nearby door; no lockpicking or cursor-item action is implied.
+    Click {
+        /// ID from this zone's server-provided door table.
+        door_id: u8,
+        /// Where the host's click ray hit the door's model as drawn, in
+        /// server axes; the session measures the reach from it, as the
+        /// Titanium program does (0x49812e, 0x4906c5; read R16b, R16e).
+        /// None where the host cast no ray (a key, a script): the reach then
+        /// runs to the door's origin, which is stricter.
+        point: Option<crate::world::Position>,
+    },
+    /// The radius of each door model the host draws, at the door's size,
+    /// which the session's lift carry measures its rider reach with
+    /// ([`titanium::Lifts::set_radii`]). Each list replaces the
+    /// last; a door it doesn't name, or one now drawing another model, keeps
+    /// the program's reach for a door without a model.
+    Radii {
+        /// The radii, by door.
+        radii: Vec<DoorRadius>,
+    },
+}
+
+impl DoorCommand {
+    /// Whether the command grows stale with age. Every command is named, so
+    /// a new one must choose.
+    #[must_use]
+    pub const fn expires(&self) -> bool {
+        match self {
+            Self::Click { .. } => true,
+            Self::Radii { .. } => false,
+        }
+    }
+
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Click { .. } => "ClickDoor",
+            Self::Radii { .. } => "DoorRadii",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -13,6 +13,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::settings::SettingCommand;
 use eq_network_game::{listing::ListingCommand, stamp::Stamped};
 use eq_network_game::{
     listing::{Anonymity, ListingChange},
@@ -235,7 +236,13 @@ impl Feature for Helm {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(command, ClientCommand::ShowHelm { .. })
+        matches!(
+            command,
+            ClientCommand::Setting(Stamped {
+                command: SettingCommand::ShowHelm { .. },
+                ..
+            })
+        )
     }
 
     fn handle(
@@ -244,7 +251,11 @@ impl Feature for Helm {
         _world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let ClientCommand::ShowHelm { show, .. } = *command else {
+        let ClientCommand::Setting(Stamped {
+            command: SettingCommand::ShowHelm { show, .. },
+            ..
+        }) = *command
+        else {
             return Ok(());
         };
         out.request(&Request::ShowHelm(show))
@@ -271,7 +282,13 @@ impl Feature for Looking {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(command, ClientCommand::LookForGroup { .. })
+        matches!(
+            command,
+            ClientCommand::Setting(Stamped {
+                command: SettingCommand::LookForGroup { .. },
+                ..
+            })
+        )
     }
 
     fn handle(
@@ -280,7 +297,11 @@ impl Feature for Looking {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let ClientCommand::LookForGroup { on, .. } = *command else {
+        let ClientCommand::Setting(Stamped {
+            command: SettingCommand::LookForGroup { on, .. },
+            ..
+        }) = *command
+        else {
             return Ok(());
         };
         let now = Instant::now();
@@ -383,7 +404,7 @@ mod tests {
         Vec<ListingChange>,
         bool,
     ) {
-        let command = ClientCommand::LookForGroup { session_id: 5, on };
+        let command = ClientCommand::Setting(Stamp::now(5).on(SettingCommand::LookForGroup { on }));
         let outcome = testing::run(|out| feature.handle(&command, world, out));
         outcome.result.unwrap();
         let mut refused = false;
@@ -594,10 +615,7 @@ mod tests {
         for show in [false, true] {
             let outcome = testing::run(|out| {
                 Helm.handle(
-                    &ClientCommand::ShowHelm {
-                        session_id: 5,
-                        show,
-                    },
+                    &ClientCommand::Setting(Stamp::now(5).on(SettingCommand::ShowHelm { show })),
                     &mut world,
                     out,
                 )

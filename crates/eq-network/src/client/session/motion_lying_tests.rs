@@ -3,6 +3,7 @@
 use super::*;
 use crate::client::session::feature::testing;
 use eq_network_game::movement::{DiagonalRates, MovementMode, WalkCalibration};
+use eq_network_game::{command::PostureCommand, stamp::Stamp};
 use std::time::Duration;
 
 const EQMAC: &dyn super::super::wire::Wire = &super::super::wire::EqMac;
@@ -180,11 +181,13 @@ fn a_feign_spell_landing_stops_a_walking_player_and_keeps_the_grant() {
     output.result.unwrap();
     assert!(!refused(&output.events));
     let walked = world.body.position();
-    let landed = ClientCommand::FeignLanded {
-        session_id: 12,
-        spawn_id: 7,
-        created: now,
-    };
+    let landed = ClientCommand::Posture(
+        Stamp {
+            session_id: 12,
+            created: now,
+        }
+        .on(PostureCommand::FeignLanded { spawn_id: 7 }),
+    );
     let output = testing::run(|out| Stances.handle(&landed, &mut world, out));
     output.result.unwrap();
     assert_eq!(

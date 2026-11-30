@@ -2524,11 +2524,13 @@ pub(super) fn server_type(protocol: ServerProtocol) -> &'static dyn ServerType {
 mod tests {
     use super::*;
     use crate::world::Capability;
+    use eq_network_game::movement::MotionCommand;
     use eq_network_game::{
         command::titanium_camp,
         food::AutoEat,
         request::{Request, Sender},
     };
+    use eq_network_game::{command::PostureCommand, stamp::Stamp};
 
     /// A player with a spawn.
     const SENDER: Sender<'static> = Sender {
@@ -3136,11 +3138,15 @@ mod tests {
             .unwrap()
             .feature;
         let mut world = World::new(5);
-        let jump = ClientCommand::Jump {
-            session_id: 5,
-            posture: eq_network_game::command::JumpPosture::Keep,
-            created: Instant::now(),
-        };
+        let jump = ClientCommand::Posture(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(PostureCommand::Jump {
+                posture: eq_network_game::command::JumpPosture::Keep,
+            }),
+        );
         let before = testing::run(|out| feature.handle(&jump, &mut world, out));
         before.result.unwrap();
         assert_eq!(
@@ -3156,8 +3162,7 @@ mod tests {
         testing::run(|out| feature.admitted(&mut world, out))
             .result
             .unwrap();
-        let report = ClientCommand::SpeedInputs {
-            session_id: 5,
+        let report = ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
             revision: 1,
             report_id: 1,
             state: eq_network_game::movement::SpeedInputState::Ready(
@@ -3168,7 +3173,7 @@ mod tests {
                     capacity: 100,
                 },
             ),
-        };
+        }));
         testing::run(|out| feature.handle(&report, &mut world, out))
             .result
             .unwrap();

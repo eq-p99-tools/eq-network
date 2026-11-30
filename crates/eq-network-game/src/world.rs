@@ -677,7 +677,7 @@ pub enum Capability {
     /// ([`crate::poisons`]).
     ApplyingPoison,
     /// Keeping the character's server filters for every zone-in
-    /// ([`crate::command::GameCommand::SetServerFilters`]); every server
+    /// ([`crate::settings::SettingCommand::ServerFilters`]); every server
     /// type takes the set.
     ServerFilters,
     /// Sending a change of the server filters at once, mid-zone, where the
@@ -706,7 +706,7 @@ pub enum Capability {
     /// Saying the player looks for a group, `/lfg` ([`crate::listing`]).
     LookingForGroup,
     /// A Warrior's `/shield` of another player
-    /// ([`crate::command::GameCommand::Shield`]).
+    /// ([`crate::combat::CombatCommand::Shield`]).
     Shielding,
     /// Asking which titles the player may choose, and choosing one or a
     /// suffix ([`crate::names::NameCommand::RequestTitles`],
@@ -1254,7 +1254,7 @@ pub enum WorldEvent {
     SpeedInputsRequired {
         /// Current zone admission.
         session_id: u64,
-        /// Opaque revision to echo in `GameCommand::SpeedInputs`.
+        /// Opaque revision to echo in `crate::movement::MotionCommand::SpeedInputs`.
         revision: u64,
     },
     /// The local session accepted exact ready inputs and evaluated their grant,

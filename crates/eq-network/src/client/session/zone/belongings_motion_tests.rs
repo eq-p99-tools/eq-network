@@ -8,6 +8,8 @@
 use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
+use eq_network_game::movement::MotionCommand;
+use eq_network_game::{command::PostureCommand, stamp::Stamp};
 use eq_network_game::{
     food::{AutoEat, Nourishment},
     inventory::{InventoryItem, InventoryUpdate},
@@ -78,8 +80,7 @@ fn asked(world: &mut World) -> Option<u64> {
 }
 
 fn ready(revision: u64, weight: u16) -> ClientCommand {
-    ClientCommand::SpeedInputs {
-        session_id: 5,
+    ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
         revision,
         report_id: revision,
         state: SpeedInputState::Ready(SpeedInputs {
@@ -91,7 +92,7 @@ fn ready(revision: u64, weight: u16) -> ClientCommand {
             weight,
             capacity: 100,
         }),
-    }
+    }))
 }
 
 fn speed(world: &mut World) -> Option<f32> {
@@ -183,11 +184,15 @@ fn move_and_jump(features: &mut Features, world: &mut World, protocol: ServerPro
     // is taken is what a withdrawn grant would end.
     let jump = testing::run_on(wire, |out| {
         features.handle(
-            &ClientCommand::Jump {
-                session_id: 5,
-                posture: eq_network_game::command::JumpPosture::Keep,
-                created: Instant::now(),
-            },
+            &ClientCommand::Posture(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(PostureCommand::Jump {
+                    posture: eq_network_game::command::JumpPosture::Keep,
+                }),
+            ),
             world,
             out,
         )

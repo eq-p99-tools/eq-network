@@ -206,6 +206,7 @@ impl Admission for EqMacAdmission {
 mod tests {
     use super::*;
     use crate::client::{session::Events, ClientConfig};
+    use eq_network_game::{stamp::Stamp, zoning::ZoningCommand};
     use eq_network_transport::Transport;
     use std::time::Instant;
 
@@ -308,15 +309,19 @@ mod tests {
                 .result
                 .unwrap();
             let mut transfers = Transfers::new("Example", Home::Offered);
-            let request = ClientCommand::CrossZoneLine {
-                session_id: world.session_id(),
-                destination: ZoneLineDestination::Absolute {
-                    zone_id: 4,
+            let request = ClientCommand::Zoning(
+                Stamp {
+                    session_id: world.session_id(),
+                    created: Instant::now(),
+                }
+                .on(ZoningCommand::CrossLine {
+                    destination: ZoneLineDestination::Absolute {
+                        zone_id: 4,
+                        position: world.body.position().unwrap(),
+                    },
                     position: world.body.position().unwrap(),
-                },
-                position: world.body.position().unwrap(),
-                created: Instant::now(),
-            };
+                }),
+            );
             let outcome =
                 testing::run_on(&EqMac, |out| transfers.handle(&request, &mut world, out));
             outcome.result.unwrap();

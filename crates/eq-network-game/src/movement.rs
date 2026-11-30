@@ -1452,6 +1452,85 @@ fn valid_position(p: Position) -> bool {
     [p.x, p.y, p.z, p.heading].iter().all(|v| v.is_finite())
 }
 
+/// What the host tells the session about how the player moves. Each
+/// arrives under one [`Stamp`](crate::stamp::Stamp) in a
+/// [`Stamped`](crate::stamp::Stamped) envelope. A calibration and the
+/// movement options grow stale with age; the reports the session keeps the
+/// latest of never do.
+#[derive(Clone, Debug, PartialEq)]
+pub enum MotionCommand {
+    /// Install independently measured motion values for this admission.
+    /// Generations with a known speed rule reject this override and require
+    /// [`Self::SpeedInputs`]. This is only for a generation whose rule is unread.
+    Configure {
+        /// World-to-wire conversion measured for the current movement mode.
+        calibration: MotionCalibration,
+    },
+    /// Explicit movement departures. Defaults preserve ordinary movement.
+    Options {
+        /// Caller identity returned in local application/refusal feedback.
+        request_id: u64,
+        /// Choices applied only after the movement prerequisites are known.
+        options: MovementOptions,
+    },
+    /// What the player's speeds depend on that the host works out itself:
+    /// the movement rate of their buffs and what they carry. Until the first
+    /// report the player cannot move on a server whose speeds the session
+    /// works out itself.
+    SpeedInputs {
+        /// Echo the latest `WorldEvent::SpeedInputsRequired` revision.
+        revision: u64,
+        /// Opaque host identity for this logical report. Retries reuse it;
+        /// changing the state or revision requires a fresh identity, including
+        /// recovery to identical values after an unavailable report.
+        report_id: u64,
+        /// Complete inputs or explicit withdrawal, never guessed zeroes.
+        state: SpeedInputState,
+    },
+    /// Read the worker's submitted-position counter without changing motion.
+    PacketSnapshot {
+        /// Host-chosen correlation identity, not an admission or report stamp.
+        request_id: u64,
+    },
+    /// How far the player's body climbs in one 50 ms program step, in world
+    /// units, which the host works out from the player's model and the
+    /// client generation's floor sweep: the session's movement guard lets a
+    /// grounded sample rise that far in each step it spans
+    /// ([`MovementGuard::set_climb`]). Until the host sends
+    /// one, a grounded sample rises one riser.
+    ClimbReach {
+        /// The climb a step, in world units; a value that is not a positive
+        /// number is ignored.
+        per_step: f32,
+    },
+}
+
+impl MotionCommand {
+    /// Whether the command grows stale with age. Every command is named, so
+    /// a new one must choose.
+    #[must_use]
+    pub const fn expires(&self) -> bool {
+        match self {
+            Self::Configure { .. } | Self::Options { .. } => true,
+            Self::SpeedInputs { .. } | Self::PacketSnapshot { .. } | Self::ClimbReach { .. } => {
+                false
+            }
+        }
+    }
+
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Configure { .. } => "ConfigureMotion",
+            Self::Options { .. } => "SetMovementOptions",
+            Self::SpeedInputs { .. } => "SpeedInputs",
+            Self::PacketSnapshot { .. } => "MovementPacketSnapshot",
+            Self::ClimbReach { .. } => "ClimbReach",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

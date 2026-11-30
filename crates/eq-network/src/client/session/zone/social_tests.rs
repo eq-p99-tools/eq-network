@@ -2,6 +2,7 @@
 use super::super::feature::testing;
 use super::*;
 use eq_network_game::socials::SocialCommand;
+use eq_network_game::targets::TargetCommand;
 use eq_network_game::{listing::ListingCommand, stamp::Stamp};
 use eq_network_game::{
     listing::{Anonymity, ListingChange},
@@ -44,12 +45,11 @@ impl Visit {
 
 /// The ordinary Titanium target request naming the spawn.
 fn target_request(spawn_id: u16) -> eq_network_game::command::EncodedCommand {
-    let select = ClientCommand::SelectTarget {
-        session_id: 5,
+    let select = ClientCommand::Target(Stamp::now(5).on(TargetCommand::Select {
         request_id: 0,
         spawn_id: Some(spawn_id),
         expected_pet: None,
-    };
+    }));
     let packet =
         eq_network_game::command::encode(eq_network_game::GameDialect::Titanium, &select, "Tester")
             .unwrap();

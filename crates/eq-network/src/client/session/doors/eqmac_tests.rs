@@ -6,6 +6,7 @@ use eq_network_game::{
     inventory::{Inventory, InventoryUpdate},
     world::Position,
 };
+use eq_network_game::{doors::DoorCommand, stamp::Stamp};
 use std::time::Duration;
 
 fn door() -> Door {
@@ -35,12 +36,16 @@ fn setup() -> (Doors, World) {
 }
 
 fn click() -> ClientCommand {
-    ClientCommand::ClickDoor {
-        session_id: 5,
-        door_id: 7,
-        point: None,
-        created: Instant::now(),
-    }
+    ClientCommand::Door(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(DoorCommand::Click {
+            door_id: 7,
+            point: None,
+        }),
+    )
 }
 
 #[test]
@@ -196,29 +201,37 @@ fn an_eqmac_click_takes_no_clicked_point() {
         let mut player = testing::player(7);
         player.position.x = reach + 1.0;
         world.player.admit(player);
-        let beside = ClientCommand::ClickDoor {
-            session_id: 5,
-            door_id: 7,
-            point: Some(Position {
-                x: reach + 1.0,
-                ..Position::default()
+        let beside = ClientCommand::Door(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(DoorCommand::Click {
+                door_id: 7,
+                point: Some(Position {
+                    x: reach + 1.0,
+                    ..Position::default()
+                }),
             }),
-            created: Instant::now(),
-        };
+        );
         let outcome = testing::run_on(wire, |out| owner.handle(&beside, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(outcome.sent, [], "{protocol:?}");
         // At the door, with a point far off: sent, as with no point.
         let (mut owner, mut world) = setup();
-        let far = ClientCommand::ClickDoor {
-            session_id: 5,
-            door_id: 7,
-            point: Some(Position {
-                x: 1000.0,
-                ..Position::default()
+        let far = ClientCommand::Door(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(DoorCommand::Click {
+                door_id: 7,
+                point: Some(Position {
+                    x: 1000.0,
+                    ..Position::default()
+                }),
             }),
-            created: Instant::now(),
-        };
+        );
         let outcome = testing::run_on(wire, |out| owner.handle(&far, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(outcome.sent, [eqmac::click(7, 7).unwrap()], "{protocol:?}");

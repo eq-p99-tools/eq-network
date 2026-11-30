@@ -6,6 +6,7 @@
 use super::{actions, servers::ServerType, ClientCommand, Events};
 use anyhow::Result;
 use eq_network_game::list_poll::{self, Poll};
+use eq_network_game::{settings::SettingCommand, stamp::Stamp, stamp::Stamped};
 use rand::Rng;
 use std::{
     cell::Cell,
@@ -31,10 +32,13 @@ impl Replies {
         enabled: &Cell<bool>,
         log: &mut Events<'_>,
     ) -> Result<bool> {
-        let ClientCommand::AnswerListPolls {
-            session_id: requested,
-            enabled: choice,
-        } = command
+        let ClientCommand::Setting(Stamped {
+            stamp: Stamp {
+                session_id: requested,
+                ..
+            },
+            command: SettingCommand::ListPolls { enabled: choice },
+        }) = command
         else {
             return Ok(false);
         };
@@ -181,10 +185,9 @@ mod tests {
         assert!(replies
             .configure(
                 p99(),
-                &ClientCommand::AnswerListPolls {
-                    session_id: requested,
-                    enabled,
-                },
+                &ClientCommand::Setting(
+                    Stamp::now(requested).on(SettingCommand::ListPolls { enabled })
+                ),
                 current,
                 &context.answer_list_polls,
                 log,
@@ -404,10 +407,8 @@ mod tests {
             .observe(p99, true, 0x1253, &[2], later, &mut log)
             .unwrap();
         assert!(replies.due.unwrap() >= later + Duration::from_secs(3));
-        let disable = ClientCommand::AnswerListPolls {
-            session_id: 7,
-            enabled: false,
-        };
+        let disable =
+            ClientCommand::Setting(Stamp::now(7).on(SettingCommand::ListPolls { enabled: false }));
         replies
             .configure(p99, &disable, 8, &enabled, &mut log)
             .unwrap();
@@ -420,10 +421,8 @@ mod tests {
             .unwrap();
         assert!(!enabled.get());
         assert!(replies.due.is_none());
-        let enable = ClientCommand::AnswerListPolls {
-            session_id: 7,
-            enabled: true,
-        };
+        let enable =
+            ClientCommand::Setting(Stamp::now(7).on(SettingCommand::ListPolls { enabled: true }));
         replies
             .configure(eqemu, &enable, 7, &enabled, &mut log)
             .unwrap();

@@ -51,6 +51,7 @@ use eq_network_game::{
     zoning::ZoneOffer,
     GameDialect,
 };
+use eq_network_game::{stamp::Stamp, stamp::Stamped, zoning::ZoningCommand};
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -513,7 +514,13 @@ impl Feature for Riders {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(command, ClientCommand::ArrivalPlacement { .. })
+        matches!(
+            command,
+            ClientCommand::Zoning(Stamped {
+                command: ZoningCommand::Arrival { .. },
+                ..
+            })
+        )
     }
 
     fn handle(
@@ -522,9 +529,10 @@ impl Feature for Riders {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let ClientCommand::ArrivalPlacement {
-            position, created, ..
-        } = command
+        let ClientCommand::Zoning(Stamped {
+            stamp: Stamp { created, .. },
+            command: ZoningCommand::Arrival { position, .. },
+        }) = command
         else {
             return Ok(());
         };

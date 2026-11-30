@@ -148,6 +148,8 @@ pub mod rof2_world;
 pub mod rules;
 /// The worlds a login server lists, and the player's choice among them.
 pub mod servers;
+/// The choices a player makes for their character on the server.
+pub mod settings;
 /// A Warrior's `/shield` of another player.
 pub mod shielding;
 /// Rolling dice, emoting and assisting; and other players' yells for help,
@@ -429,6 +431,8 @@ impl GameDialect {
 #[cfg(test)]
 mod tests {
     use super::GameDialect;
+    use crate::targets::TargetCommand;
+    use crate::{combat::CombatCommand, stamp::Stamp};
 
     #[test]
     fn titanium_reads_its_old_name_and_writes_its_new_one() {
@@ -462,23 +466,28 @@ mod tests {
         let now = std::time::Instant::now();
         for request in [
             GameCommand::SendChat(say),
-            GameCommand::SelectTarget {
-                session_id: 1,
+            GameCommand::Target(Stamp::now(1).on(TargetCommand::Select {
                 request_id: 1,
                 spawn_id: Some(7),
                 expected_pet: None,
-            },
-            GameCommand::AutoAttack {
-                session_id: 1,
-                enabled: true,
-                created: now,
-            },
-            GameCommand::Consider {
-                session_id: 1,
-                own_id: 7,
-                target_id: 8,
-                created: now,
-            },
+            })),
+            GameCommand::Combat(
+                Stamp {
+                    session_id: 1,
+                    created: now,
+                }
+                .on(CombatCommand::AutoAttack { enabled: true }),
+            ),
+            GameCommand::Combat(
+                Stamp {
+                    session_id: 1,
+                    created: now,
+                }
+                .on(CombatCommand::Consider {
+                    own_id: 7,
+                    target_id: 8,
+                }),
+            ),
         ] {
             refused(command::encode(rof2, &request, "Tester").map(drop));
         }

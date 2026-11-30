@@ -2,6 +2,8 @@
 use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
+use eq_network_game::food::FoodCommand;
+use eq_network_game::movement::MotionCommand;
 use eq_network_game::GameDialect;
 use eq_network_game::{exchange::TradeCommand, stamp::Stamp};
 use eq_network_game::{
@@ -150,16 +152,17 @@ fn quarm_prediction_pacing_keeps_an_unproven_weight_grant() {
     ] {
         assert!(features.capabilities().contains(&capability));
     }
-    let ready = |revision| ClientCommand::SpeedInputs {
-        session_id: 5,
-        revision,
-        report_id: 1,
-        state: SpeedInputState::Ready(SpeedInputs {
-            eqmac_fatigue: None,
-            rate: 0,
-            weight: 4,
-            capacity: 100,
-        }),
+    let ready = |revision| {
+        ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
+            revision,
+            report_id: 1,
+            state: SpeedInputState::Ready(SpeedInputs {
+                eqmac_fatigue: None,
+                rate: 0,
+                weight: 4,
+                capacity: 100,
+            }),
+        }))
     };
     let initial = input_revision(&mut world);
     submit(&mut features, &mut world, &ready(initial))
@@ -197,12 +200,11 @@ fn quarm_prediction_pacing_keeps_an_unproven_weight_grant() {
     submit(
         &mut features,
         &mut world,
-        &ClientCommand::SpeedInputs {
-            session_id: 5,
+        &ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
             revision: changed,
             report_id: 1,
             state: SpeedInputState::Unavailable(SpeedInputUnavailable::Prediction),
-        },
+        })),
     )
     .result
     .unwrap();
@@ -734,10 +736,9 @@ fn quarm_inventory_composes_with_meals_and_giving() {
     let output = submit(
         &mut features,
         &mut world,
-        &ClientCommand::AutoEat {
-            session_id: 5,
+        &ClientCommand::Food(Stamp::now(5).on(FoodCommand::AutoEat {
             auto_eat: AutoEat::Anything,
-        },
+        })),
     );
     assert!(output.result.unwrap());
     assert_eq!(output.sent, []);

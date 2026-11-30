@@ -6,6 +6,7 @@ use super::{
 };
 use anyhow::Result;
 use eq_network_game::{chat::OutboundChat, world::SpawnKind};
+use eq_network_game::{stamp::Stamp, stamp::Stamped, targets::TargetCommand};
 
 /// Sends chat and item-link inspections.
 pub(super) struct Talk {
@@ -31,7 +32,10 @@ impl Feature for Talk {
             ClientCommand::SendChat(_)
                 | ClientCommand::SendChatInAdmission { .. }
                 | ClientCommand::InspectItem { .. }
-                | ClientCommand::DepopLocalNpc { .. }
+                | ClientCommand::Target(Stamped {
+                    command: TargetCommand::DepopLocalNpc { .. },
+                    ..
+                })
         )
     }
 
@@ -51,9 +55,10 @@ impl Feature for Talk {
                 out.log,
             );
         }
-        if let ClientCommand::DepopLocalNpc {
-            session_id, target, ..
-        } = *command
+        if let ClientCommand::Target(Stamped {
+            stamp: Stamp { session_id, .. },
+            command: TargetCommand::DepopLocalNpc { target, .. },
+        }) = *command
         {
             if !world.local_eqemu() {
                 return super::actions::refuse(

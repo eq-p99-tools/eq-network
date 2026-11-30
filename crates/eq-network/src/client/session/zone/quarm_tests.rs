@@ -132,6 +132,8 @@ fn quarm_death_bind_without_a_death_packet_notifies_before_transfer_and_follows_
 use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
+use eq_network_game::command::PostureCommand;
+use eq_network_game::movement::MotionCommand;
 use eq_network_game::{
     food::AutoEat,
     inventory::InventoryUpdate,
@@ -139,6 +141,7 @@ use eq_network_game::{
     world::{Capability, Position, WorldEvent},
     zoning::{BindPoint, Death},
 };
+use eq_network_game::{stamp::Stamp, targets::TargetCommand};
 
 fn admitted() -> (Features, World) {
     let server = servers::server_type(ServerProtocol::Quarm);
@@ -175,12 +178,11 @@ fn quarm_targets_visible_spawns_and_follows_server_changes_without_attacking() {
     for (request_id, spawn_id) in (1..).zip([Some(7), Some(8), None]) {
         let output = testing::run_on(server.wire(), |out| {
             features.handle(
-                &ClientCommand::SelectTarget {
+                &ClientCommand::Target(Stamp::now(5).on(TargetCommand::Select {
                     request_id,
-                    session_id: 5,
                     spawn_id,
                     expected_pet: None,
-                },
+                })),
                 &mut world,
                 out,
             )
@@ -194,12 +196,11 @@ fn quarm_targets_visible_spawns_and_follows_server_changes_without_attacking() {
     for (request_id, spawn_id) in (4..).zip([9, 10]) {
         let output = testing::run_on(server.wire(), |out| {
             features.handle(
-                &ClientCommand::SelectTarget {
+                &ClientCommand::Target(Stamp::now(5).on(TargetCommand::Select {
                     request_id,
-                    session_id: 5,
                     spawn_id: Some(spawn_id),
                     expected_pet: None,
-                },
+                })),
                 &mut world,
                 out,
             )
@@ -231,8 +232,7 @@ fn quarm_moves_and_jumps_with_eqmac_packets_and_obeys_corrections() {
     assert!(features.capabilities().contains(&Capability::Moving));
     assert!(features.capabilities().contains(&Capability::Inventory));
     let mut position = world.body.position().unwrap();
-    let report = ClientCommand::SpeedInputs {
-        session_id: 5,
+    let report = ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
         revision: 1,
         report_id: 1,
         state: eq_network_game::movement::SpeedInputState::Ready(
@@ -243,7 +243,7 @@ fn quarm_moves_and_jumps_with_eqmac_packets_and_obeys_corrections() {
                 capacity: 100,
             },
         ),
-    };
+    }));
     let output = testing::run_on(server.wire(), |out| {
         features.handle(&report, &mut world, out)
     });
@@ -295,11 +295,9 @@ fn quarm_moves_and_jumps_with_eqmac_packets_and_obeys_corrections() {
     assert_eq!(&output.unreliable[0].body[..2], &7u16.to_le_bytes());
     let output = testing::run_on(server.wire(), |out| {
         features.handle(
-            &ClientCommand::Jump {
-                session_id: 5,
+            &ClientCommand::Posture(Stamp::now(5).on(PostureCommand::Jump {
                 posture: eq_network_game::command::JumpPosture::Keep,
-                created: Instant::now(),
-            },
+            })),
             &mut world,
             out,
         )

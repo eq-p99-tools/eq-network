@@ -49,7 +49,7 @@ pub struct SameZoneRelocation {
 /// A local WLD pad origin assignment after submitting its entry. The ordinary
 /// movement stream will carry the landing. This event reports no server reply.
 /// The host must finish its first physics step with
-/// [`crate::command::GameCommand::FinishLocalPad`]. See that command's retry
+/// [`crate::zoning::ZoningCommand::FinishLocalPad`]. See that command's retry
 /// and disconnect/re-entry contract; no deadline sends the raw landing.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct LocalPadCrossing {
@@ -586,6 +586,83 @@ fn float(body: &[u8], offset: usize) -> f32 {
 }
 fn finite(p: Position) -> bool {
     [p.x, p.y, p.z, p.heading].iter().all(|v| v.is_finite())
+}
+
+/// What the host reports as the player arrives in a zone or leaves it over
+/// a boundary. Each arrives under one [`Stamp`](crate::stamp::Stamp) in a
+/// [`Stamped`](crate::stamp::Stamped) envelope, and each grows stale with
+/// age.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ZoningCommand {
+    /// Stand the arriving player where the host's floor sweep found the
+    /// vehicle the profile names ([`crate::boats::riders::Arrival::Aboard`]),
+    /// or say it found no floor there, which sends them to the safe point.
+    Arrival {
+        /// The swept world position on the vehicle, or None.
+        position: Option<crate::world::Position>,
+    },
+    /// Request a transfer after entering a boundary in the local zone assets.
+    ///
+    /// A same-zone pad emits `WorldEvent::LocalPadCrossed`, not a new zone
+    /// admission. Its host must perform the single arrival probe and submit
+    /// `FinishLocalPad`, then observe `LocalPadCompleted` or `LocalPadRefused`.
+    /// Until completion the session holds ordinary movement updates. Hosts
+    /// without collision/body observations must not initiate local pads;
+    /// if observation fails after crossing, offer disconnect/re-entry.
+    CrossLine {
+        /// Asset-derived route; a reference is resolved by the network session.
+        destination: ZoneLineDestination,
+        /// Most recently accepted position at the detected boundary.
+        position: crate::world::Position,
+    },
+    /// Complete only the pending local pad's first physics step. No update
+    /// is forced; the existing movement gate retains its ordinary deadline.
+    /// A refusal does not consume a still-current revision: correct the
+    /// rejected observation and resubmit, or disconnect/re-enter if the host
+    /// cannot supply it. A correction, death or rezone cancels the revision;
+    /// do not retry it after that cancellation.
+    FinishLocalPad {
+        /// Revision supplied by that admission's `LocalPadCrossed` event.
+        revision: u64,
+        /// The single actual arrival-floor observation and body state.
+        step: PadArrivalStep,
+    },
+}
+
+impl ZoningCommand {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Arrival { .. } => "ArrivalPlacement",
+            Self::CrossLine { .. } => "CrossZoneLine",
+            Self::FinishLocalPad { .. } => "FinishLocalPad",
+        }
+    }
+}
+
+/// How the player leaves the world for character selection. Each arrives
+/// under one [`Stamp`](crate::stamp::Stamp) in a
+/// [`Stamped`](crate::stamp::Stamped) envelope, and each grows stale with
+/// age.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LeaveCommand {
+    /// Sit-and-wait logout to character selection, abandoned by standing or moving.
+    Camp,
+    /// Send the ordinary logout without the camp preparation/countdown.
+    /// Server acceptance is not implied; the ordinary reply lifecycle applies.
+    AtOnce,
+}
+
+impl LeaveCommand {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Camp => "Camp",
+            Self::AtOnce => "ExitAtOnce",
+        }
+    }
 }
 
 #[cfg(test)]

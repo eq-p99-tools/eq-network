@@ -1,6 +1,8 @@
 use super::*;
 use crate::client::{session::camp::transport_tests::logout_peer, ClientConfig, ServerProtocol};
+use eq_network_game::zoning::LeaveCommand;
 use eq_network_game::{command::Posture, request::Sender, world::CampStatus};
+use eq_network_game::{command::PostureCommand, stamp::Stamp};
 
 #[test]
 fn only_a_p99_peer_close_after_submitted_logout_finishes_the_local_camp() {
@@ -91,32 +93,42 @@ fn camp_phase(protocol: ServerProtocol, phase: u8) -> (Features, World) {
     let output = testing::run(|out| -> Result<()> {
         if phase > 0 {
             features.handle(
-                &ClientCommand::Camp {
-                    session_id: 5,
-                    created: now,
-                },
+                &ClientCommand::Leave(
+                    Stamp {
+                        session_id: 5,
+                        created: now,
+                    }
+                    .on(LeaveCommand::Camp),
+                ),
                 &mut world,
                 out,
             )?;
         }
         if phase == 2 || phase == 4 {
             features.handle(
-                &ClientCommand::SetPosture {
-                    session_id: 5,
-                    spawn_id: 7,
-                    posture: Posture::Standing,
-                    created: now,
-                },
+                &ClientCommand::Posture(
+                    Stamp {
+                        session_id: 5,
+                        created: now,
+                    }
+                    .on(PostureCommand::Set {
+                        spawn_id: 7,
+                        posture: Posture::Standing,
+                    }),
+                ),
                 &mut world,
                 out,
             )?;
         }
         if phase == 4 {
             features.handle(
-                &ClientCommand::Camp {
-                    session_id: 5,
-                    created: now,
-                },
+                &ClientCommand::Leave(
+                    Stamp {
+                        session_id: 5,
+                        created: now,
+                    }
+                    .on(LeaveCommand::Camp),
+                ),
                 &mut world,
                 out,
             )?;

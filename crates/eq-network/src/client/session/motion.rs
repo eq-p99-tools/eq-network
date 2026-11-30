@@ -7,6 +7,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::movement::MotionCommand;
 use eq_network_game::{
     appearance::AppearanceChange,
     command::{JumpPosture, Posture},
@@ -20,6 +21,7 @@ use eq_network_game::{
     request::Request,
     world::{PlayerState, Position, PostureState, WorldEvent},
 };
+use eq_network_game::{command::PostureCommand, stamp::Stamp, stamp::Stamped};
 use std::time::{Duration, Instant};
 
 /// What lets this feature, and no other, write its part of the shared world.
@@ -543,7 +545,11 @@ impl Motion {
     /// Takes the host's word on how far the player's body climbs a step in
     /// this admission, for the movement guard.
     fn climb(command: &ClientCommand, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
-        let ClientCommand::ClimbReach { per_step, .. } = *command else {
+        let ClientCommand::Motion(Stamped {
+            command: MotionCommand::ClimbReach { per_step, .. },
+            ..
+        }) = *command
+        else {
             return Ok(());
         };
         let Some(motion) = world.body.write(&OWNER).motion.as_mut() else {
@@ -740,12 +746,15 @@ impl Motion {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         self.refresh_belongings(world, out)?;
-        let ClientCommand::SpeedInputs {
-            session_id,
-            revision,
-            report_id,
-            state,
-        } = *command
+        let ClientCommand::Motion(Stamped {
+            stamp: Stamp { session_id, .. },
+            command:
+                MotionCommand::SpeedInputs {
+                    revision,
+                    report_id,
+                    state,
+                },
+        }) = *command
         else {
             return Ok(());
         };
@@ -1155,6 +1164,47 @@ impl Motion {
         }))
     }
 
+    /// Takes what the host tells the session about how the player moves.
+    fn told(
+        &mut self,
+        command: &ClientCommand,
+        stamped: &Stamped<MotionCommand>,
+        world: &mut World,
+        out: &mut Out<'_, '_>,
+    ) -> Result<()> {
+        match &stamped.command {
+            MotionCommand::Configure { .. } => Self::calibrate(command, world, out),
+            MotionCommand::SpeedInputs { .. } => self.inputs(command, world, out),
+            MotionCommand::ClimbReach { .. } => Self::climb(command, world, out),
+            MotionCommand::Options {
+                request_id,
+                options,
+            } if stamped.stamp.session_id == world.session_id() => {
+                let result = world
+                    .body
+                    .write(&OWNER)
+                    .motion
+                    .as_mut()
+                    .ok_or_else(|| anyhow::anyhow!("The player cannot move yet"))
+                    .and_then(|motion| motion.set_options(*options, stamped.stamp.created));
+                match result {
+                    Ok(()) => {
+                        out.log
+                            .send(ClientEvent::World(WorldEvent::MovementOptionsApplied {
+                                session_id: world.session_id(),
+                                request_id: *request_id,
+                                options: *options,
+                            }))
+                    }
+                    Err(error) => super::actions::refuse(command, &error.to_string(), out.log),
+                }
+            }
+            // Another admission's options are dropped, and the counter
+            // snapshot was answered before the refresh.
+            MotionCommand::Options { .. } | MotionCommand::PacketSnapshot { .. } => Ok(()),
+        }
+    }
+
     /// Takes the client's measured movement speeds; until then the player
     /// cannot move.
     fn calibrate(command: &ClientCommand, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
@@ -1163,11 +1213,10 @@ impl Motion {
                 .log
                 .diagnostic("Movement requires current SpeedInputs for this generation".into());
         }
-        let ClientCommand::ConfigureMotion {
-            calibration,
-            created,
-            ..
-        } = command
+        let ClientCommand::Motion(Stamped {
+            stamp: Stamp { created, .. },
+            command: MotionCommand::Configure { calibration, .. },
+        }) = command
         else {
             return Ok(());
         };
@@ -1202,11 +1251,13 @@ impl Motion {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let command = ClientCommand::Jump {
-            session_id: world.session_id(),
-            posture,
-            created,
-        };
+        let command = ClientCommand::Posture(
+            Stamp {
+                session_id: world.session_id(),
+                created,
+            }
+            .on(PostureCommand::Jump { posture }),
+        );
         if let Some(reason) = world.posture.input_refusal(&command) {
             return actions::refuse(&command, reason, out.log);
         }
@@ -1335,12 +1386,11 @@ impl Feature for Motion {
             ClientCommand::Move(_)
                 | ClientCommand::GroundFrame { .. }
                 | ClientCommand::SwimFrame { .. }
-                | ClientCommand::Jump { .. }
-                | ClientCommand::ConfigureMotion { .. }
-                | ClientCommand::SpeedInputs { .. }
-                | ClientCommand::ClimbReach { .. }
-                | ClientCommand::MovementPacketSnapshot { .. }
-                | ClientCommand::SetMovementOptions { .. }
+                | ClientCommand::Posture(Stamped {
+                    command: PostureCommand::Jump { .. },
+                    ..
+                })
+                | ClientCommand::Motion(_)
         )
     }
 
@@ -1351,10 +1401,10 @@ impl Feature for Motion {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         // Read-only diagnostics bypass refresh/calibration/input observation.
-        if let ClientCommand::MovementPacketSnapshot {
-            session_id,
-            request_id,
-        } = *command
+        if let ClientCommand::Motion(Stamped {
+            stamp: Stamp { session_id, .. },
+            command: MotionCommand::PacketSnapshot { request_id },
+        }) = *command
         {
             if session_id != world.session_id() || !world.ready() {
                 return out
@@ -1406,37 +1456,11 @@ impl Feature for Motion {
                 }
                 Self::step_with_ground(request, Some(*state), Instant::now(), world, out)
             }
-            ClientCommand::Jump {
-                created, posture, ..
-            } => self.jump(*created, *posture, world, out),
-            ClientCommand::ConfigureMotion { .. } => Self::calibrate(command, world, out),
-            ClientCommand::SpeedInputs { .. } => self.inputs(command, world, out),
-            ClientCommand::ClimbReach { .. } => Self::climb(command, world, out),
-            ClientCommand::SetMovementOptions {
-                session_id,
-                request_id,
-                options,
-                created,
-            } if *session_id == world.session_id() => {
-                let result = world
-                    .body
-                    .write(&OWNER)
-                    .motion
-                    .as_mut()
-                    .ok_or_else(|| anyhow::anyhow!("The player cannot move yet"))
-                    .and_then(|motion| motion.set_options(*options, *created));
-                match result {
-                    Ok(()) => {
-                        out.log
-                            .send(ClientEvent::World(WorldEvent::MovementOptionsApplied {
-                                session_id: world.session_id(),
-                                request_id: *request_id,
-                                options: *options,
-                            }))
-                    }
-                    Err(error) => super::actions::refuse(command, &error.to_string(), out.log),
-                }
-            }
+            ClientCommand::Posture(Stamped {
+                stamp: Stamp { created, .. },
+                command: PostureCommand::Jump { posture, .. },
+            }) => self.jump(*created, *posture, world, out),
+            ClientCommand::Motion(stamped) => self.told(command, stamped, world, out),
             _ => Ok(()),
         }
     }
@@ -1805,21 +1829,25 @@ mod tests {
         world.player.admit(testing::player(7));
         *world.admitted = now.checked_sub(Duration::from_millis(10));
         // The host calibrates before the feature has started movement.
-        let configure = ClientCommand::ConfigureMotion {
-            session_id: 5,
-            calibration: eq_network_game::movement::MotionCalibration {
-                swim_backward_units_per_second: None,
-                swim: None,
-                diagonal: DiagonalRates::default(),
-                units_per_second: 6.0,
-                velocity_scale: 0.05,
-                animation: 12,
-                backward: None,
-                walk: None,
-                strafe: None,
-            },
-            created: now.checked_sub(Duration::from_millis(5)).unwrap(),
-        };
+        let configure = ClientCommand::Motion(
+            Stamp {
+                session_id: 5,
+                created: now.checked_sub(Duration::from_millis(5)).unwrap(),
+            }
+            .on(MotionCommand::Configure {
+                calibration: eq_network_game::movement::MotionCalibration {
+                    swim_backward_units_per_second: None,
+                    swim: None,
+                    diagonal: DiagonalRates::default(),
+                    units_per_second: 6.0,
+                    velocity_scale: 0.05,
+                    animation: 12,
+                    backward: None,
+                    walk: None,
+                    strafe: None,
+                },
+            }),
+        );
         let mut motion = Motion::new(false, false, None);
         testing::run(|out| motion.admitted(&mut world, out))
             .result
@@ -1916,8 +1944,7 @@ mod tests {
     /// The host's report of the player's speed inputs, carrying `weight` of
     /// 100.
     fn report(rate: i16, weight: u16) -> ClientCommand {
-        ClientCommand::SpeedInputs {
-            session_id: 5,
+        ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
             revision: 1,
             report_id: 1,
             state: SpeedInputState::Ready(SpeedInputs {
@@ -1929,7 +1956,7 @@ mod tests {
                 weight,
                 capacity: 100,
             }),
-        }
+        }))
     }
 
     #[test]
@@ -2027,10 +2054,14 @@ mod tests {
     fn eqmac_without_fatigue_prerequisites_keeps_legacy_withdrawal_and_capacity() {
         let (mut world, mut motion) = eqmac_admitted();
         let mut command = report(0, 0);
-        if let ClientCommand::SpeedInputs {
-            state: SpeedInputState::Ready(inputs),
+        if let ClientCommand::Motion(Stamped {
+            command:
+                MotionCommand::SpeedInputs {
+                    state: SpeedInputState::Ready(inputs),
+                    ..
+                },
             ..
-        } = &mut command
+        }) = &mut command
         {
             inputs.eqmac_fatigue = None;
         }
@@ -2087,12 +2118,11 @@ mod tests {
                     weight,
                     capacity: 100,
                 };
-                let report = ClientCommand::SpeedInputs {
-                    session_id: 5,
+                let report = ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
                     revision: 1,
                     report_id,
                     state: SpeedInputState::Ready(inputs),
-                };
+                }));
                 let outcome = testing::run_on(wire, |out| motion.handle(&report, &mut world, out));
                 outcome.result.unwrap();
                 assert_eq!(
@@ -2125,12 +2155,11 @@ mod tests {
         use eq_network_game::movement::SpeedInputUnavailable;
 
         let (mut world, mut motion) = eqmac_admitted();
-        let unavailable = ClientCommand::SpeedInputs {
-            session_id: 5,
+        let unavailable = ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
             revision: 1,
             report_id: 21,
             state: SpeedInputState::Unavailable(SpeedInputUnavailable::Effects),
-        };
+        }));
         let output = testing::run_on(EQMAC, |out| motion.handle(&unavailable, &mut world, out));
         output.result.unwrap();
         assert_eq!(
@@ -2138,7 +2167,11 @@ mod tests {
             Vec::<SpeedInputAcceptance>::new()
         );
         let mut rooted = report(-1000, 0);
-        if let ClientCommand::SpeedInputs { report_id, .. } = &mut rooted {
+        if let ClientCommand::Motion(Stamped {
+            command: MotionCommand::SpeedInputs { report_id, .. },
+            ..
+        }) = &mut rooted
+        {
             *report_id = 22;
         }
         let output = testing::run_on(EQMAC, |out| motion.handle(&rooted, &mut world, out));
@@ -2152,17 +2185,17 @@ mod tests {
             }]
         ));
         for (session_id, revision) in [(4, 1), (5, 0)] {
-            let stale = ClientCommand::SpeedInputs {
-                session_id,
-                revision,
-                report_id: 23,
-                state: SpeedInputState::Ready(SpeedInputs {
-                    eqmac_fatigue: None,
-                    rate: 0,
-                    weight: 0,
-                    capacity: 100,
-                }),
-            };
+            let stale =
+                ClientCommand::Motion(Stamp::now(session_id).on(MotionCommand::SpeedInputs {
+                    revision,
+                    report_id: 23,
+                    state: SpeedInputState::Ready(SpeedInputs {
+                        eqmac_fatigue: None,
+                        rate: 0,
+                        weight: 0,
+                        capacity: 100,
+                    }),
+                }));
             let output = testing::run_on(EQMAC, |out| motion.handle(&stale, &mut world, out));
             output.result.unwrap();
             assert_eq!(
@@ -2289,16 +2322,17 @@ mod tests {
         assert!(!withdrew(&outcome.events));
         let outcome = testing::run_on(eqmac, |out| motion.tick(now, &mut world, out));
         assert_eq!(speeds(&outcome.events), Vec::<Option<f32>>::new());
-        let fresh_report = |rate| ClientCommand::SpeedInputs {
-            session_id: 5,
-            revision: 2,
-            report_id: 1,
-            state: SpeedInputState::Ready(SpeedInputs {
-                eqmac_fatigue: None,
-                rate,
-                weight: 50,
-                capacity: 100,
-            }),
+        let fresh_report = |rate| {
+            ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
+                revision: 2,
+                report_id: 1,
+                state: SpeedInputState::Ready(SpeedInputs {
+                    eqmac_fatigue: None,
+                    rate,
+                    weight: 50,
+                    capacity: 100,
+                }),
+            }))
         };
         // The answer matches the grant in force: nothing changes.
         let outcome = testing::run_on(eqmac, |out| {
@@ -2356,9 +2390,8 @@ mod tests {
 
     #[test]
     fn the_hosts_climb_goes_to_the_guard_of_an_admitted_player_only() {
-        let climb = |per_step| ClientCommand::ClimbReach {
-            session_id: 5,
-            per_step,
+        let climb = |per_step| {
+            ClientCommand::Motion(Stamp::now(5).on(MotionCommand::ClimbReach { per_step }))
         };
         let mut world = World::new(5);
         *world.own_spawn = Some(7);
@@ -2413,10 +2446,14 @@ mod tests {
             outcome.events
         );
         let mut sentinel = report(0, u16::MAX);
-        if let ClientCommand::SpeedInputs {
-            state: SpeedInputState::Ready(inputs),
+        if let ClientCommand::Motion(Stamped {
+            command:
+                MotionCommand::SpeedInputs {
+                    state: SpeedInputState::Ready(inputs),
+                    ..
+                },
             ..
-        } = &mut sentinel
+        }) = &mut sentinel
         {
             inputs.capacity = 0;
             inputs.eqmac_fatigue = Some(eq_network_game::movement::EqMacFatigueInputs {
@@ -2476,11 +2513,12 @@ mod tests {
     #[test]
     fn unproven_inputs_keep_a_grant_and_proven_bounds_slow_it_in_place() {
         use eq_network_game::{money::Wallet, movement::SpeedInputUnavailable, world::Coins};
-        let unavailable = |revision| ClientCommand::SpeedInputs {
-            session_id: 5,
-            revision,
-            report_id: 9,
-            state: SpeedInputState::Unavailable(SpeedInputUnavailable::Inventory),
+        let unavailable = |revision| {
+            ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
+                revision,
+                report_id: 9,
+                state: SpeedInputState::Unavailable(SpeedInputUnavailable::Inventory),
+            }))
         };
         let inputs = |rate, weight| SpeedInputs {
             eqmac_fatigue: None,
@@ -2496,15 +2534,14 @@ mod tests {
         assert_eq!(world_speed(&world), None);
         // A bound starts a grant from what the host could prove, as at a
         // zone-in with a term unproven from the start.
-        let bounded = ClientCommand::SpeedInputs {
-            session_id: 5,
+        let bounded = ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
             revision: 1,
             report_id: 10,
             state: SpeedInputState::Bounded {
                 inputs: inputs(0, 0),
                 missing: SpeedInputUnavailable::Effects,
             },
-        };
+        }));
         let output = testing::run_on(EQMAC, |out| motion.handle(&bounded, &mut world, out));
         output.result.unwrap();
         assert!(world_speed(&world).is_some());
@@ -2543,15 +2580,14 @@ mod tests {
             .unwrap();
         assert_eq!(world_speed(&world), Some(full));
         // A proven heavier load replaces the grant in place: slower.
-        let heavier = ClientCommand::SpeedInputs {
-            session_id: 5,
+        let heavier = ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
             revision: 2,
             report_id: 11,
             state: SpeedInputState::Bounded {
                 inputs: inputs(0, 150),
                 missing: SpeedInputUnavailable::Effects,
             },
-        };
+        }));
         let output = testing::run_on(EQMAC, |out| motion.handle(&heavier, &mut world, out));
         output.result.unwrap();
         assert!(!withdrew(&output.events));
@@ -2559,27 +2595,25 @@ mod tests {
         let slowed = world_speed(&world).unwrap();
         assert!(slowed < full);
         // The first exact report ends it, in place.
-        let exact = ClientCommand::SpeedInputs {
-            session_id: 5,
+        let exact = ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
             revision: 2,
             report_id: 12,
             state: SpeedInputState::Ready(inputs(0, 10)),
-        };
+        }));
         let output = testing::run_on(EQMAC, |out| motion.handle(&exact, &mut world, out));
         output.result.unwrap();
         assert!(!withdrew(&output.events));
         assert_eq!(motion.unproven, None);
         assert_eq!(world_speed(&world), Some(full));
         // A root the host proves, whatever else it cannot, withdraws.
-        let rooted = ClientCommand::SpeedInputs {
-            session_id: 5,
+        let rooted = ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
             revision: 2,
             report_id: 13,
             state: SpeedInputState::Bounded {
                 inputs: inputs(-1000, 10),
                 missing: SpeedInputUnavailable::Effects,
             },
-        };
+        }));
         let output = testing::run_on(EQMAC, |out| motion.handle(&rooted, &mut world, out));
         output.result.unwrap();
         assert!(!withdrew(&output.events));
@@ -2594,19 +2628,20 @@ mod tests {
     #[test]
     fn a_bound_restarts_after_a_root_and_is_taken_as_reported() {
         use eq_network_game::movement::SpeedInputUnavailable;
-        let bounded = |report_id, rate, weight, capacity| ClientCommand::SpeedInputs {
-            session_id: 5,
-            revision: 1,
-            report_id,
-            state: SpeedInputState::Bounded {
-                inputs: SpeedInputs {
-                    eqmac_fatigue: None,
-                    rate,
-                    weight,
-                    capacity,
+        let bounded = |report_id, rate, weight, capacity| {
+            ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
+                revision: 1,
+                report_id,
+                state: SpeedInputState::Bounded {
+                    inputs: SpeedInputs {
+                        eqmac_fatigue: None,
+                        rate,
+                        weight,
+                        capacity,
+                    },
+                    missing: SpeedInputUnavailable::Effects,
                 },
-                missing: SpeedInputUnavailable::Effects,
-            },
+            }))
         };
         let (mut world, mut motion) = eqmac_admitted();
         testing::run_on(EQMAC, |out| motion.handle(&report(0, 50), &mut world, out))
@@ -2647,8 +2682,7 @@ mod tests {
         .result
         .unwrap();
         assert!(world_speed(&world).unwrap() < full);
-        let exact = ClientCommand::SpeedInputs {
-            session_id: 5,
+        let exact = ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
             revision: 1,
             report_id: 6,
             state: SpeedInputState::Ready(SpeedInputs {
@@ -2657,7 +2691,7 @@ mod tests {
                 weight: 50,
                 capacity: 100,
             }),
-        };
+        }));
         testing::run_on(EQMAC, |out| motion.handle(&exact, &mut world, out))
             .result
             .unwrap();
@@ -2691,8 +2725,7 @@ mod tests {
                 ..
             })
         )));
-        let snared = ClientCommand::SpeedInputs {
-            session_id: 5,
+        let snared = ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
             revision: 1,
             report_id: 9,
             state: SpeedInputState::Bounded {
@@ -2704,7 +2737,7 @@ mod tests {
                 },
                 missing: SpeedInputUnavailable::Effects,
             },
-        };
+        }));
         testing::run_on(EQMAC, |out| motion.handle(&snared, &mut world, out))
             .result
             .unwrap();
@@ -2767,8 +2800,7 @@ mod tests {
             assert_eq!(motion.revision, revision + 1);
             assert_eq!(world_speed(&world), full);
             // The host answers before the next pulse.
-            let answer = ClientCommand::SpeedInputs {
-                session_id: 5,
+            let answer = ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
                 revision: motion.revision,
                 report_id: pulse + 2,
                 state: SpeedInputState::Ready(SpeedInputs {
@@ -2780,7 +2812,7 @@ mod tests {
                     weight: 0,
                     capacity: 100,
                 }),
-            };
+            }));
             let output = testing::run_on(EQMAC, |out| motion.handle(&answer, &mut world, out));
             output.result.unwrap();
             assert!(!withdrew(&output.events));
@@ -2801,19 +2833,20 @@ mod tests {
             .result
             .unwrap();
         let full = world_speed(&world);
-        let answer = |motion: &Motion, report_id: u64, rate: i16| ClientCommand::SpeedInputs {
-            session_id: 5,
-            revision: motion.revision,
-            report_id,
-            state: SpeedInputState::Ready(SpeedInputs {
-                eqmac_fatigue: Some(eq_network_game::movement::EqMacFatigueInputs {
-                    strength: 100,
-                    stamina: Some(100),
+        let answer = |motion: &Motion, report_id: u64, rate: i16| {
+            ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
+                revision: motion.revision,
+                report_id,
+                state: SpeedInputState::Ready(SpeedInputs {
+                    eqmac_fatigue: Some(eq_network_game::movement::EqMacFatigueInputs {
+                        strength: 100,
+                        stamina: Some(100),
+                    }),
+                    rate,
+                    weight: 0,
+                    capacity: 100,
                 }),
-                rate,
-                weight: 0,
-                capacity: 100,
-            }),
+            }))
         };
         let pulse = Message::Event(WorldEvent::Buff(BuffUpdate {
             spell_id: 230,
@@ -3022,16 +3055,17 @@ mod tests {
             .unwrap();
         assert_eq!(world_speed(&world), before);
         // The answer replaces it: heavier, so slower.
-        let answer = |revision| ClientCommand::SpeedInputs {
-            session_id: 5,
-            revision,
-            report_id: 1,
-            state: SpeedInputState::Ready(SpeedInputs {
-                eqmac_fatigue: None,
-                rate: 0,
-                weight: 150,
-                capacity: 100,
-            }),
+        let answer = |revision| {
+            ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
+                revision,
+                report_id: 1,
+                state: SpeedInputState::Ready(SpeedInputs {
+                    eqmac_fatigue: None,
+                    rate: 0,
+                    weight: 150,
+                    capacity: 100,
+                }),
+            }))
         };
         let current = answer(motion.revision);
         testing::run_on(EQMAC, |out| motion.handle(&current, &mut world, out))
@@ -3110,16 +3144,17 @@ mod tests {
         inventory.apply(InventoryUpdate::Snapshot(vec![original.clone()]));
 
         let (mut world, mut motion) = motion_with_known_inventory(inventory.clone());
-        let report_at = |revision, weight| ClientCommand::SpeedInputs {
-            session_id: 5,
-            revision,
-            report_id: revision,
-            state: SpeedInputState::Ready(SpeedInputs {
-                eqmac_fatigue: None,
-                rate: 0,
-                weight,
-                capacity: 200,
-            }),
+        let report_at = |revision, weight| {
+            ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
+                revision,
+                report_id: revision,
+                state: SpeedInputState::Ready(SpeedInputs {
+                    eqmac_fatigue: None,
+                    rate: 0,
+                    weight,
+                    capacity: 200,
+                }),
+            }))
         };
         let weight =
             |inventory: &Inventory| inventory.carried_weight_tenths(GameDialect::Titanium, 0);
@@ -3221,16 +3256,17 @@ mod tests {
         let mut inventory = Inventory::default();
         inventory.apply(InventoryUpdate::Snapshot(vec![held.clone()]));
         let (mut world, mut motion) = motion_with_known_inventory(inventory.clone());
-        let report_at = |revision, report_id, rate, weight| ClientCommand::SpeedInputs {
-            session_id: 5,
-            revision,
-            report_id,
-            state: SpeedInputState::Ready(SpeedInputs {
-                eqmac_fatigue: None,
-                rate,
-                weight,
-                capacity: 200,
-            }),
+        let report_at = |revision, report_id, rate, weight| {
+            ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
+                revision,
+                report_id,
+                state: SpeedInputState::Ready(SpeedInputs {
+                    eqmac_fatigue: None,
+                    rate,
+                    weight,
+                    capacity: 200,
+                }),
+            }))
         };
         let first = report_at(motion.revision, 1, 0, 5);
         testing::run(|out| motion.handle(&first, &mut world, out))

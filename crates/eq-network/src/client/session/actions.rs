@@ -9,17 +9,24 @@
 use super::{casting, ClientCommand, ClientEvent, Events};
 use anyhow::Result;
 use eq_network_game::bandolier::BandolierCommand;
+use eq_network_game::combat::CombatCommand;
 use eq_network_game::confirmations::ConsentCommand;
 use eq_network_game::confirmations::DuelCommand;
+use eq_network_game::doors::DoorCommand;
 use eq_network_game::exchange::TradeCommand;
+use eq_network_game::food::FoodCommand;
 use eq_network_game::inspection::InspectCommand;
 use eq_network_game::loot::LootCommand;
 use eq_network_game::merchant::MerchantCommand;
+use eq_network_game::movement::MotionCommand;
 use eq_network_game::poisons::PoisonCommand;
 use eq_network_game::reports::ReportCommand;
+use eq_network_game::settings::SettingCommand;
 use eq_network_game::spells::CastCommand;
 use eq_network_game::spells::SpellbookCommand;
+use eq_network_game::targets::TargetCommand;
 use eq_network_game::tradeskills::ContainerCommand;
+use eq_network_game::zoning::ZoningCommand;
 use eq_network_game::{
     abilities::Ability,
     inventory::InventorySlot,
@@ -36,8 +43,14 @@ fn freshness(command: &ClientCommand) -> Duration {
     match command {
         // A zone line is crossed where the player stands now, and a movement
         // calibration belongs to the movement that follows it.
-        ClientCommand::CrossZoneLine { .. }
-        | ClientCommand::ConfigureMotion { .. }
+        ClientCommand::Zoning(Stamped {
+            command: ZoningCommand::CrossLine { .. },
+            ..
+        })
+        | ClientCommand::Motion(Stamped {
+            command: MotionCommand::Configure { .. },
+            ..
+        })
         | ClientCommand::LiquidDamage { .. } => Duration::from_millis(250),
         _ => Duration::from_secs(1),
     }
@@ -64,7 +77,10 @@ pub(super) fn stale(
         ClientCommand::Move(_)
             | ClientCommand::GroundFrame { .. }
             | ClientCommand::SwimFrame { .. }
-            | ClientCommand::FinishLocalPad { .. }
+            | ClientCommand::Zoning(Stamped {
+                command: ZoningCommand::FinishLocalPad { .. },
+                ..
+            })
     ) {
         return None;
     }
@@ -167,7 +183,10 @@ fn touches_cursor_or_station(command: &ClientCommand) -> bool {
             command: MerchantCommand::Sell { slot, .. },
             ..
         }) => touches(InventorySlot(*slot)),
-        ClientCommand::Consume { slot, .. }
+        ClientCommand::Food(Stamped {
+            command: FoodCommand::Consume { slot, .. },
+            ..
+        })
         | ClientCommand::Poison(Stamped {
             command: PoisonCommand::Apply { slot, .. },
             ..
@@ -249,7 +268,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         ClientCommand::MoveInventory(_)
         | ClientCommand::DestroyItem(_)
         | ClientCommand::Merchant(Stamped { command: MerchantCommand::Buy { .. } | MerchantCommand::Sell { .. }, .. })
-        | ClientCommand::Consume { .. }
+        | ClientCommand::Food(Stamped { command: FoodCommand::Consume { .. }, .. })
         // A poison put on is taken from the inventory by the server's record.
         | ClientCommand::Poison(Stamped { command: PoisonCommand::Apply { .. }, .. })
         | ClientCommand::Trade(Stamped { command: TradeCommand::Accept, .. })
@@ -262,21 +281,18 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::GenerateName { .. }
         | ClientCommand::DeleteCharacter(_)
         | ClientCommand::CreateCharacter { .. }
-        | ClientCommand::ClickDoor { .. }
-        | ClientCommand::CrossZoneLine { .. }
-        | ClientCommand::FinishLocalPad { .. }
-        | ClientCommand::SetPosture { .. }
-        | ClientCommand::FeignLanded { .. }
+        | ClientCommand::Door(_)
+        | ClientCommand::Zoning(_)
+        | ClientCommand::Posture(_)
         | ClientCommand::OwnHitPoints { .. }
         | ClientCommand::SendChat(_)
         | ClientCommand::SendChatInAdmission { .. }
         // The chat server's link is its own connection.
         | ClientCommand::ChatChannel { .. }
-        | ClientCommand::DepopLocalNpc { .. }
+        | ClientCommand::Target(_)
         | ClientCommand::InspectItem { .. }
-        | ClientCommand::Consider { .. }
-        | ClientCommand::Camp { .. }
-        | ClientCommand::ExitAtOnce { .. }
+        | ClientCommand::Combat(_)
+        | ClientCommand::Leave(_)
         // A death holds nothing: whatever was under way ends with it.
         | ClientCommand::BledOut { .. }
         | ClientCommand::Looting(_)
@@ -285,7 +301,6 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // coins are not items.
         | ClientCommand::Trade(Stamped { command: TradeCommand::Offer { .. } | TradeCommand::Cancel | TradeCommand::SetPolicy { .. }, .. })
         | ClientCommand::Coins(_)
-        | ClientCommand::Jump { .. }
         // Damage done holds nothing back.
         | ClientCommand::EnvironmentalDamage { .. }
         | ClientCommand::LiquidDamage { .. }
@@ -297,7 +312,6 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // A yell holds nothing.
         | ClientCommand::Social(_)
         // Nor does a shield: the server keeps its recast.
-        | ClientCommand::Shield { .. }
         // Nor does a weapon stance, one state bit.
         // Nor do the journal's requests: the journal paces its own.
         | ClientCommand::Task(_)
@@ -305,8 +319,6 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Duel(_)
         // A report to the staff holds nothing back either.
         | ClientCommand::Report(_)
-        | ClientCommand::AutoAttack { .. }
-        | ClientCommand::SelectTarget { .. }
         | ClientCommand::Who(_)
         | ClientCommand::Pet { .. }
         | ClientCommand::Training { .. }
@@ -316,8 +328,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Inspect(_)
         | ClientCommand::Group(_)
         | ClientCommand::Listing(_)
-        | ClientCommand::LookForGroup { .. }
-        | ClientCommand::ShowHelm { .. }
+        | ClientCommand::Setting(_)
         | ClientCommand::Name(_)
         // The server judges an activation's cast in flight itself; the
         // program's own check is read R49-39b.
@@ -333,20 +344,12 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Container(Stamped { command: ContainerCommand::Open { .. } | ContainerCommand::Close { .. }, .. })
         | ClientCommand::PointPurchase { .. }
         | ClientCommand::Corpse(_)
-        | ClientCommand::ConfigureMotion { .. }
-        | ClientCommand::SpeedInputs { .. }
-        | ClientCommand::ClimbReach { .. }
-        | ClientCommand::MovementPacketSnapshot { .. }
-        | ClientCommand::DoorRadii { .. }
-        | ClientCommand::AutoEat { .. }
+        | ClientCommand::Motion(_)
+        | ClientCommand::Food(Stamped { command: FoodCommand::AutoEat { .. }, .. })
         | ClientCommand::Poison(Stamped { command: PoisonCommand::Wait { .. }, .. })
-        | ClientCommand::AnswerListPolls { .. }
         | ClientCommand::ChooseServerFilters { .. }
-        | ClientCommand::SetServerFilters { .. }
-        | ClientCommand::SetMovementOptions { .. }
         | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::SetOptions { .. } | SpellbookCommand::Poll, .. })
         | ClientCommand::BoatControl { .. }
-        | ClientCommand::ArrivalPlacement { .. }
         | ClientCommand::Move(_) | ClientCommand::GroundFrame { .. } | ClientCommand::SwimFrame { .. } => &[],
     }
 }
@@ -419,7 +422,7 @@ pub(super) fn refuse_naming(
 fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
     let error = Some(reason.to_owned());
     Some(match command {
-        ClientCommand::FinishLocalPad { session_id, revision, .. } => WorldEvent::LocalPadRefused {
+        ClientCommand::Zoning(Stamped { stamp: Stamp { session_id, .. }, command: ZoningCommand::FinishLocalPad { revision, .. } }) => WorldEvent::LocalPadRefused {
             session_id: *session_id, revision: *revision, reason: reason.into(),
         },
         ClientCommand::Move(request) | ClientCommand::GroundFrame { request, .. } | ClientCommand::SwimFrame { request, .. } => crate::client::motion_refused(request, reason),
@@ -432,15 +435,14 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
             session_id: None,
             reason: reason.into(),
         },
-        ClientCommand::SetServerFilters { session_id, .. } => WorldEvent::ServerFiltersRefused {
+        ClientCommand::Setting(Stamped { stamp: Stamp { session_id, .. }, command: SettingCommand::ServerFilters { .. } }) => WorldEvent::ServerFiltersRefused {
             session_id: Some(*session_id),
             reason: reason.into(),
         },
         ClientCommand::Casting(Stamped { command: CastCommand::Spell { .. } | CastCommand::KnightAbility { .. } | CastCommand::Discipline { .. }, .. }) => {
             return casting::rejected(command, reason);
         }
-        ClientCommand::Consider { .. }
-        | ClientCommand::AutoAttack { .. }
+        ClientCommand::Combat(Stamped { command: CombatCommand::Consider { .. } | CombatCommand::AutoAttack { .. }, .. })
         | ClientCommand::RangedAttack(_) => {
             return super::combat::rejected(command, reason);
         }
@@ -481,7 +483,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         ClientCommand::Merchant(Stamped { stamp: Stamp { session_id, .. }, command: MerchantCommand::Buy { .. } | MerchantCommand::Sell { .. } })
         | ClientCommand::Trade(Stamped { stamp: Stamp { session_id, .. }, command: TradeCommand::Offer { .. } | TradeCommand::Accept })
         | ClientCommand::Coins(Stamped { stamp: Stamp { session_id, .. }, .. })
-        | ClientCommand::Consume { session_id, .. }
+        | ClientCommand::Food(Stamped { stamp: Stamp { session_id, .. }, command: FoodCommand::Consume { .. } })
         | ClientCommand::Poison(Stamped { stamp: Stamp { session_id, .. }, command: PoisonCommand::Apply { .. } })
         | ClientCommand::ChatChannel { session_id, .. }
         | ClientCommand::UseAbility { session_id, .. }
@@ -494,14 +496,13 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Inspect(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Group(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Listing(Stamped { stamp: Stamp { session_id, .. }, .. })
-        | ClientCommand::LookForGroup { session_id, .. }
-        | ClientCommand::ShowHelm { session_id, .. }
+        | ClientCommand::Setting(Stamped { stamp: Stamp { session_id, .. }, command: SettingCommand::LookForGroup { .. } | SettingCommand::ShowHelm { .. } })
         | ClientCommand::Social(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Name(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Advancement(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Bazaar(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Bandolier(Stamped { stamp: Stamp { session_id, .. }, .. })
-        | ClientCommand::Shield { session_id, .. }
+        | ClientCommand::Combat(Stamped { stamp: Stamp { session_id, .. }, command: CombatCommand::Shield { .. } })
         | ClientCommand::Casting(Stamped { stamp: Stamp { session_id, .. }, command: CastCommand::AskDisciplineReuse })
         | ClientCommand::Task(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Report(Stamped { stamp: Stamp { session_id, .. }, .. })
@@ -510,7 +511,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Container(Stamped { stamp: Stamp { session_id, .. }, command: ContainerCommand::Combine { .. } })
         | ClientCommand::PointPurchase { session_id, .. }
         | ClientCommand::Corpse(Stamped { stamp: Stamp { session_id, .. }, .. })
-        | ClientCommand::CrossZoneLine { session_id, .. }
+        | ClientCommand::Zoning(Stamped { stamp: Stamp { session_id, .. }, command: ZoningCommand::CrossLine { .. } })
         => {
             return reasoned(command, *session_id, reason.into());
         }
@@ -527,28 +528,19 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
             drop_id: *drop_id,
             error,
         },
-        ClientCommand::ClickDoor {
-            session_id,
-            door_id,
-            ..
-        } => WorldEvent::DoorAction {
+        ClientCommand::Door(Stamped { stamp: Stamp { session_id, .. }, command: DoorCommand::Click { door_id, .. } }) => WorldEvent::DoorAction {
             session_id: *session_id,
             door_id: *door_id,
             error,
             string_id: None,
         },
-        ClientCommand::SetMovementOptions { session_id, request_id, .. } => WorldEvent::MovementOptionsRefused {
+        ClientCommand::Motion(Stamped { stamp: Stamp { session_id, .. }, command: MotionCommand::Options { request_id, .. } }) => WorldEvent::MovementOptionsRefused {
             session_id: *session_id,
             request_id: *request_id,
             reason: reason.into(),
         },
-        ClientCommand::Camp { .. } | ClientCommand::ExitAtOnce { .. } => WorldEvent::Camp(CampStatus::Rejected(reason.into())),
-        ClientCommand::SelectTarget {
-            session_id,
-            request_id,
-            spawn_id,
-            ..
-        } => WorldEvent::TargetRejected {
+        ClientCommand::Leave(_) => WorldEvent::Camp(CampStatus::Rejected(reason.into())),
+        ClientCommand::Target(Stamped { stamp: Stamp { session_id, .. }, command: TargetCommand::Select { request_id, spawn_id, .. } }) => WorldEvent::TargetRejected {
             session_id: *session_id,
             request_id: *request_id,
             spawn_id: *spawn_id,
@@ -563,31 +555,26 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::GenerateName { .. }
         | ClientCommand::CreateCharacter { .. }
         | ClientCommand::BoatControl { .. }
-        | ClientCommand::ArrivalPlacement { .. }
-        | ClientCommand::SetPosture { .. }
-        | ClientCommand::FeignLanded { .. }
+        | ClientCommand::Zoning(Stamped { command: ZoningCommand::Arrival { .. }, .. })
+        | ClientCommand::Posture(_)
         | ClientCommand::OwnHitPoints { .. }
         | ClientCommand::SendChat(_)
         | ClientCommand::SendChatInAdmission { .. }
-        | ClientCommand::DepopLocalNpc { .. }
+        | ClientCommand::Target(Stamped { command: TargetCommand::DepopLocalNpc { .. }, .. })
         | ClientCommand::InspectItem { .. }
         | ClientCommand::Merchant(Stamped { command: MerchantCommand::Shop { .. }, .. })
         | ClientCommand::Trade(Stamped { command: TradeCommand::Cancel | TradeCommand::SetPolicy { .. }, .. })
-        | ClientCommand::Jump { .. }
         | ClientCommand::EnvironmentalDamage { .. }
         | ClientCommand::LiquidDamage { .. }
         | ClientCommand::DropInvisibility { .. }
         | ClientCommand::Casting(Stamped { command: CastCommand::StopSong | CastCommand::Stop, .. })
         | ClientCommand::Who(_)
         | ClientCommand::Track { .. }
-        | ClientCommand::ConfigureMotion { .. }
-        | ClientCommand::SpeedInputs { .. }
-        | ClientCommand::ClimbReach { .. }
-        | ClientCommand::MovementPacketSnapshot { .. }
-        | ClientCommand::DoorRadii { .. }
-        | ClientCommand::AutoEat { .. }
+        | ClientCommand::Motion(Stamped { command: MotionCommand::Configure { .. } | MotionCommand::SpeedInputs { .. } | MotionCommand::ClimbReach { .. } | MotionCommand::PacketSnapshot { .. }, .. })
+        | ClientCommand::Door(Stamped { command: DoorCommand::Radii { .. }, .. })
+        | ClientCommand::Food(Stamped { command: FoodCommand::AutoEat { .. }, .. })
         | ClientCommand::Poison(Stamped { command: PoisonCommand::Wait { .. }, .. })
-        | ClientCommand::AnswerListPolls { .. }
+        | ClientCommand::Setting(Stamped { command: SettingCommand::ListPolls { .. }, .. })
         | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::SetOptions { .. } | SpellbookCommand::Poll, .. })
         | ClientCommand::Container(Stamped { command: ContainerCommand::Close { .. }, .. })
         // The host sends a death report on its own; nobody waits on it.
@@ -622,7 +609,10 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             reason,
             string_id: None,
         },
-        ClientCommand::Consume { .. } => WorldEvent::ConsumeRefused {
+        ClientCommand::Food(Stamped {
+            command: FoodCommand::Consume { .. },
+            ..
+        }) => WorldEvent::ConsumeRefused {
             session_id,
             reason,
             string_id: None,
@@ -688,8 +678,10 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             string_id: None,
         },
         ClientCommand::Listing(_)
-        | ClientCommand::LookForGroup { .. }
-        | ClientCommand::ShowHelm { .. } => WorldEvent::ListingRefused {
+        | ClientCommand::Setting(Stamped {
+            command: SettingCommand::LookForGroup { .. } | SettingCommand::ShowHelm { .. },
+            ..
+        }) => WorldEvent::ListingRefused {
             session_id,
             reason,
             string_id: None,
@@ -720,7 +712,10 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
         },
         ClientCommand::Social(_)
         | ClientCommand::Name(_)
-        | ClientCommand::Shield { .. }
+        | ClientCommand::Combat(Stamped {
+            command: CombatCommand::Shield { .. },
+            ..
+        })
         | ClientCommand::Casting(Stamped {
             command: CastCommand::AskDisciplineReuse,
             ..
@@ -767,7 +762,10 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             reason,
             string_id: None,
         },
-        ClientCommand::CrossZoneLine { .. } => WorldEvent::ZoneLineRejected { session_id, reason },
+        ClientCommand::Zoning(Stamped {
+            command: ZoningCommand::CrossLine { .. },
+            ..
+        }) => WorldEvent::ZoneLineRejected { session_id, reason },
         _ => return None,
     })
 }
@@ -776,6 +774,8 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
 mod tests {
     use super::*;
     use casting::CastGuard;
+    use eq_network_game::command::PostureCommand;
+    use eq_network_game::zoning::LeaveCommand;
 
     #[test]
     fn refusal_diagnostics_name_commands_without_their_payloads() {
@@ -814,12 +814,16 @@ mod tests {
                 assert!(!message.contains(payload));
             }
         }
-        let command = ClientCommand::ClickDoor {
-            session_id: 5,
-            door_id: 3,
-            point: None,
-            created: Instant::now(),
-        };
+        let command = ClientCommand::Door(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(DoorCommand::Click {
+                door_id: 3,
+                point: None,
+            }),
+        );
         let outcome = testing::run(|out| refuse(&command, "Not available on this server", out.log));
         outcome.result.unwrap();
         assert_eq!(outcome.sent, []);
@@ -833,9 +837,14 @@ mod tests {
     fn commands_for_an_earlier_admission_or_made_too_long_ago_are_stale() {
         let now = Instant::now();
         let ago = |millis| now.checked_sub(Duration::from_millis(millis)).unwrap();
-        let camp = |session_id, created| ClientCommand::Camp {
-            session_id,
-            created,
+        let camp = |session_id, created| {
+            ClientCommand::Leave(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(LeaveCommand::Camp),
+            )
         };
         assert_eq!(stale(&camp(1, now), 1, now), None);
         assert_eq!(stale(&camp(1, ago(999)), 1, now), None);
@@ -851,11 +860,17 @@ mod tests {
             stale(&camp(2, now), 1, now),
             Some("That was meant for an earlier zone visit")
         );
-        let cross = |created| ClientCommand::CrossZoneLine {
-            session_id: 1,
-            destination: eq_network_game::zoning::ZoneLineDestination::Reference(1),
-            position: eq_network_game::world::Position::default(),
-            created,
+        let cross = |created| {
+            ClientCommand::Zoning(
+                Stamp {
+                    session_id: 1,
+                    created,
+                }
+                .on(ZoningCommand::CrossLine {
+                    destination: eq_network_game::zoning::ZoneLineDestination::Reference(1),
+                    position: eq_network_game::world::Position::default(),
+                }),
+            )
         };
         assert_eq!(stale(&cross(ago(249)), 1, now), None);
         assert!(stale(&cross(ago(250)), 1, now).is_some());
@@ -870,12 +885,16 @@ mod tests {
     #[test]
     fn refusals_answer_through_the_event_each_command_waits_for() {
         let now = Instant::now();
-        let door = ClientCommand::ClickDoor {
-            session_id: 1,
-            door_id: 4,
-            point: None,
-            created: now,
-        };
+        let door = ClientCommand::Door(
+            Stamp {
+                session_id: 1,
+                created: now,
+            }
+            .on(DoorCommand::Click {
+                door_id: 4,
+                point: None,
+            }),
+        );
         assert!(matches!(
             refusal(&door, "No"),
             Some(WorldEvent::DoorAction { door_id: 4, error: Some(error), .. }) if error == "No"
@@ -884,11 +903,15 @@ mod tests {
             refusal(&memorize(), "No"),
             Some(WorldEvent::BookAction(BookActionStatus::Rejected(_)))
         ));
-        let jump = ClientCommand::Jump {
-            session_id: 1,
-            posture: eq_network_game::command::JumpPosture::Keep,
-            created: now,
-        };
+        let jump = ClientCommand::Posture(
+            Stamp {
+                session_id: 1,
+                created: now,
+            }
+            .on(PostureCommand::Jump {
+                posture: eq_network_game::command::JumpPosture::Keep,
+            }),
+        );
         assert!(refusal(&jump, "No").is_none());
     }
 
@@ -932,12 +955,13 @@ mod tests {
         assert!(casting.conflict(&cast()).is_some());
         assert!(casting.conflict(&memorize()).is_some());
         assert_eq!(
-            casting.conflict(&ClientCommand::SelectTarget {
-                request_id: 1,
-                session_id: 1,
-                spawn_id: Some(7),
-                expected_pet: None,
-            }),
+            casting.conflict(&ClientCommand::Target(Stamp::now(1).on(
+                TargetCommand::Select {
+                    request_id: 1,
+                    spawn_id: Some(7),
+                    expected_pet: None
+                }
+            ))),
             None
         );
 

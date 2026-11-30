@@ -1385,6 +1385,8 @@ mod hit_interrupt_tests;
 mod tests {
     use super::super::feature::testing;
     use super::*;
+    use eq_network_game::command::PostureCommand;
+    use eq_network_game::targets::TargetCommand;
     use eq_network_game::{spells::SpellbookCommand, stamp::Stamp};
 
     #[test]
@@ -1794,12 +1796,11 @@ mod tests {
             if reason == "Target unavailable"));
         assert!(guard.blocks(&request));
         assert!(rejected(
-            &ClientCommand::SelectTarget {
+            &ClientCommand::Target(Stamp::now(12).on(TargetCommand::Select {
                 request_id: 1,
-                session_id: 12,
                 spawn_id: Some(7),
-                expected_pet: None,
-            },
+                expected_pet: None
+            })),
             "Unavailable"
         )
         .is_none());
@@ -1821,12 +1822,16 @@ mod tests {
         assert!(!guard.blocks(&request));
         guard.submitted(73, None, now);
         assert!(guard.blocks(&request));
-        assert!(!guard.blocks(&ClientCommand::SetPosture {
-            session_id: 12,
-            spawn_id: 7,
-            posture: eq_network_game::command::Posture::Ducking,
-            created: now,
-        }));
+        assert!(!guard.blocks(&ClientCommand::Posture(
+            Stamp {
+                session_id: 12,
+                created: now
+            }
+            .on(PostureCommand::Set {
+                spawn_id: 7,
+                posture: eq_network_game::command::Posture::Ducking
+            })
+        )));
         guard.observe(
             7,
             &SpellUpdate::Interrupted {
@@ -2052,18 +2057,23 @@ mod tests {
                 spell_id: 73
             })
         )));
-        assert!(!guard.blocks(&ClientCommand::SetPosture {
-            session_id: 1,
-            spawn_id: 12,
-            posture: eq_network_game::command::Posture::Ducking,
-            created,
-        }));
-        assert!(!guard.blocks(&ClientCommand::SelectTarget {
-            request_id: 1,
-            session_id: 1,
-            spawn_id: Some(13),
-            expected_pet: None,
-        }));
+        assert!(!guard.blocks(&ClientCommand::Posture(
+            Stamp {
+                session_id: 1,
+                created
+            }
+            .on(PostureCommand::Set {
+                spawn_id: 12,
+                posture: eq_network_game::command::Posture::Ducking
+            })
+        )));
+        assert!(!guard.blocks(&ClientCommand::Target(Stamp::now(1).on(
+            TargetCommand::Select {
+                request_id: 1,
+                spawn_id: Some(13),
+                expected_pet: None
+            }
+        ))));
         guard.observe(
             12,
             &SpellUpdate::Interrupted {

@@ -1,6 +1,7 @@
 //! Real server policy/zone dispatch with synthetic world-object packets.
 use super::*;
 use crate::client::{session::feature::testing, ServerProtocol};
+use eq_network_game::{doors::DoorCommand, stamp::Stamp};
 use eq_network_game::{
     objects::ObjectUpdate,
     world::{Capability, WorldEvent},
@@ -58,12 +59,16 @@ fn eqmac_admission_replays_state_and_offers_guarded_ordinary_door_use() {
             ClientEvent::World(WorldEvent::Objects(ObjectUpdate::Snapshot(objects)))
                 if objects.len() == 1 && objects[0].drop_id == 71)));
         world.player.admit(testing::player(7));
-        let click = ClientCommand::ClickDoor {
-            session_id: 5,
-            door_id: 3,
-            point: None,
-            created: Instant::now(),
-        };
+        let click = ClientCommand::Door(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(DoorCommand::Click {
+                door_id: 3,
+                point: None,
+            }),
+        );
         let outcome = testing::run_on(wire, |out| features.handle(&click, &mut world, out));
         assert!(outcome.result.unwrap());
         assert_eq!(

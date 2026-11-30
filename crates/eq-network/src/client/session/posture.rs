@@ -16,6 +16,7 @@ use eq_network_game::{
     request::Request,
     world::{PostureState, WorldEvent},
 };
+use eq_network_game::{command::PostureCommand, stamp::Stamped};
 pub(super) use health::local_damage;
 
 /// What lets this feature, and no other, write its part of the shared world.
@@ -95,9 +96,10 @@ impl Feature for Stances {
     fn owns(&self, command: &ClientCommand) -> bool {
         matches!(
             command,
-            ClientCommand::SetPosture { .. }
-                | ClientCommand::FeignLanded { .. }
-                | ClientCommand::OwnHitPoints { .. }
+            ClientCommand::Posture(Stamped {
+                command: PostureCommand::Set { .. } | PostureCommand::FeignLanded { .. },
+                ..
+            }) | ClientCommand::OwnHitPoints { .. }
         )
     }
 
@@ -108,9 +110,13 @@ impl Feature for Stances {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         match *command {
-            ClientCommand::SetPosture {
-                spawn_id, posture, ..
-            } => {
+            ClientCommand::Posture(Stamped {
+                command:
+                    PostureCommand::Set {
+                        spawn_id, posture, ..
+                    },
+                ..
+            }) => {
                 if !world.is_player(spawn_id) {
                     return out
                         .log
@@ -118,7 +124,10 @@ impl Feature for Stances {
                 }
                 world.posture.write(&OWNER).set(spawn_id, posture, out)
             }
-            ClientCommand::FeignLanded { spawn_id, .. } => feign_landed(spawn_id, world, out),
+            ClientCommand::Posture(Stamped {
+                command: PostureCommand::FeignLanded { spawn_id, .. },
+                ..
+            }) => feign_landed(spawn_id, world, out),
             ClientCommand::OwnHitPoints { basis, .. } => health::count(basis, world, out),
             _ => Ok(()),
         }
@@ -440,6 +449,7 @@ mod tests {
     use super::super::feature::testing;
     use super::*;
     use eq_network_game::command;
+    use eq_network_game::stamp::Stamp;
     use std::time::Instant;
     #[test]
     fn the_player_stance_goes_out_and_is_reported_since_the_server_never_echoes_it() {
@@ -447,11 +457,17 @@ mod tests {
         *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
         let mut stances = Stances;
-        let sit = |spawn_id| ClientCommand::SetPosture {
-            session_id: 5,
-            spawn_id,
-            posture: command::Posture::Sitting,
-            created: Instant::now(),
+        let sit = |spawn_id| {
+            ClientCommand::Posture(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(PostureCommand::Set {
+                    spawn_id,
+                    posture: command::Posture::Sitting,
+                }),
+            )
         };
         let outcome = testing::run(|out| stances.handle(&sit(7), &mut world, out));
         outcome.result.unwrap();
@@ -636,12 +652,16 @@ mod tests {
     }
 
     fn ask(posture: command::Posture) -> ClientCommand {
-        ClientCommand::SetPosture {
-            session_id: 5,
-            spawn_id: 7,
-            posture,
-            created: Instant::now(),
-        }
+        ClientCommand::Posture(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(PostureCommand::Set {
+                spawn_id: 7,
+                posture,
+            }),
+        )
     }
 
     /// Titanium's posture routine changes nothing for the posture the player
@@ -824,11 +844,13 @@ mod tests {
     }
 
     fn landed(spawn_id: u16) -> ClientCommand {
-        ClientCommand::FeignLanded {
-            session_id: 5,
-            spawn_id,
-            created: Instant::now(),
-        }
+        ClientCommand::Posture(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(PostureCommand::FeignLanded { spawn_id }),
+        )
     }
 
     /// A feign spell's landing lies the player down through the posture

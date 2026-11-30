@@ -26,6 +26,7 @@ use eq_network_game::{
     request::Request,
     world::{Position, WorldEvent},
 };
+use eq_network_game::{stamp::Stamp, stamp::Stamped, zoning::ZoningCommand};
 use std::time::{Duration, Instant};
 
 /// What lets this feature, and no other, write its part of the shared world.
@@ -97,12 +98,15 @@ impl Transfers {
 
     /// The transfer for crossing a zone line where the player stands.
     fn zone_line(&self, command: &ClientCommand, world: &World) -> Result<zoning::BoundaryRoute> {
-        let ClientCommand::CrossZoneLine {
-            destination,
-            position,
-            created,
-            ..
-        } = command
+        let ClientCommand::Zoning(Stamped {
+            stamp: Stamp { created, .. },
+            command:
+                ZoningCommand::CrossLine {
+                    destination,
+                    position,
+                    ..
+                },
+        }) = command
         else {
             unreachable!("only zone-line crossings cross zone lines");
         };
@@ -385,7 +389,10 @@ impl Feature for Transfers {
     fn owns(&self, command: &ClientCommand) -> bool {
         matches!(
             command,
-            ClientCommand::CrossZoneLine { .. } | ClientCommand::FinishLocalPad { .. }
+            ClientCommand::Zoning(Stamped {
+                command: ZoningCommand::CrossLine { .. } | ZoningCommand::FinishLocalPad { .. },
+                ..
+            })
         )
     }
 
@@ -396,12 +403,13 @@ impl Feature for Transfers {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        if let ClientCommand::FinishLocalPad {
-            session_id,
-            revision,
-            step,
-            created,
-        } = command
+        if let ClientCommand::Zoning(Stamped {
+            stamp: Stamp {
+                session_id,
+                created,
+            },
+            command: ZoningCommand::FinishLocalPad { revision, step },
+        }) = command
         {
             let completion = (|| {
                 ensure!(
@@ -418,11 +426,13 @@ impl Feature for Transfers {
             }
             return Ok(());
         }
-        let ClientCommand::CrossZoneLine {
-            session_id,
-            created,
-            ..
-        } = command
+        let ClientCommand::Zoning(Stamped {
+            stamp: Stamp {
+                session_id,
+                created,
+            },
+            command: ZoningCommand::CrossLine { .. },
+        }) = command
         else {
             return Ok(());
         };
@@ -687,15 +697,19 @@ mod tests {
             *world.zone = (2, 0);
             *world.admitted = Some(Instant::now());
             let mut transfers = Transfers::new("Tester", Home::Offered);
-            let cross = ClientCommand::CrossZoneLine {
-                session_id: 5,
-                destination: zoning::ZoneLineDestination::Absolute {
-                    zone_id: 2,
-                    position: Position::default(),
-                },
-                position: here,
-                created: Instant::now(),
-            };
+            let cross = ClientCommand::Zoning(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(ZoningCommand::CrossLine {
+                    destination: zoning::ZoneLineDestination::Absolute {
+                        zone_id: 2,
+                        position: Position::default(),
+                    },
+                    position: here,
+                }),
+            );
             let trigger = testing::run(|out| transfers.handle(&cross, &mut world, out));
             trigger.result.unwrap();
             assert_eq!(trigger.sent, [], "{protocol:?}");
@@ -827,12 +841,16 @@ mod tests {
         points[24..26].copy_from_slice(&42u16.to_le_bytes());
         points[26..28].copy_from_slice(&3u16.to_le_bytes());
         transfers.points = zoning::ZonePoints::decode(&points).unwrap();
-        let crossing = ClientCommand::CrossZoneLine {
-            session_id: 5,
-            destination: zoning::ZoneLineDestination::Reference(7),
-            position: entry,
-            created: Instant::now(),
-        };
+        let crossing = ClientCommand::Zoning(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(ZoningCommand::CrossLine {
+                destination: zoning::ZoneLineDestination::Reference(7),
+                position: entry,
+            }),
+        );
         *world.zone_name = "different".to_owned();
         let refused = testing::run(|out| transfers.handle(&crossing, &mut world, out));
         refused.result.unwrap();
@@ -865,26 +883,34 @@ mod tests {
         let held = testing::run(|out| world.body.heartbeat(Instant::now(), out));
         held.result.unwrap();
         assert!(held.sent.is_empty() && held.unreliable.is_empty());
-        let finish = ClientCommand::FinishLocalPad {
-            session_id: 5,
-            revision: 1,
-            step: zoning::PadArrivalStep {
-                floor: Some(6.0),
-                stand_height: 3.75,
-                vertical_speed: -12.0,
-            },
-            created: Instant::now(),
-        };
-        let invalid = ClientCommand::FinishLocalPad {
-            session_id: 5,
-            revision: 1,
-            step: zoning::PadArrivalStep {
-                floor: Some(100.0),
-                stand_height: 3.75,
-                vertical_speed: -12.0,
-            },
-            created: Instant::now(),
-        };
+        let finish = ClientCommand::Zoning(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(ZoningCommand::FinishLocalPad {
+                revision: 1,
+                step: zoning::PadArrivalStep {
+                    floor: Some(6.0),
+                    stand_height: 3.75,
+                    vertical_speed: -12.0,
+                },
+            }),
+        );
+        let invalid = ClientCommand::Zoning(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(ZoningCommand::FinishLocalPad {
+                revision: 1,
+                step: zoning::PadArrivalStep {
+                    floor: Some(100.0),
+                    stand_height: 3.75,
+                    vertical_speed: -12.0,
+                },
+            }),
+        );
         let refused = testing::run(|out| transfers.handle(&invalid, &mut world, out));
         refused.result.unwrap();
         assert!(refused.sent.is_empty() && refused.unreliable.is_empty());
@@ -1061,15 +1087,19 @@ mod tests {
         world.player.admit(testing::player(7));
         *world.zone = (2, 0);
         *world.admitted = Some(Instant::now());
-        let cross = ClientCommand::CrossZoneLine {
-            session_id: 5,
-            destination: zoning::ZoneLineDestination::Absolute {
-                zone_id: 4,
+        let cross = ClientCommand::Zoning(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(ZoningCommand::CrossLine {
+                destination: zoning::ZoneLineDestination::Absolute {
+                    zone_id: 4,
+                    position: here,
+                },
                 position: here,
-            },
-            position: here,
-            created: Instant::now(),
-        };
+            }),
+        );
         testing::run(|out| transfers.handle(&cross, &mut world, out))
             .result
             .unwrap();
@@ -1143,15 +1173,19 @@ mod tests {
             );
             *world.zone = (2, 0);
             *world.admitted = Some(admitted);
-            let cross = ClientCommand::CrossZoneLine {
-                session_id: 5,
-                destination: zoning::ZoneLineDestination::Absolute {
-                    zone_id: 4,
+            let cross = ClientCommand::Zoning(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(ZoningCommand::CrossLine {
+                    destination: zoning::ZoneLineDestination::Absolute {
+                        zone_id: 4,
+                        position: here,
+                    },
                     position: here,
-                },
-                position: here,
-                created: Instant::now(),
-            };
+                }),
+            );
             let outcome = testing::run(|out| transfers.handle(&cross, &mut world, out));
             outcome.result.unwrap();
             let opcodes: Vec<u16> = outcome.sent.iter().map(|packet| packet.opcode).collect();
@@ -1185,15 +1219,19 @@ mod tests {
             .admit(MotionSession::new(5, 7, here, Instant::now()).unwrap());
         *world.zone = (2, 0);
         *world.admitted = Some(Instant::now());
-        let cross = ClientCommand::CrossZoneLine {
-            session_id: 5,
-            destination: zoning::ZoneLineDestination::Absolute {
-                zone_id: 4,
+        let cross = ClientCommand::Zoning(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(ZoningCommand::CrossLine {
+                destination: zoning::ZoneLineDestination::Absolute {
+                    zone_id: 4,
+                    position: here,
+                },
                 position: here,
-            },
-            position: here,
-            created: Instant::now(),
-        };
+            }),
+        );
         let outcome = testing::run(|out| transfers.handle(&cross, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(outcome.sent.len(), 1);
@@ -1236,15 +1274,19 @@ mod tests {
         world.player.admit(testing::player(7));
         *world.zone = (2, 0);
         *world.admitted = Some(Instant::now());
-        let cross = ClientCommand::CrossZoneLine {
-            session_id: 5,
-            destination: zoning::ZoneLineDestination::Absolute {
-                zone_id: 4,
+        let cross = ClientCommand::Zoning(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(ZoningCommand::CrossLine {
+                destination: zoning::ZoneLineDestination::Absolute {
+                    zone_id: 4,
+                    position: here,
+                },
                 position: here,
-            },
-            position: here,
-            created: Instant::now(),
-        };
+            }),
+        );
         testing::run(|out| transfers.handle(&cross, &mut world, out))
             .result
             .unwrap();
@@ -1345,19 +1387,25 @@ mod tests {
             z: 3.0,
             heading: 0.0,
         };
-        let cross = |session_id, position, created| ClientCommand::CrossZoneLine {
-            session_id,
-            destination: zoning::ZoneLineDestination::Absolute {
-                zone_id: 4,
-                position: Position {
-                    x: 1.0,
-                    y: 2.0,
-                    z: 3.0,
-                    heading: 0.0,
-                },
-            },
-            position,
-            created,
+        let cross = |session_id, position, created| {
+            ClientCommand::Zoning(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(ZoningCommand::CrossLine {
+                    destination: zoning::ZoneLineDestination::Absolute {
+                        zone_id: 4,
+                        position: Position {
+                            x: 1.0,
+                            y: 2.0,
+                            z: 3.0,
+                            heading: 0.0,
+                        },
+                    },
+                    position,
+                }),
+            )
         };
         let error = |world: &World, command| {
             transfers
@@ -1475,15 +1523,19 @@ mod tests {
         world
             .body
             .admit(MotionSession::new(5, 7, here, Instant::now()).unwrap());
-        let cross = ClientCommand::CrossZoneLine {
-            session_id: 5,
-            destination: zoning::ZoneLineDestination::Absolute {
-                zone_id: 4,
+        let cross = ClientCommand::Zoning(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(ZoningCommand::CrossLine {
+                destination: zoning::ZoneLineDestination::Absolute {
+                    zone_id: 4,
+                    position: here,
+                },
                 position: here,
-            },
-            position: here,
-            created: Instant::now(),
-        };
+            }),
+        );
         testing::run(|out| transfers.handle(&cross, &mut world, out))
             .result
             .unwrap();

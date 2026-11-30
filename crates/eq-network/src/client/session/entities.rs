@@ -495,6 +495,7 @@ mod tests {
     use super::super::feature::testing;
     use super::*;
     use eq_network_game::world::SpawnKind;
+    use eq_network_game::{command::PostureCommand, stamp::Stamp};
     use testing::spawn;
 
     fn event(event: WorldEvent) -> Message {
@@ -743,12 +744,16 @@ mod tests {
         testing::run(|out| entities.admitted(&mut world, out))
             .result
             .unwrap();
-        let stand = super::super::ClientCommand::SetPosture {
-            session_id: 5,
-            spawn_id: 7,
-            posture: eq_network_game::command::Posture::Standing,
-            created: std::time::Instant::now(),
-        };
+        let stand = super::super::ClientCommand::Posture(
+            Stamp {
+                session_id: 5,
+                created: std::time::Instant::now(),
+            }
+            .on(PostureCommand::Set {
+                spawn_id: 7,
+                posture: eq_network_game::command::Posture::Standing,
+            }),
+        );
         let outcome = testing::run(|out| Stances.handle(&stand, &mut world, out));
         outcome.result.unwrap();
         assert!(outcome.sent.is_empty(), "{:?}", outcome.sent);

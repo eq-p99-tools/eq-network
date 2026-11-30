@@ -3,6 +3,10 @@ use super::*;
 use crate::client::{
     session::login::Credentials, CancellationToken, ClientConfig, ClientIdentity, ServerProtocol,
 };
+use eq_network_game::command::PostureCommand;
+use eq_network_game::settings::SettingCommand;
+use eq_network_game::zoning::LeaveCommand;
+use eq_network_game::zoning::ZoningCommand;
 use eq_network_game::{
     chat::OutboundChat,
     list_poll,
@@ -287,15 +291,19 @@ fn guild_names_across_zones(camp: bool, destination: u16, host_crossing: bool) {
                 },
             )))?;
             if host_crossing && visits.len() == 1 {
-                sender.send(ClientCommand::CrossZoneLine {
-                    session_id: current.unwrap(),
-                    destination: eq_network_game::zoning::ZoneLineDestination::Absolute {
-                        zone_id: 2,
+                sender.send(ClientCommand::Zoning(
+                    Stamp {
+                        session_id: current.unwrap(),
+                        created: Instant::now(),
+                    }
+                    .on(ZoningCommand::CrossLine {
+                        destination: eq_network_game::zoning::ZoneLineDestination::Absolute {
+                            zone_id: 2,
+                            position: position.unwrap(),
+                        },
                         position: position.unwrap(),
-                    },
-                    position: position.unwrap(),
-                    created: Instant::now(),
-                })?;
+                    }),
+                ))?;
             }
         }
         Ok(())
@@ -376,10 +384,9 @@ fn a_failed_due_list_reply_refuses_every_move_drained_by_the_zone_loop() {
                 session_id, player, ..
             }) => {
                 admitted = Some((session_id, player.position));
-                sender.send(ClientCommand::AnswerListPolls {
-                    session_id,
-                    enabled: true,
-                })?;
+                sender.send(ClientCommand::Setting(
+                    Stamp::now(session_id).on(SettingCommand::ListPolls { enabled: true }),
+                ))?;
             }
             ClientEvent::Diagnostic(line) if line == "Received a /list presence poll." => {
                 let (session_id, position) = admitted.expect("poll after admission");
@@ -1472,16 +1479,23 @@ fn rof2_session(
                 {
                     // Commands that need an admission, given once there is one.
                     for command in [
-                        ClientCommand::Camp {
-                            session_id: *session_id,
-                            created: Instant::now(),
-                        },
-                        ClientCommand::SetPosture {
-                            session_id: *session_id,
-                            spawn_id: 4321,
-                            posture: eq_network_game::command::Posture::Sitting,
-                            created: Instant::now(),
-                        },
+                        ClientCommand::Leave(
+                            Stamp {
+                                session_id: *session_id,
+                                created: Instant::now(),
+                            }
+                            .on(LeaveCommand::Camp),
+                        ),
+                        ClientCommand::Posture(
+                            Stamp {
+                                session_id: *session_id,
+                                created: Instant::now(),
+                            }
+                            .on(PostureCommand::Set {
+                                spawn_id: 4321,
+                                posture: eq_network_game::command::Posture::Sitting,
+                            }),
+                        ),
                     ] {
                         sender.send(command).unwrap();
                     }

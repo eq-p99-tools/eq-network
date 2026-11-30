@@ -118,6 +118,50 @@ impl TargetRules {
     }
 }
 
+/// What the player does about a target. Each arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope. Removing a local fixture's NPC grows stale with age; a
+/// choice of target never does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TargetCommand {
+    /// Select or clear a target in the current zone session, without attacking.
+    Select {
+        /// Host selection sequence; correlates results with pending intent.
+        request_id: u64,
+        /// None clears the target; zero is not a valid selected spawn.
+        spawn_id: Option<u16>,
+        /// For `/pet target`, the owned pet this choice was made for.
+        /// Ordinary target choices leave this unset.
+        expected_pet: Option<crate::pets::PetIdentity>,
+    },
+    /// Remove the selected NPC in a network-constrained local `EQEmu` fixture.
+    DepopLocalNpc {
+        /// The available target and its reconciled selection revision.
+        target: TargetState,
+    },
+}
+
+impl TargetCommand {
+    /// Whether the command grows stale with age. Every command is named, so
+    /// a new one must choose.
+    #[must_use]
+    pub const fn expires(&self) -> bool {
+        match self {
+            Self::DepopLocalNpc { .. } => true,
+            Self::Select { .. } => false,
+        }
+    }
+
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Select { .. } => "SelectTarget",
+            Self::DepopLocalNpc { .. } => "DepopLocalNpc",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

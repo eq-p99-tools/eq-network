@@ -35,6 +35,7 @@ pub(super) fn contradicts(inventory: &Inventory, update: &InventoryUpdate) -> bo
 #[cfg(test)]
 mod tests {
     use super::super::*;
+    use eq_network_game::food::FoodCommand;
     use eq_network_game::money::CoinCommand;
     use eq_network_game::{
         food::AutoEat,
@@ -81,11 +82,15 @@ mod tests {
                     open: true,
                 }),
             ),
-            ClientCommand::Consume {
-                session_id: 5,
-                slot: InventorySlot(22),
-                created: Instant::now(),
-            },
+            ClientCommand::Food(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(FoodCommand::Consume {
+                    slot: InventorySlot(22),
+                }),
+            ),
         ];
         for bits in 0..16 {
             let allows = Allowances {

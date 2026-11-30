@@ -17,6 +17,7 @@ use super::{
 use anyhow::{bail, ensure, Context, Result};
 use consumption::ScribeConsumption;
 use edits::BookEdits;
+use eq_network_game::command::PostureCommand;
 use eq_network_game::spells::CastCommand;
 use eq_network_game::{
     command::Posture,
@@ -516,7 +517,10 @@ impl Feature for Spellbook {
                     })
                     | ClientCommand::UseItem(_)
                     | ClientCommand::UseBeltItem(_)
-                    | ClientCommand::SetPosture { .. }
+                    | ClientCommand::Posture(Stamped {
+                        command: PostureCommand::Set { .. },
+                        ..
+                    })
             )
         {
             self.cancel("Movement, casting or posture changed", out)?;
@@ -726,6 +730,7 @@ impl Feature for Spellbook {
 mod tests {
     use super::super::{actions::Held, feature::testing};
     use super::*;
+    use eq_network_game::targets::TargetCommand;
     use eq_network_game::{inventory::InventorySlot, world::Position, zoning};
 
     fn native_memorizing(skill: u32) -> (Spellbook, World, Instant) {
@@ -850,12 +855,16 @@ mod tests {
             book.pending.as_ref().unwrap().progress().unwrap().remaining,
             84
         );
-        let movement = ClientCommand::SetPosture {
-            session_id: 5,
-            spawn_id: 7,
-            posture: Posture::Standing,
-            created: start + Duration::from_secs(31),
-        };
+        let movement = ClientCommand::Posture(
+            Stamp {
+                session_id: 5,
+                created: start + Duration::from_secs(31),
+            }
+            .on(PostureCommand::Set {
+                spawn_id: 7,
+                posture: Posture::Standing,
+            }),
+        );
         let result = testing::run(|out| book.notice(&movement, &mut world, out));
         result.result.unwrap();
         assert!(book.pending.is_none());
@@ -1095,12 +1104,16 @@ mod tests {
     fn the_player_moving_casting_or_standing_cancels_a_waiting_request_once() {
         let created = Instant::now();
         for command in [
-            ClientCommand::SetPosture {
-                session_id: 5,
-                spawn_id: 7,
-                posture: Posture::Standing,
-                created,
-            },
+            ClientCommand::Posture(
+                Stamp {
+                    session_id: 5,
+                    created,
+                }
+                .on(PostureCommand::Set {
+                    spawn_id: 7,
+                    posture: Posture::Standing,
+                }),
+            ),
             ClientCommand::Casting(
                 Stamp {
                     session_id: 5,
@@ -1128,12 +1141,11 @@ mod tests {
         }
         // Commands that leave the player seated change nothing.
         let (mut spellbook, mut world) = memorizing();
-        let target = ClientCommand::SelectTarget {
+        let target = ClientCommand::Target(Stamp::now(5).on(TargetCommand::Select {
             request_id: 1,
-            session_id: 5,
             spawn_id: Some(9),
             expected_pet: None,
-        };
+        }));
         let outcome = testing::run(|out| spellbook.notice(&target, &mut world, out));
         assert!(
             statuses(&outcome.events).is_empty(),

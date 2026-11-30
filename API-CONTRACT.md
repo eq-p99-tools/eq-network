@@ -71,6 +71,29 @@ name or consent command does. Of the rest, `TradeCommand::expires` is true for
 `PoisonCommand::expires` for `Apply`. Each `expires` names every command of
 its group, so a new one must choose.
 
+Nine more groups follow those, again with the names, capabilities, refusals
+and wire behaviour their commands had:
+
+| Group | Sub-commands |
+| --- | --- |
+| `Setting(Stamped<settings::SettingCommand>)` | `ServerFilters`, `ListPolls`, `ShowHelm`, `LookForGroup` |
+| `Combat(Stamped<combat::CombatCommand>)` | `Consider`, `AutoAttack`, `Shield` |
+| `Target(Stamped<targets::TargetCommand>)` | `Select`, `DepopLocalNpc` |
+| `Posture(Stamped<command::PostureCommand>)` | `Set`, `Jump`, `FeignLanded` |
+| `Zoning(Stamped<zoning::ZoningCommand>)` | `Arrival`, `CrossLine`, `FinishLocalPad` |
+| `Leave(Stamped<zoning::LeaveCommand>)` | `Camp`, `AtOnce` |
+| `Food(Stamped<food::FoodCommand>)` | `Consume`, `AutoEat` |
+| `Door(Stamped<doors::DoorCommand>)` | `Click`, `Radii` |
+| `Motion(Stamped<movement::MotionCommand>)` | `Configure`, `Options`, `SpeedInputs`, `PacketSnapshot`, `ClimbReach` |
+
+Every combat, posture, zoning and leave command grows stale; no setting
+command does. `TargetCommand::expires` is true for `DepopLocalNpc`,
+`FoodCommand::expires` for `Consume`, `DoorCommand::expires` for `Click`, and
+`MotionCommand::expires` for `Configure` and `Options`. A command that had no
+creation time of its own (the settings, `Select`, `AutoEat`, `Radii`,
+`SpeedInputs`, `PacketSnapshot` and `ClimbReach`) now carries one in its
+stamp, which nothing reads: `Stamp::now(session_id)` serves.
+
 Commands not yet moved keep their own `session_id` and `created` fields.
 
 ## Incoming player trade and automatic corpse consent
@@ -253,7 +276,7 @@ filters }` keeps a set for the character entered next; send it before
 `SelectCharacter`. The character's first zone-in sends it on every server
 type. A return to the character list restores the config's set, so the host
 sends `ChooseServerFilters` again before each entry. In a zone,
-`GameCommand::SetServerFilters { session_id, filters }` keeps a change for
+`SettingCommand::ServerFilters { filters }` keeps a change for
 every later zone-in of the character. It goes to the zone at once where
 the session offers `Capability::ServerFiltersAtOnce`: every Titanium server
 type, since the Titanium client sends the packet again on every change in
@@ -456,7 +479,7 @@ own login and the local fixture's depop are not.
 
 ## Door clicks and the clicked point
 
-`GameCommand::ClickDoor` carries `point: Option<Position>`: where the host's own
+`DoorCommand::Click` carries `point: Option<Position>`: where the host's own
 click ray hit the door's model as drawn, in server axes. A host must send a point
 only from its own ray hit on the door it names, never a made-up one. On Titanium
 (and RoF2, inferred, 6.489) the session admits the click when the 3-D distance from
@@ -714,7 +737,7 @@ A hit that kills the player rolls too: the session can't yet tell one. `EQMac` a
 
 ## Local EQEmu fixture cleanup
 
-`GameCommand::DepopLocalNpc` carries the current admission, creation time
+`TargetCommand::DepopLocalNpc` carries the current admission, creation time
 and reconciled `TargetState`. The chat owner accepts it only when the session
 uses `ServerProtocol::EqEmu` with `ClientConfig::local_only`. At the send it
 requires the same available target revision and a visible NPC. The normal
@@ -758,7 +781,7 @@ duplicate spawn report of the same ID. Pass the latest identity in
 `ClientCommand::Pet { pet }` and the current `TargetState` for orders that
 name the target; the session refuses an order whose identity or target no
 longer matches ("Your pet has changed") before anything is sent, and
-`SelectTarget::expected_pet` pins a pet-specific selection the same way.
+`TargetCommand::Select::expected_pet` pins a pet-specific selection the same way.
 That guard is the session's own, not the program's, and it only ever refuses.
 An order with no pet (`pet: None` while the session knows of none) goes out:
 the program sends every `/pet` order without asking whether there is a pet
@@ -1241,8 +1264,8 @@ peer-close case continues through the session error path.
 
 ## Meal command availability
 
-`Capability::Meals` is separate from `Inventory`: it gates `Consume` and
-`AutoEat`. The inventory feature offers it exactly when its existing
+`Capability::Meals` is separate from `Inventory`: it gates `FoodCommand::Consume`
+and `FoodCommand::AutoEat`. The inventory feature offers it exactly when its existing
 `Allowances::meals` is enabled. Hosts retain the local automatic-food preference
 but post it only for an admission offering meals. Protocol and server-specific
 allowance policies remain with the existing inventory owner.
@@ -2145,7 +2168,7 @@ assets, or identifying account data as fixtures; construct synthetic records.
 
 ## Independent posture and locomotion
 
-`GameCommand::SetPosture` requires `Capability::Posture`. `Moving` covers
+`PostureCommand::Set` requires `Capability::Posture`. `Moving` covers
 locomotion and its speed inputs; it must not be required for sitting, standing
 or ducking. All current server policies offer posture independently of
 movement readiness. Hosts should gate stance buttons and hotkeys
@@ -2157,7 +2180,7 @@ step sends no stand, and the grant follows the stance when it changes, in
 place, at the sneaking speeds (`SpeedState::ducking`), so a frontend moves at
 the `MotionState` it then receives. A stand from a duck goes back the same
 way. `jump_attempts_stand` tells the host to attempt a tested stand at a ducked
-jump's launch. `GameCommand::Jump::posture` carries the host's answer as
+jump's launch. `PostureCommand::Jump::posture` carries the host's answer as
 `JumpPosture::StandIfDucked` or `Keep`. The first sends the standing report
 before the jump if the player still ducks; the second sends the jump alone.
 The host hears an actual stand through `WorldEvent::Posture`. A jump refused
@@ -2166,7 +2189,7 @@ for its usual control/admission/spacing rules stands no one. A refused
 ducked. The worker has no geometry and never chooses this answer. Sitting
 and other existing stand-to-move rules are unchanged.
 
-`GameCommand::FeignLanded` also requires `Capability::Posture`. It is the
+`PostureCommand::FeignLanded` also requires `Capability::Posture`. It is the
 host's statement that a spell with the feign effect (74) landed on the
 player: only the host holds spell data. Send it only for a
 `WorldEvent::SpellEffect` on the player's own spawn for which
@@ -2197,7 +2220,7 @@ program is unread: its own posture stays unknown until set.
 ## Movement inputs are the host's, by revision
 
 The session grants no walking, turning or jumping until the host answers the
-latest `WorldEvent::SpeedInputsRequired` revision with `GameCommand::SpeedInputs`.
+latest `WorldEvent::SpeedInputsRequired` revision with `MotionCommand::SpeedInputs`.
 A host answers every request, with `SpeedInputState::Unavailable` and its
 reason when it cannot yet calculate; an unanswered or older revision keeps the
 player still, which is the slow side, never zero load. Hosts should surface the
@@ -2223,7 +2246,7 @@ or reconciliation. Existing move rules remain responsible for validation.
 
 ## Movement-input acceptance
 
-`GameCommand::SpeedInputs` carries the current admission, the opaque revision
+`MotionCommand::SpeedInputs` carries the current admission, the opaque revision
 from `WorldEvent::SpeedInputsRequired`, an opaque host `report_id`, and a typed
 ready/unavailable state. Give each new logical report a fresh report identity;
 retain that identity when retrying a full local queue. Recovery to identical
@@ -2382,7 +2405,7 @@ products require separate authoritative inventory updates. See
 
 `ClientConfig::answer_list_polls` starts false. P99 offers
 `Capability::AnsweringListPolls`; the choice does not enable itself from that
-capability. `ClientCommand::AnswerListPolls { session_id, enabled }` changes
+capability. `SettingCommand::ListPolls { enabled }` changes
 future reply policy for the current character, retaining it across zone
 crossings. Returning to character selection or reconnecting restores the
 configured startup value. A stale admission cannot change the choice.
@@ -2404,7 +2427,7 @@ Only diagnostic events are produced by this handler.
 `Capability::GameplayDepartures` gates every explicit departure from the
 official client's behaviour. Only a server type whose
 `ServerType::offers_gameplay_departures` is true offers it; `Capability::ALL`
-grows from 46 to 47. `SetMovementOptions` and `SpellbookCommand::SetOptions` carry that
+grows from 46 to 47. `MotionCommand::Options` and `SpellbookCommand::SetOptions` carry that
 capability, and a zone session that does not offer it refuses them with
 "Gameplay departures are not offered on this server" through the command's
 ordinary refusal event, before any owner sees them. A host greys the controls
@@ -2419,7 +2442,7 @@ type.
 
 `movement::MovementOptions` starts with both toggles off and ordinary running
 speed. The admission-scoped
-`SetMovementOptions { session_id, request_id, options, created }` command keeps ordinary movement
+`MotionCommand::Options { request_id, options }` command keeps ordinary movement
 unchanged when off. `walk_while_stunned` permits fresh movement input during a
 current stun without clearing it or admitting pre-transition input; casting,
 items and jumping retain their independent stun gates. `run_speed_multiplier`
@@ -2433,7 +2456,7 @@ within the current mode's unscaled elapsed speed budget. `posture`
 `feign_standing` the Feign Death press sends the feign request alone,
 without the lying posture report both programs send first, so the player
 stays standing and moves as any standing player, and a feign spell's
-landing (`FeignLanded`) sends nothing; with
+landing (`PostureCommand::FeignLanded`) sends nothing; with
 `stay_seated_when_hit` an `OP_Damage` hit or submitted local environmental
 report leaves a sitter or a looter seated where the generation's program stands
 them (`GameDialect::lying()`).
@@ -2503,7 +2526,7 @@ the normal action handler. This does not establish deployed server behavior,
 absence of monitoring or safe timing. Confirmation still requires server
 book/gem state; public-server acceptance remains unverified.
 
-`ExitAtOnce { session_id, created }` is an explicit immediate departure. It
+`LeaveCommand::AtOnce` is an explicit immediate departure. It
 sends the ordinary Logout request without Camp, automatic sitting or the
 countdown, then uses the same reply/close owner as normal camping. It does
 not bypass admission, life state, session identity or freshness checks and
@@ -2526,7 +2549,7 @@ on every render frame.
 
 Where the server type takes `/lfg` (`Capability::LookingForGroup`: stock
 `EQEmu` so far, from its source and not yet checked live), send
-`GameCommand::LookForGroup` with `on: Some(true)` or `Some(false)` to set
+`SettingCommand::LookForGroup` with `on: Some(true)` or `Some(false)` to set
 the flag, or `None` to turn it over. The session sends Titanium's 80-byte
 `OP_LFGCommand` with only the flag set; no level range or comment. `EQEmu`
 tells every other client and never the sender, so the session keeps the
@@ -2654,7 +2677,7 @@ until a new zone or the server's own word on the player's states.
 Where the server type takes `/shield` (`Capability::Shielding`: stock
 `EQEmu`, TAKP and Quarm, each from its own source and not yet checked live;
 TAKP's and Quarm's `OP_Shielding` is the 16-bit spawn id alone), send
-`GameCommand::Shield` with the spawn id of the player to shield. The server
+`CombatCommand::Shield` with the spawn id of the player to shield. The server
 checks the level (30), the class (Warrior), its rule, the 3-minute recast,
 the target (no NPC, not oneself) and the distance (15), and answers each
 refusal, the start and the end with a line of its own; nothing answers on
@@ -3147,7 +3170,7 @@ When a received profile names a vehicle, the session publishes
   point in the boat's frame that the program's loader makes of them
   (`local`). The host stands the player at `local`,
   floor-sweeps from one unit above, retries at (0, 0, 25) in the frame, and
-  sends one `GameCommand::ArrivalPlacement` with the result. It must send
+  sends one `ZoningCommand::Arrival` with the result. It must send
   `None` when it found no floor, or when the floor its sweep found is not
   the named carrier's: the session cannot see the link, and the program
   takes only a floor that links the carrier. The session takes only a placement where that sweep could

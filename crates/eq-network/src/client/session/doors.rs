@@ -6,6 +6,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::{anyhow, ensure, Result};
+use eq_network_game::{doors::DoorCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{
     doors::{
         eqmac, titanium, Clicked, DoorUpdate, HeldItem, Ignored, OutOfReach, LOCKPICK_ITEM_TYPE,
@@ -146,12 +147,10 @@ impl Doors {
         world: &World,
         reach: eq_network_game::reach::Reach,
     ) -> Result<Request> {
-        let ClientCommand::ClickDoor {
-            door_id,
-            point,
-            created,
-            ..
-        } = command
+        let ClientCommand::Door(Stamped {
+            stamp: Stamp { created, .. },
+            command: DoorCommand::Click { door_id, point, .. },
+        }) = command
         else {
             unreachable!("only door clicks are clicked");
         };
@@ -310,10 +309,7 @@ impl Feature for Doors {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(
-            command,
-            ClientCommand::ClickDoor { .. } | ClientCommand::DoorRadii { .. }
-        )
+        matches!(command, ClientCommand::Door(_))
     }
 
     fn handle(
@@ -322,13 +318,21 @@ impl Feature for Doors {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        if let ClientCommand::DoorRadii { radii, .. } = command {
+        if let ClientCommand::Door(Stamped {
+            command: DoorCommand::Radii { radii, .. },
+            ..
+        }) = command
+        {
             // The host's radius for each door model it draws: the lift
             // carry's rider reach (recording checklist 6.426).
             world.lifts.write(&OWNER).set_radii(radii);
             return Ok(());
         }
-        let ClientCommand::ClickDoor { door_id, .. } = command else {
+        let ClientCommand::Door(Stamped {
+            command: DoorCommand::Click { door_id, .. },
+            ..
+        }) = command
+        else {
             return Ok(());
         };
         let (error, string_id) = match self.click(command, world, out.wire.reaches().doors) {
@@ -464,11 +468,17 @@ mod tests {
         opened.state_at_spawn = 1;
         let spawn = WorldEvent::Doors(DoorUpdate::Spawn(vec![lift, hinged, opened]));
         doors.admit(&Message::Event(spawn), &mut world).unwrap();
-        let click = |door_id| ClientCommand::ClickDoor {
-            session_id: 5,
-            door_id,
-            point: None,
-            created: Instant::now(),
+        let click = |door_id| {
+            ClientCommand::Door(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(DoorCommand::Click {
+                    door_id,
+                    point: None,
+                }),
+            )
         };
         // The lift is in state 1: nothing is sent and nothing is said.
         let ignored = testing::run(|out| doors.handle(&click(1), &mut world, out));
@@ -500,14 +510,13 @@ mod tests {
         let lift = titanium_door(1, 59, 45);
         let spawn = WorldEvent::Doors(DoorUpdate::Spawn(vec![lift.clone()]));
         doors.admit(&Message::Event(spawn), &mut world).unwrap();
-        let radii = ClientCommand::DoorRadii {
-            session_id: 5,
+        let radii = ClientCommand::Door(Stamp::now(5).on(DoorCommand::Radii {
             radii: vec![eq_network_game::doors::DoorRadius {
                 door_id: 1,
                 model: "LIFT".into(),
                 radius: 40.0,
             }],
-        };
+        }));
         assert!(doors.owns(&radii));
         let outcome = testing::run(|out| doors.handle(&radii, &mut world, out));
         outcome.result.unwrap();
@@ -540,12 +549,16 @@ mod tests {
         doors.admit(&Message::Event(spawn), &mut world).unwrap();
         let six_ago = Instant::now().checked_sub(Duration::from_secs(6)).unwrap();
         world.lifts.spawned(&lift, six_ago);
-        let click = ClientCommand::ClickDoor {
-            session_id: 5,
-            door_id: 1,
-            point: None,
-            created: Instant::now(),
-        };
+        let click = ClientCommand::Door(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(DoorCommand::Click {
+                door_id: 1,
+                point: None,
+            }),
+        );
         let at = |z: f32| {
             let mut player = testing::player(7);
             player.position.z = z;
@@ -586,12 +599,13 @@ mod tests {
         player.race = race;
         player.position = at;
         world.player.admit(player);
-        let click = ClientCommand::ClickDoor {
-            session_id: 5,
-            door_id: 1,
-            point,
-            created: Instant::now(),
-        };
+        let click = ClientCommand::Door(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(DoorCommand::Click { door_id: 1, point }),
+        );
         (doors, world, click)
     }
 
@@ -671,11 +685,17 @@ mod tests {
         own.apply_appearance(&eq_network_game::appearance::AppearanceChange::Size(2.0));
         world.spawns.insert(own.clone());
         assert_eq!(outcome(&mut doors, &mut world, &click).0, 0);
-        let at = |x: f32| ClientCommand::ClickDoor {
-            session_id: 5,
-            door_id: 1,
-            point: Some(place(x, 0.0, 0.0)),
-            created: Instant::now(),
+        let at = |x: f32| {
+            ClientCommand::Door(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(DoorCommand::Click {
+                    door_id: 1,
+                    point: Some(place(x, 0.0, 0.0)),
+                }),
+            )
         };
         assert_eq!(outcome(&mut doors, &mut world, &at(8.0)).0, 1);
         assert_eq!(outcome(&mut doors, &mut world, &at(7.99)).0, 0);
@@ -709,11 +729,14 @@ mod tests {
         player.race = 1;
         player.position = place(30.0, 0.0, 45.0);
         world.player.admit(player);
-        let click = |point| ClientCommand::ClickDoor {
-            session_id: 5,
-            door_id: 1,
-            point,
-            created: Instant::now(),
+        let click = |point| {
+            ClientCommand::Door(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(DoorCommand::Click { door_id: 1, point }),
+            )
         };
         assert_eq!(
             outcome(&mut doors, &mut world, &click(Some(place(6.0, 0.0, 45.0)))),
@@ -751,12 +774,16 @@ mod tests {
             player.race = 1;
             player.position = at;
             world.player.admit(player);
-            let click = ClientCommand::ClickDoor {
-                session_id: 5,
-                door_id: 1,
-                point: Some(point),
-                created: Instant::now(),
-            };
+            let click = ClientCommand::Door(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(DoorCommand::Click {
+                    door_id: 1,
+                    point: Some(point),
+                }),
+            );
             let (sent, string_id, error) = outcome(&mut doors, &mut world, &click);
             assert_eq!((sent, string_id), (0, None), "{point:?}");
             assert!(error.unwrap().starts_with("The point you clicked is not"));
@@ -790,12 +817,16 @@ mod tests {
         let mut world = World::new(5);
         doors.admit(&Message::Event(spawn), &mut world).unwrap();
         world.player.admit(testing::player(7));
-        let click = ClientCommand::ClickDoor {
-            session_id: 5,
-            door_id: 1,
-            point: None,
-            created: Instant::now(),
-        };
+        let click = ClientCommand::Door(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(DoorCommand::Click {
+                door_id: 1,
+                point: None,
+            }),
+        );
         let outcome = testing::run(|out| doors.handle(&click, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(outcome.sent, []);
@@ -837,12 +868,16 @@ mod tests {
             .admit(&Message::Event(spawn), &mut World::new(5))
             .unwrap();
         let mut world = World::new(5);
-        let click = ClientCommand::ClickDoor {
-            session_id: 5,
-            door_id: 1,
-            point: None,
-            created: Instant::now(),
-        };
+        let click = ClientCommand::Door(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(DoorCommand::Click {
+                door_id: 1,
+                point: None,
+            }),
+        );
         let outcome = testing::run(|out| doors.handle(&click, &mut world, out));
         outcome.result.unwrap();
         assert!(
@@ -879,11 +914,17 @@ mod tests {
         use eq_network_game::inventory::{Inventory, InventoryUpdate};
         let spawn = WorldEvent::Doors(DoorUpdate::Spawn(vec![titanium_door(1, 0, 0)]));
         // Made after the door table changes, so never stale.
-        let click = || ClientCommand::ClickDoor {
-            session_id: 5,
-            door_id: 1,
-            point: None,
-            created: Instant::now(),
+        let click = || {
+            ClientCommand::Door(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(DoorCommand::Click {
+                    door_id: 1,
+                    point: None,
+                }),
+            )
         };
         let mut key = testing::item(InventorySlot::CURSOR.0);
         key.details.id = 0x0B1E_55ED;
@@ -961,11 +1002,17 @@ mod tests {
     fn a_titanium_click_with_a_lockpick_carries_the_pick_lock_value() {
         use eq_network_game::inventory::{Inventory, InventoryUpdate};
         let spawn = WorldEvent::Doors(DoorUpdate::Spawn(vec![titanium_door(1, 0, 0)]));
-        let click = || ClientCommand::ClickDoor {
-            session_id: 5,
-            door_id: 1,
-            point: None,
-            created: Instant::now(),
+        let click = || {
+            ClientCommand::Door(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(DoorCommand::Click {
+                    door_id: 1,
+                    point: None,
+                }),
+            )
         };
         let mut pick = testing::item(InventorySlot::CURSOR.0);
         pick.details.id = 13010;
@@ -999,11 +1046,17 @@ mod tests {
     fn clicks_made_before_the_doors_last_changed_are_stale() {
         let doors = Doors::default();
         let world = World::new(5);
-        let click = |session_id, created| ClientCommand::ClickDoor {
-            session_id,
-            door_id: 1,
-            point: None,
-            created,
+        let click = |session_id, created| {
+            ClientCommand::Door(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(DoorCommand::Click {
+                    door_id: 1,
+                    point: None,
+                }),
+            )
         };
         let error = |command: &ClientCommand| {
             doors
@@ -1051,12 +1104,16 @@ mod tests {
                     == ["DOOR", "ROCKA", "ROCKB"]
         ));
         world.player.admit(testing::player(7));
-        let click = ClientCommand::ClickDoor {
-            session_id: 5,
-            door_id: 255,
-            point: None,
-            created: Instant::now(),
-        };
+        let click = ClientCommand::Door(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(DoorCommand::Click {
+                door_id: 255,
+                point: None,
+            }),
+        );
         let outcome = testing::run(|out| doors.handle(&click, &mut world, out));
         outcome.result.unwrap();
         assert!(

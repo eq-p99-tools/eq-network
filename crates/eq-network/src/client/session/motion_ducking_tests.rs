@@ -4,7 +4,9 @@ use super::super::posture::Stances;
 use super::*;
 use crate::client::session::feature::testing;
 use eq_network_game::command;
+use eq_network_game::movement::MotionCommand;
 use eq_network_game::movement::{titanium_jump, MovementMode};
+use eq_network_game::{command::PostureCommand, stamp::Stamp};
 use std::time::Duration;
 
 const EQMAC: &dyn super::super::wire::Wire = &super::super::wire::EqMac;
@@ -48,8 +50,7 @@ fn admitted(wire: &'static dyn super::super::wire::Wire, posture: PostureState) 
 }
 
 fn inputs(rate: i16) -> ClientCommand {
-    ClientCommand::SpeedInputs {
-        session_id: 5,
+    ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
         revision: 1,
         report_id: 1,
         state: SpeedInputState::Ready(SpeedInputs {
@@ -61,7 +62,7 @@ fn inputs(rate: i16) -> ClientCommand {
             weight: 0,
             capacity: 100,
         }),
-    }
+    }))
 }
 
 fn close(left: f32, right: f32) -> bool {
@@ -147,20 +148,28 @@ fn grants(events: &[ClientEvent]) -> (Vec<f32>, bool) {
 }
 
 fn stand() -> ClientCommand {
-    ClientCommand::SetPosture {
-        session_id: 5,
-        spawn_id: 7,
-        posture: command::Posture::Standing,
-        created: Instant::now(),
-    }
+    ClientCommand::Posture(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(PostureCommand::Set {
+            spawn_id: 7,
+            posture: command::Posture::Standing,
+        }),
+    )
 }
 
 fn jump() -> ClientCommand {
-    ClientCommand::Jump {
-        session_id: 5,
-        posture: JumpPosture::StandIfDucked,
-        created: Instant::now(),
-    }
+    ClientCommand::Posture(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(PostureCommand::Jump {
+            posture: JumpPosture::StandIfDucked,
+        }),
+    )
 }
 
 #[test]
@@ -216,12 +225,16 @@ fn a_duck_at_rest_slows_the_first_sample() {
 fn the_grant_follows_a_duck_and_a_stand_in_place() {
     let (mut world, mut motion) = admitted(TITANIUM, PostureState::Standing);
     // Our own duck, then a tick: the ducked grant, nothing withdrawn.
-    let duck = ClientCommand::SetPosture {
-        session_id: 5,
-        spawn_id: 7,
-        posture: command::Posture::Ducking,
-        created: Instant::now(),
-    };
+    let duck = ClientCommand::Posture(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(PostureCommand::Set {
+            spawn_id: 7,
+            posture: command::Posture::Ducking,
+        }),
+    );
     let output = testing::run(|out| Stances.handle(&duck, &mut world, out));
     output.result.unwrap();
     assert_eq!(
@@ -318,11 +331,15 @@ fn a_host_refused_stand_keeps_the_jump_ducked() {
         (EQMAC, eq_network_game::quarm::jump()),
     ] {
         let (mut world, mut motion) = admitted(wire, PostureState::Ducking);
-        let jump = ClientCommand::Jump {
-            session_id: 5,
-            posture: JumpPosture::Keep,
-            created: Instant::now(),
-        };
+        let jump = ClientCommand::Posture(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(PostureCommand::Jump {
+                posture: JumpPosture::Keep,
+            }),
+        );
         let output = testing::run_on(wire, |out| motion.handle(&jump, &mut world, out));
         output.result.unwrap();
         assert_eq!(output.sent, [packet]);

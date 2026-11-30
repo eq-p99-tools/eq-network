@@ -17,12 +17,16 @@ use super::{
     ClientCommand, ClientEvent, ZoneExit,
 };
 use anyhow::Result;
+use eq_network_game::doors::DoorCommand;
+use eq_network_game::zoning::ZoningCommand;
 use eq_network_game::{
     command::Posture,
     message::Message,
     request::Request,
     world::{CampEnd, CampStatus, WorldEvent},
 };
+use eq_network_game::{command::PostureCommand, stamp::Stamped};
+use eq_network_game::{stamp::Stamp, zoning::LeaveCommand};
 use std::time::{Duration, Instant};
 
 const CAMP_DURATION: Duration = Duration::from_secs(30);
@@ -203,10 +207,7 @@ impl Feature for Camp {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(
-            command,
-            ClientCommand::Camp { .. } | ClientCommand::ExitAtOnce { .. }
-        )
+        matches!(command, ClientCommand::Leave(_))
     }
 
     /// Starts camping.
@@ -217,10 +218,14 @@ impl Feature for Camp {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         match command {
-            ClientCommand::Camp { session_id, .. } if *session_id == world.session_id() => {
-                self.request(Instant::now(), world, out)
-            }
-            ClientCommand::ExitAtOnce { session_id, .. } if *session_id == world.session_id() => {
+            ClientCommand::Leave(Stamped {
+                stamp: Stamp { session_id, .. },
+                command: LeaveCommand::Camp,
+            }) if *session_id == world.session_id() => self.request(Instant::now(), world, out),
+            ClientCommand::Leave(Stamped {
+                stamp: Stamp { session_id, .. },
+                command: LeaveCommand::AtOnce,
+            }) if *session_id == world.session_id() => {
                 if !matches!(self.phase, Phase::LoggingOut(_)) {
                     // An explicit departure: no automatic sitting, Camp packet
                     // or countdown, but the same Logout and reply owner.
@@ -288,20 +293,37 @@ impl Feature for Camp {
             }
         }
         let by = match command {
-            ClientCommand::SetPosture {
-                posture: Posture::Standing,
+            ClientCommand::Posture(Stamped {
+                command:
+                    PostureCommand::Set {
+                        posture: Posture::Standing,
+                        ..
+                    },
                 ..
-            } => CampEnd::Standing,
+            }) => CampEnd::Standing,
             ClientCommand::Move(_)
             | ClientCommand::GroundFrame { .. }
             | ClientCommand::SwimFrame { .. }
-            | ClientCommand::CrossZoneLine { .. } => CampEnd::Moving,
-            ClientCommand::Jump { .. } if waiting => CampEnd::Moving,
-            ClientCommand::SetPosture {
-                posture: Posture::Ducking,
+            | ClientCommand::Zoning(Stamped {
+                command: ZoningCommand::CrossLine { .. },
                 ..
-            }
-            | ClientCommand::ClickDoor { .. }
+            }) => CampEnd::Moving,
+            ClientCommand::Posture(Stamped {
+                command: PostureCommand::Jump { .. },
+                ..
+            }) if waiting => CampEnd::Moving,
+            ClientCommand::Posture(Stamped {
+                command:
+                    PostureCommand::Set {
+                        posture: Posture::Ducking,
+                        ..
+                    },
+                ..
+            })
+            | ClientCommand::Door(Stamped {
+                command: DoorCommand::Click { .. },
+                ..
+            })
             | ClientCommand::PickUp { .. } => CampEnd::Other,
             _ => return Ok(()),
         };
@@ -428,15 +450,19 @@ mod tests {
     use super::super::feature::testing;
     use super::*;
     use eq_network_game::command;
+    use eq_network_game::stamp::Stamp;
 
     #[test]
     fn camping_sends_the_request_then_the_logout_and_the_reply_ends_the_session() {
         let mut camp = Camp::default();
         let mut world = World::new(5);
-        let request = ClientCommand::Camp {
-            session_id: 5,
-            created: Instant::now(),
-        };
+        let request = ClientCommand::Leave(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(LeaveCommand::Camp),
+        );
         let outcome = testing::run(|out| camp.handle(&request, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(outcome.sent, [command::titanium_camp()]);
@@ -457,10 +483,13 @@ mod tests {
     fn immediate_exit_sends_only_logout_once_then_uses_the_existing_reply_owner() {
         let mut camp = Camp::default();
         let mut world = World::new(5);
-        let command = ClientCommand::ExitAtOnce {
-            session_id: 5,
-            created: Instant::now(),
-        };
+        let command = ClientCommand::Leave(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(LeaveCommand::AtOnce),
+        );
         let output = testing::run(|out| {
             camp.handle(&command, &mut world, out)?;
             camp.handle(&command, &mut world, out)
@@ -503,12 +532,16 @@ mod tests {
         let mut world = World::new(5);
         world.player.admit(testing::player(7));
         camp.start(Instant::now());
-        let click = ClientCommand::ClickDoor {
-            session_id: 5,
-            door_id: 1,
-            point: None,
-            created: Instant::now(),
-        };
+        let click = ClientCommand::Door(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(DoorCommand::Click {
+                door_id: 1,
+                point: None,
+            }),
+        );
         let outcome = testing::run(|out| camp.notice(&click, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(
@@ -531,18 +564,26 @@ mod tests {
     /// even when the player already stands, as the player's own stand does.
     #[test]
     fn a_camp_ended_while_standing_still_sends_one_stand() {
-        let click = ClientCommand::ClickDoor {
-            session_id: 5,
-            door_id: 1,
-            point: None,
-            created: Instant::now(),
-        };
-        let stand = ClientCommand::SetPosture {
-            session_id: 5,
-            spawn_id: 7,
-            posture: Posture::Standing,
-            created: Instant::now(),
-        };
+        let click = ClientCommand::Door(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(DoorCommand::Click {
+                door_id: 1,
+                point: None,
+            }),
+        );
+        let stand = ClientCommand::Posture(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(PostureCommand::Set {
+                spawn_id: 7,
+                posture: Posture::Standing,
+            }),
+        );
         for ending in [click, stand] {
             let mut camp = Camp::default();
             let mut world = World::new(5);
@@ -584,18 +625,26 @@ mod tests {
                 _ => None,
             })
         };
-        let stand = ClientCommand::SetPosture {
-            session_id: 5,
-            spawn_id: 7,
-            posture: Posture::Standing,
-            created: Instant::now(),
-        };
-        let duck = ClientCommand::SetPosture {
-            session_id: 5,
-            spawn_id: 7,
-            posture: Posture::Ducking,
-            created: Instant::now(),
-        };
+        let stand = ClientCommand::Posture(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(PostureCommand::Set {
+                spawn_id: 7,
+                posture: Posture::Standing,
+            }),
+        );
+        let duck = ClientCommand::Posture(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(PostureCommand::Set {
+                spawn_id: 7,
+                posture: Posture::Ducking,
+            }),
+        );
         let step = ClientCommand::Move(eq_network_game::movement::MovementRequest {
             mode: eq_network_game::movement::MovementMode::Forward,
             heading: eq_network_game::movement::HeadingUpdate::Rate,
@@ -606,12 +655,16 @@ mod tests {
             vertical_speed: None,
             history: None,
         });
-        let sit = ClientCommand::SetPosture {
-            session_id: 5,
-            spawn_id: 7,
-            posture: Posture::Sitting,
-            created: Instant::now(),
-        };
+        let sit = ClientCommand::Posture(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(PostureCommand::Set {
+                spawn_id: 7,
+                posture: Posture::Sitting,
+            }),
+        );
         assert_eq!(ended_by(stand), Some(CampEnd::Standing));
         assert_eq!(ended_by(step), Some(CampEnd::Moving));
         assert_eq!(ended_by(duck), Some(CampEnd::Other));
