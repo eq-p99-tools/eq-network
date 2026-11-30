@@ -3,6 +3,7 @@ use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
 use eq_network_game::GameDialect;
+use eq_network_game::{exchange::TradeCommand, stamp::Stamp};
 use eq_network_game::{
     food::AutoEat,
     inventory::{InventoryItem, InventoryMove, InventorySlot, InventoryUpdate, MoveQuantity},
@@ -732,11 +733,13 @@ fn quarm_inventory_composes_with_meals_and_giving() {
     let output = submit(
         &mut features,
         &mut world,
-        &ClientCommand::OfferTrade {
-            session_id: 5,
-            with_id: 9,
-            created: Instant::now(),
-        },
+        &ClientCommand::Trade(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(TradeCommand::Offer { with_id: 9 }),
+        ),
     );
     // Quarm's exchange owns the offer now (6.576). The command is handled,
     // so the result is true, but with no spawn 9 in the zone nothing goes:

@@ -362,34 +362,8 @@ pub enum GameCommand {
     Looting(crate::stamp::Stamped<crate::loot::LootCommand>),
     /// What the player asks of this feature, under one stamp.
     Merchant(crate::stamp::Stamped<crate::merchant::MerchantCommand>),
-    /// Keep the incoming trade setting for this character until they camp.
-    SetPlayerTrade {
-        /// The current admission.
-        session_id: u64,
-        /// The new incoming player trade policy.
-        policy: crate::exchange::PlayerTrade,
-    },
-    /// Ask to give a held item or coins to a player or NPC.
-    OfferTrade {
-        /// Current zone admission.
-        session_id: u64,
-        /// The character to trade with.
-        with_id: u16,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
-    /// Click Give or Trade in the open window.
-    AcceptTrade {
-        /// Current zone admission.
-        session_id: u64,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
-    /// Close the give or trade window; what it held comes back.
-    CancelTrade {
-        /// Current zone admission.
-        session_id: u64,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Trade(crate::stamp::Stamped<crate::exchange::TradeCommand>),
     /// Move coins between the purse, the cursor, the bank and a trade window.
     MoveCoins {
         /// Current zone admission.
@@ -1077,10 +1051,7 @@ impl GameCommand {
             Self::BledOut { .. } => "BledOut",
             Self::Looting(stamped) => stamped.command.name(),
             Self::Merchant(stamped) => stamped.command.name(),
-            Self::SetPlayerTrade { .. } => "SetPlayerTrade",
-            Self::OfferTrade { .. } => "OfferTrade",
-            Self::AcceptTrade { .. } => "AcceptTrade",
-            Self::CancelTrade { .. } => "CancelTrade",
+            Self::Trade(stamped) => stamped.command.name(),
             Self::MoveCoins { .. } => "MoveCoins",
             Self::DestroyCoins { .. } => "DestroyCoins",
             Self::Jump { .. } => "Jump",
@@ -1207,10 +1178,10 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::SetPlayerTrade { session_id, .. }
-            | Self::OfferTrade { session_id, .. }
-            | Self::AcceptTrade { session_id, .. }
-            | Self::CancelTrade { session_id }
+            | Self::Trade(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::MoveCoins { session_id, .. }
             | Self::DestroyCoins { session_id, .. }
             | Self::Jump { session_id, .. }
@@ -1416,10 +1387,7 @@ impl GameCommand {
             Self::BledOut { .. } => Capability::BleedingOut,
             Self::Looting(_) => Capability::Looting,
             Self::Merchant(_) => Capability::Trading,
-            Self::SetPlayerTrade { .. }
-            | Self::OfferTrade { .. }
-            | Self::AcceptTrade { .. }
-            | Self::CancelTrade { .. } => Capability::Giving,
+            Self::Trade(_) => Capability::Giving,
             // Coins go into a trade window only where the player can give.
             Self::MoveCoins { transfer, .. } => {
                 if matches!(transfer.from, crate::money::CoinPlace::Trade)
@@ -1535,6 +1503,7 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Trade(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Merchant(stamped) => Some(stamped.stamp.created),
             Self::Report(stamped) => Some(stamped.stamp.created),
             Self::Task(stamped) => stale(stamped.command.expires(), stamped.stamp),
@@ -1550,12 +1519,10 @@ impl GameCommand {
             | Self::SendChat(_)
             | Self::SendChatInAdmission { .. }
             | Self::InspectItem { .. }
-            | Self::CancelTrade { .. }
             | Self::AutoEat { .. }
             | Self::PoisonWait { .. }
             | Self::AnswerListPolls { .. }
             | Self::SetServerFilters { .. }
-            | Self::SetPlayerTrade { .. }
             | Self::EnvironmentalDamage { .. }
             // The latest report stands however long it waited.
             | Self::SpeedInputs { .. }
@@ -1625,8 +1592,6 @@ impl GameCommand {
             | Self::Camp { created, .. }
             | Self::ExitAtOnce { created, .. }
             | Self::BledOut { created, .. }
-            | Self::OfferTrade { created, .. }
-            | Self::AcceptTrade { created, .. }
             | Self::MoveCoins { created, .. }
             | Self::DestroyCoins { created, .. }
             | Self::Jump { created, .. }
@@ -1842,10 +1807,7 @@ pub fn encode(
         | GameCommand::PickUp { .. }
         | GameCommand::OpenContainer { .. }
         | GameCommand::CloseContainer { .. }
-        | GameCommand::SetPlayerTrade { .. }
-        | GameCommand::OfferTrade { .. }
-        | GameCommand::AcceptTrade { .. }
-        | GameCommand::CancelTrade { .. }
+        | GameCommand::Trade(_)
         | GameCommand::MoveCoins { .. }
         | GameCommand::DestroyCoins { .. }
         | GameCommand::Move(_)

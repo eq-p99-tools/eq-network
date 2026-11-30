@@ -9,6 +9,7 @@
 use super::{casting, ClientCommand, ClientEvent, Events};
 use anyhow::Result;
 use eq_network_game::bandolier::BandolierCommand;
+use eq_network_game::exchange::TradeCommand;
 use eq_network_game::loot::LootCommand;
 use eq_network_game::merchant::MerchantCommand;
 use eq_network_game::reports::ReportCommand;
@@ -178,7 +179,10 @@ fn touches_cursor_or_station(command: &ClientCommand) -> bool {
             command: MerchantCommand::Buy { .. },
             ..
         })
-        | ClientCommand::AcceptTrade { .. }
+        | ClientCommand::Trade(Stamped {
+            command: TradeCommand::Accept,
+            ..
+        })
         | ClientCommand::Combine { .. } => true,
         _ => false,
     }
@@ -239,7 +243,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Consume { .. }
         // A poison put on is taken from the inventory by the server's record.
         | ClientCommand::ApplyPoison { .. }
-        | ClientCommand::AcceptTrade { .. }
+        | ClientCommand::Trade(Stamped { command: TradeCommand::Accept, .. })
         // A combine takes the container's contents and puts what was made
         // on the cursor.
         | ClientCommand::Combine { .. } => &[Inventory],
@@ -270,9 +274,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Merchant(Stamped { command: MerchantCommand::Shop { .. }, .. })
         // Asking holds nothing, and closing a window must always be possible;
         // coins are not items.
-        | ClientCommand::OfferTrade { .. }
-        | ClientCommand::CancelTrade { .. }
-        | ClientCommand::SetPlayerTrade { .. }
+        | ClientCommand::Trade(Stamped { command: TradeCommand::Offer { .. } | TradeCommand::Cancel | TradeCommand::SetPolicy { .. }, .. })
         | ClientCommand::MoveCoins { .. }
         | ClientCommand::DestroyCoins { .. }
         | ClientCommand::Jump { .. }
@@ -487,8 +489,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
             error,
         },
         ClientCommand::Merchant(Stamped { stamp: Stamp { session_id, .. }, command: MerchantCommand::Buy { .. } | MerchantCommand::Sell { .. } })
-        | ClientCommand::OfferTrade { session_id, .. }
-        | ClientCommand::AcceptTrade { session_id, .. }
+        | ClientCommand::Trade(Stamped { stamp: Stamp { session_id, .. }, command: TradeCommand::Offer { .. } | TradeCommand::Accept })
         | ClientCommand::MoveCoins { session_id, .. }
         | ClientCommand::DestroyCoins { session_id, .. }
         | ClientCommand::Consume { session_id, .. }
@@ -599,8 +600,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::DepopLocalNpc { .. }
         | ClientCommand::InspectItem { .. }
         | ClientCommand::Merchant(Stamped { command: MerchantCommand::Shop { .. }, .. })
-        | ClientCommand::CancelTrade { .. }
-        | ClientCommand::SetPlayerTrade { .. }
+        | ClientCommand::Trade(Stamped { command: TradeCommand::Cancel | TradeCommand::SetPolicy { .. }, .. })
         | ClientCommand::Jump { .. }
         | ClientCommand::EnvironmentalDamage { .. }
         | ClientCommand::LiquidDamage { .. }
@@ -638,9 +638,10 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             command: MerchantCommand::Buy { .. } | MerchantCommand::Sell { .. },
             ..
         }) => WorldEvent::MerchantRefused { session_id, reason },
-        ClientCommand::OfferTrade { .. } | ClientCommand::AcceptTrade { .. } => {
-            WorldEvent::ExchangeRefused { session_id, reason }
-        }
+        ClientCommand::Trade(Stamped {
+            command: TradeCommand::Offer { .. } | TradeCommand::Accept,
+            ..
+        }) => WorldEvent::ExchangeRefused { session_id, reason },
         ClientCommand::MoveCoins { .. }
         | ClientCommand::DestroyCoins { .. }
         | ClientCommand::ChangeCoins { .. }

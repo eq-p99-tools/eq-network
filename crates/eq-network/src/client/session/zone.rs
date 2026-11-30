@@ -1074,6 +1074,7 @@ mod tests {
     use eq_network_game::alternate_advancement::AdvancementCommand;
     use eq_network_game::bandolier::BandolierCommand;
     use eq_network_game::corpses::CorpseCommand;
+    use eq_network_game::exchange::TradeCommand;
     use eq_network_game::group::GroupCommand;
     use eq_network_game::listing::ListingCommand;
     use eq_network_game::loot::LootCommand;
@@ -1202,10 +1203,22 @@ mod tests {
             ClientCommand::Move(_) => 28,
             ClientCommand::GroundFrame { .. } => 152,
             ClientCommand::SwimFrame { .. } => 156,
-            ClientCommand::OfferTrade { .. } => 29,
-            ClientCommand::SetPlayerTrade { .. } => 157,
-            ClientCommand::AcceptTrade { .. } => 30,
-            ClientCommand::CancelTrade { .. } => 31,
+            ClientCommand::Trade(Stamped {
+                command: TradeCommand::Offer { .. },
+                ..
+            }) => 29,
+            ClientCommand::Trade(Stamped {
+                command: TradeCommand::SetPolicy { .. },
+                ..
+            }) => 157,
+            ClientCommand::Trade(Stamped {
+                command: TradeCommand::Accept,
+                ..
+            }) => 30,
+            ClientCommand::Trade(Stamped {
+                command: TradeCommand::Cancel,
+                ..
+            }) => 31,
             ClientCommand::MoveCoins { .. } => 32,
             ClientCommand::DestroyCoins { .. } => 122,
             ClientCommand::Shield { .. } => 124,
@@ -1896,20 +1909,24 @@ mod tests {
                 request: MovementRequest::new(MovementMode::Forward, session_id, position, created),
                 state: eq_network_game::movement::GroundState::new([0.0; 2], false).unwrap(),
             },
-            ClientCommand::SetPlayerTrade {
-                session_id,
+            ClientCommand::Trade(Stamp::now(session_id).on(TradeCommand::SetPolicy {
                 policy: eq_network_game::exchange::PlayerTrade::PartyOnly,
-            },
-            ClientCommand::OfferTrade {
-                session_id,
-                with_id: 9,
-                created,
-            },
-            ClientCommand::AcceptTrade {
-                session_id,
-                created,
-            },
-            ClientCommand::CancelTrade { session_id },
+            })),
+            ClientCommand::Trade(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(TradeCommand::Offer { with_id: 9 }),
+            ),
+            ClientCommand::Trade(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(TradeCommand::Accept),
+            ),
+            ClientCommand::Trade(Stamp::now(session_id).on(TradeCommand::Cancel)),
             ClientCommand::MoveCoins {
                 session_id,
                 transfer: eq_network_game::money::CoinTransfer {

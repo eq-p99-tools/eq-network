@@ -1,6 +1,7 @@
 //! Active Titanium cancellation is terminal, not an item-ID receipt.
 use super::*;
 use eq_network_game::inventory::{Inventory, InventorySlot, InventoryUpdate};
+use eq_network_game::{exchange::TradeCommand, stamp::Stamp};
 
 fn cancellation() -> Message {
     cancellation_from(0)
@@ -161,7 +162,7 @@ fn local_cancel_then_new_give_can_receive_its_later_legitimate_cancellation() {
     world.exchange.0.as_mut().unwrap().stage = Stage::Accepted;
     testing::run(|out| {
         feature.handle(
-            &ClientCommand::CancelTrade { session_id: 5 },
+            &ClientCommand::Trade(Stamp::now(5).on(TradeCommand::Cancel)),
             &mut world,
             out,
         )
@@ -186,10 +187,13 @@ fn local_cancel_then_new_give_can_receive_its_later_legitimate_cancellation() {
     assert_eq!(world.exchange.unwrap().stage, Stage::Open);
     testing::run(|out| {
         feature.handle(
-            &ClientCommand::AcceptTrade {
-                session_id: 5,
-                created: Instant::now(),
-            },
+            &ClientCommand::Trade(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(TradeCommand::Accept),
+            ),
             &mut world,
             out,
         )

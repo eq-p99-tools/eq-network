@@ -2,6 +2,7 @@
 use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
+use eq_network_game::{exchange::TradeCommand, stamp::Stamp};
 use eq_network_game::{
     food::AutoEat,
     inventory::{InventoryItem, InventoryMove, InventorySlot, InventoryUpdate, MoveQuantity},
@@ -138,11 +139,13 @@ fn titanium_cancel_pipeline(protocol: ServerProtocol, accepted: bool, by: u32) {
     world.spawns.insert(testing::spawn(42, SpawnKind::Npc));
     let outcome = testing::run_on(wire, |out| -> anyhow::Result<()> {
         apply_commands(
-            &[ClientCommand::OfferTrade {
-                session_id: 5,
-                with_id: 42,
-                created: Instant::now(),
-            }],
+            &[ClientCommand::Trade(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(TradeCommand::Offer { with_id: 42 }),
+            )],
             &mut features,
             &mut world,
             out,
@@ -163,10 +166,13 @@ fn titanium_cancel_pipeline(protocol: ServerProtocol, accepted: bool, by: u32) {
         apply_commands(&[place], &mut features, &mut world, out, true)?;
         if accepted {
             apply_commands(
-                &[ClientCommand::AcceptTrade {
-                    session_id: 5,
-                    created: Instant::now(),
-                }],
+                &[ClientCommand::Trade(
+                    Stamp {
+                        session_id: 5,
+                        created: Instant::now(),
+                    }
+                    .on(TradeCommand::Accept),
+                )],
                 &mut features,
                 &mut world,
                 out,
@@ -554,11 +560,13 @@ fn p99_can_open_a_forge_after_received_custody_resolves_an_npc_give() {
             true,
         )?;
         apply_commands(
-            &[ClientCommand::OfferTrade {
-                session_id: 5,
-                with_id: 42,
-                created: Instant::now(),
-            }],
+            &[ClientCommand::Trade(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(TradeCommand::Offer { with_id: 42 }),
+            )],
             &mut features,
             &mut world,
             out,
@@ -578,10 +586,13 @@ fn p99_can_open_a_forge_after_received_custody_resolves_an_npc_give() {
         let place = command(&world, 30, 3000, MoveQuantity::Whole);
         apply_commands(&[place], &mut features, &mut world, out, true)?;
         apply_commands(
-            &[ClientCommand::AcceptTrade {
-                session_id: 5,
-                created: Instant::now(),
-            }],
+            &[ClientCommand::Trade(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(TradeCommand::Accept),
+            )],
             &mut features,
             &mut world,
             out,

@@ -10,6 +10,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::{exchange::TradeCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{
     exchange::{self, ExchangeUpdate, Partner, PlayerTrade, Refusal},
     inventory::InventorySlot,
@@ -332,13 +333,7 @@ impl Feature for Exchanges {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(
-            command,
-            ClientCommand::SetPlayerTrade { .. }
-                | ClientCommand::OfferTrade { .. }
-                | ClientCommand::AcceptTrade { .. }
-                | ClientCommand::CancelTrade { .. }
-        )
+        matches!(command, ClientCommand::Trade(_))
     }
 
     fn handle(
@@ -348,18 +343,23 @@ impl Feature for Exchanges {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         match *command {
-            ClientCommand::SetPlayerTrade { session_id, policy } => {
+            ClientCommand::Trade(Stamped {
+                stamp: Stamp { session_id, .. },
+                command: TradeCommand::SetPolicy { policy },
+            }) => {
                 if session_id == world.session_id() {
                     world.player_trade.set(policy);
                 }
                 Ok(())
             }
-            ClientCommand::OfferTrade {
-                with_id,
-                session_id,
-                ..
-            } => Self::offer(with_id, session_id, world, out, Instant::now()),
-            ClientCommand::AcceptTrade { session_id, .. } => Self::accept(session_id, world, out),
+            ClientCommand::Trade(Stamped {
+                stamp: Stamp { session_id, .. },
+                command: TradeCommand::Offer { with_id, .. },
+            }) => Self::offer(with_id, session_id, world, out, Instant::now()),
+            ClientCommand::Trade(Stamped {
+                stamp: Stamp { session_id, .. },
+                command: TradeCommand::Accept,
+            }) => Self::accept(session_id, world, out),
             _ => Self::cancel(world, out),
         }
     }
@@ -538,11 +538,13 @@ mod tests {
     }
 
     fn offer(with_id: u16) -> ClientCommand {
-        ClientCommand::OfferTrade {
-            session_id: 5,
-            with_id,
-            created: Instant::now(),
-        }
+        ClientCommand::Trade(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(TradeCommand::Offer { with_id }),
+        )
     }
 
     fn refusals(events: &[ClientEvent]) -> Vec<String> {
@@ -676,10 +678,13 @@ mod tests {
         testing::run_on(wire, |out| exchanges.observe(&opened, &mut world, out))
             .result
             .unwrap();
-        let give = ClientCommand::AcceptTrade {
-            session_id: 5,
-            created: Instant::now(),
-        };
+        let give = ClientCommand::Trade(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(TradeCommand::Accept),
+        );
         let outcome = testing::run_on(wire, |out| exchanges.handle(&give, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(outcome.sent, [eqmac::accept(NPC).unwrap()]);
@@ -702,7 +707,7 @@ mod tests {
             .result
             .unwrap();
         assert_eq!(world.exchange.unwrap().stage, Stage::Open);
-        let close = ClientCommand::CancelTrade { session_id: 5 };
+        let close = ClientCommand::Trade(Stamp::now(5).on(TradeCommand::Cancel));
         let outcome = testing::run_on(wire, |out| exchanges.handle(&close, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(outcome.sent, [eqmac::cancel(7, NPC).unwrap()]);
@@ -737,10 +742,13 @@ mod tests {
             .result
             .unwrap();
         // Give needs an open window.
-        let give = ClientCommand::AcceptTrade {
-            session_id: 5,
-            created: Instant::now(),
-        };
+        let give = ClientCommand::Trade(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(TradeCommand::Accept),
+        );
         let outcome = testing::run(|out| exchanges.handle(&give, &mut world, out));
         assert!(
             outcome.sent.is_empty(),
@@ -773,7 +781,7 @@ mod tests {
         testing::run(|out| exchanges.handle(&offer(NPC), &mut world, out))
             .result
             .unwrap();
-        let close = ClientCommand::CancelTrade { session_id: 5 };
+        let close = ClientCommand::Trade(Stamp::now(5).on(TradeCommand::Cancel));
         let outcome = testing::run(|out| exchanges.handle(&close, &mut world, out));
         assert_eq!(outcome.sent, [exchange::cancel(7).unwrap()]);
         assert!(world.exchange.is_none());
@@ -812,10 +820,13 @@ mod tests {
         assert_eq!(outcome.sent, [exchange::busy(7, 51).unwrap()]);
         assert_eq!(world.exchange.unwrap().with, PLAYER);
         // Trade may be clicked again once something put in undid the click.
-        let trade = ClientCommand::AcceptTrade {
-            session_id: 5,
-            created: Instant::now(),
-        };
+        let trade = ClientCommand::Trade(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(TradeCommand::Accept),
+        );
         for _ in 0..2 {
             let outcome = testing::run(|out| exchanges.handle(&trade, &mut world, out));
             assert_eq!(outcome.sent, [exchange::accept(7).unwrap()]);
@@ -829,7 +840,9 @@ mod tests {
         let request = news(ExchangeUpdate::Requested {
             from: u32::from(PLAYER),
         });
-        let set = |session_id, policy| ClientCommand::SetPlayerTrade { session_id, policy };
+        let set = |session_id, policy| {
+            ClientCommand::Trade(Stamp::now(session_id).on(TradeCommand::SetPolicy { policy }))
+        };
         testing::run(|out| exchanges.handle(&set(5, PlayerTrade::NoOne), &mut world, out))
             .result
             .unwrap();
@@ -933,7 +946,7 @@ mod tests {
     fn quarms_echo_of_the_players_own_cancel_closes_quietly() {
         use eq_network_game::exchange::eqmac;
         let wire = super::super::servers::server_type(crate::client::ServerProtocol::Quarm).wire();
-        let close = ClientCommand::CancelTrade { session_id: 5 };
+        let close = ClientCommand::Trade(Stamp::now(5).on(TradeCommand::Cancel));
         for (partner, with, echoes) in [
             (Partner::Player, PLAYER, [7, 7]),
             (Partner::Npc, NPC, [u32::from(NPC), 7]),
@@ -1002,10 +1015,13 @@ mod tests {
     #[test]
     fn an_npc_accept_is_sent_once_and_disables_new_trade_inputs() {
         let mut world = giving_to_npc();
-        let give = ClientCommand::AcceptTrade {
-            session_id: 5,
-            created: Instant::now(),
-        };
+        let give = ClientCommand::Trade(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(TradeCommand::Accept),
+        );
         let first = testing::run(|out| Exchanges::default().handle(&give, &mut world, out));
         first.result.unwrap();
         assert_eq!(first.sent, [exchange::accept(7).unwrap()]);

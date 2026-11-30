@@ -1627,6 +1627,7 @@ impl Belongings {
 mod tests {
     use super::super::{actions::Held, feature::testing};
     use super::*;
+    use eq_network_game::exchange::TradeCommand;
     use eq_network_game::stamp::Stamp;
     use eq_network_game::{
         food::Shortage,
@@ -3752,7 +3753,7 @@ mod tests {
         assert_eq!(outcome.sent.len(), 1);
         assert!(world.inventory.items().contains_key(&InventorySlot(3000)));
         // Closing the window empties the slots; the server sends the item back.
-        let close = ClientCommand::CancelTrade { session_id: 5 };
+        let close = ClientCommand::Trade(Stamp::now(5).on(TradeCommand::Cancel));
         let outcome = testing::run(|out| {
             super::super::exchange::Exchanges::default().handle(&close, &mut world, out)
         });
@@ -4118,7 +4119,7 @@ mod tests {
             .inventory
             .0
             .apply(InventoryUpdate::Set(vec![item(3000)]));
-        let cancel = ClientCommand::CancelTrade { session_id: 5 };
+        let cancel = ClientCommand::Trade(Stamp::now(5).on(TradeCommand::Cancel));
         let result = testing::run(|out| Exchanges::default().handle(&cancel, &mut world, out));
         result.result.unwrap();
         assert_eq!(result.sent.len(), 1);
