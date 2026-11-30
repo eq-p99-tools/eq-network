@@ -95,7 +95,7 @@ EQEmu leaves this field empty.
   ordinary admission is unchanged.
   The host stands the player at that point, floor-sweeps from one unit above
   it, retries at (0, 0, 25) in the frame, and answers with
-  `GameCommand::ArrivalPlacement` (0x4aba14). The program accepts a floor
+  `ZoningCommand::Arrival` (0x4aba14). The program accepts a floor
   only when it links the named carrier, which only the host can see, so the
   host answers with no position when the floor its sweep found is not that
   carrier's.

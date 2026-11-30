@@ -7,9 +7,10 @@ STR and movement modifier. Missing input is a state, never numeric zero.
 ## Host API migration
 
 On `WorldEvent::SpeedInputsRequired { session_id, revision }`, send
-`GameCommand::SpeedInputs { session_id, revision, report_id, state }` (also
-exported as `ClientCommand::SpeedInputs`). The report fields are defined in
-[`command.rs`](../crates/eq-network-game/src/command.rs); the input and receipt
+`MotionCommand::SpeedInputs { revision, report_id, state }` under the
+admission's stamp, in `GameCommand::Motion` (also exported as
+`ClientCommand::Motion`). The report fields are defined in
+[`movement.rs`](../crates/eq-network-game/src/movement.rs); the input and receipt
 types are in [`movement/inputs.rs`](../crates/eq-network-game/src/movement/inputs.rs).
 
 `SpeedInputs` contains `rate: i16`, `weight: u16`, `capacity: u32` and
