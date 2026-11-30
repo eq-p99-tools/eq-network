@@ -3,7 +3,7 @@ use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
 use eq_network_game::{
-    buffs::{cancel::Request, Buff, BuffUpdate},
+    buffs::{cancel::Request, Buff, BuffCommand, BuffUpdate},
     disciplines::{Active, TITANIUM_BUFF_SLOT},
     food::AutoEat,
 };
@@ -108,16 +108,14 @@ fn staged_discipline_presence_or_fade_keeps_cancellation_revision_aligned() {
                 _ => revision,
             });
         assert_eq!(revision, 1);
-        let command = ClientCommand::CancelBuff(Request {
-            session_id: 5,
+        let command = ClientCommand::Buff(Stamp::now(5).on(BuffCommand::Cancel(Request {
             revision,
             slot: 1,
             spell_id: 42,
             beneficial: Some(true),
             cancellable: Some(true),
-            created: Instant::now(),
             placement: eq_network_game::buffs::cancel::Placement::Received,
-        });
+        })));
         let cancelled = testing::run(|out| features.handle(&command, &mut world, out));
         assert!(cancelled.result.unwrap());
         let [packet] = cancelled.sent.as_slice() else {

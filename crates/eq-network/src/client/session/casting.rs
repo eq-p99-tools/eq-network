@@ -1109,7 +1109,12 @@ impl Feature for Casting {
         }
         matches!(
             command,
-            ClientCommand::Casting(_) | ClientCommand::UseItem(_) | ClientCommand::Buff(_)
+            ClientCommand::Casting(_)
+                | ClientCommand::UseItem(_)
+                | ClientCommand::Buff(Stamped {
+                    command: BuffCommand::DropInvisibility { .. },
+                    ..
+                })
         )
     }
 

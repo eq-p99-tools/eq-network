@@ -10,6 +10,7 @@ use super::{casting, ClientCommand, ClientEvent, Events};
 use anyhow::Result;
 use eq_network_game::abilities::SkillCommand;
 use eq_network_game::bandolier::BandolierCommand;
+use eq_network_game::buffs::BuffCommand;
 use eq_network_game::chat::ChatCommand;
 use eq_network_game::combat::CombatCommand;
 use eq_network_game::confirmations::AnswerCommand;
@@ -287,8 +288,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // A combine takes the container's contents and puts what was made
         // on the cursor.
         | ClientCommand::Container(Stamped { command: ContainerCommand::Combine { .. }, .. }) => &[Inventory],
-        ClientCommand::CancelBuff(_)
-        | ClientCommand::SelectServer { .. }
+        ClientCommand::SelectServer { .. }
         | ClientCommand::SelectCharacter { .. }
         | ClientCommand::GenerateName { .. }
         | ClientCommand::DeleteCharacter(_)
@@ -313,7 +313,8 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Coins(_)
         // Damage done holds nothing back.
         | ClientCommand::Hazard(_)
-        // Nor does dropping invisibility, which goes before the cast.
+        // Nor does cancelling a buff, or dropping invisibility, which goes
+        // before the cast.
         | ClientCommand::Buff(_)
         // Stopping a cast must work during one, and asking about a
         // discipline's reuse holds nothing: the server answers it.
@@ -436,7 +437,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
             request: request.clone(),
             progress: eq_network_game::deletion::Progress::NotSent(eq_network_game::deletion::Refusal::NotAtSelection),
         }),
-        ClientCommand::CancelBuff(request) => WorldEvent::BuffCancellation(request.update(eq_network_game::buffs::cancel::Progress::Refused(reason.into()))),
+        ClientCommand::Buff(Stamped { stamp, command: BuffCommand::Cancel(request) }) => WorldEvent::BuffCancellation(request.update(stamp.session_id, eq_network_game::buffs::cancel::Progress::Refused(reason.into()))),
         ClientCommand::ChooseServerFilters { .. } => WorldEvent::ServerFiltersRefused {
             session_id: None,
             reason: reason.into(),
@@ -566,7 +567,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Merchant(Stamped { command: MerchantCommand::Shop { .. }, .. })
         | ClientCommand::Trade(Stamped { command: TradeCommand::Cancel | TradeCommand::SetPolicy { .. }, .. })
         | ClientCommand::Hazard(_)
-        | ClientCommand::Buff(_)
+        | ClientCommand::Buff(Stamped { command: BuffCommand::DropInvisibility { .. }, .. })
         | ClientCommand::Casting(Stamped { command: CastCommand::StopSong | CastCommand::Stop, .. })
         | ClientCommand::Who(_)
         | ClientCommand::Skill(Stamped { command: SkillCommand::Track { .. }, .. })

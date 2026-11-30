@@ -8,10 +8,11 @@ use anyhow::Result;
 use eq_network_game::{
     buffs::{
         cancel::{self, Progress, Request},
-        Applies, Buff, BuffUpdate,
+        Applies, Buff, BuffCommand, BuffUpdate,
     },
     command::EncodedCommand,
     message::Message,
+    stamp::Stamped,
     world::WorldEvent,
 };
 use std::{
@@ -26,7 +27,8 @@ const WAIT: Duration = Duration::from_secs(5);
 pub(super) struct Buffs {
     slots: Option<BTreeMap<u32, Buff>>,
     revision: u64,
-    pending: Option<(Request, Instant)>,
+    /// The cancellation waited on, with its admission and when it was sent.
+    pending: Option<(u64, Request, Instant)>,
     p99: bool,
     /// TAKP's and Quarm's 20-byte `OP_Buff` (6.604 E3).
     eqmac: bool,
@@ -106,7 +108,7 @@ impl Buffs {
     fn received_update(&mut self, update: &BuffUpdate) -> (Option<(u32, u32)>, Option<u32>) {
         let mut faded = None;
         let mut modelled_fade = None;
-        let pending = self.pending.as_ref().map(|(request, _)| request.slot);
+        let pending = self.pending.as_ref().map(|(_, request, _)| request.slot);
         if let Some(slots) = &mut self.slots {
             match (update.applies, &update.buff) {
                 // A Titanium update by spell changes the record
@@ -174,10 +176,15 @@ impl Buffs {
         (faded, modelled_fade)
     }
 
-    fn report(request: &Request, progress: Progress, out: &mut Out<'_, '_>) -> Result<()> {
+    fn report(
+        session_id: u64,
+        request: &Request,
+        progress: Progress,
+        out: &mut Out<'_, '_>,
+    ) -> Result<()> {
         out.log
             .send(ClientEvent::World(WorldEvent::BuffCancellation(
-                request.update(progress),
+                request.update(session_id, progress),
             )))
     }
 }
@@ -200,7 +207,13 @@ impl Feature for Buffs {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(command, ClientCommand::CancelBuff(_))
+        matches!(
+            command,
+            ClientCommand::Buff(Stamped {
+                command: BuffCommand::Cancel(_),
+                ..
+            })
+        )
     }
 
     fn handle(
@@ -209,20 +222,25 @@ impl Feature for Buffs {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let ClientCommand::CancelBuff(request) = command else {
+        let ClientCommand::Buff(Stamped {
+            stamp,
+            command: BuffCommand::Cancel(request),
+        }) = command
+        else {
             return Ok(());
         };
+        let session_id = stamp.session_id;
         let (first, second) = match self.cancellation_packets(request, world) {
             Ok(packets) => packets,
             Err(error) => return actions::refuse(command, &error.to_string(), out.log),
         };
         out.send(&first)?;
-        self.pending = Some((request.clone(), Instant::now()));
+        self.pending = Some((session_id, request.clone(), Instant::now()));
         if let Err(error) = second.map_or(Ok(()), |packet| out.send(&packet)) {
-            Self::report(request, Progress::PartiallySubmitted, out)?;
+            Self::report(session_id, request, Progress::PartiallySubmitted, out)?;
             return Err(error);
         }
-        Self::report(request, Progress::Submitted, out)
+        Self::report(session_id, request, Progress::Submitted, out)
     }
 
     fn tick(&mut self, now: Instant, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
@@ -235,10 +253,10 @@ impl Feature for Buffs {
         if self
             .pending
             .as_ref()
-            .is_some_and(|(_, since)| now.saturating_duration_since(*since) >= WAIT)
+            .is_some_and(|(_, _, since)| now.saturating_duration_since(*since) >= WAIT)
         {
-            let (request, _) = self.pending.take().expect("pending request");
-            Self::report(&request, Progress::Unresolved, out)?;
+            let (session_id, request, _) = self.pending.take().expect("pending request");
+            Self::report(session_id, &request, Progress::Unresolved, out)?;
         }
         Ok(())
     }
@@ -295,7 +313,7 @@ impl Feature for Buffs {
             }
             _ => (),
         }
-        if let Some((request, _)) = &self.pending {
+        if let Some((_, request, _)) = &self.pending {
             let modelled = matches!(request.placement, cancel::Placement::Modelled(_));
             let progress = if faded == Some((request.slot, request.spell_id))
                 || (modelled && modelled_fade == Some(request.spell_id))
@@ -315,8 +333,8 @@ impl Feature for Buffs {
                 None
             };
             if let Some(progress) = progress {
-                let (request, _) = self.pending.take().expect("pending request");
-                Self::report(&request, progress, out)?;
+                let (session_id, request, _) = self.pending.take().expect("pending request");
+                Self::report(session_id, &request, progress, out)?;
             }
         }
         Ok(())
@@ -327,6 +345,7 @@ impl Feature for Buffs {
 mod tests {
     use super::super::feature::testing;
     use super::*;
+    use eq_network_game::stamp::Stamp;
 
     #[test]
     fn failing_the_first_or_second_send_keeps_the_submitted_prefix_explicit() {
@@ -410,6 +429,11 @@ mod tests {
         }
     }
 
+    /// A cancellation as a host sends it now, for admission 5.
+    fn cancel_of(request: Request) -> ClientCommand {
+        ClientCommand::Buff(Stamp::now(5).on(BuffCommand::Cancel(request)))
+    }
+
     fn fixture() -> (Buffs, World, ClientCommand) {
         let mut world = World::new(5);
         *world.own_spawn = Some(7);
@@ -417,14 +441,12 @@ mod tests {
         let mut buffs = Buffs::default();
         buffs.snapshot(&[None, None, None, Some(buff(42))]);
         buffs.revision = 1;
-        let command = ClientCommand::CancelBuff(Request {
-            session_id: 5,
+        let command = cancel_of(Request {
             revision: 1,
             slot: 3,
             spell_id: 42,
             beneficial: Some(true),
             cancellable: Some(true),
-            created: Instant::now(),
             placement: eq_network_game::buffs::cancel::Placement::Received,
         });
         (buffs, world, command)
@@ -451,7 +473,11 @@ mod tests {
         assert_eq!(progress(&outcome.events), [Progress::Submitted]);
         // A harmful or unknown buff, and a modelled slot, send nothing,
         // though TAKP would fade any spell named.
-        let ClientCommand::CancelBuff(request) = &command else {
+        let ClientCommand::Buff(Stamped {
+            command: BuffCommand::Cancel(request),
+            ..
+        }) = &command
+        else {
             unreachable!()
         };
         for changed in [
@@ -470,7 +496,7 @@ mod tests {
             },
         ] {
             let mut buffs = fresh();
-            let command = ClientCommand::CancelBuff(changed);
+            let command = cancel_of(changed);
             let outcome = testing::run_on(wire, |out| buffs.handle(&command, &mut world, out));
             assert_eq!(outcome.sent, []);
         }
@@ -539,14 +565,12 @@ mod tests {
         record.caster_level = 0;
         record.caster_id = 0;
         // After the correction below, the slots' revision is 2.
-        let command = ClientCommand::CancelBuff(Request {
-            session_id: 5,
+        let command = cancel_of(Request {
             revision: 2,
             slot: 0,
             spell_id: 278,
             beneficial: Some(true),
             cancellable: Some(true),
-            created: Instant::now(),
             placement: cancel::Placement::Modelled(record.clone()),
         });
         let outcome = testing::run(|out| {
@@ -576,12 +600,15 @@ mod tests {
             [Progress::Submitted, Progress::FadeObserved]
         );
         // A modelled slot a received record holds is refused.
-        let ClientCommand::CancelBuff(mut request) = command else {
+        let ClientCommand::Buff(Stamped {
+            command: BuffCommand::Cancel(mut request),
+            ..
+        }) = command
+        else {
             unreachable!()
         };
         request.slot = 3;
-        let outcome =
-            testing::run(|out| buffs.handle(&ClientCommand::CancelBuff(request), &mut world, out));
+        let outcome = testing::run(|out| buffs.handle(&cancel_of(request), &mut world, out));
         outcome.result.unwrap();
         assert_eq!(outcome.sent.len(), 0);
         assert!(matches!(
@@ -637,7 +664,7 @@ mod tests {
             for spell in [0, 0xffff, u32::MAX] {
                 buffs.observe(&update(7, spell, None), &mut world, out)?;
             }
-            let since = buffs.pending.as_ref().unwrap().1;
+            let since = buffs.pending.as_ref().unwrap().2;
             buffs.tick(
                 (since + WAIT)
                     .checked_sub(Duration::from_millis(1))
@@ -667,23 +694,39 @@ mod tests {
     fn harmful_unknown_stale_empty_and_unslotted_selections_are_not_sent() {
         let (mut buffs, mut world, mut command) = fixture();
         let outcome = testing::run(|out| {
-            let ClientCommand::CancelBuff(request) = &mut command else {
+            let ClientCommand::Buff(Stamped {
+                command: BuffCommand::Cancel(request),
+                ..
+            }) = &mut command
+            else {
                 unreachable!()
             };
             request.beneficial = Some(false);
             buffs.handle(&command, &mut world, out)?;
-            let ClientCommand::CancelBuff(request) = &mut command else {
+            let ClientCommand::Buff(Stamped {
+                command: BuffCommand::Cancel(request),
+                ..
+            }) = &mut command
+            else {
                 unreachable!()
             };
             request.beneficial = None;
             buffs.handle(&command, &mut world, out)?;
-            let ClientCommand::CancelBuff(request) = &mut command else {
+            let ClientCommand::Buff(Stamped {
+                command: BuffCommand::Cancel(request),
+                ..
+            }) = &mut command
+            else {
                 unreachable!()
             };
             request.beneficial = Some(true);
             request.revision = 0;
             buffs.handle(&command, &mut world, out)?;
-            let ClientCommand::CancelBuff(request) = &mut command else {
+            let ClientCommand::Buff(Stamped {
+                command: BuffCommand::Cancel(request),
+                ..
+            }) = &mut command
+            else {
                 unreachable!()
             };
             request.revision = 1;
@@ -743,12 +786,16 @@ mod tests {
             assert_eq!(buffs.revision, 2);
             world.lifecycle.finish(false, now)?;
             buffs.tick(now + WAIT, &mut world, out)?;
-            let ClientCommand::CancelBuff(mut request) = command.clone() else {
+            let ClientCommand::Buff(Stamped {
+                command: BuffCommand::Cancel(mut request),
+                ..
+            }) = command.clone()
+            else {
                 unreachable!()
             };
             request.revision = 2;
             request.spell_id = 43;
-            buffs.handle(&ClientCommand::CancelBuff(request), &mut world, out)
+            buffs.handle(&cancel_of(request), &mut world, out)
         });
         outcome.result.unwrap();
         assert_eq!(outcome.sent.len(), 2);

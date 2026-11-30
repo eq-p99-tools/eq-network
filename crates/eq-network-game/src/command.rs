@@ -3,6 +3,7 @@
 use crate::abilities::SkillCommand;
 use crate::bandolier::BandolierCommand;
 use crate::bazaar::BazaarCommand;
+use crate::buffs::BuffCommand;
 use crate::chat::ChatCommand;
 use crate::combat::CombatCommand;
 use crate::confirmations::AnswerCommand;
@@ -142,8 +143,6 @@ pub enum GameCommand {
     Item(crate::stamp::Stamped<crate::items::ItemCommand>),
     /// What the player asks of this feature, under one stamp.
     Container(crate::stamp::Stamped<crate::tradeskills::ContainerCommand>),
-    /// Cancel an explicit beneficial buff, with current provider classification.
-    CancelBuff(crate::buffs::cancel::Request),
     /// What the player asks of this feature, under one stamp.
     Casting(crate::stamp::Stamped<crate::spells::CastCommand>),
     /// What the player asks of this feature, under one stamp.
@@ -284,7 +283,6 @@ impl GameCommand {
             Self::Zoning(stamped) => stamped.command.name(),
             Self::Item(stamped) => stamped.command.name(),
             Self::Container(stamped) => stamped.command.name(),
-            Self::CancelBuff(_) => "CancelBuff",
             Self::Casting(stamped) => stamped.command.name(),
             Self::Social(stamped) => stamped.command.name(),
             Self::Report(stamped) => stamped.command.name(),
@@ -347,7 +345,6 @@ impl GameCommand {
             | Self::CreateCharacter { .. }
             | Self::SendChat(_) => None,
             Self::Raid(stamped) => Some(stamped.stamp.session_id),
-            Self::CancelBuff(request) => Some(request.session_id),
             Self::UseItem(request) => Some(request.session_id),
             Self::UseBeltItem(request) => Some(request.session_id),
             Self::MoveInventory(request) => Some(request.session_id),
@@ -562,7 +559,10 @@ impl GameCommand {
                 command: SpellbookCommand::SetOptions { .. },
                 ..
             }) => Capability::GameplayDepartures,
-            Self::CancelBuff(_) => Capability::CancellingBuffs,
+            Self::Buff(Stamped {
+                command: BuffCommand::Cancel(_),
+                ..
+            }) => Capability::CancellingBuffs,
             Self::Combat(Stamped {
                 command: CombatCommand::Ranged(_),
                 ..
@@ -605,7 +605,10 @@ impl GameCommand {
                 ..
             })
             | Self::UseItem(_)
-            | Self::Buff(_) => Capability::Casting,
+            | Self::Buff(Stamped {
+                command: BuffCommand::DropInvisibility { .. },
+                ..
+            }) => Capability::Casting,
             Self::UseBeltItem(_) => Capability::UsingPotionBelt,
             Self::Boat(_) => Capability::BoatControl,
             Self::Zoning(Stamped {
@@ -953,7 +956,6 @@ impl GameCommand {
             })
             | Self::Who(_)
             | Self::Consent(_)
-            | Self::Buff(_)
             | Self::Group(_)
             | Self::Listing(_)
             | Self::Name(_)
@@ -964,7 +966,7 @@ impl GameCommand {
             | Self::Raid(_)
             | Self::Purchase(_)
             | Self::Corpse(_) => None,
-            Self::CancelBuff(request) => Some(request.created),
+            Self::Buff(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::UseItem(request) => Some(request.created),
             Self::UseBeltItem(request) => Some(request.created),
             Self::MoveInventory(request) => Some(request.created),
@@ -1127,7 +1129,10 @@ pub fn encode(
         | GameCommand::GenerateName { .. } => {
             anyhow::bail!("character selection requires the world controller")
         }
-        GameCommand::CancelBuff(_) => {
+        GameCommand::Buff(Stamped {
+            command: BuffCommand::Cancel(_),
+            ..
+        }) => {
             anyhow::bail!("buff cancellation requires the admitted buff-slot owner")
         }
         GameCommand::Combat(Stamped {
@@ -1236,7 +1241,10 @@ pub fn encode(
         | GameCommand::Consent(_)
         | GameCommand::Duel(_)
         | GameCommand::Inspect(_)
-        | GameCommand::Buff(_)
+        | GameCommand::Buff(Stamped {
+            command: BuffCommand::DropInvisibility { .. },
+            ..
+        })
         | GameCommand::Report(_)
         | GameCommand::Group(_)
         | GameCommand::Listing(_)

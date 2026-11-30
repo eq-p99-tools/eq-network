@@ -525,11 +525,15 @@ fn word(bytes: &[u8], offset: usize) -> u32 {
     )
 }
 
-/// What the player does about their own effects. It arrives under one
+/// What the player does about their own effects. Each arrives under one
 /// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
-/// envelope, and never grows stale with age.
+/// envelope. A cancellation grows stale with age; dropping invisibility
+/// never does.
 #[derive(Clone, Debug, PartialEq)]
 pub enum BuffCommand {
+    /// Cancel an explicit beneficial buff, with current provider
+    /// classification.
+    Cancel(cancel::Request),
     /// Drop the player's invisibility as the client generation's program
     /// does before a cast, a song or an item's click: the steps in order.
     /// It never expires, since the cast that follows needs it done.
@@ -540,10 +544,20 @@ pub enum BuffCommand {
 }
 
 impl BuffCommand {
+    /// Whether the command grows stale with age.
+    #[must_use]
+    pub const fn expires(&self) -> bool {
+        match self {
+            Self::Cancel(_) => true,
+            Self::DropInvisibility { .. } => false,
+        }
+    }
+
     /// The command's name, without any payload, for diagnostics.
     #[must_use]
     pub const fn name(&self) -> &'static str {
         match self {
+            Self::Cancel(_) => "CancelBuff",
             Self::DropInvisibility { .. } => "DropInvisibility",
         }
     }

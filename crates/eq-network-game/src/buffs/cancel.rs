@@ -6,7 +6,7 @@ use super::Buff;
 use crate::command::EncodedCommand;
 use anyhow::{ensure, Result};
 use serde::Serialize;
-use std::{collections::BTreeMap, time::Instant};
+use std::collections::BTreeMap;
 
 /// Where the selected buff's slot comes from.
 #[derive(Clone, Debug, PartialEq)]
@@ -24,8 +24,6 @@ pub enum Placement {
 /// A selection made from a current own-player buff slot.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Request {
-    /// Zone admission that owns the selection.
-    pub session_id: u64,
     /// Revision of received buff slots, independent of countdowns and icons.
     pub revision: u64,
     /// The slot, received or modelled, never a displayed ordinal for an
@@ -39,8 +37,6 @@ pub struct Request {
     /// Current provider confirmation that no native non-cancellable effect is
     /// present. Titanium excludes effect 101 in its ordinary cancel path.
     pub cancellable: Option<bool>,
-    /// When the player selected this buff.
-    pub created: Instant,
     /// Where the slot comes from.
     pub placement: Placement,
 }
@@ -79,11 +75,12 @@ pub struct Update {
 }
 
 impl Request {
-    /// An outcome tied to this exact selection.
+    /// An outcome tied to this exact selection, for the admission it was
+    /// made in.
     #[must_use]
-    pub fn update(&self, progress: Progress) -> Update {
+    pub fn update(&self, session_id: u64, progress: Progress) -> Update {
         Update {
-            session_id: self.session_id,
+            session_id,
             revision: self.revision,
             slot: self.slot,
             spell_id: self.spell_id,
@@ -291,13 +288,11 @@ mod tests {
 
     fn request() -> Request {
         Request {
-            session_id: 5,
             revision: 7,
             slot: 3,
             spell_id: 42,
             beneficial: Some(true),
             cancellable: Some(true),
-            created: Instant::now(),
             placement: Placement::Received,
         }
     }

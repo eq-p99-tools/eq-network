@@ -1200,7 +1200,10 @@ mod tests {
                 command: CastCommand::Discipline { .. },
                 ..
             }) => 88,
-            ClientCommand::CancelBuff(_) => 81,
+            ClientCommand::Buff(Stamped {
+                command: BuffCommand::Cancel(_),
+                ..
+            }) => 81,
             ClientCommand::Combat(Stamped {
                 command: CombatCommand::Ranged(_),
                 ..
@@ -1611,7 +1614,10 @@ mod tests {
             }) => 148,
             // The login server's, before the world.
             ClientCommand::SelectServer { .. } => 70,
-            ClientCommand::Buff(_) => 71,
+            ClientCommand::Buff(Stamped {
+                command: BuffCommand::DropInvisibility { .. },
+                ..
+            }) => 71,
             ClientCommand::Motion(Stamped {
                 command: MotionCommand::SpeedInputs { .. },
                 ..
@@ -1842,16 +1848,22 @@ mod tests {
                     },
                 )),
             ),
-            ClientCommand::CancelBuff(eq_network_game::buffs::cancel::Request {
-                session_id,
-                revision: 1,
-                slot: 3,
-                spell_id: 42,
-                beneficial: Some(true),
-                cancellable: Some(true),
-                created,
-                placement: eq_network_game::buffs::cancel::Placement::Received,
-            }),
+            ClientCommand::Buff(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(BuffCommand::Cancel(
+                    eq_network_game::buffs::cancel::Request {
+                        revision: 1,
+                        slot: 3,
+                        spell_id: 42,
+                        beneficial: Some(true),
+                        cancellable: Some(true),
+                        placement: eq_network_game::buffs::cancel::Placement::Received,
+                    },
+                )),
+            ),
             ClientCommand::Spellbook(
                 Stamp {
                     session_id,
