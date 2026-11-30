@@ -94,7 +94,33 @@ creation time of its own (the settings, `Select`, `AutoEat`, `Radii`,
 `SpeedInputs`, `PacketSnapshot` and `ClimbReach`) now carries one in its
 stamp, which nothing reads: `Stamp::now(session_id)` serves.
 
-Commands not yet moved keep their own `session_id` and `created` fields.
+Ten more groups follow, the last four holding one command each so far:
+
+| Group | Sub-commands |
+| --- | --- |
+| `Chat(Stamped<chat::ChatCommand>)` | `Channel`, `InAdmission` |
+| `Item(Stamped<items::ItemCommand>)` | `InspectLink`, `Read`, `PickUp` |
+| `Vitals(Stamped<control::VitalsCommand>)` | `HitPoints`, `BledOut` |
+| `Hazard(Stamped<hazards::HazardCommand>)` | `Environmental`, `Liquid` |
+| `Skill(Stamped<abilities::SkillCommand>)` | `Use`, `Track`, `Train` |
+| `Answer(Stamped<confirmations::AnswerCommand>)` | `Resurrection`, `Popup` |
+| `Boat(Stamped<boats::BoatCommand>)` | `Control` |
+| `Pet(Stamped<pets::PetRequest>)` | `Order` |
+| `Purchase(Stamped<purchases::PurchaseCommand>)` | `Points` |
+| `Buff(Stamped<buffs::BuffCommand>)` | `DropInvisibility` |
+
+Every vitals, boat and pet command grows stale; no purchase or buff command
+does. `ChatCommand::expires` is true for `Channel`, `ItemCommand::expires` for
+`Read` and `PickUp`, `SkillCommand::expires` for `Use` and `Train`, and
+`AnswerCommand::expires` for `Popup`. Neither hazard report grows stale by its
+stamp: `Environmental` never does, and `Liquid` is as old as its
+`observation.sampled_at`, as before.
+
+The commands still outside a group are the world-stage choices (`SelectServer`
+to `GenerateName`), `SendChat`, and the requests that carry their own
+admission and time inside a request type (`UseItem`, `UseBeltItem`,
+`CancelBuff`, `MoveInventory`, `DestroyItem`, `DropItem`, `RangedAttack`,
+`Move`, `SwimFrame`, `GroundFrame`).
 
 ## Incoming player trade and automatic corpse consent
 
@@ -428,8 +454,7 @@ seconds, checked every 5, as `Lost { reason: Dropped }`; anything the
 transport takes counts, its acks and keepalives among them). Each
 is told once, in the zone that hears it, and not again at the next zone's
 `Entered`: the host keeps the link's state across zones until `Lost` or the
-character list. `GameCommand::ChatChannel { session_id, text,
-created }` carries the chat server's own command text (`join a, b`,
+character list. `ChatCommand::Channel { text }` carries the chat server's own command text (`join a, b`,
 `leave a`, `leaveall`, `list`, `announce on`, `2 hello`, and the owner and
 moderator words, passed through unchecked); it is refused with
 `WorldEvent::ChatChannelRefused { session_id, reason }` before the login is
@@ -446,7 +471,7 @@ so a host that records events should not publish it.
 
 ## Admission-scoped chat
 
-`GameCommand::SendChatInAdmission { session_id, message, tongue }` binds queued chat to
+`ChatCommand::InAdmission { message, tongue }` binds queued chat to
 the originating zone admission. The session refuses a mismatched admission
 before notifying or invoking features, and the talk handler checks again before
 encoding. This is a local queue guard; the message uses the ordinary chat wire
@@ -666,7 +691,7 @@ relocation events for server-directed placement.
 
 Project 1999 and EQEmu offer `Capability::ServerDialogs` and
 `Capability::PlayerInspection`. Present a `PopupOpened` offer using its
-admission and serial. Pass both to `GameCommand::RespondToPopup`.
+admission and serial. Pass both to `AnswerCommand::Popup`.
 `PopupClosed` identifies which presentation to dismiss. The worker sends a
 reply only for a supported choice with a response ID. Closing and expiration
 are local, and a successful send does not establish a quest outcome.
@@ -778,7 +803,7 @@ an admission-scoped revision) whenever the session resolves exactly one
 living spawn the server marks as owned by the player. The revision changes
 on every owned re-spawn, death, charm or ownership change, including a
 duplicate spawn report of the same ID. Pass the latest identity in
-`ClientCommand::Pet { pet }` and the current `TargetState` for orders that
+`PetRequest::Order { pet }` and the current `TargetState` for orders that
 name the target; the session refuses an order whose identity or target no
 longer matches ("Your pet has changed") before anything is sent, and
 `TargetCommand::Select::expected_pet` pins a pet-specific selection the same way.
@@ -836,17 +861,17 @@ acceptance nor water state. The host asserts water from the installed zone.
 ## Local Titanium liquid reports
 
 `Capability::ALL` grows from 50 to 52 with `Drowning` and `LavaHeat`;
-`GameCommand` gains `LiquidDamage { session_id, hazard, amount, observation }`
+`HazardCommand` has `Liquid { hazard, amount, observation }`
 and `WorldEvent` gains `LiquidHazardRevision { session_id, revision }`.
 Every Titanium policy, `EQEmu` local or not and P99, offers the two
 capabilities (see "Titanium liquid reports and their damage record"); Quarm
-and TAKP keep falls only and refuse `LiquidDamage` before anything is sent. `EnvironmentalDamage` keeps the completed-fall path and
+and TAKP keep falls only and refuse `HazardCommand::Liquid` before anything is sent. `HazardCommand::Environmental` keeps the completed-fall path and
 refuses every other hazard.
 
 The session raises `LiquidHazardRevision` at admission and whenever an input
 of the air or heat calculation changes: the player's own position, hit
 points, appearance, posture, buffs and spell effects, death, inventory and
-level updates, and zone transfer state. A `LiquidDamage` report is accepted
+level updates, and zone transfer state. A `HazardCommand::Liquid` report is accepted
 only when its `session_id` is the current admission, its `revision` is the
 latest one raised, its `observation.position` equals the session body's
 current X, Y and Z bit for bit, its `observation.sampled_at` is within 250
@@ -1119,7 +1144,7 @@ after a same-spell retry.
 
 ## P99 readable items
 
-`GameCommand::ReadItem { session_id, revision, slot, created }` now binds the
+`ItemCommand::Read { revision, slot }` now binds the
 intent to the worker inventory revision and enqueue time. `Book::from_item`
 preserves numeric kind values rather than coercing nonzero flags into a book.
 Actual Titanium item decoding retains unsupported read metadata for refusal or
@@ -3098,7 +3123,7 @@ cancel loses the entry's progress, so a host confirms a click first.
 A live session exposes `WorldEvent::Resurrection` and
 `WorldEvent::TranslocateOffer` with `confirmations::ConsentOffer<T>` where
 its server policy supports the operation. Read the decoded fields from
-`offer`. Copy `id` into `AnswerResurrection::offer_id` or
+`offer`. Copy `id` into `AnswerCommand::Resurrection::offer_id` or
 `ConsentCommand::Translocate`'s `offer_id` and use the admission from the same token as
 `session_id`. A fresh admission can reuse a sequence. The ID combines its
 admission, question kind and sequence and has no wire representation.
@@ -3144,7 +3169,7 @@ and [translocate processing](https://github.com/EQEmu/EQEmu/blob/master/zone/cli
 
 ## Boat acquire/release
 
-`GameCommand::BoatControl` is offered by `Capability::BoatControl` on EQEmu.
+`BoatCommand::Control` is offered by `Capability::BoatControl` on EQEmu.
 `boats::Request::Acquire` binds the current floor report and accepted rider
 position; `Release` withdraws local control; `Support` refreshes or withdraws
 the floor link. `WorldEvent::BoatControl` is only a decoded packet.

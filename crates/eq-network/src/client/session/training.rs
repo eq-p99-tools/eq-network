@@ -12,6 +12,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::{abilities::SkillCommand, stamp::Stamped};
 use eq_network_game::{
     message::Message,
     request::Request,
@@ -694,7 +695,13 @@ impl Feature for Training {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(command, ClientCommand::Training { .. })
+        matches!(
+            command,
+            ClientCommand::Skill(Stamped {
+                command: SkillCommand::Train { .. },
+                ..
+            })
+        )
     }
 
     fn handle(
@@ -703,7 +710,11 @@ impl Feature for Training {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let ClientCommand::Training { request, .. } = command else {
+        let ClientCommand::Skill(Stamped {
+            command: SkillCommand::Train { request, .. },
+            ..
+        }) = command
+        else {
             return Ok(());
         };
         match *request {
@@ -944,6 +955,7 @@ impl Feature for Training {
 mod tests {
     use super::super::feature::testing;
     use super::*;
+    use eq_network_game::stamp::Stamp;
     use eq_network_game::world::{Coins, Position};
 
     /// An admitted level 10 warrior (class 1) with 3 practice points, kick
@@ -993,11 +1005,13 @@ mod tests {
     }
 
     fn ask(request: TrainingRequest) -> ClientCommand {
-        ClientCommand::Training {
-            session_id: 5,
-            request,
-            created: Instant::now(),
-        }
+        ClientCommand::Skill(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(SkillCommand::Train { request }),
+        )
     }
 
     fn refusals(events: &[ClientEvent]) -> Vec<String> {

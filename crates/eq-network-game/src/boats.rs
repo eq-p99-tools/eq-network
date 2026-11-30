@@ -134,6 +134,28 @@ impl ControlBoat {
     }
 }
 
+/// What the player does at a vessel's controls. It arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope, and grows stale with age.
+#[derive(Clone, Debug, PartialEq)]
+pub enum BoatCommand {
+    /// Acquire or release a supported vessel, or refresh its floor link.
+    Control {
+        /// Source-backed control intent; steering is separate.
+        request: Request,
+    },
+}
+
+impl BoatCommand {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Control { .. } => "BoatControl",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

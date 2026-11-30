@@ -14,6 +14,7 @@ use eq_network_game::{
     request::Request,
     world::{Position, WorldEvent},
 };
+use eq_network_game::{items::ItemCommand, stamp::Stamp, stamp::Stamped};
 use std::{
     collections::BTreeMap,
     time::{Duration, Instant},
@@ -243,7 +244,13 @@ impl Feature for GroundObjects {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(command, ClientCommand::PickUp { .. })
+        matches!(
+            command,
+            ClientCommand::Item(Stamped {
+                command: ItemCommand::PickUp { .. },
+                ..
+            })
+        )
     }
 
     /// Only further pickups wait; unrelated inventory actions keep their owners.
@@ -285,9 +292,10 @@ impl Feature for GroundObjects {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let ClientCommand::PickUp {
-            drop_id, created, ..
-        } = command
+        let ClientCommand::Item(Stamped {
+            stamp: Stamp { created, .. },
+            command: ItemCommand::PickUp { drop_id, .. },
+        }) = command
         else {
             return Ok(());
         };

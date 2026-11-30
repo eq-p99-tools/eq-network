@@ -31,6 +31,7 @@ use crate::{
 };
 use anyhow::Result;
 use eq_network_game::chat_server::{self, ChannelEvent, ChannelLink, LinkLoss, Login};
+use eq_network_game::{chat::ChatCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_transport::Transport;
 use std::{
     collections::VecDeque,
@@ -572,7 +573,13 @@ impl Feature for Channels {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(command, ClientCommand::ChatChannel { .. })
+        matches!(
+            command,
+            ClientCommand::Chat(Stamped {
+                command: ChatCommand::Channel { .. },
+                ..
+            })
+        )
     }
 
     fn handle(
@@ -581,9 +588,10 @@ impl Feature for Channels {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let ClientCommand::ChatChannel {
-            session_id, text, ..
-        } = command
+        let ClientCommand::Chat(Stamped {
+            stamp: Stamp { session_id, .. },
+            command: ChatCommand::Channel { text, .. },
+        }) = command
         else {
             return Ok(());
         };
@@ -1163,11 +1171,13 @@ mod tests {
         let mut channels = Channels::new(Arc::clone(&link), Arc::clone(&pace));
         let mut world = World::new(5);
         let mut ask = |text: &str| {
-            let command = ClientCommand::ChatChannel {
-                session_id: 5,
-                text: text.into(),
-                created: Instant::now(),
-            };
+            let command = ClientCommand::Chat(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(ChatCommand::Channel { text: text.into() }),
+            );
             let outcome = testing::run(|out| channels.handle(&command, &mut world, out));
             outcome.result.unwrap();
             outcome.events.into_iter().find_map(|event| match event {
@@ -1217,11 +1227,15 @@ mod tests {
             );
             let mut world = World::new(5);
             link.open(login(), false);
-            let command = ClientCommand::ChatChannel {
-                session_id: 5,
-                text: "join test1".into(),
-                created: Instant::now(),
-            };
+            let command = ClientCommand::Chat(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(ChatCommand::Channel {
+                    text: "join test1".into(),
+                }),
+            );
             for _ in 0..20 {
                 let outcome = testing::run(|out| {
                     channels.tick(Instant::now(), &mut world, out)?;
@@ -1298,10 +1312,16 @@ mod tests {
         );
         let mut world = World::new(5);
         let created = Instant::now();
-        let command = |session_id| ClientCommand::ChatChannel {
-            session_id,
-            text: "/list".into(),
-            created,
+        let command = |session_id| {
+            ClientCommand::Chat(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(ChatCommand::Channel {
+                    text: "/list".into(),
+                }),
+            )
         };
         for (session_id, reason) in [
             (4, "That was meant for an earlier zone visit"),

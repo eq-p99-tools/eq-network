@@ -14,6 +14,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::{abilities::SkillCommand, stamp::Stamped};
 use eq_network_game::{
     message::Message,
     request::Request,
@@ -88,7 +89,13 @@ impl Feature for Tracking {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(command, ClientCommand::Track { .. })
+        matches!(
+            command,
+            ClientCommand::Skill(Stamped {
+                command: SkillCommand::Track { .. },
+                ..
+            })
+        )
     }
 
     fn handle(
@@ -97,7 +104,11 @@ impl Feature for Tracking {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let ClientCommand::Track { action, .. } = command else {
+        let ClientCommand::Skill(Stamped {
+            command: SkillCommand::Track { action, .. },
+            ..
+        }) = command
+        else {
             return Ok(());
         };
         match *action {
@@ -172,6 +183,7 @@ impl Feature for Tracking {
 mod tests {
     use super::super::feature::testing;
     use super::*;
+    use eq_network_game::stamp::Stamp;
     use eq_network_game::{
         tracking::Tracked,
         world::{SpawnKind, SpawnState},
@@ -186,10 +198,7 @@ mod tests {
     }
 
     fn track(action: TrackAction) -> ClientCommand {
-        ClientCommand::Track {
-            session_id: 5,
-            action,
-        }
+        ClientCommand::Skill(Stamp::now(5).on(SkillCommand::Track { action }))
     }
 
     fn updates(events: &[ClientEvent]) -> Vec<TrackingUpdate> {

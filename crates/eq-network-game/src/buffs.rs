@@ -525,6 +525,30 @@ fn word(bytes: &[u8], offset: usize) -> u32 {
     )
 }
 
+/// What the player does about their own effects. It arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope, and never grows stale with age.
+#[derive(Clone, Debug, PartialEq)]
+pub enum BuffCommand {
+    /// Drop the player's invisibility as the client generation's program
+    /// does before a cast, a song or an item's click: the steps in order.
+    /// It never expires, since the cast that follows needs it done.
+    DropInvisibility {
+        /// The steps, in the program's order.
+        steps: Vec<InvisibilityStep>,
+    },
+}
+
+impl BuffCommand {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::DropInvisibility { .. } => "DropInvisibility",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

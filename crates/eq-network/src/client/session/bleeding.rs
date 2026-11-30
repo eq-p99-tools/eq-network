@@ -27,6 +27,7 @@ use super::{
     zoning, ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::{control::VitalsCommand, stamp::Stamped};
 use eq_network_game::{
     message::Message,
     request::Request,
@@ -121,7 +122,13 @@ impl Feature for BleedingOut {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(command, ClientCommand::BledOut { .. })
+        matches!(
+            command,
+            ClientCommand::Vitals(Stamped {
+                command: VitalsCommand::BledOut,
+                ..
+            })
+        )
     }
 
     /// Reports the player's death, and makes it so for the whole session.
@@ -173,6 +180,7 @@ impl Feature for BleedingOut {
 mod tests {
     use super::super::{feature::testing, inventory::Carried, wire};
     use super::*;
+    use eq_network_game::stamp::Stamp;
     use eq_network_game::{
         command::EncodedCommand,
         inventory::{Inventory, InventoryUpdate},
@@ -191,10 +199,13 @@ mod tests {
     }
 
     fn bled_out() -> ClientCommand {
-        ClientCommand::BledOut {
-            session_id: 5,
-            created: Instant::now(),
-        }
+        ClientCommand::Vitals(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(VitalsCommand::BledOut),
+        )
     }
 
     /// A server type's count that finds the player's items add `HP`.

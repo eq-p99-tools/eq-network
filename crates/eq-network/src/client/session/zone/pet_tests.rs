@@ -2,6 +2,7 @@
 use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
+use eq_network_game::pets::PetRequest;
 use eq_network_game::{
     control::Charm,
     food::AutoEat,
@@ -83,13 +84,17 @@ impl Session {
     }
 
     fn order(&self, command: PetCommand, pet: Option<PetIdentity>) -> ClientCommand {
-        ClientCommand::Pet {
-            session_id: self.world.session_id(),
-            command,
-            pet,
-            target: command.names_target().then(|| self.world.target.state()),
-            created: Instant::now(),
-        }
+        ClientCommand::Pet(
+            Stamp {
+                session_id: self.world.session_id(),
+                created: Instant::now(),
+            }
+            .on(PetRequest::Order {
+                command,
+                pet,
+                target: command.names_target().then(|| self.world.target.state()),
+            }),
+        )
     }
 
     fn send(&mut self, command: ClientCommand) -> testing::Outcome<Result<Option<ZoneExit>>> {

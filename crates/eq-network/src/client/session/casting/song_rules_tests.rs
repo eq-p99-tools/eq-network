@@ -5,6 +5,7 @@ use super::super::actions::Held;
 use super::super::feature::testing;
 use super::*;
 use eq_network_game::abilities::Ability;
+use eq_network_game::abilities::SkillCommand;
 use eq_network_game::inventory::{
     ClickEffect, ClickKind, Inventory, InventoryMove, InventorySlot, InventoryUpdate, MoveQuantity,
 };
@@ -152,13 +153,17 @@ fn gem_answer(mode: u32) -> Message {
 }
 
 fn strike() -> ClientCommand {
-    ClientCommand::UseAbility {
-        session_id: 5,
-        target: None,
-        ability: Ability::Kick,
-        in_liquid: false,
-        created: Instant::now(),
-    }
+    ClientCommand::Skill(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(SkillCommand::Use {
+            target: None,
+            ability: Ability::Kick,
+            in_liquid: false,
+        }),
+    )
 }
 
 fn bag_move() -> ClientCommand {

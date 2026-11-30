@@ -2,6 +2,8 @@
 use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
+use eq_network_game::abilities::SkillCommand;
+use eq_network_game::confirmations::AnswerCommand;
 use eq_network_game::confirmations::ConsentCommand;
 use eq_network_game::{confirmations::DuelCommand, stamp::Stamp};
 use eq_network_game::{
@@ -68,11 +70,12 @@ impl Visit {
         accept: bool,
     ) -> testing::Outcome<Result<Option<ZoneExit>>> {
         self.command(match id.kind {
-            ConsentKind::Resurrection => ClientCommand::AnswerResurrection {
-                session_id: id.session_id,
-                offer_id: id,
-                accept,
-            },
+            ConsentKind::Resurrection => {
+                ClientCommand::Answer(Stamp::now(id.session_id).on(AnswerCommand::Resurrection {
+                    offer_id: id,
+                    accept,
+                }))
+            }
             ConsentKind::Translocate => {
                 ClientCommand::Consent(Stamp::now(id.session_id).on(ConsentCommand::Translocate {
                     offer_id: id,
@@ -246,10 +249,14 @@ fn p99_skill_updates_replace_local_values_without_another_practice_spend() {
     let mut trainer = testing::spawn(42, SpawnKind::Npc);
     trainer.class = Some(20);
     visit.world.spawns.insert(trainer);
-    let request = |request| ClientCommand::Training {
-        session_id: 5,
-        request,
-        created: Instant::now(),
+    let request = |request| {
+        ClientCommand::Skill(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(SkillCommand::Train { request }),
+        )
     };
     let sent = visit.command(request(TrainingRequest::Open { trainer: 42 }));
     assert_eq!(sent.sent, [training::titanium_open(42, 7)]);
@@ -389,11 +396,13 @@ fn p99_paid_practice_projects_once_and_absolute_updates_replace_it() {
 }
 
 fn language_training_command(request: TrainingRequest) -> ClientCommand {
-    ClientCommand::Training {
-        session_id: 5,
-        request,
-        created: Instant::now(),
-    }
+    ClientCommand::Skill(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(SkillCommand::Train { request }),
+    )
 }
 
 #[test]

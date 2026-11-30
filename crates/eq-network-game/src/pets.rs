@@ -249,6 +249,33 @@ pub(crate) fn titanium_owner(record: &[u8]) -> Option<u16> {
 /// spawn; None as the charm breaks.
 pub(crate) const PET_APPEARANCE: u16 = 25;
 
+/// What the player asks of a pet. It arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope, and grows stale with age.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PetRequest {
+    /// Command the player's pet: `/pet`, or the pet window's buttons.
+    Order {
+        /// The command.
+        command: PetCommand,
+        /// Current owned pet when the order is made. A targeted Leader
+        /// query can address another pet and does not require this.
+        pet: Option<PetIdentity>,
+        /// The authoritative target selection when the order is made.
+        target: Option<crate::targets::TargetState>,
+    },
+}
+
+impl PetRequest {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Order { .. } => "Pet",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

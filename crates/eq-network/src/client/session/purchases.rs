@@ -1,4 +1,5 @@
 //! Admission custody for stock Titanium's point purchases.
+use eq_network_game::{purchases::PurchaseCommand, stamp::Stamp, stamp::Stamped};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -191,7 +192,7 @@ impl Feature for Purchases {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(command, ClientCommand::PointPurchase { .. })
+        matches!(command, ClientCommand::Purchase(_))
     }
 
     fn admit(&mut self, message: &Message, _world: &mut World) -> Result<()> {
@@ -267,7 +268,11 @@ impl Feature for Purchases {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let ClientCommand::PointPurchase { session_id, action } = *command else {
+        let ClientCommand::Purchase(Stamped {
+            stamp: Stamp { session_id, .. },
+            command: PurchaseCommand::Points { action },
+        }) = *command
+        else {
             return Ok(());
         };
         if session_id != world.session_id() {
@@ -375,10 +380,7 @@ mod tests {
     ) -> Vec<eq_network_game::command::EncodedCommand> {
         let run = testing::run(|out| {
             purchases.handle(
-                &ClientCommand::PointPurchase {
-                    session_id: 9,
-                    action,
-                },
+                &ClientCommand::Purchase(Stamp::now(9).on(PurchaseCommand::Points { action })),
                 world,
                 out,
             )

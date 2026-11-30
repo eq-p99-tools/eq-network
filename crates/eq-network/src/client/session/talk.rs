@@ -5,6 +5,8 @@ use super::{
     ClientCommand,
 };
 use anyhow::Result;
+use eq_network_game::chat::ChatCommand;
+use eq_network_game::items::ItemCommand;
 use eq_network_game::{chat::OutboundChat, world::SpawnKind};
 use eq_network_game::{stamp::Stamp, stamp::Stamped, targets::TargetCommand};
 
@@ -30,8 +32,14 @@ impl Feature for Talk {
         matches!(
             command,
             ClientCommand::SendChat(_)
-                | ClientCommand::SendChatInAdmission { .. }
-                | ClientCommand::InspectItem { .. }
+                | ClientCommand::Chat(Stamped {
+                    command: ChatCommand::InAdmission { .. },
+                    ..
+                })
+                | ClientCommand::Item(Stamped {
+                    command: ItemCommand::InspectLink { .. },
+                    ..
+                })
                 | ClientCommand::Target(Stamped {
                     command: TargetCommand::DepopLocalNpc { .. },
                     ..
@@ -47,7 +55,7 @@ impl Feature for Talk {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        if matches!(command, ClientCommand::SendChatInAdmission { session_id, .. } if *session_id != world.session_id())
+        if matches!(command, ClientCommand::Chat(Stamped { stamp: Stamp { session_id, .. }, command: ChatCommand::InAdmission { .. } }) if *session_id != world.session_id())
         {
             return super::actions::refuse(
                 command,
@@ -89,7 +97,10 @@ impl Feature for Talk {
                 .map(drop);
         }
         let (ClientCommand::SendChat(chat)
-        | ClientCommand::SendChatInAdmission { message: chat, .. }) = command
+        | ClientCommand::Chat(Stamped {
+            command: ChatCommand::InAdmission { message: chat, .. },
+            ..
+        })) = command
         else {
             return out.command(command).map(drop);
         };
@@ -175,11 +186,10 @@ mod tests {
     fn scoped_chat_refuses_an_earlier_admission_even_at_the_talk_boundary() {
         let mut talk = Talk::new(super::super::chat_pace::SharedPace::default());
         let mut world = World::new(8);
-        let queued = ClientCommand::SendChatInAdmission {
-            session_id: 7,
+        let queued = ClientCommand::Chat(Stamp::now(7).on(ChatCommand::InAdmission {
             message: OutboundChat::Say("synthetic".into()),
             tongue: eq_network_game::chat::Tongue::COMMON,
-        };
+        }));
         let output = testing::run(|out| talk.handle(&queued, &mut world, out));
         output.result.unwrap();
         assert_eq!(output.sent, []);

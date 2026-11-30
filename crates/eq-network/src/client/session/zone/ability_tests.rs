@@ -2,6 +2,7 @@
 use super::super::{feature::testing, targeting::Target};
 use super::*;
 use crate::client::ServerProtocol;
+use eq_network_game::abilities::SkillCommand;
 use eq_network_game::{
     abilities::{eqmac, Ability},
     appearance::AppearanceChange,
@@ -68,13 +69,17 @@ fn use_ability(
 ) -> testing::Outcome<Result<bool>> {
     testing::run_on(servers::server_type(protocol).wire(), |out| {
         features.handle(
-            &ClientCommand::UseAbility {
-                in_liquid: false,
-                target: Some(world.target.state()),
-                session_id: 5,
-                ability,
-                created: Instant::now(),
-            },
+            &ClientCommand::Skill(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(SkillCommand::Use {
+                    in_liquid: false,
+                    target: Some(world.target.state()),
+                    ability,
+                }),
+            ),
             world,
             out,
         )

@@ -730,6 +730,7 @@ impl Feature for Spellbook {
 mod tests {
     use super::super::{actions::Held, feature::testing};
     use super::*;
+    use eq_network_game::items::ItemCommand;
     use eq_network_game::targets::TargetCommand;
     use eq_network_game::{inventory::InventorySlot, world::Position, zoning};
 
@@ -1291,11 +1292,13 @@ mod tests {
             .result
             .unwrap();
         let held = Held::new(spellbook.holds(&world, Instant::now()));
-        let pickup = ClientCommand::PickUp {
-            session_id: 5,
-            drop_id: 71,
-            created: Instant::now(),
-        };
+        let pickup = ClientCommand::Item(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(ItemCommand::PickUp { drop_id: 71 }),
+        );
         assert_eq!(held.conflict(&pickup), Some("Wait for scribing to finish"));
         assert_eq!(
             held.conflict(&memorize(0)),

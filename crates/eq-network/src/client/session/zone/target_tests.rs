@@ -2,6 +2,8 @@
 use super::super::feature::testing;
 use super::*;
 use crate::client::{ClientConfig, ServerProtocol};
+use eq_network_game::abilities::SkillCommand;
+use eq_network_game::chat::ChatCommand;
 use eq_network_game::{
     abilities::Ability,
     chat::OutboundChat,
@@ -81,22 +83,21 @@ fn queued_scoped_chat_cannot_reach_any_feature_in_a_later_admission() {
         let (mut features, mut world) = setup(protocol);
         let notices = Arc::new(AtomicUsize::new(0));
         features.provided.push(Box::new(Notices(notices.clone())));
-        let queued = ClientCommand::SendChatInAdmission {
-            session_id: 4,
+        let queued = ClientCommand::Chat(Stamp::now(4).on(ChatCommand::InAdmission {
             message: OutboundChat::Say("synthetic scoped message".into()),
             tongue: eq_network_game::chat::Tongue::COMMON,
-        };
+        }));
         let output = testing::run_on(servers::server_type(protocol).wire(), |out| {
             apply_commands(&[queued], &mut features, &mut world, out, true)
         });
         output.result.unwrap();
         assert!(output.sent.is_empty() && output.unreliable.is_empty());
         assert_eq!(notices.load(Ordering::SeqCst), 0);
-        let current = ClientCommand::SendChatInAdmission {
-            session_id: world.session_id(),
-            message: OutboundChat::Say("synthetic scoped message".into()),
-            tongue: eq_network_game::chat::Tongue::COMMON,
-        };
+        let current =
+            ClientCommand::Chat(Stamp::now(world.session_id()).on(ChatCommand::InAdmission {
+                message: OutboundChat::Say("synthetic scoped message".into()),
+                tongue: eq_network_game::chat::Tongue::COMMON,
+            }));
         let output = testing::run_on(servers::server_type(protocol).wire(), |out| {
             apply_commands(&[current], &mut features, &mut world, out, true)
         });
@@ -277,13 +278,17 @@ fn ability(
 ) -> testing::Outcome<Result<bool>> {
     testing::run_on(servers::server_type(protocol).wire(), |out| {
         features.handle(
-            &ClientCommand::UseAbility {
-                in_liquid: false,
-                session_id,
-                target,
-                ability: Ability::Taunt,
-                created: Instant::now(),
-            },
+            &ClientCommand::Skill(
+                Stamp {
+                    session_id,
+                    created: Instant::now(),
+                }
+                .on(SkillCommand::Use {
+                    in_liquid: false,
+                    target,
+                    ability: Ability::Taunt,
+                }),
+            ),
             world,
             out,
         )

@@ -2,6 +2,9 @@
 use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
+use eq_network_game::abilities::SkillCommand;
+use eq_network_game::hazards::HazardCommand;
+use eq_network_game::items::ItemCommand;
 use eq_network_game::tradeskills::ContainerCommand;
 use eq_network_game::{exchange::TradeCommand, stamp::Stamp};
 use eq_network_game::{
@@ -299,12 +302,18 @@ fn p99_bandage_result_or_expiry_releases_unrelated_moves_but_keeps_stock_uncerta
         })
         .result
         .unwrap();
-        let bind = |world: &World| ClientCommand::UseAbility {
-            session_id: world.session_id(),
-            target: Some(world.target.state()),
-            ability: Ability::BindWound,
-            in_liquid: false,
-            created: Instant::now(),
+        let bind = |world: &World| {
+            ClientCommand::Skill(
+                Stamp {
+                    session_id: world.session_id(),
+                    created: Instant::now(),
+                }
+                .on(SkillCommand::Use {
+                    target: Some(world.target.state()),
+                    ability: Ability::BindWound,
+                    in_liquid: false,
+                }),
+            )
         };
         let attempt = bind(&world);
         let sent = testing::run_on(wire, |out| {
@@ -469,13 +478,17 @@ fn p99_one_bandage_decrease_settles_every_carried_stack() {
     })
     .result
     .unwrap();
-    let attempt = ClientCommand::UseAbility {
-        session_id: world.session_id(),
-        target: Some(world.target.state()),
-        ability: Ability::BindWound,
-        in_liquid: false,
-        created: Instant::now(),
-    };
+    let attempt = ClientCommand::Skill(
+        Stamp {
+            session_id: world.session_id(),
+            created: Instant::now(),
+        }
+        .on(SkillCommand::Use {
+            target: Some(world.target.state()),
+            ability: Ability::BindWound,
+            in_liquid: false,
+        }),
+    );
     let sent = testing::run_on(wire, |out| {
         apply_commands(&[attempt], &mut features, &mut world, out, true)
     });
@@ -918,8 +931,7 @@ fn an_equip_invalidates_a_liquid_sample_at_the_same_position() {
             out,
             true,
         )?;
-        let old_heat = ClientCommand::LiquidDamage {
-            session_id: 5,
+        let old_heat = ClientCommand::Hazard(Stamp::now(5).on(HazardCommand::Liquid {
             hazard: LiquidHazard::Lava,
             amount: 19,
             observation: LiquidObservation {
@@ -927,7 +939,7 @@ fn an_equip_invalidates_a_liquid_sample_at_the_same_position() {
                 position,
                 sampled_at: Instant::now(),
             },
-        };
+        }));
         let equip = command(&world, cursor.0, worn.0, MoveQuantity::Whole);
         assert!(
             apply_commands(&[equip, old_heat], &mut features, &mut world, out, true)?.is_none()
@@ -1145,11 +1157,13 @@ fn ordinary_drop_projects_once_and_allows_another_item_without_readmission() {
     assert!(world.inventory.ground_drop_projected() && !world.inventory.stale());
     assert!(!world.inventory.items().contains_key(&InventorySlot::CURSOR));
 
-    let pickup = ClientCommand::PickUp {
-        session_id: world.session_id(),
-        drop_id: 41,
-        created: Instant::now(),
-    };
+    let pickup = ClientCommand::Item(
+        Stamp {
+            session_id: world.session_id(),
+            created: Instant::now(),
+        }
+        .on(ItemCommand::PickUp { drop_id: 41 }),
+    );
     let normal = submit(protocol, &mut features, &mut world, &pickup);
     assert!(normal.result.unwrap());
     assert_eq!(normal.sent.len(), 1);

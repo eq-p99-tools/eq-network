@@ -1,12 +1,18 @@
 //! Typed client actions and their dialect-specific packet encoding.
 
+use crate::abilities::SkillCommand;
 use crate::bandolier::BandolierCommand;
 use crate::bazaar::BazaarCommand;
+use crate::chat::ChatCommand;
 use crate::combat::CombatCommand;
+use crate::confirmations::AnswerCommand;
 use crate::confirmations::ConsentCommand;
 use crate::confirmations::DuelCommand;
+use crate::control::VitalsCommand;
 use crate::corpses::CorpseCommand;
+use crate::hazards::HazardCommand;
 use crate::inspection::InspectCommand;
+use crate::items::ItemCommand;
 use crate::loot::LootCommand;
 use crate::merchant::MerchantCommand;
 use crate::money::CoinCommand;
@@ -126,28 +132,14 @@ pub enum GameCommand {
     /// Use the item a potion belt slot names, as an item click from the
     /// first slot the player wears or carries it in (6.568).
     UseBeltItem(crate::bandolier::BeltUse),
-    /// Acquire or release a supported vessel, or refresh its floor link.
-    BoatControl {
-        /// Current zone admission.
-        session_id: u64,
-        /// Source-backed control intent; steering is separate.
-        request: crate::boats::Request,
-        /// Queued input expires.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Boat(crate::stamp::Stamped<crate::boats::BoatCommand>),
     /// What the player asks of this feature, under one stamp.
     Zoning(crate::stamp::Stamped<crate::zoning::ZoningCommand>),
     /// What the player asks of this feature, under one stamp.
     Door(crate::stamp::Stamped<crate::doors::DoorCommand>),
-    /// Pick up a nearby item lying on the ground; it arrives on the cursor.
-    PickUp {
-        /// Current zone admission.
-        session_id: u64,
-        /// Object from this zone's server-provided table.
-        drop_id: u32,
-        /// Requests expire rather than surviving stalls or reconnects.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Item(crate::stamp::Stamped<crate::items::ItemCommand>),
     /// What the player asks of this feature, under one stamp.
     Container(crate::stamp::Stamped<crate::tradeskills::ContainerCommand>),
     /// Cancel an explicit beneficial buff, with current provider classification.
@@ -160,18 +152,8 @@ pub enum GameCommand {
     Report(crate::stamp::Stamped<crate::reports::ReportCommand>),
     /// What the player asks of this feature, under one stamp.
     Posture(crate::stamp::Stamped<PostureCommand>),
-    /// Count a received own-HP report with the equipped item HP the host
-    /// derived from complete worker inventory facts. Titanium's unconscious
-    /// transition belongs to the existing posture owner; no death is inferred.
-    /// The worker refuses a basis that does not match its latest HP report.
-    OwnHitPoints {
-        /// Current zone admission.
-        session_id: u64,
-        /// Received report and the equipment contribution, never predicted HP.
-        basis: crate::control::HitPointBasis,
-        /// Reject delayed counts rather than applying them in a later state.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Vitals(crate::stamp::Stamped<crate::control::VitalsCommand>),
     /// Move an inventory item using the admitted session state.
     MoveInventory(crate::inventory::InventoryMove),
     /// Explicitly destroy the confirmed whole cursor item or stack.
@@ -180,42 +162,14 @@ pub enum GameCommand {
     DropItem(Box<crate::inventory::InventoryDrop>),
     /// Send one chat message in the common tongue.
     SendChat(OutboundChat),
-    /// Send chat only in the named admission, in the tongue the player
-    /// speaks. This adds a local queue guard, with the same wire message
-    /// and timing as ordinary chat.
-    SendChatInAdmission {
-        /// The originating zone admission; a later visit must refuse it.
-        session_id: u64,
-        /// The ordinary message, including any local fixture command.
-        message: OutboundChat,
-        /// The tongue it is spoken in ([`chat::Tongue::COMMON`] for none
-        /// chosen).
-        tongue: chat::Tongue,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Chat(crate::stamp::Stamped<crate::chat::ChatCommand>),
     /// What the player asks of this feature, under one stamp.
     Target(crate::stamp::Stamped<crate::targets::TargetCommand>),
-    /// Inspect a preserved item link in the active zone session.
-    InspectItem {
-        /// Connection identifier from zone admission.
-        session_id: u64,
-        /// Exact hexadecimal link header received in chat.
-        link_body: String,
-    },
     /// What the player asks of this feature, under one stamp.
     Combat(crate::stamp::Stamped<crate::combat::CombatCommand>),
     /// What the player asks of this feature, under one stamp.
     Leave(crate::stamp::Stamped<crate::zoning::LeaveCommand>),
-    /// Report that the player bled out: the server left their death to the
-    /// client, and their HP, with what equipped items add, reached its
-    /// threshold ([`crate::world::WorldEvent::DeathThreshold`]) on the
-    /// server's report, with no death named for them. A host sends it once;
-    /// the player is then dead, as if the server had said so.
-    BledOut {
-        /// Current zone admission.
-        session_id: u64,
-        /// Reject delayed reports instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
     /// What the player asks of this feature, under one stamp.
     Looting(crate::stamp::Stamped<crate::loot::LootCommand>),
     /// What the player asks of this feature, under one stamp.
@@ -224,147 +178,34 @@ pub enum GameCommand {
     Trade(crate::stamp::Stamped<crate::exchange::TradeCommand>),
     /// What the player asks of this feature, under one stamp.
     Coins(crate::stamp::Stamped<crate::money::CoinCommand>),
-    /// Report damage from a completed fall, as the host worked it
-    /// out. The server lowers the amount by its own reductions, such as the
-    /// fall damage reductions of spells, items and AAs, so the host leaves
-    /// those out. It never expires, since the damage was done.
-    EnvironmentalDamage {
-        /// Current zone admission.
-        session_id: u64,
-        /// What did it.
-        hazard: crate::hazards::Hazard,
-        /// How much, before the server's own reductions; none where Safe
-        /// Fall took it all.
-        amount: u32,
-        /// Whether the player's Safe Fall skill lessened a fall, which both
-        /// programs announce before the damage, even when nothing is left of
-        /// it ([`crate::hazards::safe_fall`]).
-        safe_fall: bool,
-    },
-    /// Report a fresh liquid tick from the current worker observation.
-    LiquidDamage {
-        /// Current zone admission.
-        session_id: u64,
-        /// Which local liquid calculation produced the amount.
-        hazard: crate::hazards::LiquidHazard,
-        /// Positive damage before server reductions.
-        amount: u32,
-        /// Session view used to calculate this tick.
-        observation: crate::hazards::LiquidObservation,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Hazard(crate::stamp::Stamped<crate::hazards::HazardCommand>),
     /// What the player asks of this feature, under one stamp.
     Food(crate::stamp::Stamped<crate::food::FoodCommand>),
-    /// Send a command to the chat server's channels, as text it takes
-    /// ([`crate::chat_server::command`]): `join a, b`, `leave a`, `list`,
-    /// `2 hello` and the rest. Only while the link is up
-    /// ([`crate::chat_server::ChannelLink`]); recording checklist 6.509.
-    ChatChannel {
-        /// Current zone admission.
-        session_id: u64,
-        /// The command, as the chat server takes it.
-        text: String,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
     /// What the player asks of this feature, under one stamp.
     Poison(crate::stamp::Stamped<crate::poisons::PoisonCommand>),
     /// What the player asks of this feature, under one stamp.
     Motion(crate::stamp::Stamped<crate::movement::MotionCommand>),
     /// What the player asks of this feature, under one stamp.
     Setting(crate::stamp::Stamped<crate::settings::SettingCommand>),
-    /// Use an ability on the unchanged expected target, or on the player.
-    UseAbility {
-        /// Current zone admission.
-        session_id: u64,
-        /// The ability.
-        ability: crate::abilities::Ability,
-        /// Target state displayed when requested. Targeted actions require
-        /// an available, unchanged session projection.
-        target: Option<crate::targets::TargetState>,
-        /// Whether the player stands in liquid, as the host's world shows
-        /// it: the Titanium program refuses Fishing in water (read R15c).
-        in_liquid: bool,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
-    /// An adventure catalog or rank/item purchase request.
-    PointPurchase {
-        /// The current zone admission.
-        session_id: u64,
-        /// The specific offer or catalog to request.
-        action: crate::purchases::Action,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Skill(crate::stamp::Stamped<crate::abilities::SkillCommand>),
+    /// What the player asks of this feature, under one stamp.
+    Purchase(crate::stamp::Stamped<crate::purchases::PurchaseCommand>),
     /// What the player asks of this feature, under one stamp.
     Corpse(crate::stamp::Stamped<crate::corpses::CorpseCommand>),
-    /// Command the player's pet: `/pet`, or the pet window's buttons.
-    Pet {
-        /// Current zone admission.
-        session_id: u64,
-        /// The command.
-        command: crate::pets::PetCommand,
-        /// Current owned pet when the order is made. A targeted Leader
-        /// query can address another pet and does not require this.
-        pet: Option<crate::pets::PetIdentity>,
-        /// The authoritative target selection when the order is made.
-        target: Option<crate::targets::TargetState>,
-        /// When the host made the request.
-        created: std::time::Instant,
-    },
-    /// Open training with a guildmaster, practice a skill there, or leave.
-    Training {
-        /// Current zone admission.
-        session_id: u64,
-        /// What the player asks.
-        request: crate::training::TrainingRequest,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
-    /// Read the book or note in an inventory slot.
-    ReadItem {
-        /// Current zone admission.
-        session_id: u64,
-        /// Worker revision at selection, for an intervening pending move.
-        revision: u64,
-        /// Exact readable item and container observed at selection.
-        selection: Box<crate::books::ReadSelection>,
-        /// Reject delayed selections rather than reading a replacement item.
-        created: std::time::Instant,
-    },
-    /// Accept or decline the identified resurrection offer.
-    AnswerResurrection {
-        /// Identity from the offer event.
-        offer_id: crate::confirmations::ConsentId,
-        /// Current zone admission.
-        session_id: u64,
-        /// True accepts.
-        accept: bool,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Pet(crate::stamp::Stamped<crate::pets::PetRequest>),
+    /// What the player asks of this feature, under one stamp.
+    Answer(crate::stamp::Stamped<crate::confirmations::AnswerCommand>),
     /// What the player asks of this feature, under one stamp.
     Consent(crate::stamp::Stamped<crate::confirmations::ConsentCommand>),
     /// What the player asks of this feature, under one stamp.
     Duel(crate::stamp::Stamped<crate::confirmations::DuelCommand>),
-    /// Choose a button on the exact popup that was displayed.
-    RespondToPopup {
-        /// Current zone admission.
-        session_id: u64,
-        /// The worker's local dialog serial.
-        serial: u64,
-        /// The explicit button action.
-        action: crate::popups::PopupAction,
-        /// When the choice was made.
-        created: std::time::Instant,
-    },
     /// What the player asks of this feature, under one stamp.
     Inspect(crate::stamp::Stamped<crate::inspection::InspectCommand>),
-    /// Drop the player's invisibility as the client generation's program
-    /// does before a cast, a song or an item's click: the steps in order.
-    /// It never expires, since the cast that follows needs it done.
-    DropInvisibility {
-        /// Current zone admission.
-        session_id: u64,
-        /// The steps, in the program's order.
-        steps: Vec<crate::buffs::InvisibilityStep>,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Buff(crate::stamp::Stamped<crate::buffs::BuffCommand>),
     /// What the player asks of this feature, under one stamp.
     Group(crate::stamp::Stamped<crate::group::GroupCommand>),
     /// What the player asks of this feature, under one stamp.
@@ -382,14 +223,6 @@ pub enum GameCommand {
     Raid(crate::stamp::Stamped<crate::raid::RaidCommand>),
     /// What the player asks of this feature, under one stamp.
     Who(crate::stamp::Stamped<crate::who::WhoCommand>),
-    /// Tracking's window: ask for the list again, follow a spawn from it,
-    /// or stop following (`/stoptracking`); see [`crate::tracking`].
-    Track {
-        /// Current zone admission.
-        session_id: u64,
-        /// What to do.
-        action: crate::tracking::TrackAction,
-    },
     /// What the player asks of this feature, under one stamp.
     Guild(crate::stamp::Stamped<crate::guild::GuildCommand>),
     /// Fire or throw once with the current ranged loadout.
@@ -449,49 +282,42 @@ impl GameCommand {
             Self::UseItem(..) => "UseItem",
             Self::UseBeltItem(..) => "UseBeltItem",
             Self::Door(stamped) => stamped.command.name(),
-            Self::BoatControl { .. } => "BoatControl",
+            Self::Boat(stamped) => stamped.command.name(),
             Self::Zoning(stamped) => stamped.command.name(),
-            Self::PickUp { .. } => "PickUp",
+            Self::Item(stamped) => stamped.command.name(),
             Self::Container(stamped) => stamped.command.name(),
             Self::CancelBuff(_) => "CancelBuff",
             Self::Casting(stamped) => stamped.command.name(),
             Self::Social(stamped) => stamped.command.name(),
             Self::Report(stamped) => stamped.command.name(),
             Self::Posture(stamped) => stamped.command.name(),
-            Self::OwnHitPoints { .. } => "OwnHitPoints",
+            Self::Vitals(stamped) => stamped.command.name(),
             Self::MoveInventory(..) => "MoveInventory",
             Self::DestroyItem(..) => "DestroyItem",
             Self::DropItem(..) => "DropItem",
             Self::SendChat(..) => "SendChat",
-            Self::SendChatInAdmission { .. } => "SendChatInAdmission",
+            Self::Chat(stamped) => stamped.command.name(),
             Self::Target(stamped) => stamped.command.name(),
-            Self::InspectItem { .. } => "InspectItem",
             Self::Combat(stamped) => stamped.command.name(),
             Self::Leave(stamped) => stamped.command.name(),
-            Self::BledOut { .. } => "BledOut",
             Self::Looting(stamped) => stamped.command.name(),
             Self::Merchant(stamped) => stamped.command.name(),
             Self::Trade(stamped) => stamped.command.name(),
             Self::Coins(stamped) => stamped.command.name(),
-            Self::EnvironmentalDamage { .. } => "EnvironmentalDamage",
-            Self::LiquidDamage { .. } => "LiquidDamage",
+            Self::Hazard(stamped) => stamped.command.name(),
             Self::Food(stamped) => stamped.command.name(),
             Self::Poison(stamped) => stamped.command.name(),
-            Self::ChatChannel { .. } => "ChatChannel",
             Self::Motion(stamped) => stamped.command.name(),
-            Self::UseAbility { .. } => "UseAbility",
+            Self::Skill(stamped) => stamped.command.name(),
             Self::Task(stamped) => stamped.command.name(),
-            Self::PointPurchase { .. } => "PointPurchase",
+            Self::Purchase(stamped) => stamped.command.name(),
             Self::Corpse(stamped) => stamped.command.name(),
-            Self::Pet { .. } => "Pet",
-            Self::Training { .. } => "Training",
-            Self::ReadItem { .. } => "ReadItem",
-            Self::AnswerResurrection { .. } => "AnswerResurrection",
+            Self::Pet(stamped) => stamped.command.name(),
+            Self::Answer(stamped) => stamped.command.name(),
             Self::Consent(stamped) => stamped.command.name(),
             Self::Duel(stamped) => stamped.command.name(),
-            Self::RespondToPopup { .. } => "RespondToPopup",
             Self::Inspect(stamped) => stamped.command.name(),
-            Self::DropInvisibility { .. } => "DropInvisibility",
+            Self::Buff(stamped) => stamped.command.name(),
             Self::Group(stamped) => stamped.command.name(),
             Self::Listing(stamped) => stamped.command.name(),
             Self::Name(stamped) => stamped.command.name(),
@@ -500,7 +326,6 @@ impl GameCommand {
             Self::Bandolier(stamped) => stamped.command.name(),
             Self::Raid(stamped) => stamped.command.name(),
             Self::Who(stamped) => stamped.command.name(),
-            Self::Track { .. } => "Track",
             Self::Guild(stamped) => stamped.command.name(),
             Self::RangedAttack(_) => "RangedAttack",
             Self::Move(..) => "Move",
@@ -539,8 +364,14 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::SendChatInAdmission { session_id, .. }
-            | Self::BoatControl { session_id, .. }
+            | Self::Chat(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
+            | Self::Boat(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Zoning(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -549,7 +380,10 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::PickUp { session_id, .. }
+            | Self::Item(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Container(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -562,8 +396,10 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::OwnHitPoints { session_id, .. }
-            | Self::InspectItem { session_id, .. }
+            | Self::Vitals(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Combat(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -572,7 +408,6 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::BledOut { session_id, .. }
             | Self::Looting(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -589,8 +424,10 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::EnvironmentalDamage { session_id, .. }
-            | Self::LiquidDamage { session_id, .. }
+            | Self::Hazard(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Food(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -599,7 +436,6 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::ChatChannel { session_id, .. }
             | Self::Setting(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -608,7 +444,10 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::UseAbility { session_id, .. }
+            | Self::Skill(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Social(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -621,9 +460,14 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::Pet { session_id, .. }
-            | Self::Training { session_id, .. }
-            | Self::AnswerResurrection { session_id, .. }
+            | Self::Pet(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
+            | Self::Answer(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Consent(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -632,12 +476,14 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::RespondToPopup { session_id, .. }
             | Self::Inspect(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::DropInvisibility { session_id, .. }
+            | Self::Buff(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Report(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -666,13 +512,14 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::Track { session_id, .. }
             | Self::Guild(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::ReadItem { session_id, .. }
-            | Self::PointPurchase { session_id, .. }
+            | Self::Purchase(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Corpse(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -759,15 +606,18 @@ impl GameCommand {
                 ..
             })
             | Self::UseItem(_)
-            | Self::DropInvisibility { .. } => Capability::Casting,
+            | Self::Buff(_) => Capability::Casting,
             Self::UseBeltItem(_) => Capability::UsingPotionBelt,
-            Self::BoatControl { .. } => Capability::BoatControl,
+            Self::Boat(_) => Capability::BoatControl,
             Self::Zoning(Stamped {
                 command: ZoningCommand::Arrival { .. },
                 ..
             }) => Capability::BoatRiding,
             Self::Door(_) => Capability::Doors,
-            Self::PickUp { .. } => Capability::GroundItems,
+            Self::Item(Stamped {
+                command: ItemCommand::PickUp { .. },
+                ..
+            }) => Capability::GroundItems,
             Self::Zoning(Stamped {
                 command: ZoningCommand::CrossLine { .. } | ZoningCommand::FinishLocalPad { .. },
                 ..
@@ -776,7 +626,10 @@ impl GameCommand {
                 command: PostureCommand::Set { .. } | PostureCommand::FeignLanded { .. },
                 ..
             })
-            | Self::OwnHitPoints { .. } => Capability::Posture,
+            | Self::Vitals(Stamped {
+                command: VitalsCommand::HitPoints { .. },
+                ..
+            }) => Capability::Posture,
             Self::Move(_)
             | Self::GroundFrame { .. }
             | Self::SwimFrame { .. }
@@ -793,8 +646,14 @@ impl GameCommand {
                 command: PostureCommand::Jump { .. },
                 ..
             }) => Capability::Jumping,
-            Self::EnvironmentalDamage { .. } => Capability::EnvironmentalDamage,
-            Self::LiquidDamage { hazard, .. } => match hazard {
+            Self::Hazard(Stamped {
+                command: HazardCommand::Environmental { .. },
+                ..
+            }) => Capability::EnvironmentalDamage,
+            Self::Hazard(Stamped {
+                command: HazardCommand::Liquid { hazard, .. },
+                ..
+            }) => match hazard {
                 crate::hazards::LiquidHazard::Drowning => Capability::Drowning,
                 crate::hazards::LiquidHazard::Lava | crate::hazards::LiquidHazard::ZoneHeat => {
                     Capability::LavaHeat
@@ -805,7 +664,10 @@ impl GameCommand {
             Self::DropItem(_) => Capability::GroundDropping,
             Self::Food(_) => Capability::Meals,
             Self::Poison(_) => Capability::ApplyingPoison,
-            Self::ChatChannel { .. } => Capability::ChatChannels,
+            Self::Chat(Stamped {
+                command: ChatCommand::Channel { .. },
+                ..
+            }) => Capability::ChatChannels,
             Self::Setting(Stamped {
                 command: SettingCommand::ListPolls { .. },
                 ..
@@ -815,8 +677,14 @@ impl GameCommand {
                 ..
             }) => Capability::ServerFilters,
             Self::SendChat(_)
-            | Self::SendChatInAdmission { .. }
-            | Self::InspectItem { .. }
+            | Self::Chat(Stamped {
+                command: ChatCommand::InAdmission { .. },
+                ..
+            })
+            | Self::Item(Stamped {
+                command: ItemCommand::InspectLink { .. },
+                ..
+            })
             | Self::Target(Stamped {
                 command: TargetCommand::DepopLocalNpc { .. },
                 ..
@@ -826,7 +694,10 @@ impl GameCommand {
                 ..
             }) => Capability::Combat,
             Self::Leave(_) => Capability::Camping,
-            Self::BledOut { .. } => Capability::BleedingOut,
+            Self::Vitals(Stamped {
+                command: VitalsCommand::BledOut,
+                ..
+            }) => Capability::BleedingOut,
             Self::Looting(_) => Capability::Looting,
             Self::Merchant(_) => Capability::Trading,
             Self::Trade(_) => Capability::Giving,
@@ -851,7 +722,10 @@ impl GameCommand {
                 command: TargetCommand::Select { .. },
                 ..
             }) => Capability::Targeting,
-            Self::UseAbility { .. } => Capability::Abilities,
+            Self::Skill(Stamped {
+                command: SkillCommand::Use { .. },
+                ..
+            }) => Capability::Abilities,
             Self::Casting(Stamped {
                 command: CastCommand::KnightAbility { .. },
                 ..
@@ -885,7 +759,10 @@ impl GameCommand {
                 command: CoinCommand::Change,
                 ..
             }) => Capability::BankerChange,
-            Self::Track { .. } => Capability::Tracking,
+            Self::Skill(Stamped {
+                command: SkillCommand::Track { .. },
+                ..
+            }) => Capability::Tracking,
             Self::Coins(Stamped {
                 command: CoinCommand::Split { .. } | CoinCommand::SetAutoSplit { .. },
                 ..
@@ -903,9 +780,15 @@ impl GameCommand {
                     | GuildCommand::Demote { .. },
                 ..
             }) => Capability::GuildManagement,
-            Self::Pet { .. } => Capability::Pets,
-            Self::Training { .. } => Capability::Training,
-            Self::AnswerResurrection { .. } => Capability::Resurrection,
+            Self::Pet(_) => Capability::Pets,
+            Self::Skill(Stamped {
+                command: SkillCommand::Train { .. },
+                ..
+            }) => Capability::Training,
+            Self::Answer(Stamped {
+                command: AnswerCommand::Resurrection { .. },
+                ..
+            }) => Capability::Resurrection,
             Self::Consent(Stamped {
                 command: ConsentCommand::Sacrifice { .. },
                 ..
@@ -922,7 +805,10 @@ impl GameCommand {
                 command: DuelCommand::Decline,
                 ..
             }) => Capability::DecliningDuels,
-            Self::RespondToPopup { .. } => Capability::ServerDialogs,
+            Self::Answer(Stamped {
+                command: AnswerCommand::Popup { .. },
+                ..
+            }) => Capability::ServerDialogs,
             Self::Inspect(Stamped {
                 command: InspectCommand::Player { .. } | InspectCommand::Spawn { .. },
                 ..
@@ -986,7 +872,10 @@ impl GameCommand {
                 ..
             }) => Capability::Assisting,
             Self::Raid(_) => Capability::Raiding,
-            Self::ReadItem { .. } => Capability::Reading,
+            Self::Item(Stamped {
+                command: ItemCommand::Read { .. },
+                ..
+            }) => Capability::Reading,
             Self::Container(Stamped {
                 command: ContainerCommand::Combine { container, .. },
                 ..
@@ -995,7 +884,7 @@ impl GameCommand {
                 command: ContainerCommand::Open { .. } | ContainerCommand::Close { .. },
                 ..
             }) => Capability::WorldContainers,
-            Self::PointPurchase { .. } => Capability::PointPurchases,
+            Self::Purchase(_) => Capability::PointPurchases,
             Self::Corpse(Stamped {
                 command: CorpseCommand::SetAutoConsent { .. },
                 ..
@@ -1020,6 +909,13 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Pet(stamped) => Some(stamped.stamp.created),
+            Self::Boat(stamped) => Some(stamped.stamp.created),
+            Self::Answer(stamped) => stale(stamped.command.expires(), stamped.stamp),
+            Self::Skill(stamped) => stale(stamped.command.expires(), stamped.stamp),
+            Self::Vitals(stamped) => Some(stamped.stamp.created),
+            Self::Item(stamped) => stale(stamped.command.expires(), stamped.stamp),
+            Self::Chat(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Motion(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Door(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Food(stamped) => stale(stamped.command.expires(), stamped.stamp),
@@ -1040,7 +936,10 @@ impl GameCommand {
             Self::Task(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Social(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Looting(stamped) => stale(stamped.command.expires(), stamped.stamp),
-            Self::LiquidDamage { observation, .. } => Some(observation.sampled_at),
+            Self::Hazard(Stamped {
+                command: HazardCommand::Liquid { observation, .. },
+                ..
+            }) => Some(observation.sampled_at),
             Self::SelectServer { .. }
             | Self::SelectCharacter { .. }
             | Self::ChooseServerFilters { .. }
@@ -1048,25 +947,23 @@ impl GameCommand {
             | Self::DeleteCharacter(_)
             | Self::CreateCharacter { .. }
             | Self::SendChat(_)
-            | Self::SendChatInAdmission { .. }
-            | Self::InspectItem { .. }
             | Self::Setting(_)
-            | Self::EnvironmentalDamage { .. }
-            // The latest report stands however long it waited.
+            | Self::Hazard(Stamped {
+                command: HazardCommand::Environmental { .. },
+                ..
+            })
             | Self::Who(_)
-            | Self::AnswerResurrection { .. }
             | Self::Consent(_)
-            | Self::DropInvisibility { .. }
+            | Self::Buff(_)
             | Self::Group(_)
             | Self::Listing(_)
             | Self::Name(_)
             | Self::Advancement(_)
             | Self::Bazaar(_)
             | Self::Bandolier(_)
-            | Self::Track { .. }
             | Self::Guild(_)
             | Self::Raid(_)
-            | Self::PointPurchase { .. }
+            | Self::Purchase(_)
             | Self::Corpse(_) => None,
             Self::CancelBuff(request) => Some(request.created),
             Self::RangedAttack(request) => Some(request.created),
@@ -1075,18 +972,10 @@ impl GameCommand {
             Self::MoveInventory(request) => Some(request.created),
             Self::DestroyItem(request) => Some(request.created),
             Self::DropItem(request) => Some(request.created),
-            Self::Move(request) | Self::GroundFrame { request, .. } | Self::SwimFrame { request, .. } => Some(request.created),
+            Self::Move(request)
+            | Self::GroundFrame { request, .. }
+            | Self::SwimFrame { request, .. } => Some(request.created),
             Self::Spellbook(stamped) => stale(stamped.command.expires(), stamped.stamp),
-            Self::RespondToPopup { created, .. }
-            | Self::BoatControl { created, .. }
-            | Self::PickUp { created, .. }
-            | Self::OwnHitPoints { created, .. }
-            | Self::BledOut { created, .. }
-            | Self::ChatChannel { created, .. }
-            | Self::UseAbility { created, .. }
-            | Self::Pet { created, .. }
-            | Self::Training { created, .. }
-            | Self::ReadItem { created, .. } => Some(*created),
         }
     }
 }
@@ -1268,7 +1157,10 @@ pub fn encode(
             },
             ..
         }) => encode_posture(dialect, *spawn_id, *posture),
-        GameCommand::InspectItem { link_body, .. } => Ok(match dialect {
+        GameCommand::Item(Stamped {
+            command: ItemCommand::InspectLink { link_body, .. },
+            ..
+        }) => Ok(match dialect {
             GameDialect::Titanium => EncodedCommand {
                 opcode: 0x53e5,
                 body: crate::items::request(link_body)?.to_vec(),
@@ -1292,10 +1184,13 @@ pub fn encode(
         GameCommand::MoveInventory(_)
         | GameCommand::DestroyItem(_)
         | GameCommand::DropItem(_)
-        | GameCommand::BoatControl { .. }
+        | GameCommand::Boat(_)
         | GameCommand::Zoning(_)
         | GameCommand::Door(_)
-        | GameCommand::PickUp { .. }
+        | GameCommand::Item(Stamped {
+            command: ItemCommand::PickUp { .. } | ItemCommand::Read { .. },
+            ..
+        })
         | GameCommand::Container(_)
         | GameCommand::Trade(_)
         | GameCommand::Coins(_)
@@ -1306,17 +1201,19 @@ pub fn encode(
             command: PostureCommand::Jump { .. } | PostureCommand::FeignLanded { .. },
             ..
         })
-        | GameCommand::EnvironmentalDamage { .. }
-        | GameCommand::LiquidDamage { .. }
+        | GameCommand::Hazard(_)
         | GameCommand::Motion(_)
-        | GameCommand::OwnHitPoints { .. }
+        | GameCommand::Vitals(_)
         | GameCommand::Food(_)
         | GameCommand::Poison(_)
-        | GameCommand::ChatChannel { .. }
+        | GameCommand::Chat(Stamped {
+            command: ChatCommand::Channel { .. },
+            ..
+        })
         | GameCommand::Setting(_)
         | GameCommand::Spellbook(_)
         | GameCommand::Leave(_)
-        | GameCommand::UseAbility { .. }
+        | GameCommand::Skill(_)
         | GameCommand::Casting(Stamped {
             command:
                 CastCommand::KnightAbility { .. }
@@ -1333,14 +1230,12 @@ pub fn encode(
         | GameCommand::Social(_)
         | GameCommand::Task(_)
         | GameCommand::Who(_)
-        | GameCommand::Pet { .. }
-        | GameCommand::Training { .. }
-        | GameCommand::AnswerResurrection { .. }
+        | GameCommand::Pet(_)
+        | GameCommand::Answer(_)
         | GameCommand::Consent(_)
         | GameCommand::Duel(_)
-        | GameCommand::RespondToPopup { .. }
         | GameCommand::Inspect(_)
-        | GameCommand::DropInvisibility { .. }
+        | GameCommand::Buff(_)
         | GameCommand::Report(_)
         | GameCommand::Group(_)
         | GameCommand::Listing(_)
@@ -1348,23 +1243,23 @@ pub fn encode(
         | GameCommand::Advancement(_)
         | GameCommand::Bazaar(_)
         | GameCommand::Bandolier(_)
-        | GameCommand::Track { .. }
         | GameCommand::Guild(_)
         | GameCommand::Raid(_)
-        | GameCommand::ReadItem { .. }
-        | GameCommand::PointPurchase { .. }
+        | GameCommand::Purchase(_)
         | GameCommand::Corpse(_)
         | GameCommand::UseItem(_)
-        | GameCommand::UseBeltItem(_)
-        | GameCommand::BledOut { .. } => {
+        | GameCommand::UseBeltItem(_) => {
             anyhow::bail!("this command requires the admitted session controller")
         }
         GameCommand::SendChat(message) => {
             encode_chat(dialect, message, character, chat::Tongue::COMMON)
         }
-        GameCommand::SendChatInAdmission {
-            message, tongue, ..
-        } => encode_chat(dialect, message, character, *tongue),
+        GameCommand::Chat(Stamped {
+            command: ChatCommand::InAdmission {
+                message, tongue, ..
+            },
+            ..
+        }) => encode_chat(dialect, message, character, *tongue),
     }
 }
 
@@ -1675,9 +1570,10 @@ mod tests {
 
     #[test]
     fn each_generation_asks_about_a_linked_item_in_its_own_packet() {
-        let inspect = |link_body: &str| GameCommand::InspectItem {
-            session_id: 7,
-            link_body: link_body.into(),
+        let inspect = |link_body: &str| {
+            GameCommand::Item(Stamp::now(7).on(ItemCommand::InspectLink {
+                link_body: link_body.into(),
+            }))
         };
         let titanium = format!("0{:05X}{}", 42, "0".repeat(39));
         let packet = encode(GameDialect::Titanium, &inspect(&titanium), "Example").unwrap();
@@ -1878,11 +1774,10 @@ mod tests {
     #[test]
     fn admission_scoped_chat_keeps_ordinary_wire_bytes_and_timing() {
         let message = OutboundChat::Say("synthetic words".into());
-        let scoped = GameCommand::SendChatInAdmission {
-            session_id: 7,
+        let scoped = GameCommand::Chat(Stamp::now(7).on(ChatCommand::InAdmission {
             message: message.clone(),
             tongue: chat::Tongue::COMMON,
-        };
+        }));
         let ordinary = GameCommand::SendChat(message);
         assert_eq!(scoped.session_id(), Some(7));
         assert_eq!(ordinary.session_id(), None);

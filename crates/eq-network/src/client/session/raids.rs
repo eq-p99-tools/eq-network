@@ -47,6 +47,7 @@ use super::{
 };
 use crate::client::RecordEvent;
 use anyhow::Result;
+use eq_network_game::{chat::ChatCommand, stamp::Stamped};
 use eq_network_game::{
     chat::OutboundChat,
     message::Message,
@@ -477,10 +478,13 @@ impl Feature for Raids {
         if !matches!(
             command,
             ClientCommand::SendChat(OutboundChat::Raid(_))
-                | ClientCommand::SendChatInAdmission {
-                    message: OutboundChat::Raid(_),
+                | ClientCommand::Chat(Stamped {
+                    command: ChatCommand::InAdmission {
+                        message: OutboundChat::Raid(_),
+                        ..
+                    },
                     ..
-                }
+                })
         ) || self.raid.is_none()
         {
             return Ok(());

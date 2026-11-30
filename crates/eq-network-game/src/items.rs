@@ -401,6 +401,53 @@ fn bonuses(fields: &[&str]) -> Result<ItemBonuses> {
     })
 }
 
+/// What the player does with an item outside their inventory's moves.
+/// Each arrives under one [`Stamp`](crate::stamp::Stamp) in a
+/// [`Stamped`](crate::stamp::Stamped) envelope. Reading and picking up grow
+/// stale with age; inspecting a link never does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ItemCommand {
+    /// Inspect a preserved item link in the active zone session.
+    InspectLink {
+        /// Exact hexadecimal link header received in chat.
+        link_body: String,
+    },
+    /// Read the book or note in an inventory slot.
+    Read {
+        /// Worker revision at selection, for an intervening pending move.
+        revision: u64,
+        /// Exact readable item and container observed at selection.
+        selection: Box<crate::books::ReadSelection>,
+    },
+    /// Pick up a nearby item lying on the ground; it arrives on the cursor.
+    PickUp {
+        /// Object from this zone's server-provided table.
+        drop_id: u32,
+    },
+}
+
+impl ItemCommand {
+    /// Whether the command grows stale with age. Every command is named, so
+    /// a new one must choose.
+    #[must_use]
+    pub const fn expires(&self) -> bool {
+        match self {
+            Self::Read { .. } | Self::PickUp { .. } => true,
+            Self::InspectLink { .. } => false,
+        }
+    }
+
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::InspectLink { .. } => "InspectItem",
+            Self::Read { .. } => "ReadItem",
+            Self::PickUp { .. } => "PickUp",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -9,6 +9,7 @@ use super::{
     ClientCommand, ClientEvent, Events,
 };
 use anyhow::Result;
+use eq_network_game::control::VitalsCommand;
 use eq_network_game::{
     combat::{Damage, DamageOutcome},
     command::Posture,
@@ -99,7 +100,10 @@ impl Feature for Stances {
             ClientCommand::Posture(Stamped {
                 command: PostureCommand::Set { .. } | PostureCommand::FeignLanded { .. },
                 ..
-            }) | ClientCommand::OwnHitPoints { .. }
+            }) | ClientCommand::Vitals(Stamped {
+                command: VitalsCommand::HitPoints { .. },
+                ..
+            })
         )
     }
 
@@ -128,7 +132,10 @@ impl Feature for Stances {
                 command: PostureCommand::FeignLanded { spawn_id, .. },
                 ..
             }) => feign_landed(spawn_id, world, out),
-            ClientCommand::OwnHitPoints { basis, .. } => health::count(basis, world, out),
+            ClientCommand::Vitals(Stamped {
+                command: VitalsCommand::HitPoints { basis, .. },
+                ..
+            }) => health::count(basis, world, out),
             _ => Ok(()),
         }
     }

@@ -8,18 +8,24 @@
 //! too long ago, so these are decided in one place instead of by per-action guards.
 use super::{casting, ClientCommand, ClientEvent, Events};
 use anyhow::Result;
+use eq_network_game::abilities::SkillCommand;
 use eq_network_game::bandolier::BandolierCommand;
+use eq_network_game::chat::ChatCommand;
 use eq_network_game::combat::CombatCommand;
+use eq_network_game::confirmations::AnswerCommand;
 use eq_network_game::confirmations::ConsentCommand;
 use eq_network_game::confirmations::DuelCommand;
 use eq_network_game::doors::DoorCommand;
 use eq_network_game::exchange::TradeCommand;
 use eq_network_game::food::FoodCommand;
+use eq_network_game::hazards::HazardCommand;
 use eq_network_game::inspection::InspectCommand;
+use eq_network_game::items::ItemCommand;
 use eq_network_game::loot::LootCommand;
 use eq_network_game::merchant::MerchantCommand;
 use eq_network_game::movement::MotionCommand;
 use eq_network_game::poisons::PoisonCommand;
+use eq_network_game::purchases::PurchaseCommand;
 use eq_network_game::reports::ReportCommand;
 use eq_network_game::settings::SettingCommand;
 use eq_network_game::spells::CastCommand;
@@ -51,7 +57,10 @@ fn freshness(command: &ClientCommand) -> Duration {
             command: MotionCommand::Configure { .. },
             ..
         })
-        | ClientCommand::LiquidDamage { .. } => Duration::from_millis(250),
+        | ClientCommand::Hazard(Stamped {
+            command: HazardCommand::Liquid { .. },
+            ..
+        }) => Duration::from_millis(250),
         _ => Duration::from_secs(1),
     }
 }
@@ -152,7 +161,7 @@ impl Held {
 fn goes_during_song(command: &ClientCommand) -> bool {
     match command {
         // The strike gate 0x47c9c6 lets class 8 through.
-        ClientCommand::UseAbility { ability, .. } => ability.strikes(),
+        ClientCommand::Skill(Stamped { command: SkillCommand::Use { ability, .. }, .. }) => ability.strikes(),
         // Right-click use (0x519da6) and an item's click-cast (0x411f3d's
         // item path, which starts the item cast alongside the song). The
         // belt uses the same click path.
@@ -193,7 +202,10 @@ fn touches_cursor_or_station(command: &ClientCommand) -> bool {
         }) => touches(*slot),
         ClientCommand::DestroyItem(_)
         | ClientCommand::DropItem(_)
-        | ClientCommand::PickUp { .. }
+        | ClientCommand::Item(Stamped {
+            command: ItemCommand::PickUp { .. },
+            ..
+        })
         | ClientCommand::Spellbook(Stamped {
             command: SpellbookCommand::Scribe { .. },
             ..
@@ -230,7 +242,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         ClientCommand::Casting(Stamped { command: CastCommand::Spell { .. } | CastCommand::KnightAbility { .. } | CastCommand::Discipline { .. }, .. }) => &[Casting],
         // `EQEmu` ignores a strike during a cast. A Bard's song holds
         // `Song` instead, which a strike passes (R49-21d).
-        ClientCommand::UseAbility { ability, .. } => match ability {
+        ClientCommand::Skill(Stamped { command: SkillCommand::Use { ability, .. }, .. }) => match ability {
             Ability::BindWound => &[Casting, Inventory],
             ability if ability.strikes() => &[Casting],
             _ => &[],
@@ -262,7 +274,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
             &[Casting, Inventory]
         }
         // A pickup needs the cursor and its own duplicate-request gate.
-        ClientCommand::PickUp { .. } => &[Inventory, GroundPickup],
+        ClientCommand::Item(Stamped { command: ItemCommand::PickUp { .. }, .. }) => &[Inventory, GroundPickup],
         ClientCommand::DropItem(_) => &[Casting, Inventory, GroundPickup],
         // Give hands the trade slots over.
         ClientCommand::MoveInventory(_)
@@ -284,17 +296,15 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Door(_)
         | ClientCommand::Zoning(_)
         | ClientCommand::Posture(_)
-        | ClientCommand::OwnHitPoints { .. }
+        | ClientCommand::Vitals(_)
         | ClientCommand::SendChat(_)
-        | ClientCommand::SendChatInAdmission { .. }
+        | ClientCommand::Chat(_)
         // The chat server's link is its own connection.
-        | ClientCommand::ChatChannel { .. }
         | ClientCommand::Target(_)
-        | ClientCommand::InspectItem { .. }
+        | ClientCommand::Item(_)
         | ClientCommand::Combat(_)
         | ClientCommand::Leave(_)
         // A death holds nothing: whatever was under way ends with it.
-        | ClientCommand::BledOut { .. }
         | ClientCommand::Looting(_)
         | ClientCommand::Merchant(Stamped { command: MerchantCommand::Shop { .. }, .. })
         // Asking holds nothing, and closing a window must always be possible;
@@ -302,10 +312,9 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Trade(Stamped { command: TradeCommand::Offer { .. } | TradeCommand::Cancel | TradeCommand::SetPolicy { .. }, .. })
         | ClientCommand::Coins(_)
         // Damage done holds nothing back.
-        | ClientCommand::EnvironmentalDamage { .. }
-        | ClientCommand::LiquidDamage { .. }
+        | ClientCommand::Hazard(_)
         // Nor does dropping invisibility, which goes before the cast.
-        | ClientCommand::DropInvisibility { .. }
+        | ClientCommand::Buff(_)
         // Stopping a cast must work during one, and asking about a
         // discipline's reuse holds nothing: the server answers it.
         | ClientCommand::Casting(Stamped { command: CastCommand::StopSong | CastCommand::Stop | CastCommand::AskDisciplineReuse, .. })
@@ -320,11 +329,10 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // A report to the staff holds nothing back either.
         | ClientCommand::Report(_)
         | ClientCommand::Who(_)
-        | ClientCommand::Pet { .. }
-        | ClientCommand::Training { .. }
-        | ClientCommand::AnswerResurrection { .. }
+        | ClientCommand::Pet(_)
+        | ClientCommand::Skill(_)
+        | ClientCommand::Answer(_)
         | ClientCommand::Consent(_)
-        | ClientCommand::RespondToPopup { .. }
         | ClientCommand::Inspect(_)
         | ClientCommand::Group(_)
         | ClientCommand::Listing(_)
@@ -335,21 +343,19 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Advancement(_)
         | ClientCommand::Bazaar(_)
         | ClientCommand::Bandolier(Stamped { command: BandolierCommand::Clear { .. } | BandolierCommand::SetPotion { .. } | BandolierCommand::ClearPotion { .. }, .. })
-        | ClientCommand::Track { .. }
         | ClientCommand::Guild(_)
         | ClientCommand::Raid(_)
-        | ClientCommand::ReadItem { .. }
         // Opening a container holds nothing, and closing one must always be
         // possible.
         | ClientCommand::Container(Stamped { command: ContainerCommand::Open { .. } | ContainerCommand::Close { .. }, .. })
-        | ClientCommand::PointPurchase { .. }
+        | ClientCommand::Purchase(_)
         | ClientCommand::Corpse(_)
         | ClientCommand::Motion(_)
         | ClientCommand::Food(Stamped { command: FoodCommand::AutoEat { .. }, .. })
         | ClientCommand::Poison(Stamped { command: PoisonCommand::Wait { .. }, .. })
         | ClientCommand::ChooseServerFilters { .. }
         | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::SetOptions { .. } | SpellbookCommand::Poll, .. })
-        | ClientCommand::BoatControl { .. }
+        | ClientCommand::Boat(_)
         | ClientCommand::Move(_) | ClientCommand::GroundFrame { .. } | ClientCommand::SwimFrame { .. } => &[],
     }
 }
@@ -485,14 +491,12 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Coins(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Food(Stamped { stamp: Stamp { session_id, .. }, command: FoodCommand::Consume { .. } })
         | ClientCommand::Poison(Stamped { stamp: Stamp { session_id, .. }, command: PoisonCommand::Apply { .. } })
-        | ClientCommand::ChatChannel { session_id, .. }
-        | ClientCommand::UseAbility { session_id, .. }
-        | ClientCommand::Pet { session_id, .. }
-        | ClientCommand::Training { session_id, .. }
-        | ClientCommand::AnswerResurrection { session_id, .. }
+        | ClientCommand::Chat(Stamped { stamp: Stamp { session_id, .. }, command: ChatCommand::Channel { .. } })
+        | ClientCommand::Skill(Stamped { stamp: Stamp { session_id, .. }, command: SkillCommand::Use { .. } | SkillCommand::Train { .. } })
+        | ClientCommand::Pet(Stamped { stamp: Stamp { session_id, .. }, .. })
+        | ClientCommand::Answer(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Consent(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Duel(Stamped { stamp: Stamp { session_id, .. }, .. })
-        | ClientCommand::RespondToPopup { session_id, .. }
         | ClientCommand::Inspect(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Group(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Listing(Stamped { stamp: Stamp { session_id, .. }, .. })
@@ -507,9 +511,9 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Task(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Report(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Guild(Stamped { stamp: Stamp { session_id, .. }, .. })
-        | ClientCommand::ReadItem { session_id, .. }
+        | ClientCommand::Item(Stamped { stamp: Stamp { session_id, .. }, command: ItemCommand::Read { .. } })
         | ClientCommand::Container(Stamped { stamp: Stamp { session_id, .. }, command: ContainerCommand::Combine { .. } })
-        | ClientCommand::PointPurchase { session_id, .. }
+        | ClientCommand::Purchase(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Corpse(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Zoning(Stamped { stamp: Stamp { session_id, .. }, command: ZoningCommand::CrossLine { .. } })
         => {
@@ -518,11 +522,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         ClientCommand::Raid(stamped) => {
             return reasoned(command, stamped.stamp.session_id, reason.into());
         }
-        ClientCommand::PickUp {
-            session_id,
-            drop_id,
-            ..
-        }
+        ClientCommand::Item(Stamped { stamp: Stamp { session_id, .. }, command: ItemCommand::PickUp { drop_id, .. } })
         | ClientCommand::Container(Stamped { stamp: Stamp { session_id, .. }, command: ContainerCommand::Open { drop_id, .. } }) => WorldEvent::ObjectAction {
             session_id: *session_id,
             drop_id: *drop_id,
@@ -554,31 +554,30 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::SelectCharacter { .. }
         | ClientCommand::GenerateName { .. }
         | ClientCommand::CreateCharacter { .. }
-        | ClientCommand::BoatControl { .. }
+        | ClientCommand::Boat(_)
         | ClientCommand::Zoning(Stamped { command: ZoningCommand::Arrival { .. }, .. })
         | ClientCommand::Posture(_)
-        | ClientCommand::OwnHitPoints { .. }
+        // The host reports the player's life and death on its own; nobody
+        // waits on either.
+        | ClientCommand::Vitals(_)
         | ClientCommand::SendChat(_)
-        | ClientCommand::SendChatInAdmission { .. }
+        | ClientCommand::Chat(Stamped { command: ChatCommand::InAdmission { .. }, .. })
         | ClientCommand::Target(Stamped { command: TargetCommand::DepopLocalNpc { .. }, .. })
-        | ClientCommand::InspectItem { .. }
+        | ClientCommand::Item(Stamped { command: ItemCommand::InspectLink { .. }, .. })
         | ClientCommand::Merchant(Stamped { command: MerchantCommand::Shop { .. }, .. })
         | ClientCommand::Trade(Stamped { command: TradeCommand::Cancel | TradeCommand::SetPolicy { .. }, .. })
-        | ClientCommand::EnvironmentalDamage { .. }
-        | ClientCommand::LiquidDamage { .. }
-        | ClientCommand::DropInvisibility { .. }
+        | ClientCommand::Hazard(_)
+        | ClientCommand::Buff(_)
         | ClientCommand::Casting(Stamped { command: CastCommand::StopSong | CastCommand::Stop, .. })
         | ClientCommand::Who(_)
-        | ClientCommand::Track { .. }
+        | ClientCommand::Skill(Stamped { command: SkillCommand::Track { .. }, .. })
         | ClientCommand::Motion(Stamped { command: MotionCommand::Configure { .. } | MotionCommand::SpeedInputs { .. } | MotionCommand::ClimbReach { .. } | MotionCommand::PacketSnapshot { .. }, .. })
         | ClientCommand::Door(Stamped { command: DoorCommand::Radii { .. }, .. })
         | ClientCommand::Food(Stamped { command: FoodCommand::AutoEat { .. }, .. })
         | ClientCommand::Poison(Stamped { command: PoisonCommand::Wait { .. }, .. })
         | ClientCommand::Setting(Stamped { command: SettingCommand::ListPolls { .. }, .. })
         | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::SetOptions { .. } | SpellbookCommand::Poll, .. })
-        | ClientCommand::Container(Stamped { command: ContainerCommand::Close { .. }, .. })
-        // The host sends a death report on its own; nobody waits on it.
-        | ClientCommand::BledOut { .. } => return None,
+        | ClientCommand::Container(Stamped { command: ContainerCommand::Close { .. }, .. }) => return None,
     })
 }
 
@@ -625,25 +624,37 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             reason,
             string_id: None,
         },
-        ClientCommand::ChatChannel { .. } => WorldEvent::ChatChannelRefused { session_id, reason },
-        ClientCommand::UseAbility { .. } => WorldEvent::AbilityRefused {
+        ClientCommand::Chat(Stamped {
+            command: ChatCommand::Channel { .. },
+            ..
+        }) => WorldEvent::ChatChannelRefused { session_id, reason },
+        ClientCommand::Skill(Stamped {
+            command: SkillCommand::Use { .. },
+            ..
+        }) => WorldEvent::AbilityRefused {
             session_id,
             reason,
             string_id: None,
             arguments: Vec::new(),
         },
-        ClientCommand::Pet { .. } => WorldEvent::PetRefused {
+        ClientCommand::Pet(_) => WorldEvent::PetRefused {
             session_id,
             reason,
             string_id: None,
         },
-        ClientCommand::Training { .. } => WorldEvent::TrainingRefused {
+        ClientCommand::Skill(Stamped {
+            command: SkillCommand::Train { .. },
+            ..
+        }) => WorldEvent::TrainingRefused {
             session_id,
             reason,
             string_id: None,
             arguments: Vec::new(),
         },
-        ClientCommand::AnswerResurrection { offer_id, .. } => WorldEvent::ResurrectionRefused {
+        ClientCommand::Answer(Stamped {
+            command: AnswerCommand::Resurrection { offer_id, .. },
+            ..
+        }) => WorldEvent::ResurrectionRefused {
             offer_id: *offer_id,
             session_id,
             reason,
@@ -736,7 +747,10 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
                 arguments: Vec::new(),
             },
         }),
-        ClientCommand::ReadItem { .. } => WorldEvent::ReadRefused { session_id, reason },
+        ClientCommand::Item(Stamped {
+            command: ItemCommand::Read { .. },
+            ..
+        }) => WorldEvent::ReadRefused { session_id, reason },
         ClientCommand::Advancement(_) => WorldEvent::AlternateAdvancementRefused {
             session_id,
             reason,
@@ -753,7 +767,10 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             reason,
             string_id: None,
         },
-        ClientCommand::PointPurchase { action, .. } => WorldEvent::PointPurchases {
+        ClientCommand::Purchase(Stamped {
+            command: PurchaseCommand::Points { action, .. },
+            ..
+        }) => WorldEvent::PointPurchases {
             session_id,
             update: eq_network_game::purchases::Update::Refused(*action, reason),
         },
@@ -790,10 +807,9 @@ mod tests {
                 "Rejected SendChat command: Not available on this server",
             ),
             (
-                ClientCommand::InspectItem {
-                    session_id: 123_456_789,
+                ClientCommand::Item(Stamp::now(123_456_789).on(ItemCommand::InspectLink {
                     link_body: "SyntheticLinkBody".into(),
-                },
+                })),
                 "Rejected InspectItem command: Not available on this server",
             ),
         ] {

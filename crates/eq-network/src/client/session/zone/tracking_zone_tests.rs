@@ -4,6 +4,7 @@
 use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
+use eq_network_game::{abilities::SkillCommand, stamp::Stamp};
 use eq_network_game::{
     food::AutoEat,
     tracking::{TrackAction, TrackingUpdate},
@@ -37,10 +38,9 @@ fn tracking(events: &[ClientEvent]) -> Vec<TrackingUpdate> {
 #[test]
 fn a_zone_change_ends_following_with_the_zone_session() {
     let (mut features, mut world) = zone();
-    let follow = ClientCommand::Track {
-        session_id: 5,
+    let follow = ClientCommand::Skill(Stamp::now(5).on(SkillCommand::Track {
         action: TrackAction::Follow(42),
-    };
+    }));
     testing::run(|out| {
         apply_commands(&[follow], &mut features, &mut world, out, true)
             .map(|exit| assert!(exit.is_none()))

@@ -7,6 +7,7 @@ use super::{
     DecodeError, Duration, Events, Instant, RecordEvent, Result, Shield, ZoneExit,
 };
 use eq_network_game::movement::MotionCommand;
+use eq_network_game::{chat::ChatCommand, stamp::Stamp};
 use eq_network_game::{spells::SpellbookCommand, stamp::Stamped};
 
 use super::admission::{Handshake, HandshakeComplete, Zone};
@@ -209,7 +210,7 @@ impl Features {
     ) -> Result<bool> {
         // Defend this dispatch boundary too: no feature may even observe a
         // queued scoped message from a different admission.
-        if matches!(command, ClientCommand::SendChatInAdmission { session_id, .. } if *session_id != world.session_id())
+        if matches!(command, ClientCommand::Chat(Stamped { stamp: Stamp { session_id, .. }, command: ChatCommand::InAdmission { .. } }) if *session_id != world.session_id())
         {
             actions::refuse(command, "That was meant for an earlier zone visit", out.log)?;
             return Ok(true);
@@ -1080,25 +1081,34 @@ fn admit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use eq_network_game::abilities::SkillCommand;
     use eq_network_game::alternate_advancement::AdvancementCommand;
     use eq_network_game::bandolier::BandolierCommand;
     use eq_network_game::bazaar::BazaarCommand;
+    use eq_network_game::boats::BoatCommand;
+    use eq_network_game::buffs::BuffCommand;
     use eq_network_game::combat::CombatCommand;
     use eq_network_game::command::PostureCommand;
+    use eq_network_game::confirmations::AnswerCommand;
     use eq_network_game::confirmations::ConsentCommand;
     use eq_network_game::confirmations::DuelCommand;
+    use eq_network_game::control::VitalsCommand;
     use eq_network_game::corpses::CorpseCommand;
     use eq_network_game::doors::DoorCommand;
     use eq_network_game::exchange::TradeCommand;
     use eq_network_game::food::FoodCommand;
     use eq_network_game::group::GroupCommand;
+    use eq_network_game::hazards::HazardCommand;
     use eq_network_game::inspection::InspectCommand;
+    use eq_network_game::items::ItemCommand;
     use eq_network_game::listing::ListingCommand;
     use eq_network_game::loot::LootCommand;
     use eq_network_game::merchant::MerchantCommand;
     use eq_network_game::money::CoinCommand;
     use eq_network_game::names::NameCommand;
+    use eq_network_game::pets::PetRequest;
     use eq_network_game::poisons::PoisonCommand;
+    use eq_network_game::purchases::PurchaseCommand;
     use eq_network_game::reports::ReportCommand;
     use eq_network_game::settings::SettingCommand;
     use eq_network_game::socials::SocialCommand;
@@ -1146,7 +1156,10 @@ mod tests {
                 command: DoorCommand::Click { .. },
                 ..
             }) => 4,
-            ClientCommand::PickUp { .. } => 5,
+            ClientCommand::Item(Stamped {
+                command: ItemCommand::PickUp { .. },
+                ..
+            }) => 5,
             ClientCommand::Zoning(Stamped {
                 command: ZoningCommand::CrossLine { .. },
                 ..
@@ -1213,7 +1226,10 @@ mod tests {
                 command: PoisonCommand::Apply { .. },
                 ..
             }) => 112,
-            ClientCommand::ChatChannel { .. } => 121,
+            ClientCommand::Chat(Stamped {
+                command: ChatCommand::Channel { .. },
+                ..
+            }) => 121,
             ClientCommand::Setting(Stamped {
                 command: SettingCommand::LookForGroup { .. },
                 ..
@@ -1230,13 +1246,22 @@ mod tests {
                 command: PostureCommand::FeignLanded { .. },
                 ..
             }) => 104,
-            ClientCommand::OwnHitPoints { .. } => 155,
+            ClientCommand::Vitals(Stamped {
+                command: VitalsCommand::HitPoints { .. },
+                ..
+            }) => 155,
             ClientCommand::MoveInventory(_) => 13,
             ClientCommand::DestroyItem(_) => 80,
             ClientCommand::DropItem(_) => 86,
             ClientCommand::SendChat(_) => 14,
-            ClientCommand::SendChatInAdmission { .. } => 105,
-            ClientCommand::InspectItem { .. } => 15,
+            ClientCommand::Chat(Stamped {
+                command: ChatCommand::InAdmission { .. },
+                ..
+            }) => 105,
+            ClientCommand::Item(Stamped {
+                command: ItemCommand::InspectLink { .. },
+                ..
+            }) => 15,
             ClientCommand::Combat(Stamped {
                 command: CombatCommand::Consider { .. },
                 ..
@@ -1285,7 +1310,7 @@ mod tests {
                 command: MotionCommand::Configure { .. },
                 ..
             }) => 27,
-            ClientCommand::BoatControl { .. } => 106,
+            ClientCommand::Boat(_) => 106,
             ClientCommand::Zoning(Stamped {
                 command: ZoningCommand::Arrival { .. },
                 ..
@@ -1406,7 +1431,10 @@ mod tests {
                 command: SocialCommand::ToggleStance { .. },
                 ..
             }) => 146,
-            ClientCommand::UseAbility { .. } => 33,
+            ClientCommand::Skill(Stamped {
+                command: SkillCommand::Use { .. },
+                ..
+            }) => 33,
             ClientCommand::Food(Stamped {
                 command: FoodCommand::Consume { .. },
                 ..
@@ -1423,7 +1451,7 @@ mod tests {
                 command: CorpseCommand::SetAutoConsent { .. },
                 ..
             }) => 158,
-            ClientCommand::PointPurchase { .. } => 159,
+            ClientCommand::Purchase(_) => 159,
             ClientCommand::Corpse(Stamped {
                 command: CorpseCommand::Summon { .. },
                 ..
@@ -1436,7 +1464,7 @@ mod tests {
                 command: CorpseCommand::Drop { .. },
                 ..
             }) => 39,
-            ClientCommand::Pet { .. } => 40,
+            ClientCommand::Pet(_) => 40,
             ClientCommand::Food(Stamped {
                 command: FoodCommand::AutoEat { .. },
                 ..
@@ -1461,9 +1489,18 @@ mod tests {
                 command: LeaveCommand::AtOnce,
                 ..
             }) => 79,
-            ClientCommand::Training { .. } => 42,
-            ClientCommand::AnswerResurrection { .. } => 43,
-            ClientCommand::ReadItem { .. } => 44,
+            ClientCommand::Skill(Stamped {
+                command: SkillCommand::Train { .. },
+                ..
+            }) => 42,
+            ClientCommand::Answer(Stamped {
+                command: AnswerCommand::Resurrection { .. },
+                ..
+            }) => 43,
+            ClientCommand::Item(Stamped {
+                command: ItemCommand::Read { .. },
+                ..
+            }) => 44,
             ClientCommand::Container(Stamped {
                 command: ContainerCommand::Combine { .. },
                 ..
@@ -1529,8 +1566,14 @@ mod tests {
                     RaidCommand::Remove { .. } => 65,
                 }
             }
-            ClientCommand::EnvironmentalDamage { .. } => 66,
-            ClientCommand::BledOut { .. } => 67,
+            ClientCommand::Hazard(Stamped {
+                command: HazardCommand::Environmental { .. },
+                ..
+            }) => 66,
+            ClientCommand::Vitals(Stamped {
+                command: VitalsCommand::BledOut,
+                ..
+            }) => 67,
             ClientCommand::Consent(Stamped {
                 command: ConsentCommand::Sacrifice { .. },
                 ..
@@ -1565,7 +1608,7 @@ mod tests {
             }) => 148,
             // The login server's, before the world.
             ClientCommand::SelectServer { .. } => 70,
-            ClientCommand::DropInvisibility { .. } => 71,
+            ClientCommand::Buff(_) => 71,
             ClientCommand::Motion(Stamped {
                 command: MotionCommand::SpeedInputs { .. },
                 ..
@@ -1586,8 +1629,14 @@ mod tests {
                 command: DoorCommand::Radii { .. },
                 ..
             }) => 150,
-            ClientCommand::LiquidDamage { .. } => 85,
-            ClientCommand::RespondToPopup { .. } => 89,
+            ClientCommand::Hazard(Stamped {
+                command: HazardCommand::Liquid { .. },
+                ..
+            }) => 85,
+            ClientCommand::Answer(Stamped {
+                command: AnswerCommand::Popup { .. },
+                ..
+            }) => 89,
             ClientCommand::Inspect(Stamped {
                 command: InspectCommand::Player { .. },
                 ..
@@ -1600,7 +1649,10 @@ mod tests {
                 command: WhoCommand::Friends { .. },
                 ..
             }) => 92,
-            ClientCommand::Track { .. } => 103,
+            ClientCommand::Skill(Stamped {
+                command: SkillCommand::Track { .. },
+                ..
+            }) => 103,
             ClientCommand::Coins(Stamped {
                 command: CoinCommand::Change,
                 ..
@@ -1810,11 +1862,15 @@ mod tests {
                 target_id: 7,
                 created,
             }),
-            ClientCommand::BoatControl {
-                session_id,
-                created,
-                request: eq_network_game::boats::Request::Release,
-            },
+            ClientCommand::Boat(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(BoatCommand::Control {
+                    request: eq_network_game::boats::Request::Release,
+                }),
+            ),
             ClientCommand::Zoning(
                 Stamp {
                     session_id,
@@ -1832,11 +1888,13 @@ mod tests {
                     point: None,
                 }),
             ),
-            ClientCommand::PickUp {
-                session_id,
-                drop_id: 1,
-                created,
-            },
+            ClientCommand::Item(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(ItemCommand::PickUp { drop_id: 1 }),
+            ),
             ClientCommand::Zoning(
                 Stamp {
                     session_id,
@@ -1974,19 +2032,23 @@ mod tests {
                 }
                 .on(PostureCommand::FeignLanded { spawn_id: 7 }),
             ),
-            ClientCommand::OwnHitPoints {
-                session_id,
-                basis: eq_network_game::control::HitPointBasis {
-                    reported_current: 100,
-                    reported_maximum: 100,
-                    item_hit_points: 0,
-                    inventory_revision: 0,
-                    local_damage: 0,
-                    local_base: None,
-                    damage_floor: None,
-                },
-                created,
-            },
+            ClientCommand::Vitals(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(VitalsCommand::HitPoints {
+                    basis: eq_network_game::control::HitPointBasis {
+                        reported_current: 100,
+                        reported_maximum: 100,
+                        item_hit_points: 0,
+                        inventory_revision: 0,
+                        local_damage: 0,
+                        local_base: None,
+                        damage_floor: None,
+                    },
+                }),
+            ),
             ClientCommand::MoveInventory(InventoryMove {
                 sequence: None,
                 session_id,
@@ -2010,11 +2072,10 @@ mod tests {
                 item: super::super::feature::testing::item(30),
             })),
             ClientCommand::SendChat(OutboundChat::Say("Hail".into())),
-            ClientCommand::SendChatInAdmission {
-                session_id,
+            ClientCommand::Chat(Stamp::now(session_id).on(ChatCommand::InAdmission {
                 message: OutboundChat::Say("Hail".into()),
                 tongue: eq_network_game::chat::Tongue::COMMON,
-            },
+            })),
             ClientCommand::Target(
                 Stamp {
                     session_id,
@@ -2024,10 +2085,9 @@ mod tests {
                     target: eq_network_game::targets::TargetState::default(),
                 }),
             ),
-            ClientCommand::InspectItem {
-                session_id,
+            ClientCommand::Item(Stamp::now(session_id).on(ItemCommand::InspectLink {
                 link_body: String::new(),
-            },
+            })),
             ClientCommand::Combat(
                 Stamp {
                     session_id,
@@ -2045,10 +2105,13 @@ mod tests {
                 }
                 .on(LeaveCommand::Camp),
             ),
-            ClientCommand::BledOut {
-                session_id,
-                created,
-            },
+            ClientCommand::Vitals(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(VitalsCommand::BledOut),
+            ),
             ClientCommand::Looting(
                 Stamp {
                     session_id,
@@ -2272,13 +2335,17 @@ mod tests {
                 }
                 .on(TaskCommand::ListTimers),
             ),
-            ClientCommand::UseAbility {
-                in_liquid: false,
-                target: None,
-                session_id,
-                ability: eq_network_game::abilities::Ability::Kick,
-                created,
-            },
+            ClientCommand::Skill(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(SkillCommand::Use {
+                    in_liquid: false,
+                    target: None,
+                    ability: eq_network_game::abilities::Ability::Kick,
+                }),
+            ),
             ClientCommand::Food(
                 Stamp {
                     session_id,
@@ -2297,11 +2364,15 @@ mod tests {
                     slot: InventorySlot(23),
                 }),
             ),
-            ClientCommand::ChatChannel {
-                session_id,
-                text: "/list".into(),
-                created,
-            },
+            ClientCommand::Chat(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(ChatCommand::Channel {
+                    text: "/list".into(),
+                }),
+            ),
             ClientCommand::Setting(
                 Stamp::now(session_id).on(SettingCommand::ListPolls { enabled: false }),
             ),
@@ -2341,10 +2412,9 @@ mod tests {
                 audience: eq_network_game::corpses::ConsentAudience::Group,
                 enabled: true,
             })),
-            ClientCommand::PointPurchase {
-                session_id,
+            ClientCommand::Purchase(Stamp::now(session_id).on(PurchaseCommand::Points {
                 action: eq_network_game::purchases::Action::OpenAdventure { merchant: 4 },
-            },
+            })),
             ClientCommand::Corpse(Stamp::now(session_id).on(CorpseCommand::Consent {
                 name: "Helper".into(),
                 given: true,
@@ -2354,27 +2424,34 @@ mod tests {
             ClientCommand::Corpse(
                 Stamp::now(session_id).on(CorpseCommand::Drop { spawn_id: None }),
             ),
-            ClientCommand::Pet {
-                session_id,
-                command: eq_network_game::pets::PetCommand::Follow,
-                pet: None,
-                target: None,
-                created,
-            },
-            ClientCommand::Training {
-                session_id,
-                request: eq_network_game::training::TrainingRequest::End,
-                created,
-            },
-            ClientCommand::AnswerResurrection {
-                session_id,
+            ClientCommand::Pet(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(PetRequest::Order {
+                    command: eq_network_game::pets::PetCommand::Follow,
+                    pet: None,
+                    target: None,
+                }),
+            ),
+            ClientCommand::Skill(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(SkillCommand::Train {
+                    request: eq_network_game::training::TrainingRequest::End,
+                }),
+            ),
+            ClientCommand::Answer(Stamp::now(session_id).on(AnswerCommand::Resurrection {
                 offer_id: eq_network_game::confirmations::ConsentId {
                     session_id,
                     kind: eq_network_game::confirmations::ConsentKind::Resurrection,
                     sequence: 1,
                 },
                 accept: true,
-            },
+            })),
             ClientCommand::Consent(
                 Stamp::now(session_id).on(ConsentCommand::Sacrifice { accept: false }),
             ),
@@ -2408,10 +2485,9 @@ mod tests {
                 }
                 .on(DuelCommand::Decline),
             ),
-            ClientCommand::DropInvisibility {
-                session_id,
+            ClientCommand::Buff(Stamp::now(session_id).on(BuffCommand::DropInvisibility {
                 steps: vec![eq_network_game::buffs::InvisibilityStep::State(0)],
-            },
+            })),
             ClientCommand::Group(Stamp::now(session_id).on(GroupCommand::Invite {
                 name: "Friend".into(),
             })),
@@ -2513,18 +2589,22 @@ mod tests {
             raid(RaidCommand::Remove {
                 name: "Friend".into(),
             }),
-            ClientCommand::ReadItem {
-                session_id,
-                revision: reading_inventory.revision(),
-                selection: Box::new(
-                    eq_network_game::books::ReadSelection::capture(
-                        &reading_inventory,
-                        InventorySlot(23),
-                    )
-                    .unwrap(),
-                ),
-                created,
-            },
+            ClientCommand::Item(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(ItemCommand::Read {
+                    revision: reading_inventory.revision(),
+                    selection: Box::new(
+                        eq_network_game::books::ReadSelection::capture(
+                            &reading_inventory,
+                            InventorySlot(23),
+                        )
+                        .unwrap(),
+                    ),
+                }),
+            ),
             ClientCommand::Container(
                 Stamp {
                     session_id,
@@ -2548,14 +2628,12 @@ mod tests {
                 }
                 .on(ContainerCommand::Close { drop_id: 5 }),
             ),
-            ClientCommand::EnvironmentalDamage {
-                session_id,
+            ClientCommand::Hazard(Stamp::now(session_id).on(HazardCommand::Environmental {
                 hazard: eq_network_game::hazards::Hazard::Falling,
                 amount: 160,
                 safe_fall: false,
-            },
-            ClientCommand::LiquidDamage {
-                session_id,
+            })),
+            ClientCommand::Hazard(Stamp::now(session_id).on(HazardCommand::Liquid {
                 hazard: eq_network_game::hazards::LiquidHazard::Drowning,
                 amount: 13,
                 observation: eq_network_game::hazards::LiquidObservation {
@@ -2563,13 +2641,17 @@ mod tests {
                     position: eq_network_game::world::Position::default(),
                     sampled_at: created,
                 },
-            },
-            ClientCommand::RespondToPopup {
-                session_id,
-                serial: 1,
-                action: eq_network_game::popups::PopupAction::Positive,
-                created,
-            },
+            })),
+            ClientCommand::Answer(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(AnswerCommand::Popup {
+                    serial: 1,
+                    action: eq_network_game::popups::PopupAction::Positive,
+                }),
+            ),
             ClientCommand::Inspect(
                 Stamp {
                     session_id,
@@ -2589,10 +2671,9 @@ mod tests {
             ClientCommand::Who(Stamp::now(session_id).on(WhoCommand::Friends {
                 names: vec!["Friend".into()],
             })),
-            ClientCommand::Track {
-                session_id,
+            ClientCommand::Skill(Stamp::now(session_id).on(SkillCommand::Track {
                 action: eq_network_game::tracking::TrackAction::Stop,
-            },
+            })),
             ClientCommand::Coins(Stamp::now(session_id).on(CoinCommand::Change)),
             ClientCommand::Coins(Stamp::now(session_id).on(CoinCommand::Split {
                 coins: eq_network_game::world::Coins {
@@ -2688,8 +2769,7 @@ mod tests {
                     zone_id: 0,
                 }))?;
                 let commands = [LiquidHazard::Drowning, LiquidHazard::Lava].map(|hazard| {
-                    ClientCommand::LiquidDamage {
-                        session_id: 5,
+                    ClientCommand::Hazard(Stamp::now(5).on(HazardCommand::Liquid {
                         hazard,
                         amount: 13,
                         observation: LiquidObservation {
@@ -2697,7 +2777,7 @@ mod tests {
                             position,
                             sampled_at: Instant::now(),
                         },
-                    }
+                    }))
                 });
                 assert!(apply_commands(&commands, &mut features, &mut world, out, true)?.is_none());
                 Ok(())
@@ -2753,15 +2833,16 @@ mod tests {
                 spell_landing_flag: None,
                 zone_id: 0,
             }))?;
-            let liquid = |hazard, revision, position, sampled_at| ClientCommand::LiquidDamage {
-                session_id: 5,
-                hazard,
-                amount: 13,
-                observation: LiquidObservation {
-                    revision,
-                    position,
-                    sampled_at,
-                },
+            let liquid = |hazard, revision, position, sampled_at| {
+                ClientCommand::Hazard(Stamp::now(5).on(HazardCommand::Liquid {
+                    hazard,
+                    amount: 13,
+                    observation: LiquidObservation {
+                        revision,
+                        position,
+                        sampled_at,
+                    },
+                }))
             };
             let drown = LiquidHazard::Drowning;
             let lava = LiquidHazard::Lava;
@@ -2814,12 +2895,11 @@ mod tests {
                 liquid(lava, 2, origin, now),
                 current.clone(),
                 current,
-                ClientCommand::EnvironmentalDamage {
-                    session_id: 5,
+                ClientCommand::Hazard(Stamp::now(5).on(HazardCommand::Environmental {
                     hazard: Hazard::Falling,
                     amount: 160,
                     safe_fall: false,
-                },
+                })),
             ];
             assert!(apply_commands(&commands, &mut features, &mut world, out, true)?.is_none());
             Ok(expired.is_some())
@@ -3314,10 +3394,13 @@ mod tests {
                 items: ItemHitPoints::LeftOutOfCurrent,
             });
             assert!(hear(vec![report], &mut features, &mut world, out, true)?.is_none());
-            let bled_out = ClientCommand::BledOut {
-                session_id: 5,
-                created: Instant::now(),
-            };
+            let bled_out = ClientCommand::Vitals(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(VitalsCommand::BledOut),
+            );
             assert!(features.handle(&bled_out, &mut world, out)?);
             assert!(settle(&mut features, &mut world, out, true)?.is_none());
             if world.lifecycle.is_dead() {
