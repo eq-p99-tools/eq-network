@@ -17,6 +17,7 @@ use eq_network_game::merchant::MerchantCommand;
 use eq_network_game::reports::ReportCommand;
 use eq_network_game::spells::CastCommand;
 use eq_network_game::spells::SpellbookCommand;
+use eq_network_game::tradeskills::ContainerCommand;
 use eq_network_game::{
     abilities::Ability,
     inventory::InventorySlot,
@@ -186,7 +187,10 @@ fn touches_cursor_or_station(command: &ClientCommand) -> bool {
             command: TradeCommand::Accept,
             ..
         })
-        | ClientCommand::Combine { .. } => true,
+        | ClientCommand::Container(Stamped {
+            command: ContainerCommand::Combine { .. },
+            ..
+        }) => true,
         _ => false,
     }
 }
@@ -247,7 +251,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Trade(Stamped { command: TradeCommand::Accept, .. })
         // A combine takes the container's contents and puts what was made
         // on the cursor.
-        | ClientCommand::Combine { .. } => &[Inventory],
+        | ClientCommand::Container(Stamped { command: ContainerCommand::Combine { .. }, .. }) => &[Inventory],
         ClientCommand::CancelBuff(_)
         | ClientCommand::SelectServer { .. }
         | ClientCommand::SelectCharacter { .. }
@@ -323,8 +327,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::ReadItem { .. }
         // Opening a container holds nothing, and closing one must always be
         // possible.
-        | ClientCommand::OpenContainer { .. }
-        | ClientCommand::CloseContainer { .. }
+        | ClientCommand::Container(Stamped { command: ContainerCommand::Open { .. } | ContainerCommand::Close { .. }, .. })
         | ClientCommand::PointPurchase { .. }
         | ClientCommand::Corpse(_)
         | ClientCommand::ConfigureMotion { .. }
@@ -502,7 +505,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Report(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Guild(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::ReadItem { session_id, .. }
-        | ClientCommand::Combine { session_id, .. }
+        | ClientCommand::Container(Stamped { stamp: Stamp { session_id, .. }, command: ContainerCommand::Combine { .. } })
         | ClientCommand::PointPurchase { session_id, .. }
         | ClientCommand::Corpse(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::CrossZoneLine { session_id, .. }
@@ -517,11 +520,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
             drop_id,
             ..
         }
-        | ClientCommand::OpenContainer {
-            session_id,
-            drop_id,
-            ..
-        } => WorldEvent::ObjectAction {
+        | ClientCommand::Container(Stamped { stamp: Stamp { session_id, .. }, command: ContainerCommand::Open { drop_id, .. } }) => WorldEvent::ObjectAction {
             session_id: *session_id,
             drop_id: *drop_id,
             error,
@@ -588,7 +587,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::PoisonWait { .. }
         | ClientCommand::AnswerListPolls { .. }
         | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::SetOptions { .. } | SpellbookCommand::Poll, .. })
-        | ClientCommand::CloseContainer { .. }
+        | ClientCommand::Container(Stamped { command: ContainerCommand::Close { .. }, .. })
         // The host sends a death report on its own; nobody waits on it.
         | ClientCommand::BledOut { .. } => return None,
     })
@@ -742,7 +741,10 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
         ClientCommand::Bazaar(_) => WorldEvent::BazaarRefused { session_id, reason },
         ClientCommand::Bandolier(_) => WorldEvent::BandolierRefused { session_id, reason },
         ClientCommand::Task(_) => WorldEvent::TaskRefused { session_id, reason },
-        ClientCommand::Combine { .. } => WorldEvent::CombineRefused {
+        ClientCommand::Container(Stamped {
+            command: ContainerCommand::Combine { .. },
+            ..
+        }) => WorldEvent::CombineRefused {
             session_id,
             reason,
             string_id: None,

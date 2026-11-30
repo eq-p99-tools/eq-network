@@ -8,6 +8,7 @@ use eq_network_game::{
     tradeskills::WORLD_CONTAINER,
     world::WorldEvent,
 };
+use eq_network_game::{stamp::Stamp, tradeskills::ContainerCommand};
 
 const MAC: [ServerProtocol; 2] = [ServerProtocol::Takp, ServerProtocol::Quarm];
 const FORGE: u32 = 72;
@@ -119,27 +120,33 @@ fn command(
 }
 
 fn open_forge() -> ClientCommand {
-    ClientCommand::OpenContainer {
-        session_id: 5,
-        drop_id: FORGE,
-        created: Instant::now(),
-    }
+    ClientCommand::Container(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(ContainerCommand::Open { drop_id: FORGE }),
+    )
 }
 
 fn close_forge() -> ClientCommand {
-    ClientCommand::CloseContainer {
-        session_id: 5,
-        drop_id: FORGE,
-        created: Instant::now(),
-    }
+    ClientCommand::Container(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(ContainerCommand::Close { drop_id: FORGE }),
+    )
 }
 
 fn combine(container: InventorySlot) -> ClientCommand {
-    ClientCommand::Combine {
-        session_id: 5,
-        container,
-        created: Instant::now(),
-    }
+    ClientCommand::Container(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(ContainerCommand::Combine { container }),
+    )
 }
 
 fn move_item(world: &World, from: i32, to: i32) -> ClientCommand {

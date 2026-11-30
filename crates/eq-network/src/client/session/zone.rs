@@ -1088,6 +1088,7 @@ mod tests {
     use eq_network_game::socials::SocialCommand;
     use eq_network_game::spells::CastCommand;
     use eq_network_game::tasks::TaskCommand;
+    use eq_network_game::tradeskills::ContainerCommand;
     use eq_network_game::who::WhoCommand;
     use eq_network_game::{
         chat::OutboundChat,
@@ -1375,9 +1376,18 @@ mod tests {
             ClientCommand::Training { .. } => 42,
             ClientCommand::AnswerResurrection { .. } => 43,
             ClientCommand::ReadItem { .. } => 44,
-            ClientCommand::Combine { .. } => 45,
-            ClientCommand::OpenContainer { .. } => 46,
-            ClientCommand::CloseContainer { .. } => 47,
+            ClientCommand::Container(Stamped {
+                command: ContainerCommand::Combine { .. },
+                ..
+            }) => 45,
+            ClientCommand::Container(Stamped {
+                command: ContainerCommand::Open { .. },
+                ..
+            }) => 46,
+            ClientCommand::Container(Stamped {
+                command: ContainerCommand::Close { .. },
+                ..
+            }) => 47,
             ClientCommand::Group(Stamped {
                 command: GroupCommand::Invite { .. },
                 ..
@@ -2361,21 +2371,29 @@ mod tests {
                 ),
                 created,
             },
-            ClientCommand::Combine {
-                session_id,
-                container: InventorySlot(23),
-                created,
-            },
-            ClientCommand::OpenContainer {
-                session_id,
-                drop_id: 9,
-                created,
-            },
-            ClientCommand::CloseContainer {
-                session_id,
-                drop_id: 5,
-                created,
-            },
+            ClientCommand::Container(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(ContainerCommand::Combine {
+                    container: InventorySlot(23),
+                }),
+            ),
+            ClientCommand::Container(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(ContainerCommand::Open { drop_id: 9 }),
+            ),
+            ClientCommand::Container(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(ContainerCommand::Close { drop_id: 5 }),
+            ),
             ClientCommand::EnvironmentalDamage {
                 session_id,
                 hazard: eq_network_game::hazards::Hazard::Falling,

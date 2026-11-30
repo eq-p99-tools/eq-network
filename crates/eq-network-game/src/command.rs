@@ -13,6 +13,7 @@ use crate::reports::ReportCommand;
 use crate::socials::SocialCommand;
 use crate::spells::CastCommand;
 use crate::spells::SpellbookCommand;
+use crate::tradeskills::ContainerCommand;
 use crate::who::WhoCommand;
 use crate::{chat, chat::OutboundChat, GameDialect};
 use crate::{guild::GuildCommand, stamp::Stamp, stamp::Stamped};
@@ -163,26 +164,8 @@ pub enum GameCommand {
         /// Requests expire rather than surviving stalls or reconnects.
         created: std::time::Instant,
     },
-    /// Open a world container within reach, such as a forge; the server
-    /// answers with what it holds, or that someone else is using it.
-    OpenContainer {
-        /// Current zone admission.
-        session_id: u64,
-        /// Object from this zone's server-provided table.
-        drop_id: u32,
-        /// Requests expire rather than surviving stalls or reconnects.
-        created: std::time::Instant,
-    },
-    /// Close the world container open for the player; the server puts what
-    /// it still holds back in the inventory.
-    CloseContainer {
-        /// Current zone admission.
-        session_id: u64,
-        /// The open object's ID.
-        drop_id: u32,
-        /// Host intent time, scoped to the current open of this object.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Container(crate::stamp::Stamped<crate::tradeskills::ContainerCommand>),
     /// Request a transfer after entering a boundary in the local zone assets.
     ///
     /// A same-zone pad emits `WorldEvent::LocalPadCrossed`, not a new zone
@@ -541,15 +524,6 @@ pub enum GameCommand {
         /// Reject delayed selections rather than reading a replacement item.
         created: std::time::Instant,
     },
-    /// Combine what a carried tradeskill container holds.
-    Combine {
-        /// Current zone admission.
-        session_id: u64,
-        /// The pack slot the container is in.
-        container: crate::inventory::InventorySlot,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
     /// Accept or decline the identified resurrection offer.
     AnswerResurrection {
         /// Identity from the offer event.
@@ -795,8 +769,7 @@ impl GameCommand {
             Self::BoatControl { .. } => "BoatControl",
             Self::ArrivalPlacement { .. } => "ArrivalPlacement",
             Self::PickUp { .. } => "PickUp",
-            Self::OpenContainer { .. } => "OpenContainer",
-            Self::CloseContainer { .. } => "CloseContainer",
+            Self::Container(stamped) => stamped.command.name(),
             Self::CrossZoneLine { .. } => "CrossZoneLine",
             Self::FinishLocalPad { .. } => "FinishLocalPad",
             Self::CancelBuff(_) => "CancelBuff",
@@ -839,7 +812,6 @@ impl GameCommand {
             Self::Pet { .. } => "Pet",
             Self::Training { .. } => "Training",
             Self::ReadItem { .. } => "ReadItem",
-            Self::Combine { .. } => "Combine",
             Self::AnswerResurrection { .. } => "AnswerResurrection",
             Self::AnswerSacrifice { .. } => "AnswerSacrifice",
             Self::AnswerTranslocate { .. } => "AnswerTranslocate",
@@ -908,8 +880,10 @@ impl GameCommand {
             | Self::ArrivalPlacement { session_id, .. }
             | Self::ClickDoor { session_id, .. }
             | Self::PickUp { session_id, .. }
-            | Self::OpenContainer { session_id, .. }
-            | Self::CloseContainer { session_id, .. }
+            | Self::Container(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::CrossZoneLine { session_id, .. }
             | Self::FinishLocalPad { session_id, .. }
             | Self::Casting(Stamped {
@@ -1017,7 +991,6 @@ impl GameCommand {
                 ..
             })
             | Self::ReadItem { session_id, .. }
-            | Self::Combine { session_id, .. }
             | Self::PointPurchase { session_id, .. }
             | Self::Corpse(Stamped {
                 stamp: Stamp { session_id, .. },
@@ -1288,8 +1261,14 @@ impl GameCommand {
             }) => Capability::Assisting,
             Self::Raid(_) => Capability::Raiding,
             Self::ReadItem { .. } => Capability::Reading,
-            Self::Combine { container, .. } => crate::tradeskills::combine_capability(*container),
-            Self::OpenContainer { .. } | Self::CloseContainer { .. } => Capability::WorldContainers,
+            Self::Container(Stamped {
+                command: ContainerCommand::Combine { container, .. },
+                ..
+            }) => crate::tradeskills::combine_capability(*container),
+            Self::Container(Stamped {
+                command: ContainerCommand::Open { .. } | ContainerCommand::Close { .. },
+                ..
+            }) => Capability::WorldContainers,
             Self::PointPurchase { .. } => Capability::PointPurchases,
             Self::Corpse(Stamped {
                 command: CorpseCommand::SetAutoConsent { .. },
@@ -1315,6 +1294,7 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Container(stamped) => Some(stamped.stamp.created),
             Self::Casting(stamped) => Some(stamped.stamp.created),
             Self::Inspect(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Duel(stamped) => stale(stamped.command.expires(), stamped.stamp),
@@ -1378,8 +1358,6 @@ impl GameCommand {
             | Self::ArrivalPlacement { created, .. }
             | Self::ClickDoor { created, .. }
             | Self::PickUp { created, .. }
-            | Self::OpenContainer { created, .. }
-            | Self::CloseContainer { created, .. }
             | Self::CrossZoneLine { created, .. }
             | Self::FinishLocalPad { created, .. }
             | Self::SetPosture { created, .. }
@@ -1400,7 +1378,6 @@ impl GameCommand {
             | Self::Pet { created, .. }
             | Self::Training { created, .. }
             | Self::ReadItem { created, .. }
-            | Self::Combine { created, .. }
             | Self::ConfigureMotion { created, .. }
             | Self::SetMovementOptions { created, .. } => Some(*created),
         }
@@ -1602,8 +1579,7 @@ pub fn encode(
         | GameCommand::ArrivalPlacement { .. }
         | GameCommand::ClickDoor { .. }
         | GameCommand::PickUp { .. }
-        | GameCommand::OpenContainer { .. }
-        | GameCommand::CloseContainer { .. }
+        | GameCommand::Container(_)
         | GameCommand::Trade(_)
         | GameCommand::Coins(_)
         | GameCommand::Move(_)
@@ -1667,7 +1643,6 @@ pub fn encode(
         | GameCommand::Guild(_)
         | GameCommand::Raid(_)
         | GameCommand::ReadItem { .. }
-        | GameCommand::Combine { .. }
         | GameCommand::PointPurchase { .. }
         | GameCommand::Corpse(_)
         | GameCommand::UseItem(_)

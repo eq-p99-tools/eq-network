@@ -177,6 +177,42 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<CombineUpdate>> {
     Ok(Some(CombineUpdate::Answered))
 }
 
+/// What the player asks of a tradeskill container. Each arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope, and each grows stale with age.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ContainerCommand {
+    /// Open a world container within reach, such as a forge; the server
+    /// answers with what it holds, or that someone else is using it.
+    Open {
+        /// Object from this zone's server-provided table.
+        drop_id: u32,
+    },
+    /// Close the world container open for the player; the server puts what
+    /// it still holds back in the inventory.
+    Close {
+        /// The open object's ID.
+        drop_id: u32,
+    },
+    /// Combine what a carried tradeskill container holds.
+    Combine {
+        /// The pack slot the container is in.
+        container: crate::inventory::InventorySlot,
+    },
+}
+
+impl ContainerCommand {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Open { .. } => "OpenContainer",
+            Self::Close { .. } => "CloseContainer",
+            Self::Combine { .. } => "Combine",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
