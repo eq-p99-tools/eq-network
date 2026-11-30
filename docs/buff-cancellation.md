@@ -1,8 +1,8 @@
 # Ordinary beneficial-buff cancellation
 
-`ClientCommand::CancelBuff` carries the current admission, received buff-slot
-revision, exact slot and spell, creation time, and the host spell provider's
-explicit beneficial and cancellable classifications. Unknown classification is
+`BuffCommand::Cancel`, under its stamp's admission and creation time, carries
+the received buff-slot revision, exact slot and spell, and the host spell
+provider's explicit beneficial and cancellable classifications. Unknown classification is
 not permission. The host must preserve the ordinary spell-effect 101 exclusion.
 The network worker has no installed/effective spell catalog and does not infer
 classification from a buff record's effect type or an icon. The server retains

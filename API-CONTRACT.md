@@ -116,11 +116,27 @@ does. `ChatCommand::expires` is true for `Channel`, `ItemCommand::expires` for
 stamp: `Environmental` never does, and `Liquid` is as old as its
 `observation.sampled_at`, as before.
 
+Seven requests that held their own admission and time now ride under a
+stamp as well, and their request types (`ItemUse`, `BeltUse`,
+`InventoryMove`, `InventoryDestroy`, `InventoryDrop`, `RangedAttack` and
+`buffs::cancel::Request`) no longer have `session_id` or `created` fields:
+
+| Group | Sub-commands | Was |
+| --- | --- | --- |
+| `Inventory(Stamped<inventory::InventoryCommand>)` | `Use`, `UseBelt`, `Move`, `Destroy`, `Drop` | `UseItem`, `UseBeltItem`, `MoveInventory`, `DestroyItem`, `DropItem` |
+| `Combat(Stamped<combat::CombatCommand>)` | `Ranged` joins the group | `RangedAttack` |
+| `Buff(Stamped<buffs::BuffCommand>)` | `Cancel` joins the group | `CancelBuff` |
+
+Each keeps its old diagnostic name, capability, refusals and wire behaviour,
+and each grows stale as before: every inventory command does, `Ranged` does
+with the rest of the combat group, and `BuffCommand::expires` is true for
+`Cancel` and false for `DropInvisibility`. Belt use is an inventory command
+and not a bandolier one, since no bandolier command grows stale.
+
 The commands still outside a group are the world-stage choices (`SelectServer`
-to `GenerateName`), `SendChat`, and the requests that carry their own
-admission and time inside a request type (`UseItem`, `UseBeltItem`,
-`CancelBuff`, `MoveInventory`, `DestroyItem`, `DropItem`, `RangedAttack`,
-`Move`, `SwimFrame`, `GroundFrame`).
+to `GenerateName`) and `SendChat`, which have no admission, and the three
+movement frames (`Move`, `SwimFrame`, `GroundFrame`), whose
+`MovementRequest` still holds its own admission and the time of its sample.
 
 ## Incoming player trade and automatic corpse consent
 
@@ -235,8 +251,8 @@ The Titanium server types (P99 and Titanium EQEmu) follow read R49-21 while
 a Bard sings, that is, while the session keeps a song of the class's spell
 (a gem's, once its own cast start kept it, or an item's):
 
-- **Nothing is held because of the song.** A strike, `UseItem`,
-  `UseBeltItem`, any `MoveInventory`, `RangedAttack` (inferred),
+- **Nothing is held because of the song.** A strike, `InventoryCommand::Use`,
+  `UseBelt`, any `Move`, `CombatCommand::Ranged` (inferred),
   `SpellbookCommand::Memorize` and `Forget` (both inferred, R49-48 a) go at once.
   The rest that wait on a cast still wait. Any other cast, including an
   item cast started alongside the song, holds as before.
@@ -776,9 +792,10 @@ must verify ownership and observe the exact fixture's removal.
 ## Manual Titanium ranged attacks
 
 An admission offering `Capability::RangedCombat` can take
-`GameCommand::RangedAttack`. Pass the current available `TargetState` from
-`TargetChanged`, a `RangedLoadout::current` snapshot from the same admission's
-inventory, and the admission ID and input time. Reconciled target identity
+`CombatCommand::Ranged(RangedAttack)`. Pass the current available
+`TargetState` from `TargetChanged` and a `RangedLoadout::current` snapshot
+from the same admission's inventory, under a stamp of the admission ID and
+input time. Reconciled target identity
 includes its revision. Any intervening inventory revision invalidates the
 queued loadout, including a same-ID replacement or ammo update.
 
@@ -1531,11 +1548,11 @@ events, with existing uncertainty, correction and snapshot rules unchanged.
 
 ## Ordinary cursor drops
 
-`Capability::GroundDropping` offers `GameCommand::DropItem` on local-only
+`Capability::GroundDropping` offers `InventoryCommand::Drop` on local-only
 Titanium EQEmu. Public servers await separate validation of item serialization,
-eligibility and cursor updates. Pass the current admission,
-own spawn, inventory revision and exact received cursor item in
-`InventoryDrop` after explicit user consent. Submission requires current
+eligibility and cursor updates. Pass the own spawn, inventory revision and
+exact received cursor item in `InventoryDrop`, under the current admission's
+stamp, after explicit user consent. Submission requires current
 carried item and coin evidence sufficient to bound the load.
 `Inventory::plan_ground_drop` requires a positively identified ordinary
 droppable instance and an unqueued cursor. A predicted move settled by silence
@@ -2850,7 +2867,7 @@ sends them; a swap is refused after any item move until then.** Regaining
 that custody is a gate for offering the swap, beside its live rows and
 read R49-45 d.
 
-Using a belt slot (`GameCommand::UseBeltItem(BeltUse)`, under its own
+Using a belt slot (`InventoryCommand::UseBelt(BeltUse)`, under its own
 `Capability::UsingPotionBelt`) is built and tested from source (6.568) and
 offered by no server type until its local live rows pass; P99 never. The
 host names only the belt slot (0 to 3); the item is the one the session's
@@ -2861,7 +2878,7 @@ then packs 22 to 29 (inferred until read R49-45 c), by Titanium's
 **Stock `EQEmu` casts the item at whatever slot that names, the bank and the
 cursor included; the session never names a bank, the cursor or a bag**,
 since an item click is never sent from a bag either. Past the choice of
-slot it is the whole item-use path of `GameCommand::UseItem`: the same
+slot it is the whole item-use path of `InventoryCommand::Use`: the same
 holds (`Casting`, `Inventory`), the same checks of charges, click effect,
 level, song class and target, and the same answers
 (`WorldEvent::ItemUseAction`, then the cast's own events). A refresh on
@@ -2870,7 +2887,7 @@ in the session's words, with nothing sent, when the belt is unknown or not
 yet read, the belt slot is out of bounds or empty, the inventory is not
 known or is stale, the item is not worn or in a pack, or the first slot
 holding it has custody unknown (as after an `EQEmu` move until the server
-sends it again). Hosts and scripts get no wider rule than for `UseItem`.
+sends it again). Hosts and scripts get no wider rule than for `InventoryCommand::Use`.
 
 ## Guild bank
 
