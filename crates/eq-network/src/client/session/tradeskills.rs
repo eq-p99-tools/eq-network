@@ -179,10 +179,11 @@ impl OpenContainer {
     pub(super) fn check_move(
         &self,
         request: &InventoryMove,
+        created: Instant,
         world: &World,
         reach: eq_network_game::reach::Reach,
     ) -> Result<()> {
-        self.check_action(world, request.created, reach)?;
+        self.check_action(world, created, reach)?;
         if !matches!(
             self.0,
             Some(Container::Open {

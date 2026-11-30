@@ -1,6 +1,7 @@
 //! Using the potion belt (6.568) through the real casting owner: the slot
 //! it chooses, what it refuses, and the slot its cast answers on.
 use super::{super::casting::Casting, super::feature::testing, *};
+use eq_network_game::inventory::InventoryCommand;
 use eq_network_game::{
     bandolier::{BeltItem, BeltUse, BELT_SLOTS},
     inventory::{ClickEffect, ClickKind, Inventory, InventoryItem, InventoryUpdate, CAST_OPCODE},
@@ -66,14 +67,12 @@ impl Belt {
     }
 
     fn use_slot(belt_slot: u8) -> ClientCommand {
-        ClientCommand::UseBeltItem(BeltUse {
+        ClientCommand::Inventory(Stamp::now(5).on(InventoryCommand::UseBelt(BeltUse {
             request_id: 1,
-            session_id: 5,
             belt_slot,
             target_id: OWN,
-            created: Instant::now(),
             installed_class_spell: None,
-        })
+        })))
     }
 
     fn run(&mut self, command: ClientCommand) -> testing::Outcome<Result<()>> {

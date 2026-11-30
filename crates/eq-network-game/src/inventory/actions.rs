@@ -2,7 +2,7 @@
 use super::{Inventory, InventoryItem, InventorySlot, InventoryUpdate};
 use crate::command::EncodedCommand;
 use anyhow::{ensure, Context, Result};
-use std::{num::NonZeroU32, time::Instant};
+use std::num::NonZeroU32;
 
 /// Requested quantity; whole items use Titanium's zero-count move/swap form.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -21,11 +21,11 @@ pub struct MoveSequence {
     /// None starts a sequence from an observed worker snapshot.
     pub after: Option<u64>,
 }
-/// One UI intent bound to the admission and inventory revision it was selected from.
+/// One UI intent bound to the inventory revision it was selected from. Its
+/// stamp names the admission and the enqueue time; old requests cannot replay
+/// after a stall.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InventoryMove {
-    /// Zone-admission identifier.
-    pub session_id: u64,
     /// Inventory revision observed when selecting the source.
     pub revision: u64,
     /// Ordered local projection lineage; None for callers using worker snapshots.
@@ -36,8 +36,6 @@ pub struct InventoryMove {
     pub to: InventorySlot,
     /// Whole item or explicit stack quantity.
     pub quantity: MoveQuantity,
-    /// Local enqueue time; old requests cannot replay after a stall.
-    pub created: Instant,
 }
 /// `OP_MoveItem`: an item moved between slots.
 pub const MOVE_OPCODE: u16 = 0x420f;
@@ -263,12 +261,10 @@ impl Inventory {
     fn cursor_move(&self, to: InventorySlot, quantity: MoveQuantity) -> InventoryMove {
         InventoryMove {
             sequence: None,
-            session_id: 0,
             revision: self.revision,
             from: InventorySlot::CURSOR,
             to,
             quantity,
-            created: Instant::now(),
         }
     }
 

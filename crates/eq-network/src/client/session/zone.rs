@@ -1100,6 +1100,7 @@ mod tests {
     use eq_network_game::group::GroupCommand;
     use eq_network_game::hazards::HazardCommand;
     use eq_network_game::inspection::InspectCommand;
+    use eq_network_game::inventory::InventoryCommand;
     use eq_network_game::items::ItemCommand;
     use eq_network_game::listing::ListingCommand;
     use eq_network_game::loot::LootCommand;
@@ -1151,7 +1152,10 @@ mod tests {
                 command: SpellbookCommand::Swap { .. },
                 ..
             }) => 2,
-            ClientCommand::UseItem(_) => 3,
+            ClientCommand::Inventory(Stamped {
+                command: InventoryCommand::Use(_),
+                ..
+            }) => 3,
             ClientCommand::Door(Stamped {
                 command: DoorCommand::Click { .. },
                 ..
@@ -1200,8 +1204,14 @@ mod tests {
                 command: CastCommand::Discipline { .. },
                 ..
             }) => 88,
-            ClientCommand::CancelBuff(_) => 81,
-            ClientCommand::RangedAttack(_) => 82,
+            ClientCommand::Buff(Stamped {
+                command: BuffCommand::Cancel(_),
+                ..
+            }) => 81,
+            ClientCommand::Combat(Stamped {
+                command: CombatCommand::Ranged(_),
+                ..
+            }) => 82,
             ClientCommand::Casting(Stamped {
                 command: CastCommand::StopSong,
                 ..
@@ -1250,9 +1260,18 @@ mod tests {
                 command: VitalsCommand::HitPoints { .. },
                 ..
             }) => 155,
-            ClientCommand::MoveInventory(_) => 13,
-            ClientCommand::DestroyItem(_) => 80,
-            ClientCommand::DropItem(_) => 86,
+            ClientCommand::Inventory(Stamped {
+                command: InventoryCommand::Move(_),
+                ..
+            }) => 13,
+            ClientCommand::Inventory(Stamped {
+                command: InventoryCommand::Destroy(_),
+                ..
+            }) => 80,
+            ClientCommand::Inventory(Stamped {
+                command: InventoryCommand::Drop(_),
+                ..
+            }) => 86,
             ClientCommand::SendChat(_) => 14,
             ClientCommand::Chat(Stamped {
                 command: ChatCommand::InAdmission { .. },
@@ -1422,7 +1441,10 @@ mod tests {
                 command: BandolierCommand::Swap { .. },
                 ..
             }) => 143,
-            ClientCommand::UseBeltItem(_) => 144,
+            ClientCommand::Inventory(Stamped {
+                command: InventoryCommand::UseBelt(_),
+                ..
+            }) => 144,
             ClientCommand::Casting(Stamped {
                 command: CastCommand::AskDisciplineReuse,
                 ..
@@ -1608,7 +1630,10 @@ mod tests {
             }) => 148,
             // The login server's, before the world.
             ClientCommand::SelectServer { .. } => 70,
-            ClientCommand::Buff(_) => 71,
+            ClientCommand::Buff(Stamped {
+                command: BuffCommand::DropInvisibility { .. },
+                ..
+            }) => 71,
             ClientCommand::Motion(Stamped {
                 command: MotionCommand::SpeedInputs { .. },
                 ..
@@ -1824,23 +1849,37 @@ mod tests {
                     place: None,
                 }),
             ),
-            ClientCommand::RangedAttack(eq_network_game::combat::ranged::RangedAttack {
-                session_id,
-                target: eq_network_game::targets::TargetState::default(),
-                loadout: eq_network_game::combat::ranged::RangedLoadout::current(&inventory)
-                    .unwrap(),
-                created,
-            }),
-            ClientCommand::CancelBuff(eq_network_game::buffs::cancel::Request {
-                session_id,
-                revision: 1,
-                slot: 3,
-                spell_id: 42,
-                beneficial: Some(true),
-                cancellable: Some(true),
-                created,
-                placement: eq_network_game::buffs::cancel::Placement::Received,
-            }),
+            ClientCommand::Combat(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(CombatCommand::Ranged(
+                    eq_network_game::combat::ranged::RangedAttack {
+                        target: eq_network_game::targets::TargetState::default(),
+                        loadout: eq_network_game::combat::ranged::RangedLoadout::current(
+                            &inventory,
+                        )
+                        .unwrap(),
+                    },
+                )),
+            ),
+            ClientCommand::Buff(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(BuffCommand::Cancel(
+                    eq_network_game::buffs::cancel::Request {
+                        revision: 1,
+                        slot: 3,
+                        spell_id: 42,
+                        beneficial: Some(true),
+                        cancellable: Some(true),
+                        placement: eq_network_game::buffs::cancel::Placement::Received,
+                    },
+                )),
+            ),
             ClientCommand::Spellbook(
                 Stamp {
                     session_id,
@@ -1853,15 +1892,19 @@ mod tests {
                     to_spell: None,
                 }),
             ),
-            ClientCommand::UseItem(ItemUse {
-                installed_class_spell: None,
-                request_id: 1,
-                session_id,
-                revision: 1,
-                slot: InventorySlot(22),
-                target_id: 7,
-                created,
-            }),
+            ClientCommand::Inventory(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(InventoryCommand::Use(ItemUse {
+                    installed_class_spell: None,
+                    request_id: 1,
+                    revision: 1,
+                    slot: InventorySlot(22),
+                    target_id: 7,
+                })),
+            ),
             ClientCommand::Boat(
                 Stamp {
                     session_id,
@@ -2049,28 +2092,44 @@ mod tests {
                     },
                 }),
             ),
-            ClientCommand::MoveInventory(InventoryMove {
-                sequence: None,
-                session_id,
-                revision: 1,
-                from: InventorySlot(22),
-                to: InventorySlot(30),
-                quantity: MoveQuantity::Whole,
-                created,
-            }),
-            ClientCommand::DestroyItem(Box::new(eq_network_game::inventory::InventoryDestroy {
-                session_id,
-                revision: 1,
-                created,
-                item: super::super::feature::testing::item(30),
-            })),
-            ClientCommand::DropItem(Box::new(eq_network_game::inventory::InventoryDrop {
-                session_id,
-                own_id: 7,
-                revision: 1,
-                created,
-                item: super::super::feature::testing::item(30),
-            })),
+            ClientCommand::Inventory(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(InventoryCommand::Move(InventoryMove {
+                    sequence: None,
+                    revision: 1,
+                    from: InventorySlot(22),
+                    to: InventorySlot(30),
+                    quantity: MoveQuantity::Whole,
+                })),
+            ),
+            ClientCommand::Inventory(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(InventoryCommand::Destroy(Box::new(
+                    eq_network_game::inventory::InventoryDestroy {
+                        revision: 1,
+                        item: super::super::feature::testing::item(30),
+                    },
+                ))),
+            ),
+            ClientCommand::Inventory(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(InventoryCommand::Drop(Box::new(
+                    eq_network_game::inventory::InventoryDrop {
+                        own_id: 7,
+                        revision: 1,
+                        item: super::super::feature::testing::item(30),
+                    },
+                ))),
+            ),
             ClientCommand::SendChat(OutboundChat::Say("Hail".into())),
             ClientCommand::Chat(Stamp::now(session_id).on(ChatCommand::InAdmission {
                 message: OutboundChat::Say("Hail".into()),
@@ -2551,14 +2610,20 @@ mod tests {
             })),
             ClientCommand::Bandolier(Stamp::now(session_id).on(BandolierCommand::Clear { set: 0 })),
             ClientCommand::Bandolier(Stamp::now(session_id).on(BandolierCommand::Swap { set: 0 })),
-            ClientCommand::UseBeltItem(eq_network_game::bandolier::BeltUse {
-                request_id: 1,
-                session_id,
-                belt_slot: 0,
-                target_id: 7,
-                created,
-                installed_class_spell: None,
-            }),
+            ClientCommand::Inventory(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(InventoryCommand::UseBelt(
+                    eq_network_game::bandolier::BeltUse {
+                        request_id: 1,
+                        belt_slot: 0,
+                        target_id: 7,
+                        installed_class_spell: None,
+                    },
+                )),
+            ),
             ClientCommand::Bandolier(Stamp::now(session_id).on(BandolierCommand::SetPotion {
                 slot: 0,
                 item_id: 1,

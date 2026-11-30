@@ -1,7 +1,8 @@
 use super::*;
 use crate::client::session::feature::{testing, Sink};
+use eq_network_game::stamp::Stamp;
 use eq_network_game::{
-    combat::ranged::RangedKind,
+    combat::{ranged::RangedKind, CombatCommand},
     command::EncodedCommand,
     inventory::{InventoryItem, InventorySlot, InventoryUpdate},
 };
@@ -31,17 +32,26 @@ fn quiver(slot: i32, weight_reduction: u8) -> InventoryItem {
     item
 }
 
-fn attack(world: &World, now: Instant) -> RangedAttack {
+fn attack(world: &World) -> RangedAttack {
     RangedAttack {
-        session_id: world.session_id(),
         target: world.target.state(),
         loadout: RangedLoadout::current(&world.inventory).unwrap(),
-        created: now,
     }
 }
 
+/// The attack as the command the host sends, made at `now`.
+fn asked(world: &World, attack: RangedAttack, now: Instant) -> ClientCommand {
+    ClientCommand::Combat(
+        Stamp {
+            session_id: world.session_id(),
+            created: now,
+        }
+        .on(CombatCommand::Ranged(attack)),
+    )
+}
+
 fn attempt(shots: &mut Shots, world: &World, attack: RangedAttack, now: Instant, expected: bool) {
-    let command = ClientCommand::RangedAttack(attack);
+    let command = asked(world, attack, now);
     let output = testing::run(|out| shots.send(attack, &command, world, out, now));
     assert_eq!(output.result.unwrap(), expected);
     assert_eq!(output.sent.len(), usize::from(expected));
@@ -73,7 +83,7 @@ fn first_eligible_quiver_shortens_only_bow_recovery_at_the_native_boundary() {
         *world.inventory = inventory.into();
         let mut shots = Shots::new(SkillAdmission::ReportedRank);
         let now = Instant::now();
-        let attack = attack(&world, now);
+        let attack = attack(&world);
         let before = (*world.inventory).clone();
         attempt(&mut shots, &world, attack, now, true);
         attempt(
@@ -99,7 +109,7 @@ fn a_new_loadout_uses_the_last_submission_time_and_rejects_the_old_intent() {
     let mut world = setup(RangedKind::Archery);
     let mut shots = Shots::new(SkillAdmission::ServerCap);
     let first = Instant::now();
-    let old = attack(&world, first);
+    let old = attack(&world);
     attempt(&mut shots, &world, old, first, true);
 
     let mut inventory = (*world.inventory).clone();
@@ -107,10 +117,10 @@ fn a_new_loadout_uses_the_last_submission_time_and_rejects_the_old_intent() {
     *world.inventory = inventory.into();
     let at_reuse = first + Duration::from_millis(2125);
     attempt(&mut shots, &world, old, at_reuse, false);
-    attempt(&mut shots, &world, attack(&world, at_reuse), at_reuse, true);
+    attempt(&mut shots, &world, attack(&world), at_reuse, true);
 
     *world.inventory = super::super::test_ranged_inventory(RangedKind::Archery).into();
-    let next = attack(&world, at_reuse);
+    let next = attack(&world);
     attempt(
         &mut shots,
         &world,
@@ -138,14 +148,14 @@ fn unconfirmed_or_unreadable_earlier_slots_do_not_authorize_a_shorter_reuse() {
     let now = Instant::now();
     *world.inventory = inventory.clone().into();
     assert_eq!(
-        attack(&world, now).loadout.local_reuse_delay(),
+        attack(&world).loadout.local_reuse_delay(),
         Duration::from_millis(2500)
     );
 
     inventory.apply(InventoryUpdate::Set(vec![quiver(22, 50)]));
     *world.inventory = inventory.clone().into();
     assert_eq!(
-        attack(&world, now).loadout.local_reuse_delay(),
+        attack(&world).loadout.local_reuse_delay(),
         Duration::from_millis(2187)
     );
     let mut items: Vec<_> = inventory.items().values().cloned().collect();
@@ -159,7 +169,7 @@ fn unconfirmed_or_unreadable_earlier_slots_do_not_authorize_a_shorter_reuse() {
     assert!(!inventory.custody_known(InventorySlot(22)));
     *world.inventory = inventory.clone().into();
     let mut shots = Shots::new(SkillAdmission::ServerCap);
-    let uncertain = attack(&world, now);
+    let uncertain = attack(&world);
     let retry = now + Duration::from_millis(2125);
     attempt(&mut shots, &world, uncertain, now, true);
     attempt(&mut shots, &world, uncertain, retry, false);
@@ -167,7 +177,7 @@ fn unconfirmed_or_unreadable_earlier_slots_do_not_authorize_a_shorter_reuse() {
     let items = inventory.items().values().cloned().collect();
     inventory.apply(InventoryUpdate::Snapshot(items));
     *world.inventory = inventory.into();
-    attempt(&mut shots, &world, attack(&world, retry), retry, true);
+    attempt(&mut shots, &world, attack(&world), retry, true);
 }
 
 #[test]
@@ -214,8 +224,8 @@ fn a_failed_submission_does_not_start_the_ranged_wait() {
     let world = setup(RangedKind::Archery);
     let mut shots = Shots::new(SkillAdmission::ServerCap);
     let now = Instant::now();
-    let attack = attack(&world, now);
-    let command = ClientCommand::RangedAttack(attack);
+    let attack = attack(&world);
+    let command = asked(&world, attack, now);
     let result = testing::run(|out| {
         let mut failing = Out {
             sink: &mut Fails,

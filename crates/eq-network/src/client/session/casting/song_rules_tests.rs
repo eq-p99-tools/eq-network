@@ -93,15 +93,13 @@ impl Singer {
     }
 
     fn use_item(&self, slot: i32) -> ClientCommand {
-        ClientCommand::UseItem(ItemUse {
+        ClientCommand::Inventory(Stamp::now(5).on(InventoryCommand::Use(ItemUse {
             installed_class_spell: Some(false),
             request_id: 1,
-            session_id: 5,
             revision: self.world.inventory.revision(),
             slot: InventorySlot(slot),
             target_id: 7,
-            created: Instant::now(),
-        })
+        })))
     }
 
     /// Why the session's holds refuse this command, if they do.
@@ -167,15 +165,13 @@ fn strike() -> ClientCommand {
 }
 
 fn bag_move() -> ClientCommand {
-    ClientCommand::MoveInventory(InventoryMove {
+    ClientCommand::Inventory(Stamp::now(5).on(InventoryCommand::Move(InventoryMove {
         sequence: None,
-        session_id: 5,
         revision: 1,
         from: InventorySlot(24),
         to: InventorySlot(25),
         quantity: MoveQuantity::Whole,
-        created: Instant::now(),
-    })
+    })))
 }
 
 fn memorize() -> ClientCommand {

@@ -47,15 +47,13 @@ mod tests {
     #[test]
     fn item_coin_merchant_and_meal_permissions_are_independent() {
         let commands = [
-            ClientCommand::MoveInventory(InventoryMove {
+            ClientCommand::Inventory(Stamp::now(5).on(InventoryCommand::Move(InventoryMove {
                 sequence: None,
-                session_id: 5,
                 revision: 0,
                 from: InventorySlot(22),
                 to: InventorySlot::CURSOR,
                 quantity: MoveQuantity::Whole,
-                created: Instant::now(),
-            }),
+            }))),
             ClientCommand::Coins(
                 Stamp {
                     session_id: 5,

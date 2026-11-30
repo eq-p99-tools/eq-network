@@ -729,7 +729,7 @@ pub enum Capability {
     /// click or key only.
     BandolierSwap,
     /// Using the item a potion belt slot names
-    /// ([`crate::command::GameCommand::UseBeltItem`]).
+    /// ([`crate::inventory::InventoryCommand::UseBelt`]).
     UsingPotionBelt,
     /// Setting and clearing the potion belt's slots
     /// ([`crate::bandolier::BandolierCommand::SetPotion`],

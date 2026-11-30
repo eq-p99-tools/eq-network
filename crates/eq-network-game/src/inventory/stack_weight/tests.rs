@@ -7,7 +7,7 @@ use crate::{
     items::{EquipmentRules, ItemBonuses, ItemDetails},
     GameDialect,
 };
-use std::{num::NonZeroU32, time::Instant};
+use std::num::NonZeroU32;
 
 fn item(slot: i32, id: u32, count: Option<u32>, weight: u32) -> InventoryItem {
     InventoryItem {
@@ -78,13 +78,11 @@ fn plan(
     inventory.plan_move_for(
         rules,
         &InventoryMove {
-            session_id: 1,
             revision: inventory.revision(),
             sequence: None,
             from: InventorySlot(from),
             to: InventorySlot(to),
             quantity: amount,
-            created: Instant::now(),
         },
         actor(),
     )

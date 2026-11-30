@@ -12,7 +12,7 @@ and [inventory handler](https://github.com/EQEmu/EQEmu/blob/4aceae18b94ffaafc08e
 The action is offered on EQEmu and P99 (both Titanium policies). P99 server
 acceptance remains unverified.
 
-`DestroyItem` binds the intent to admission, inventory revision and complete
+`InventoryCommand::Destroy` binds the intent to its stamp's admission, inventory revision and complete
 cursor metadata, including quantity and charges. The sole inventory owner
 rechecks it and submits once. A failed transport send commits no prediction and
 is never retried. This first slice supports ordinary items, whole stacks and

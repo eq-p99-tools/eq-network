@@ -2,6 +2,7 @@
 mod consumption;
 use super::*;
 use eq_network_game::command::PostureCommand;
+use eq_network_game::inventory::InventoryCommand;
 use eq_network_game::spells::CastCommand;
 use eq_network_game::{command::Posture, inventory::InventorySlot, spells::SpellBook};
 use eq_network_game::{spells::SpellbookCommand, stamp::Stamp};
@@ -141,17 +142,15 @@ fn item_casts_use_current_inventory_without_predicting_charge_consumption() {
     let request = ItemUse {
         installed_class_spell: None,
         request_id: 1,
-        session_id: 5,
         revision: world.inventory.revision(),
         slot,
         target_id: 7,
-        created: Instant::now(),
     };
-    let stale = ClientCommand::UseItem(ItemUse {
+    let stale = ClientCommand::Inventory(Stamp::now(5).on(InventoryCommand::Use(ItemUse {
         installed_class_spell: None,
         revision: request.revision - 1,
         ..request.clone()
-    });
+    })));
     let output = testing::run_on(wire, |out| features.handle(&stale, &mut world, out));
     assert!(output.result.unwrap());
     assert_eq!(output.sent.len(), 0);
@@ -159,7 +158,11 @@ fn item_casts_use_current_inventory_without_predicting_charge_consumption() {
         event,
         ClientEvent::World(WorldEvent::ItemUseAction { error: Some(_), .. })
     )));
-    let sent = send(&mut features, &mut world, &ClientCommand::UseItem(request));
+    let sent = send(
+        &mut features,
+        &mut world,
+        &ClientCommand::Inventory(Stamp::now(5).on(InventoryCommand::Use(request))),
+    );
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].opcode, 0x7e41);
     assert_eq!(sent[0].body, [10, 0, 202, 0, 22, 0, 7, 0, 0, 0, 0, 0]);

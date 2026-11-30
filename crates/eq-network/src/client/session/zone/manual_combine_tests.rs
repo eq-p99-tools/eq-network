@@ -1,6 +1,7 @@
 //! Carried combines through the actual P99 policy, wire and inventory owner.
 use super::*;
 use crate::client::{session::feature::testing, ServerProtocol};
+use eq_network_game::inventory::InventoryCommand;
 use eq_network_game::{
     food::AutoEat,
     inventory::{Inventory, InventoryMove, InventorySlot, InventoryUpdate, MoveQuantity},
@@ -47,15 +48,15 @@ fn combine(slot: InventorySlot) -> ClientCommand {
 }
 
 fn move_item(world: &World, from: i32, to: i32) -> ClientCommand {
-    ClientCommand::MoveInventory(InventoryMove {
-        session_id: world.session_id(),
-        revision: world.inventory.revision(),
-        sequence: None,
-        from: InventorySlot(from),
-        to: InventorySlot(to),
-        quantity: MoveQuantity::Whole,
-        created: Instant::now(),
-    })
+    ClientCommand::Inventory(Stamp::now(world.session_id()).on(InventoryCommand::Move(
+        InventoryMove {
+            revision: world.inventory.revision(),
+            sequence: None,
+            from: InventorySlot(from),
+            to: InventorySlot(to),
+            quantity: MoveQuantity::Whole,
+        },
+    )))
 }
 
 fn hear_packets(features: &mut Features, world: &mut World, opcode: u16, body: &[u8]) {

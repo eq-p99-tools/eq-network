@@ -10,6 +10,7 @@ use super::{casting, ClientCommand, ClientEvent, Events};
 use anyhow::Result;
 use eq_network_game::abilities::SkillCommand;
 use eq_network_game::bandolier::BandolierCommand;
+use eq_network_game::buffs::BuffCommand;
 use eq_network_game::chat::ChatCommand;
 use eq_network_game::combat::CombatCommand;
 use eq_network_game::confirmations::AnswerCommand;
@@ -20,6 +21,7 @@ use eq_network_game::exchange::TradeCommand;
 use eq_network_game::food::FoodCommand;
 use eq_network_game::hazards::HazardCommand;
 use eq_network_game::inspection::InspectCommand;
+use eq_network_game::inventory::InventoryCommand;
 use eq_network_game::items::ItemCommand;
 use eq_network_game::loot::LootCommand;
 use eq_network_game::merchant::MerchantCommand;
@@ -164,13 +166,11 @@ fn goes_during_song(command: &ClientCommand) -> bool {
         ClientCommand::Skill(Stamped { command: SkillCommand::Use { ability, .. }, .. }) => ability.strikes(),
         // Right-click use (0x519da6) and an item's click-cast (0x411f3d's
         // item path, which starts the item cast alongside the song). The
-        // belt uses the same click path.
-        ClientCommand::UseItem(_)
-        | ClientCommand::UseBeltItem(_)
-        // Left-click moves (0x519356); a cursor move needs no cast anyway.
-        | ClientCommand::MoveInventory(_)
+        // belt uses the same click path. Left-click moves (0x519356); a
+        // cursor move needs no cast anyway.
+        ClientCommand::Inventory(Stamped { command: InventoryCommand::Use(_) | InventoryCommand::UseBelt(_) | InventoryCommand::Move(_), .. })
         // [I] A ranged attack is taken as a strike; its gate is unread.
-        | ClientCommand::RangedAttack(_)
+        | ClientCommand::Combat(Stamped { command: CombatCommand::Ranged(_), .. })
         // A gem click while singing stops the song and casts nothing
         // (0x4ecb56): the casting feature does that, so it must reach it.
         | ClientCommand::Casting(Stamped { command: CastCommand::Spell { .. }, .. })
@@ -187,7 +187,10 @@ fn touches_cursor_or_station(command: &ClientCommand) -> bool {
         slot == InventorySlot::CURSOR || slot.is_in_cursor_bag() || slot.is_world()
     };
     match command {
-        ClientCommand::MoveInventory(request) => touches(request.from) || touches(request.to),
+        ClientCommand::Inventory(Stamped {
+            command: InventoryCommand::Move(request),
+            ..
+        }) => touches(request.from) || touches(request.to),
         ClientCommand::Merchant(Stamped {
             command: MerchantCommand::Sell { slot, .. },
             ..
@@ -200,8 +203,10 @@ fn touches_cursor_or_station(command: &ClientCommand) -> bool {
             command: PoisonCommand::Apply { slot, .. },
             ..
         }) => touches(*slot),
-        ClientCommand::DestroyItem(_)
-        | ClientCommand::DropItem(_)
+        ClientCommand::Inventory(Stamped {
+            command: InventoryCommand::Destroy(_) | InventoryCommand::Drop(_),
+            ..
+        })
         | ClientCommand::Item(Stamped {
             command: ItemCommand::PickUp { .. },
             ..
@@ -250,9 +255,8 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // The server copies what is worn as a bandolier save arrives, so the
         // save waits for a cast (6.564 E2, inferred until R49-45 b) and for
         // a move in flight, which would change what the session copies.
-        ClientCommand::UseItem(_)
-        | ClientCommand::UseBeltItem(_)
-        | ClientCommand::RangedAttack(_)
+        ClientCommand::Inventory(Stamped { command: InventoryCommand::Use(_) | InventoryCommand::UseBelt(_), .. })
+        | ClientCommand::Combat(Stamped { command: CombatCommand::Ranged(_), .. })
         | ClientCommand::Bandolier(Stamped { command: BandolierCommand::Save { .. }, .. }) => &[Casting, Inventory],
         // A swap moves what the server never confirms: it waits for a
         // cast, a station and a trader's window as well (6.566, inferred
@@ -270,15 +274,14 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // holds `Song` instead, which a move passes (R49-21d). That the
         // official client refuses such a move during another cast, rather
         // than interrupting it, is inferred.
-        ClientCommand::MoveInventory(request) if request.from != InventorySlot::CURSOR => {
+        ClientCommand::Inventory(Stamped { command: InventoryCommand::Move(request), .. }) if request.from != InventorySlot::CURSOR => {
             &[Casting, Inventory]
         }
         // A pickup needs the cursor and its own duplicate-request gate.
         ClientCommand::Item(Stamped { command: ItemCommand::PickUp { .. }, .. }) => &[Inventory, GroundPickup],
-        ClientCommand::DropItem(_) => &[Casting, Inventory, GroundPickup],
+        ClientCommand::Inventory(Stamped { command: InventoryCommand::Drop(_), .. }) => &[Casting, Inventory, GroundPickup],
         // Give hands the trade slots over.
-        ClientCommand::MoveInventory(_)
-        | ClientCommand::DestroyItem(_)
+        ClientCommand::Inventory(Stamped { command: InventoryCommand::Move(_) | InventoryCommand::Destroy(_), .. })
         | ClientCommand::Merchant(Stamped { command: MerchantCommand::Buy { .. } | MerchantCommand::Sell { .. }, .. })
         | ClientCommand::Food(Stamped { command: FoodCommand::Consume { .. }, .. })
         // A poison put on is taken from the inventory by the server's record.
@@ -287,8 +290,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // A combine takes the container's contents and puts what was made
         // on the cursor.
         | ClientCommand::Container(Stamped { command: ContainerCommand::Combine { .. }, .. }) => &[Inventory],
-        ClientCommand::CancelBuff(_)
-        | ClientCommand::SelectServer { .. }
+        ClientCommand::SelectServer { .. }
         | ClientCommand::SelectCharacter { .. }
         | ClientCommand::GenerateName { .. }
         | ClientCommand::DeleteCharacter(_)
@@ -313,7 +315,8 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Coins(_)
         // Damage done holds nothing back.
         | ClientCommand::Hazard(_)
-        // Nor does dropping invisibility, which goes before the cast.
+        // Nor does cancelling a buff, or dropping invisibility, which goes
+        // before the cast.
         | ClientCommand::Buff(_)
         // Stopping a cast must work during one, and asking about a
         // discipline's reuse holds nothing: the server answers it.
@@ -436,7 +439,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
             request: request.clone(),
             progress: eq_network_game::deletion::Progress::NotSent(eq_network_game::deletion::Refusal::NotAtSelection),
         }),
-        ClientCommand::CancelBuff(request) => WorldEvent::BuffCancellation(request.update(eq_network_game::buffs::cancel::Progress::Refused(reason.into()))),
+        ClientCommand::Buff(Stamped { stamp, command: BuffCommand::Cancel(request) }) => WorldEvent::BuffCancellation(request.update(stamp.session_id, eq_network_game::buffs::cancel::Progress::Refused(reason.into()))),
         ClientCommand::ChooseServerFilters { .. } => WorldEvent::ServerFiltersRefused {
             session_id: None,
             reason: reason.into(),
@@ -448,39 +451,38 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         ClientCommand::Casting(Stamped { command: CastCommand::Spell { .. } | CastCommand::KnightAbility { .. } | CastCommand::Discipline { .. }, .. }) => {
             return casting::rejected(command, reason);
         }
-        ClientCommand::Combat(Stamped { command: CombatCommand::Consider { .. } | CombatCommand::AutoAttack { .. }, .. })
-        | ClientCommand::RangedAttack(_) => {
+        ClientCommand::Combat(Stamped { command: CombatCommand::Consider { .. } | CombatCommand::AutoAttack { .. } | CombatCommand::Ranged(_), .. }) => {
             return super::combat::rejected(command, reason);
         }
         ClientCommand::Looting(_) => return super::looting::rejected(command, reason),
-        ClientCommand::UseItem(request) => WorldEvent::ItemUseAction {
-            session_id: request.session_id,
+        ClientCommand::Inventory(Stamped { stamp: Stamp { session_id, .. }, command: InventoryCommand::Use(request) }) => WorldEvent::ItemUseAction {
+            session_id: *session_id,
             request_id: request.request_id,
             error,
             string_id: None,
         },
-        ClientCommand::UseBeltItem(request) => WorldEvent::ItemUseAction {
-            session_id: request.session_id,
+        ClientCommand::Inventory(Stamped { stamp: Stamp { session_id, .. }, command: InventoryCommand::UseBelt(request) }) => WorldEvent::ItemUseAction {
+            session_id: *session_id,
             request_id: request.request_id,
             error,
             string_id: None,
         },
-        ClientCommand::DestroyItem(request) => WorldEvent::InventoryAction {
-            session_id: request.session_id,
+        ClientCommand::Inventory(Stamped { stamp: Stamp { session_id, .. }, command: InventoryCommand::Destroy(request) }) => WorldEvent::InventoryAction {
+            session_id: *session_id,
             revision: request.revision,
             sequence: None,
             update: None,
             error,
         },
-        ClientCommand::DropItem(request) => WorldEvent::InventoryAction {
-            session_id: request.session_id,
+        ClientCommand::Inventory(Stamped { stamp: Stamp { session_id, .. }, command: InventoryCommand::Drop(request) }) => WorldEvent::InventoryAction {
+            session_id: *session_id,
             revision: request.revision,
             sequence: None,
             update: None,
             error,
         },
-        ClientCommand::MoveInventory(request) => WorldEvent::InventoryAction {
-            session_id: request.session_id,
+        ClientCommand::Inventory(Stamped { stamp: Stamp { session_id, .. }, command: InventoryCommand::Move(request) }) => WorldEvent::InventoryAction {
+            session_id: *session_id,
             revision: request.revision,
             sequence: request.sequence,
             update: None,
@@ -567,7 +569,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Merchant(Stamped { command: MerchantCommand::Shop { .. }, .. })
         | ClientCommand::Trade(Stamped { command: TradeCommand::Cancel | TradeCommand::SetPolicy { .. }, .. })
         | ClientCommand::Hazard(_)
-        | ClientCommand::Buff(_)
+        | ClientCommand::Buff(Stamped { command: BuffCommand::DropInvisibility { .. }, .. })
         | ClientCommand::Casting(Stamped { command: CastCommand::StopSong | CastCommand::Stop, .. })
         | ClientCommand::Who(_)
         | ClientCommand::Skill(Stamped { command: SkillCommand::Track { .. }, .. })
@@ -994,15 +996,15 @@ mod tests {
     }
 
     fn moving(from: i32, to: i32) -> ClientCommand {
-        ClientCommand::MoveInventory(eq_network_game::inventory::InventoryMove {
-            sequence: None,
-            session_id: 1,
-            revision: 1,
-            from: InventorySlot(from),
-            to: InventorySlot(to),
-            quantity: eq_network_game::inventory::MoveQuantity::Whole,
-            created: Instant::now(),
-        })
+        ClientCommand::Inventory(Stamp::now(1).on(InventoryCommand::Move(
+            eq_network_game::inventory::InventoryMove {
+                sequence: None,
+                revision: 1,
+                from: InventorySlot(from),
+                to: InventorySlot(to),
+                quantity: eq_network_game::inventory::MoveQuantity::Whole,
+            },
+        )))
     }
 
     #[test]

@@ -27,6 +27,7 @@ use super::{
 };
 use anyhow::{Context, Result};
 use eq_network_game::food::FoodCommand;
+use eq_network_game::inventory::InventoryCommand;
 use eq_network_game::merchant::MerchantCommand;
 use eq_network_game::poisons::PoisonCommand;
 use eq_network_game::{bandolier::BandolierCommand, stamp::Stamped};
@@ -634,6 +635,7 @@ impl Belongings {
     /// move or lets it stand.
     fn move_item(
         &mut self,
+        stamp: Stamp,
         request: &InventoryMove,
         world: &mut World,
         out: &mut Out<'_, '_>,
@@ -642,7 +644,7 @@ impl Belongings {
         let station = if request.from.is_world() || request.to.is_world() {
             world
                 .container
-                .check_move(request, world, out.wire.reaches().objects)
+                .check_move(request, stamp.created, world, out.wire.reaches().objects)
         } else {
             Ok(())
         };
@@ -683,7 +685,7 @@ impl Belongings {
         };
         out.log
             .send(ClientEvent::World(WorldEvent::InventoryAction {
-                session_id: request.session_id,
+                session_id: stamp.session_id,
                 revision: request.revision,
                 sequence: request.sequence,
                 update,
@@ -696,6 +698,7 @@ impl Belongings {
     /// as it does a move: `EQEmu` never acknowledges a destroy.
     fn destroy_item(
         &mut self,
+        session_id: u64,
         request: &eq_network_game::inventory::InventoryDestroy,
         world: &mut World,
         out: &mut Out<'_, '_>,
@@ -717,7 +720,7 @@ impl Belongings {
         };
         out.log
             .send(ClientEvent::World(WorldEvent::InventoryAction {
-                session_id: request.session_id,
+                session_id,
                 revision: request.revision,
                 sequence: None,
                 update,
@@ -727,6 +730,7 @@ impl Belongings {
 
     /// Submits once, then projects local removal without inventing a receipt.
     fn drop_item(
+        session_id: u64,
         request: &eq_network_game::inventory::InventoryDrop,
         world: &mut World,
         out: &mut Out<'_, '_>,
@@ -736,7 +740,7 @@ impl Belongings {
                 world.local_eqemu()
                     && world.ready()
                     && !world.lifecycle.blocks_motion()
-                    && request.session_id == world.session_id()
+                    && session_id == world.session_id()
                     && world.own_spawn == Some(request.own_id)
                     && world
                         .player_at()
@@ -763,7 +767,7 @@ impl Belongings {
                     world.inventory.write(&OWNER).0.apply(uncertain.clone());
                     out.log
                         .send(ClientEvent::World(WorldEvent::InventoryAction {
-                            session_id: request.session_id,
+                            session_id,
                             revision: request.revision,
                             sequence: None,
                             update: Some(uncertain),
@@ -778,7 +782,7 @@ impl Belongings {
         };
         out.log
             .send(ClientEvent::World(WorldEvent::InventoryAction {
-                session_id: request.session_id,
+                session_id,
                 revision: request.revision,
                 sequence: None,
                 update,
@@ -1331,9 +1335,19 @@ impl Feature for Belongings {
 
     fn owns(&self, command: &ClientCommand) -> bool {
         match command {
-            ClientCommand::MoveInventory(_) | ClientCommand::Poison(_) => self.allows.items,
-            ClientCommand::DestroyItem(_) => self.allows.items && self.rules == MoveRules::EqEmu,
-            ClientCommand::DropItem(_) => self.allows.ground_drop,
+            ClientCommand::Inventory(Stamped {
+                command: InventoryCommand::Move(_),
+                ..
+            })
+            | ClientCommand::Poison(_) => self.allows.items,
+            ClientCommand::Inventory(Stamped {
+                command: InventoryCommand::Destroy(_),
+                ..
+            }) => self.allows.items && self.rules == MoveRules::EqEmu,
+            ClientCommand::Inventory(Stamped {
+                command: InventoryCommand::Drop(_),
+                ..
+            }) => self.allows.ground_drop,
             ClientCommand::Coins(Stamped {
                 command: CoinCommand::Move { .. },
                 ..
@@ -1366,9 +1380,18 @@ impl Feature for Belongings {
             return Ok(());
         }
         match command {
-            ClientCommand::MoveInventory(request) => self.move_item(request, world, out),
-            ClientCommand::DestroyItem(request) => self.destroy_item(request, world, out),
-            ClientCommand::DropItem(request) => Self::drop_item(request, world, out),
+            ClientCommand::Inventory(Stamped {
+                stamp,
+                command: InventoryCommand::Move(request),
+            }) => self.move_item(*stamp, request, world, out),
+            ClientCommand::Inventory(Stamped {
+                stamp,
+                command: InventoryCommand::Destroy(request),
+            }) => self.destroy_item(stamp.session_id, request, world, out),
+            ClientCommand::Inventory(Stamped {
+                stamp,
+                command: InventoryCommand::Drop(request),
+            }) => Self::drop_item(stamp.session_id, request, world, out),
             ClientCommand::Coins(Stamped {
                 command: CoinCommand::Move { .. } | CoinCommand::Destroy { .. },
                 ..
@@ -1729,15 +1752,14 @@ mod tests {
             );
             assert!(!belongings.owns(&consume));
             belongings.handle(&consume, &mut world, out)?;
-            let move_item = ClientCommand::MoveInventory(InventoryMove {
-                sequence: None,
-                session_id: 5,
-                revision: world.inventory.revision(),
-                from: InventorySlot(22),
-                to: InventorySlot::CURSOR,
-                quantity: MoveQuantity::Whole,
-                created: Instant::now(),
-            });
+            let move_item =
+                ClientCommand::Inventory(Stamp::now(5).on(InventoryCommand::Move(InventoryMove {
+                    sequence: None,
+                    revision: world.inventory.revision(),
+                    from: InventorySlot(22),
+                    to: InventorySlot::CURSOR,
+                    quantity: MoveQuantity::Whole,
+                })));
             assert!(!belongings.owns(&move_item));
             belongings.handle(&move_item, &mut world, out)?;
             belongings.tick(Instant::now() + Duration::from_secs(60), &mut world, out)
@@ -3426,15 +3448,13 @@ mod tests {
             assert!(belongings.owns(&command), "{command:?}");
         }
         let request = |world: &World, from: i32, to: i32| {
-            ClientCommand::MoveInventory(InventoryMove {
+            ClientCommand::Inventory(Stamp::now(5).on(InventoryCommand::Move(InventoryMove {
                 sequence: None,
-                session_id: 5,
                 revision: world.inventory.revision(),
                 from: InventorySlot(from),
                 to: InventorySlot(to),
                 quantity: MoveQuantity::Whole,
-                created: Instant::now(),
-            })
+            })))
         };
         let pick_up = request(&world, 23, 30);
         assert!(belongings.owns(&pick_up));
@@ -3594,15 +3614,14 @@ mod tests {
     #[test]
     fn a_move_is_predicted_when_sent_and_settles_when_the_server_lets_it_stand() {
         let (mut belongings, mut world) = admitted();
-        let request = ClientCommand::MoveInventory(InventoryMove {
-            sequence: None,
-            session_id: 5,
-            revision: world.inventory.revision(),
-            from: InventorySlot(22),
-            to: InventorySlot(30),
-            quantity: MoveQuantity::Whole,
-            created: Instant::now(),
-        });
+        let request =
+            ClientCommand::Inventory(Stamp::now(5).on(InventoryCommand::Move(InventoryMove {
+                sequence: None,
+                revision: world.inventory.revision(),
+                from: InventorySlot(22),
+                to: InventorySlot(30),
+                quantity: MoveQuantity::Whole,
+            })));
         let outcome = testing::run(|out| belongings.handle(&request, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(outcome.sent.len(), 1);
@@ -3794,15 +3813,13 @@ mod tests {
         use eq_network_game::exchange::{ExchangeUpdate, Partner};
         let (mut belongings, mut world) = admitted();
         let pick_up = |world: &World, from, to| {
-            ClientCommand::MoveInventory(InventoryMove {
+            ClientCommand::Inventory(Stamp::now(5).on(InventoryCommand::Move(InventoryMove {
                 sequence: None,
-                session_id: 5,
                 revision: world.inventory.revision(),
                 from: InventorySlot(from),
                 to: InventorySlot(to),
                 quantity: MoveQuantity::Whole,
-                created: Instant::now(),
-            })
+            })))
         };
         testing::run(|out| belongings.handle(&pick_up(&world, 22, 30), &mut world, out))
             .result

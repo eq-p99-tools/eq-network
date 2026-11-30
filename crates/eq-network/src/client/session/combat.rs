@@ -33,8 +33,11 @@ fn request(command: &ClientCommand) -> Option<(u64, CombatRequest)> {
             stamp: Stamp { session_id, .. },
             command: CombatCommand::AutoAttack { enabled, .. },
         }) => Some((session_id, CombatRequest::AutoAttack { enabled })),
-        ClientCommand::RangedAttack(attack) => Some((
-            attack.session_id,
+        ClientCommand::Combat(Stamped {
+            stamp: Stamp { session_id, .. },
+            command: CombatCommand::Ranged(attack),
+        }) => Some((
+            session_id,
             CombatRequest::RangedAttack {
                 target_id: attack.target.spawn_id,
                 kind: attack.loadout.kind(),
@@ -101,9 +104,11 @@ impl Feature for Combat {
         matches!(
             command,
             ClientCommand::Combat(Stamped {
-                command: CombatCommand::Consider { .. } | CombatCommand::AutoAttack { .. },
+                command: CombatCommand::Consider { .. }
+                    | CombatCommand::AutoAttack { .. }
+                    | CombatCommand::Ranged(_),
                 ..
-            }) | ClientCommand::RangedAttack(_)
+            })
         )
     }
 
@@ -155,7 +160,11 @@ impl Feature for Combat {
                 out.request(&Request::AttackNotice { enabled })?;
             }
         }
-        let sent = if let ClientCommand::RangedAttack(attack) = *command {
+        let sent = if let ClientCommand::Combat(Stamped {
+            command: CombatCommand::Ranged(attack),
+            ..
+        }) = *command
+        {
             let Some(shots) = &mut self.shots else {
                 return super::actions::refuse(command, "Ranged attacks are unavailable", out.log);
             };
@@ -265,12 +274,10 @@ mod tests {
         world.spawns.insert(target);
         *world.target = 8.into();
         *world.inventory = test_ranged_inventory(RangedKind::Archery).into();
-        let attack = ClientCommand::RangedAttack(RangedAttack {
-            session_id: 5,
+        let attack = ClientCommand::Combat(Stamp::now(5).on(CombatCommand::Ranged(RangedAttack {
             target: world.target.state(),
             loadout: RangedLoadout::current(&world.inventory).unwrap(),
-            created: Instant::now(),
-        });
+        })));
         for expected in [1, 0] {
             let result = testing::run(|out| combat.handle(&attack, &mut world, out));
             result.result.unwrap();

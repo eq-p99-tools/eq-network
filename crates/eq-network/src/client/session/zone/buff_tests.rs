@@ -5,9 +5,10 @@ use crate::client::ServerProtocol;
 use eq_network_game::{
     buffs::{
         cancel::{Progress, Request},
-        Buff,
+        Buff, BuffCommand,
     },
     food::AutoEat,
+    stamp::Stamp,
     world::WorldEvent,
 };
 
@@ -43,16 +44,20 @@ fn cancellation_policy_gate_keeps_admission_age_and_lifecycle_boundaries() {
             .result
             .unwrap();
         let make = |session_id, created| {
-            ClientCommand::CancelBuff(Request {
-                session_id,
-                revision: 1,
-                slot: 1,
-                spell_id: 42,
-                beneficial: Some(true),
-                cancellable: Some(true),
-                created,
-                placement: eq_network_game::buffs::cancel::Placement::Received,
-            })
+            ClientCommand::Buff(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(BuffCommand::Cancel(Request {
+                    revision: 1,
+                    slot: 1,
+                    spell_id: 42,
+                    beneficial: Some(true),
+                    cancellable: Some(true),
+                    placement: eq_network_game::buffs::cancel::Placement::Received,
+                })),
+            )
         };
         assert!(features
             .capabilities()

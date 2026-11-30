@@ -1,6 +1,7 @@
 //! Drive the provider's real casting owner, inbound decoders and ordered zone stream.
 use super::{super::feature::testing, *};
 use crate::client::ServerProtocol;
+use eq_network_game::inventory::InventoryCommand;
 use eq_network_game::{
     food::AutoEat,
     inventory::{ClickEffect, ClickKind, Inventory, InventorySlot, InventoryUpdate, ItemUse},
@@ -62,15 +63,15 @@ impl CastStream {
         let mut inventory = Inventory::default();
         inventory.apply(InventoryUpdate::Snapshot(vec![item]));
         *self.world.inventory = inventory.into();
-        ClientCommand::UseItem(ItemUse {
-            installed_class_spell: None,
-            request_id: 1,
-            session_id: self.world.session_id(),
-            revision: self.world.inventory.revision(),
-            slot,
-            target_id: OWN,
-            created: Instant::now(),
-        })
+        ClientCommand::Inventory(
+            Stamp::now(self.world.session_id()).on(InventoryCommand::Use(ItemUse {
+                installed_class_spell: None,
+                request_id: 1,
+                revision: self.world.inventory.revision(),
+                slot,
+                target_id: OWN,
+            })),
+        )
     }
 
     fn gem(&self) -> ClientCommand {
