@@ -20,6 +20,7 @@ use eq_network_game::{
     request::Request,
     world::{PlayerState, Position, PostureState, WorldEvent},
 };
+use eq_network_game::{command::PostureCommand, stamp::Stamp, stamp::Stamped};
 use std::time::{Duration, Instant};
 
 /// What lets this feature, and no other, write its part of the shared world.
@@ -1202,11 +1203,13 @@ impl Motion {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let command = ClientCommand::Jump {
-            session_id: world.session_id(),
-            posture,
-            created,
-        };
+        let command = ClientCommand::Posture(
+            Stamp {
+                session_id: world.session_id(),
+                created,
+            }
+            .on(PostureCommand::Jump { posture }),
+        );
         if let Some(reason) = world.posture.input_refusal(&command) {
             return actions::refuse(&command, reason, out.log);
         }
@@ -1335,7 +1338,10 @@ impl Feature for Motion {
             ClientCommand::Move(_)
                 | ClientCommand::GroundFrame { .. }
                 | ClientCommand::SwimFrame { .. }
-                | ClientCommand::Jump { .. }
+                | ClientCommand::Posture(Stamped {
+                    command: PostureCommand::Jump { .. },
+                    ..
+                })
                 | ClientCommand::ConfigureMotion { .. }
                 | ClientCommand::SpeedInputs { .. }
                 | ClientCommand::ClimbReach { .. }
@@ -1406,9 +1412,10 @@ impl Feature for Motion {
                 }
                 Self::step_with_ground(request, Some(*state), Instant::now(), world, out)
             }
-            ClientCommand::Jump {
-                created, posture, ..
-            } => self.jump(*created, *posture, world, out),
+            ClientCommand::Posture(Stamped {
+                stamp: Stamp { created, .. },
+                command: PostureCommand::Jump { posture, .. },
+            }) => self.jump(*created, *posture, world, out),
             ClientCommand::ConfigureMotion { .. } => Self::calibrate(command, world, out),
             ClientCommand::SpeedInputs { .. } => self.inputs(command, world, out),
             ClientCommand::ClimbReach { .. } => Self::climb(command, world, out),

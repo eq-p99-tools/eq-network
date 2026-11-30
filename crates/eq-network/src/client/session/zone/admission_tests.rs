@@ -3,6 +3,7 @@ use super::*;
 use crate::client::{
     session::login::Credentials, CancellationToken, ClientConfig, ClientIdentity, ServerProtocol,
 };
+use eq_network_game::command::PostureCommand;
 use eq_network_game::settings::SettingCommand;
 use eq_network_game::{
     chat::OutboundChat,
@@ -1476,12 +1477,16 @@ fn rof2_session(
                             session_id: *session_id,
                             created: Instant::now(),
                         },
-                        ClientCommand::SetPosture {
-                            session_id: *session_id,
-                            spawn_id: 4321,
-                            posture: eq_network_game::command::Posture::Sitting,
-                            created: Instant::now(),
-                        },
+                        ClientCommand::Posture(
+                            Stamp {
+                                session_id: *session_id,
+                                created: Instant::now(),
+                            }
+                            .on(PostureCommand::Set {
+                                spawn_id: 4321,
+                                posture: eq_network_game::command::Posture::Sitting,
+                            }),
+                        ),
                     ] {
                         sender.send(command).unwrap();
                     }

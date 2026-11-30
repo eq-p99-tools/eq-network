@@ -10,6 +10,7 @@ use eq_network_game::{
     inventory::InventoryUpdate,
     world::{Capability, PostureState, SpawnKind, WorldEvent},
 };
+use eq_network_game::{command::PostureCommand, stamp::Stamp};
 
 const SERVERS: [ServerProtocol; 2] = [ServerProtocol::Takp, ServerProtocol::Quarm];
 
@@ -523,12 +524,16 @@ fn eqmac_abilities_feign_attempt_lies_down_but_standing_and_server_postures_stil
         ));
         let output = testing::run_on(servers::server_type(protocol).wire(), |out| {
             features.handle(
-                &ClientCommand::SetPosture {
-                    session_id: 5,
-                    spawn_id: 7,
-                    posture: Posture::Standing,
-                    created: Instant::now(),
-                },
+                &ClientCommand::Posture(
+                    Stamp {
+                        session_id: 5,
+                        created: Instant::now(),
+                    }
+                    .on(PostureCommand::Set {
+                        spawn_id: 7,
+                        posture: Posture::Standing,
+                    }),
+                ),
                 &mut world,
                 out,
             )

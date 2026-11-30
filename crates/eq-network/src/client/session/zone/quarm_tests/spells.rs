@@ -1,6 +1,7 @@
 //! Quarm's spell requests and authoritative replies through its actual features.
 mod consumption;
 use super::*;
+use eq_network_game::command::PostureCommand;
 use eq_network_game::spells::CastCommand;
 use eq_network_game::{command::Posture, inventory::InventorySlot, spells::SpellBook};
 use eq_network_game::{spells::SpellbookCommand, stamp::Stamp};
@@ -266,12 +267,16 @@ fn standing_cancels_a_waiting_memorization() {
     send(
         &mut features,
         &mut world,
-        &ClientCommand::SetPosture {
-            session_id: 5,
-            spawn_id: 7,
-            posture: Posture::Standing,
-            created: Instant::now(),
-        },
+        &ClientCommand::Posture(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(PostureCommand::Set {
+                spawn_id: 7,
+                posture: Posture::Standing,
+            }),
+        ),
     );
     let output = testing::run_on(wire, |out| {
         features.tick(Instant::now() + Duration::from_secs(6), &mut world, out)

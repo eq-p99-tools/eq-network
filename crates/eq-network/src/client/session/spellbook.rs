@@ -17,6 +17,7 @@ use super::{
 use anyhow::{bail, ensure, Context, Result};
 use consumption::ScribeConsumption;
 use edits::BookEdits;
+use eq_network_game::command::PostureCommand;
 use eq_network_game::spells::CastCommand;
 use eq_network_game::{
     command::Posture,
@@ -516,7 +517,10 @@ impl Feature for Spellbook {
                     })
                     | ClientCommand::UseItem(_)
                     | ClientCommand::UseBeltItem(_)
-                    | ClientCommand::SetPosture { .. }
+                    | ClientCommand::Posture(Stamped {
+                        command: PostureCommand::Set { .. },
+                        ..
+                    })
             )
         {
             self.cancel("Movement, casting or posture changed", out)?;
@@ -851,12 +855,16 @@ mod tests {
             book.pending.as_ref().unwrap().progress().unwrap().remaining,
             84
         );
-        let movement = ClientCommand::SetPosture {
-            session_id: 5,
-            spawn_id: 7,
-            posture: Posture::Standing,
-            created: start + Duration::from_secs(31),
-        };
+        let movement = ClientCommand::Posture(
+            Stamp {
+                session_id: 5,
+                created: start + Duration::from_secs(31),
+            }
+            .on(PostureCommand::Set {
+                spawn_id: 7,
+                posture: Posture::Standing,
+            }),
+        );
         let result = testing::run(|out| book.notice(&movement, &mut world, out));
         result.result.unwrap();
         assert!(book.pending.is_none());
@@ -1096,12 +1104,16 @@ mod tests {
     fn the_player_moving_casting_or_standing_cancels_a_waiting_request_once() {
         let created = Instant::now();
         for command in [
-            ClientCommand::SetPosture {
-                session_id: 5,
-                spawn_id: 7,
-                posture: Posture::Standing,
-                created,
-            },
+            ClientCommand::Posture(
+                Stamp {
+                    session_id: 5,
+                    created,
+                }
+                .on(PostureCommand::Set {
+                    spawn_id: 7,
+                    posture: Posture::Standing,
+                }),
+            ),
             ClientCommand::Casting(
                 Stamp {
                     session_id: 5,

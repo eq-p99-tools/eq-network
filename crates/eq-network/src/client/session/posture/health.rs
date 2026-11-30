@@ -211,11 +211,7 @@ impl OwnPosture {
     ) -> Option<&'static str> {
         if !matches!(
             command,
-            ClientCommand::Move(_)
-                | ClientCommand::GroundFrame { .. }
-                | ClientCommand::Jump { .. }
-                | ClientCommand::SetPosture { .. }
-                | ClientCommand::FeignLanded { .. }
+            ClientCommand::Move(_) | ClientCommand::GroundFrame { .. } | ClientCommand::Posture(_)
         ) {
             return None;
         }
@@ -246,6 +242,7 @@ mod tests {
         movement::{HeadingUpdate, MovementMode, MovementRequest},
         world::{ItemHitPoints, Position, PostureState},
     };
+    use eq_network_game::{command::PostureCommand, stamp::Stamp};
 
     fn world() -> World {
         let mut world = World::new(5);
@@ -440,12 +437,16 @@ mod tests {
         assert!(world.posture.unconscious());
         assert!(World::new(6)
             .posture
-            .input_refusal(&ClientCommand::SetPosture {
-                session_id: 6,
-                spawn_id: 7,
-                posture: Posture::Standing,
-                created: Instant::now(),
-            })
+            .input_refusal(&ClientCommand::Posture(
+                Stamp {
+                    session_id: 6,
+                    created: Instant::now()
+                }
+                .on(PostureCommand::Set {
+                    spawn_id: 7,
+                    posture: Posture::Standing
+                })
+            ))
             .is_none());
     }
 }

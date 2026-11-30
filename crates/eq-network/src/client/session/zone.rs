@@ -1075,6 +1075,7 @@ mod tests {
     use eq_network_game::bandolier::BandolierCommand;
     use eq_network_game::bazaar::BazaarCommand;
     use eq_network_game::combat::CombatCommand;
+    use eq_network_game::command::PostureCommand;
     use eq_network_game::confirmations::ConsentCommand;
     use eq_network_game::confirmations::DuelCommand;
     use eq_network_game::corpses::CorpseCommand;
@@ -1199,8 +1200,14 @@ mod tests {
                 command: TargetCommand::DepopLocalNpc { .. },
                 ..
             }) => 84,
-            ClientCommand::SetPosture { .. } => 12,
-            ClientCommand::FeignLanded { .. } => 104,
+            ClientCommand::Posture(Stamped {
+                command: PostureCommand::Set { .. },
+                ..
+            }) => 12,
+            ClientCommand::Posture(Stamped {
+                command: PostureCommand::FeignLanded { .. },
+                ..
+            }) => 104,
             ClientCommand::OwnHitPoints { .. } => 155,
             ClientCommand::MoveInventory(_) => 13,
             ClientCommand::DestroyItem(_) => 80,
@@ -1237,7 +1244,10 @@ mod tests {
                 command: MerchantCommand::Sell { .. },
                 ..
             }) => 23,
-            ClientCommand::Jump { .. } => 24,
+            ClientCommand::Posture(Stamped {
+                command: PostureCommand::Jump { .. },
+                ..
+            }) => 24,
             ClientCommand::Combat(Stamped {
                 command: CombatCommand::AutoAttack { .. },
                 ..
@@ -1878,17 +1888,23 @@ mod tests {
                     target_id: 7,
                 }),
             ),
-            ClientCommand::SetPosture {
-                session_id,
-                spawn_id: 7,
-                posture: eq_network_game::command::Posture::Sitting,
-                created,
-            },
-            ClientCommand::FeignLanded {
-                session_id,
-                spawn_id: 7,
-                created,
-            },
+            ClientCommand::Posture(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(PostureCommand::Set {
+                    spawn_id: 7,
+                    posture: eq_network_game::command::Posture::Sitting,
+                }),
+            ),
+            ClientCommand::Posture(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(PostureCommand::FeignLanded { spawn_id: 7 }),
+            ),
             ClientCommand::OwnHitPoints {
                 session_id,
                 basis: eq_network_game::control::HitPointBasis {
@@ -2016,11 +2032,15 @@ mod tests {
                     quantity: 1,
                 }),
             ),
-            ClientCommand::Jump {
-                session_id,
-                posture: eq_network_game::command::JumpPosture::Keep,
-                created,
-            },
+            ClientCommand::Posture(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(PostureCommand::Jump {
+                    posture: eq_network_game::command::JumpPosture::Keep,
+                }),
+            ),
             ClientCommand::Combat(
                 Stamp {
                     session_id,
@@ -3054,11 +3074,15 @@ mod tests {
                 .unwrap_or_else(|| panic!("takes {command:?}"));
             assert!(reason.contains("not offered"), "{reason}");
         }
-        let jump = ClientCommand::Jump {
-            session_id: 5,
-            posture: eq_network_game::command::JumpPosture::Keep,
-            created: now,
-        };
+        let jump = ClientCommand::Posture(
+            Stamp {
+                session_id: 5,
+                created: now,
+            }
+            .on(PostureCommand::Jump {
+                posture: eq_network_game::command::JumpPosture::Keep,
+            }),
+        );
         assert_eq!(withheld.refusal(&jump, &world, now), None);
     }
 
@@ -4169,12 +4193,16 @@ mod tests {
         *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
         *world.admitted.write(&OWNER) = Some(Instant::now());
-        let sit = ClientCommand::SetPosture {
-            session_id: 5,
-            spawn_id: 7,
-            posture: Posture::Sitting,
-            created: Instant::now(),
-        };
+        let sit = ClientCommand::Posture(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(PostureCommand::Set {
+                spawn_id: 7,
+                posture: Posture::Sitting,
+            }),
+        );
         let camp = ClientCommand::Camp {
             session_id: 5,
             created: Instant::now(),
@@ -4236,12 +4264,16 @@ mod tests {
                 out,
             )?;
             features.handle(
-                &ClientCommand::SetPosture {
-                    session_id: 5,
-                    spawn_id: 7,
-                    posture: Posture::Standing,
-                    created: Instant::now(),
-                },
+                &ClientCommand::Posture(
+                    Stamp {
+                        session_id: 5,
+                        created: Instant::now(),
+                    }
+                    .on(PostureCommand::Set {
+                        spawn_id: 7,
+                        posture: Posture::Standing,
+                    }),
+                ),
                 &mut world,
                 out,
             )?;

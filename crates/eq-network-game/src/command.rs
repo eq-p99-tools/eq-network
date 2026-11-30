@@ -212,17 +212,8 @@ pub enum GameCommand {
     Social(crate::stamp::Stamped<crate::socials::SocialCommand>),
     /// What the player asks of this feature, under one stamp.
     Report(crate::stamp::Stamped<crate::reports::ReportCommand>),
-    /// Change the active player's posture.
-    SetPosture {
-        /// Current zone admission.
-        session_id: u64,
-        /// Own spawn identifier from this admission.
-        spawn_id: u16,
-        /// Requested posture.
-        posture: Posture,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Posture(crate::stamp::Stamped<PostureCommand>),
     /// Count a received own-HP report with the equipped item HP the host
     /// derived from complete worker inventory facts. Titanium's unconscious
     /// transition belongs to the existing posture owner; no death is inferred.
@@ -233,29 +224,6 @@ pub enum GameCommand {
         /// Received report and the equipment contribution, never predicted HP.
         basis: crate::control::HitPointBasis,
         /// Reject delayed counts rather than applying them in a later state.
-        created: std::time::Instant,
-    },
-    /// The host's statement that a spell with the feign effect (74) landed
-    /// on the player, which the generation's program lies them down for.
-    /// Only the host holds the spell data, so only it can tell. Send it only
-    /// for a [`crate::buffs::SpellEffect`] on the player's own spawn that
-    /// [took hold](crate::buffs::SpellEffect::took_hold) and whose spell
-    /// carries effect 74, where [`crate::GameDialect::spell_feign_lies`]
-    /// holds.
-    /// The session does the posture alone, as Titanium's landing does (read
-    /// R21: 0x414913's effect loop calls 0x40db88, the posture routine with
-    /// 115): one lying report, or none when the player already lies, and
-    /// the movement in hand stopped; no feign request and no auto attack
-    /// change. With [`crate::movement::PostureOptions::feign_standing`] on,
-    /// it sends nothing, owes the next stand and reports the feign held
-    /// ([`crate::world::WorldEvent::FeignHeld`]). Another spawn's id is
-    /// refused.
-    FeignLanded {
-        /// Current zone admission.
-        session_id: u64,
-        /// Own spawn identifier from this admission.
-        spawn_id: u16,
-        /// Reject delayed actions instead of replaying them after a stall.
         created: std::time::Instant,
     },
     /// Move an inventory item using the admitted session state.
@@ -315,16 +283,6 @@ pub enum GameCommand {
     Trade(crate::stamp::Stamped<crate::exchange::TradeCommand>),
     /// What the player asks of this feature, under one stamp.
     Coins(crate::stamp::Stamped<crate::money::CoinCommand>),
-    /// Announce a jump the client is simulating; only sessions that accept falls
-    /// send it.
-    Jump {
-        /// Current zone admission.
-        session_id: u64,
-        /// The host's clearance-tested posture decision for this launch.
-        posture: JumpPosture,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
     /// Report damage from a completed fall, as the host worked it
     /// out. The server lowers the amount by its own reductions, such as the
     /// fall damage reductions of spells, items and AAs, so the host leaves
@@ -652,8 +610,7 @@ impl GameCommand {
             Self::Casting(stamped) => stamped.command.name(),
             Self::Social(stamped) => stamped.command.name(),
             Self::Report(stamped) => stamped.command.name(),
-            Self::SetPosture { .. } => "SetPosture",
-            Self::FeignLanded { .. } => "FeignLanded",
+            Self::Posture(stamped) => stamped.command.name(),
             Self::OwnHitPoints { .. } => "OwnHitPoints",
             Self::MoveInventory(..) => "MoveInventory",
             Self::DestroyItem(..) => "DestroyItem",
@@ -669,7 +626,6 @@ impl GameCommand {
             Self::Merchant(stamped) => stamped.command.name(),
             Self::Trade(stamped) => stamped.command.name(),
             Self::Coins(stamped) => stamped.command.name(),
-            Self::Jump { .. } => "Jump",
             Self::EnvironmentalDamage { .. } => "EnvironmentalDamage",
             Self::LiquidDamage { .. } => "LiquidDamage",
             Self::Consume { .. } => "Consume",
@@ -758,8 +714,10 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::SetPosture { session_id, .. }
-            | Self::FeignLanded { session_id, .. }
+            | Self::Posture(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::OwnHitPoints { session_id, .. }
             | Self::InspectItem { session_id, .. }
             | Self::Combat(Stamped {
@@ -784,7 +742,6 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::Jump { session_id, .. }
             | Self::EnvironmentalDamage { session_id, .. }
             | Self::LiquidDamage { session_id, .. }
             | Self::Consume { session_id, .. }
@@ -960,9 +917,11 @@ impl GameCommand {
             Self::ClickDoor { .. } | Self::DoorRadii { .. } => Capability::Doors,
             Self::PickUp { .. } => Capability::GroundItems,
             Self::CrossZoneLine { .. } | Self::FinishLocalPad { .. } => Capability::Zoning,
-            Self::SetPosture { .. } | Self::FeignLanded { .. } | Self::OwnHitPoints { .. } => {
-                Capability::Posture
-            }
+            Self::Posture(Stamped {
+                command: PostureCommand::Set { .. } | PostureCommand::FeignLanded { .. },
+                ..
+            })
+            | Self::OwnHitPoints { .. } => Capability::Posture,
             Self::Move(_)
             | Self::GroundFrame { .. }
             | Self::SwimFrame { .. }
@@ -971,7 +930,10 @@ impl GameCommand {
             | Self::ClimbReach { .. }
             | Self::MovementPacketSnapshot { .. } => Capability::Moving,
             // Only a server that takes falls from the client lets the player jump.
-            Self::Jump { .. } => Capability::Jumping,
+            Self::Posture(Stamped {
+                command: PostureCommand::Jump { .. },
+                ..
+            }) => Capability::Jumping,
             Self::EnvironmentalDamage { .. } => Capability::EnvironmentalDamage,
             Self::LiquidDamage { hazard, .. } => match hazard {
                 crate::hazards::LiquidHazard::Drowning => Capability::Drowning,
@@ -1199,6 +1161,7 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Posture(stamped) => Some(stamped.stamp.created),
             Self::Target(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Combat(stamped) => Some(stamped.stamp.created),
             Self::Poison(stamped) => stale(stamped.command.expires(), stamped.stamp),
@@ -1262,13 +1225,10 @@ impl GameCommand {
             | Self::PickUp { created, .. }
             | Self::CrossZoneLine { created, .. }
             | Self::FinishLocalPad { created, .. }
-            | Self::SetPosture { created, .. }
-            | Self::FeignLanded { created, .. }
             | Self::OwnHitPoints { created, .. }
             | Self::Camp { created, .. }
             | Self::ExitAtOnce { created, .. }
             | Self::BledOut { created, .. }
-            | Self::Jump { created, .. }
             | Self::Consume { created, .. }
             | Self::ChatChannel { created, .. }
             | Self::UseAbility { created, .. }
@@ -1452,9 +1412,12 @@ pub fn encode(
                 },
             ..
         }) => encode_cast(dialect, *gem, *spell_id, *target_id),
-        GameCommand::SetPosture {
-            spawn_id, posture, ..
-        } => encode_posture(dialect, *spawn_id, *posture),
+        GameCommand::Posture(Stamped {
+            command: PostureCommand::Set {
+                spawn_id, posture, ..
+            },
+            ..
+        }) => encode_posture(dialect, *spawn_id, *posture),
         GameCommand::InspectItem { link_body, .. } => Ok(match dialect {
             GameDialect::Titanium => EncodedCommand {
                 opcode: 0x53e5,
@@ -1489,12 +1452,14 @@ pub fn encode(
         | GameCommand::Move(_)
         | GameCommand::GroundFrame { .. }
         | GameCommand::SwimFrame { .. }
-        | GameCommand::Jump { .. }
+        | GameCommand::Posture(Stamped {
+            command: PostureCommand::Jump { .. } | PostureCommand::FeignLanded { .. },
+            ..
+        })
         | GameCommand::EnvironmentalDamage { .. }
         | GameCommand::LiquidDamage { .. }
         | GameCommand::ConfigureMotion { .. }
         | GameCommand::SpeedInputs { .. }
-        | GameCommand::FeignLanded { .. }
         | GameCommand::OwnHitPoints { .. }
         | GameCommand::ClimbReach { .. }
         | GameCommand::MovementPacketSnapshot { .. }
@@ -1778,6 +1743,58 @@ fn encode_combat(dialect: GameDialect, command: &GameCommand) -> Result<EncodedC
     }
 }
 
+/// What the player does with their body where they stand. Each arrives
+/// under one [`Stamp`](crate::stamp::Stamp) in a
+/// [`Stamped`](crate::stamp::Stamped) envelope, and each grows stale with
+/// age.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PostureCommand {
+    /// Change the active player's posture.
+    Set {
+        /// Own spawn identifier from this admission.
+        spawn_id: u16,
+        /// Requested posture.
+        posture: Posture,
+    },
+    /// Announce a jump the client is simulating; only sessions that accept falls
+    /// send it.
+    Jump {
+        /// The host's clearance-tested posture decision for this launch.
+        posture: JumpPosture,
+    },
+    /// The host's statement that a spell with the feign effect (74) landed
+    /// on the player, which the generation's program lies them down for.
+    /// Only the host holds the spell data, so only it can tell. Send it only
+    /// for a [`crate::buffs::SpellEffect`] on the player's own spawn that
+    /// [took hold](crate::buffs::SpellEffect::took_hold) and whose spell
+    /// carries effect 74, where [`crate::GameDialect::spell_feign_lies`]
+    /// holds.
+    /// The session does the posture alone, as Titanium's landing does (read
+    /// R21: 0x414913's effect loop calls 0x40db88, the posture routine with
+    /// 115): one lying report, or none when the player already lies, and
+    /// the movement in hand stopped; no feign request and no auto attack
+    /// change. With [`crate::movement::PostureOptions::feign_standing`] on,
+    /// it sends nothing, owes the next stand and reports the feign held
+    /// ([`crate::world::WorldEvent::FeignHeld`]). Another spawn's id is
+    /// refused.
+    FeignLanded {
+        /// Own spawn identifier from this admission.
+        spawn_id: u16,
+    },
+}
+
+impl PostureCommand {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Set { .. } => "SetPosture",
+            Self::Jump { .. } => "Jump",
+            Self::FeignLanded { .. } => "FeignLanded",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1841,12 +1858,16 @@ mod tests {
             (Posture::Sitting, 110),
             (Posture::Ducking, 111),
         ] {
-            let command = GameCommand::SetPosture {
-                session_id: 7,
-                spawn_id: 19,
-                posture,
-                created: std::time::Instant::now(),
-            };
+            let command = GameCommand::Posture(
+                Stamp {
+                    session_id: 7,
+                    created: std::time::Instant::now(),
+                }
+                .on(PostureCommand::Set {
+                    spawn_id: 19,
+                    posture,
+                }),
+            );
             let packet = encode(GameDialect::Titanium, &command, "Example").unwrap();
             assert_eq!(packet.opcode, 0x7c32);
             assert_eq!(&packet.body[..4], &[19, 0, 14, 0]);

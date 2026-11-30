@@ -132,6 +132,7 @@ fn quarm_death_bind_without_a_death_packet_notifies_before_transfer_and_follows_
 use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
+use eq_network_game::command::PostureCommand;
 use eq_network_game::{
     food::AutoEat,
     inventory::InventoryUpdate,
@@ -294,11 +295,9 @@ fn quarm_moves_and_jumps_with_eqmac_packets_and_obeys_corrections() {
     assert_eq!(&output.unreliable[0].body[..2], &7u16.to_le_bytes());
     let output = testing::run_on(server.wire(), |out| {
         features.handle(
-            &ClientCommand::Jump {
-                session_id: 5,
+            &ClientCommand::Posture(Stamp::now(5).on(PostureCommand::Jump {
                 posture: eq_network_game::command::JumpPosture::Keep,
-                created: Instant::now(),
-            },
+            })),
             &mut world,
             out,
         )

@@ -2529,6 +2529,7 @@ mod tests {
         food::AutoEat,
         request::{Request, Sender},
     };
+    use eq_network_game::{command::PostureCommand, stamp::Stamp};
 
     /// A player with a spawn.
     const SENDER: Sender<'static> = Sender {
@@ -3136,11 +3137,15 @@ mod tests {
             .unwrap()
             .feature;
         let mut world = World::new(5);
-        let jump = ClientCommand::Jump {
-            session_id: 5,
-            posture: eq_network_game::command::JumpPosture::Keep,
-            created: Instant::now(),
-        };
+        let jump = ClientCommand::Posture(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(PostureCommand::Jump {
+                posture: eq_network_game::command::JumpPosture::Keep,
+            }),
+        );
         let before = testing::run(|out| feature.handle(&jump, &mut world, out));
         before.result.unwrap();
         assert_eq!(

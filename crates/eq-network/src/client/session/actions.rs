@@ -268,8 +268,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::ClickDoor { .. }
         | ClientCommand::CrossZoneLine { .. }
         | ClientCommand::FinishLocalPad { .. }
-        | ClientCommand::SetPosture { .. }
-        | ClientCommand::FeignLanded { .. }
+        | ClientCommand::Posture(_)
         | ClientCommand::OwnHitPoints { .. }
         | ClientCommand::SendChat(_)
         | ClientCommand::SendChatInAdmission { .. }
@@ -288,7 +287,6 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // coins are not items.
         | ClientCommand::Trade(Stamped { command: TradeCommand::Offer { .. } | TradeCommand::Cancel | TradeCommand::SetPolicy { .. }, .. })
         | ClientCommand::Coins(_)
-        | ClientCommand::Jump { .. }
         // Damage done holds nothing back.
         | ClientCommand::EnvironmentalDamage { .. }
         | ClientCommand::LiquidDamage { .. }
@@ -554,8 +552,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::CreateCharacter { .. }
         | ClientCommand::BoatControl { .. }
         | ClientCommand::ArrivalPlacement { .. }
-        | ClientCommand::SetPosture { .. }
-        | ClientCommand::FeignLanded { .. }
+        | ClientCommand::Posture(_)
         | ClientCommand::OwnHitPoints { .. }
         | ClientCommand::SendChat(_)
         | ClientCommand::SendChatInAdmission { .. }
@@ -563,7 +560,6 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::InspectItem { .. }
         | ClientCommand::Merchant(Stamped { command: MerchantCommand::Shop { .. }, .. })
         | ClientCommand::Trade(Stamped { command: TradeCommand::Cancel | TradeCommand::SetPolicy { .. }, .. })
-        | ClientCommand::Jump { .. }
         | ClientCommand::EnvironmentalDamage { .. }
         | ClientCommand::LiquidDamage { .. }
         | ClientCommand::DropInvisibility { .. }
@@ -771,6 +767,7 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
 mod tests {
     use super::*;
     use casting::CastGuard;
+    use eq_network_game::command::PostureCommand;
 
     #[test]
     fn refusal_diagnostics_name_commands_without_their_payloads() {
@@ -879,11 +876,15 @@ mod tests {
             refusal(&memorize(), "No"),
             Some(WorldEvent::BookAction(BookActionStatus::Rejected(_)))
         ));
-        let jump = ClientCommand::Jump {
-            session_id: 1,
-            posture: eq_network_game::command::JumpPosture::Keep,
-            created: now,
-        };
+        let jump = ClientCommand::Posture(
+            Stamp {
+                session_id: 1,
+                created: now,
+            }
+            .on(PostureCommand::Jump {
+                posture: eq_network_game::command::JumpPosture::Keep,
+            }),
+        );
         assert!(refusal(&jump, "No").is_none());
     }
 
