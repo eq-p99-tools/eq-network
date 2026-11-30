@@ -5,6 +5,7 @@ use crate::client::{
     ServerProtocol,
 };
 use eq_network_game::{inventory::InventoryUpdate, objects::eqmac};
+use eq_network_game::{items::ItemCommand, stamp::Stamp};
 
 fn read(protocol: ServerProtocol, opcode: u16, body: &[u8]) -> Vec<Message> {
     let server = servers::server_type(protocol);
@@ -20,11 +21,13 @@ fn placement(id: u32, model: &[u8], x: f32) -> Vec<u8> {
 }
 
 fn command(drop_id: u32) -> ClientCommand {
-    ClientCommand::PickUp {
-        session_id: 5,
-        drop_id,
-        created: Instant::now(),
-    }
+    ClientCommand::Item(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(ItemCommand::PickUp { drop_id }),
+    )
 }
 
 fn cursor_item() -> [u8; 360] {

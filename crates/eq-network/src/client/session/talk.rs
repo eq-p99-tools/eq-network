@@ -6,6 +6,7 @@ use super::{
 };
 use anyhow::Result;
 use eq_network_game::chat::ChatCommand;
+use eq_network_game::items::ItemCommand;
 use eq_network_game::{chat::OutboundChat, world::SpawnKind};
 use eq_network_game::{stamp::Stamp, stamp::Stamped, targets::TargetCommand};
 
@@ -35,7 +36,10 @@ impl Feature for Talk {
                     command: ChatCommand::InAdmission { .. },
                     ..
                 })
-                | ClientCommand::InspectItem { .. }
+                | ClientCommand::Item(Stamped {
+                    command: ItemCommand::InspectLink { .. },
+                    ..
+                })
                 | ClientCommand::Target(Stamped {
                     command: TargetCommand::DepopLocalNpc { .. },
                     ..

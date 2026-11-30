@@ -8,6 +8,7 @@ use crate::confirmations::ConsentCommand;
 use crate::confirmations::DuelCommand;
 use crate::corpses::CorpseCommand;
 use crate::inspection::InspectCommand;
+use crate::items::ItemCommand;
 use crate::loot::LootCommand;
 use crate::merchant::MerchantCommand;
 use crate::money::CoinCommand;
@@ -140,15 +141,8 @@ pub enum GameCommand {
     Zoning(crate::stamp::Stamped<crate::zoning::ZoningCommand>),
     /// What the player asks of this feature, under one stamp.
     Door(crate::stamp::Stamped<crate::doors::DoorCommand>),
-    /// Pick up a nearby item lying on the ground; it arrives on the cursor.
-    PickUp {
-        /// Current zone admission.
-        session_id: u64,
-        /// Object from this zone's server-provided table.
-        drop_id: u32,
-        /// Requests expire rather than surviving stalls or reconnects.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Item(crate::stamp::Stamped<crate::items::ItemCommand>),
     /// What the player asks of this feature, under one stamp.
     Container(crate::stamp::Stamped<crate::tradeskills::ContainerCommand>),
     /// Cancel an explicit beneficial buff, with current provider classification.
@@ -185,13 +179,6 @@ pub enum GameCommand {
     Chat(crate::stamp::Stamped<crate::chat::ChatCommand>),
     /// What the player asks of this feature, under one stamp.
     Target(crate::stamp::Stamped<crate::targets::TargetCommand>),
-    /// Inspect a preserved item link in the active zone session.
-    InspectItem {
-        /// Connection identifier from zone admission.
-        session_id: u64,
-        /// Exact hexadecimal link header received in chat.
-        link_body: String,
-    },
     /// What the player asks of this feature, under one stamp.
     Combat(crate::stamp::Stamped<crate::combat::CombatCommand>),
     /// What the player asks of this feature, under one stamp.
@@ -296,17 +283,6 @@ pub enum GameCommand {
         /// What the player asks.
         request: crate::training::TrainingRequest,
         /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
-    /// Read the book or note in an inventory slot.
-    ReadItem {
-        /// Current zone admission.
-        session_id: u64,
-        /// Worker revision at selection, for an intervening pending move.
-        revision: u64,
-        /// Exact readable item and container observed at selection.
-        selection: Box<crate::books::ReadSelection>,
-        /// Reject delayed selections rather than reading a replacement item.
         created: std::time::Instant,
     },
     /// Accept or decline the identified resurrection offer.
@@ -430,7 +406,7 @@ impl GameCommand {
             Self::Door(stamped) => stamped.command.name(),
             Self::BoatControl { .. } => "BoatControl",
             Self::Zoning(stamped) => stamped.command.name(),
-            Self::PickUp { .. } => "PickUp",
+            Self::Item(stamped) => stamped.command.name(),
             Self::Container(stamped) => stamped.command.name(),
             Self::CancelBuff(_) => "CancelBuff",
             Self::Casting(stamped) => stamped.command.name(),
@@ -444,7 +420,6 @@ impl GameCommand {
             Self::SendChat(..) => "SendChat",
             Self::Chat(stamped) => stamped.command.name(),
             Self::Target(stamped) => stamped.command.name(),
-            Self::InspectItem { .. } => "InspectItem",
             Self::Combat(stamped) => stamped.command.name(),
             Self::Leave(stamped) => stamped.command.name(),
             Self::BledOut { .. } => "BledOut",
@@ -463,7 +438,6 @@ impl GameCommand {
             Self::Corpse(stamped) => stamped.command.name(),
             Self::Pet { .. } => "Pet",
             Self::Training { .. } => "Training",
-            Self::ReadItem { .. } => "ReadItem",
             Self::AnswerResurrection { .. } => "AnswerResurrection",
             Self::Consent(stamped) => stamped.command.name(),
             Self::Duel(stamped) => stamped.command.name(),
@@ -530,7 +504,10 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::PickUp { session_id, .. }
+            | Self::Item(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Container(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -544,7 +521,6 @@ impl GameCommand {
                 ..
             })
             | Self::OwnHitPoints { session_id, .. }
-            | Self::InspectItem { session_id, .. }
             | Self::Combat(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -651,7 +627,6 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::ReadItem { session_id, .. }
             | Self::PointPurchase { session_id, .. }
             | Self::Corpse(Stamped {
                 stamp: Stamp { session_id, .. },
@@ -747,7 +722,10 @@ impl GameCommand {
                 ..
             }) => Capability::BoatRiding,
             Self::Door(_) => Capability::Doors,
-            Self::PickUp { .. } => Capability::GroundItems,
+            Self::Item(Stamped {
+                command: ItemCommand::PickUp { .. },
+                ..
+            }) => Capability::GroundItems,
             Self::Zoning(Stamped {
                 command: ZoningCommand::CrossLine { .. } | ZoningCommand::FinishLocalPad { .. },
                 ..
@@ -802,7 +780,10 @@ impl GameCommand {
                 command: ChatCommand::InAdmission { .. },
                 ..
             })
-            | Self::InspectItem { .. }
+            | Self::Item(Stamped {
+                command: ItemCommand::InspectLink { .. },
+                ..
+            })
             | Self::Target(Stamped {
                 command: TargetCommand::DepopLocalNpc { .. },
                 ..
@@ -972,7 +953,10 @@ impl GameCommand {
                 ..
             }) => Capability::Assisting,
             Self::Raid(_) => Capability::Raiding,
-            Self::ReadItem { .. } => Capability::Reading,
+            Self::Item(Stamped {
+                command: ItemCommand::Read { .. },
+                ..
+            }) => Capability::Reading,
             Self::Container(Stamped {
                 command: ContainerCommand::Combine { container, .. },
                 ..
@@ -1006,6 +990,7 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Item(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Chat(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Motion(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Door(stamped) => stale(stamped.command.expires(), stamped.stamp),
@@ -1035,7 +1020,6 @@ impl GameCommand {
             | Self::DeleteCharacter(_)
             | Self::CreateCharacter { .. }
             | Self::SendChat(_)
-            | Self::InspectItem { .. }
             | Self::Setting(_)
             | Self::EnvironmentalDamage { .. }
             // The latest report stands however long it waited.
@@ -1065,13 +1049,11 @@ impl GameCommand {
             Self::Spellbook(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::RespondToPopup { created, .. }
             | Self::BoatControl { created, .. }
-            | Self::PickUp { created, .. }
             | Self::OwnHitPoints { created, .. }
             | Self::BledOut { created, .. }
             | Self::UseAbility { created, .. }
             | Self::Pet { created, .. }
-            | Self::Training { created, .. }
-            | Self::ReadItem { created, .. } => Some(*created),
+            | Self::Training { created, .. } => Some(*created),
         }
     }
 }
@@ -1253,7 +1235,10 @@ pub fn encode(
             },
             ..
         }) => encode_posture(dialect, *spawn_id, *posture),
-        GameCommand::InspectItem { link_body, .. } => Ok(match dialect {
+        GameCommand::Item(Stamped {
+            command: ItemCommand::InspectLink { link_body, .. },
+            ..
+        }) => Ok(match dialect {
             GameDialect::Titanium => EncodedCommand {
                 opcode: 0x53e5,
                 body: crate::items::request(link_body)?.to_vec(),
@@ -1280,7 +1265,10 @@ pub fn encode(
         | GameCommand::BoatControl { .. }
         | GameCommand::Zoning(_)
         | GameCommand::Door(_)
-        | GameCommand::PickUp { .. }
+        | GameCommand::Item(Stamped {
+            command: ItemCommand::PickUp { .. } | ItemCommand::Read { .. },
+            ..
+        })
         | GameCommand::Container(_)
         | GameCommand::Trade(_)
         | GameCommand::Coins(_)
@@ -1339,7 +1327,6 @@ pub fn encode(
         | GameCommand::Track { .. }
         | GameCommand::Guild(_)
         | GameCommand::Raid(_)
-        | GameCommand::ReadItem { .. }
         | GameCommand::PointPurchase { .. }
         | GameCommand::Corpse(_)
         | GameCommand::UseItem(_)
@@ -1666,9 +1653,10 @@ mod tests {
 
     #[test]
     fn each_generation_asks_about_a_linked_item_in_its_own_packet() {
-        let inspect = |link_body: &str| GameCommand::InspectItem {
-            session_id: 7,
-            link_body: link_body.into(),
+        let inspect = |link_body: &str| {
+            GameCommand::Item(Stamp::now(7).on(ItemCommand::InspectLink {
+                link_body: link_body.into(),
+            }))
         };
         let titanium = format!("0{:05X}{}", 42, "0".repeat(39));
         let packet = encode(GameDialect::Titanium, &inspect(&titanium), "Example").unwrap();

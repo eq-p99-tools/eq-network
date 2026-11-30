@@ -18,6 +18,7 @@ use super::{
 };
 use anyhow::Result;
 use eq_network_game::doors::DoorCommand;
+use eq_network_game::items::ItemCommand;
 use eq_network_game::zoning::ZoningCommand;
 use eq_network_game::{
     command::Posture,
@@ -324,7 +325,10 @@ impl Feature for Camp {
                 command: DoorCommand::Click { .. },
                 ..
             })
-            | ClientCommand::PickUp { .. } => CampEnd::Other,
+            | ClientCommand::Item(Stamped {
+                command: ItemCommand::PickUp { .. },
+                ..
+            }) => CampEnd::Other,
             _ => return Ok(()),
         };
         if self.cancel() {

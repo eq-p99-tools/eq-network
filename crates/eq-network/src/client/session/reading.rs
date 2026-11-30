@@ -8,6 +8,7 @@ use super::{
 };
 use anyhow::{ensure, Result};
 use eq_network_game::request::Request;
+use eq_network_game::{items::ItemCommand, stamp::Stamped};
 
 /// Asks for the texts of the player's books and notes.
 pub(super) struct Reading;
@@ -18,7 +19,13 @@ impl Feature for Reading {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(command, ClientCommand::ReadItem { .. })
+        matches!(
+            command,
+            ClientCommand::Item(Stamped {
+                command: ItemCommand::Read { .. },
+                ..
+            })
+        )
     }
 
     #[expect(
@@ -31,11 +38,15 @@ impl Feature for Reading {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let ClientCommand::ReadItem {
-            selection,
-            revision,
+        let ClientCommand::Item(Stamped {
+            command:
+                ItemCommand::Read {
+                    selection,
+                    revision,
+                    ..
+                },
             ..
-        } = command
+        }) = command
         else {
             return Ok(());
         };
@@ -78,6 +89,7 @@ impl Feature for Reading {
 mod tests {
     use super::super::{feature::testing, ClientEvent};
     use super::*;
+    use eq_network_game::stamp::Stamp;
     use eq_network_game::{
         books::{titanium_request, Book, ReadSelection},
         inventory::{Inventory, InventorySlot, InventoryUpdate},
@@ -85,14 +97,18 @@ mod tests {
     };
 
     fn read(world: &World, slot: i32) -> ClientCommand {
-        ClientCommand::ReadItem {
-            session_id: 5,
-            revision: world.inventory.revision(),
-            selection: Box::new(
-                ReadSelection::capture(&world.inventory, InventorySlot(slot)).unwrap(),
-            ),
-            created: std::time::Instant::now(),
-        }
+        ClientCommand::Item(
+            Stamp {
+                session_id: 5,
+                created: std::time::Instant::now(),
+            }
+            .on(ItemCommand::Read {
+                revision: world.inventory.revision(),
+                selection: Box::new(
+                    ReadSelection::capture(&world.inventory, InventorySlot(slot)).unwrap(),
+                ),
+            }),
+        )
     }
 
     #[test]

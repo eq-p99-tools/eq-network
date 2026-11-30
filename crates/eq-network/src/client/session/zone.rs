@@ -1094,6 +1094,7 @@ mod tests {
     use eq_network_game::food::FoodCommand;
     use eq_network_game::group::GroupCommand;
     use eq_network_game::inspection::InspectCommand;
+    use eq_network_game::items::ItemCommand;
     use eq_network_game::listing::ListingCommand;
     use eq_network_game::loot::LootCommand;
     use eq_network_game::merchant::MerchantCommand;
@@ -1147,7 +1148,10 @@ mod tests {
                 command: DoorCommand::Click { .. },
                 ..
             }) => 4,
-            ClientCommand::PickUp { .. } => 5,
+            ClientCommand::Item(Stamped {
+                command: ItemCommand::PickUp { .. },
+                ..
+            }) => 5,
             ClientCommand::Zoning(Stamped {
                 command: ZoningCommand::CrossLine { .. },
                 ..
@@ -1243,7 +1247,10 @@ mod tests {
                 command: ChatCommand::InAdmission { .. },
                 ..
             }) => 105,
-            ClientCommand::InspectItem { .. } => 15,
+            ClientCommand::Item(Stamped {
+                command: ItemCommand::InspectLink { .. },
+                ..
+            }) => 15,
             ClientCommand::Combat(Stamped {
                 command: CombatCommand::Consider { .. },
                 ..
@@ -1470,7 +1477,10 @@ mod tests {
             }) => 79,
             ClientCommand::Training { .. } => 42,
             ClientCommand::AnswerResurrection { .. } => 43,
-            ClientCommand::ReadItem { .. } => 44,
+            ClientCommand::Item(Stamped {
+                command: ItemCommand::Read { .. },
+                ..
+            }) => 44,
             ClientCommand::Container(Stamped {
                 command: ContainerCommand::Combine { .. },
                 ..
@@ -1839,11 +1849,13 @@ mod tests {
                     point: None,
                 }),
             ),
-            ClientCommand::PickUp {
-                session_id,
-                drop_id: 1,
-                created,
-            },
+            ClientCommand::Item(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(ItemCommand::PickUp { drop_id: 1 }),
+            ),
             ClientCommand::Zoning(
                 Stamp {
                     session_id,
@@ -2030,10 +2042,9 @@ mod tests {
                     target: eq_network_game::targets::TargetState::default(),
                 }),
             ),
-            ClientCommand::InspectItem {
-                session_id,
+            ClientCommand::Item(Stamp::now(session_id).on(ItemCommand::InspectLink {
                 link_body: String::new(),
-            },
+            })),
             ClientCommand::Combat(
                 Stamp {
                     session_id,
@@ -2523,18 +2534,22 @@ mod tests {
             raid(RaidCommand::Remove {
                 name: "Friend".into(),
             }),
-            ClientCommand::ReadItem {
-                session_id,
-                revision: reading_inventory.revision(),
-                selection: Box::new(
-                    eq_network_game::books::ReadSelection::capture(
-                        &reading_inventory,
-                        InventorySlot(23),
-                    )
-                    .unwrap(),
-                ),
-                created,
-            },
+            ClientCommand::Item(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(ItemCommand::Read {
+                    revision: reading_inventory.revision(),
+                    selection: Box::new(
+                        eq_network_game::books::ReadSelection::capture(
+                            &reading_inventory,
+                            InventorySlot(23),
+                        )
+                        .unwrap(),
+                    ),
+                }),
+            ),
             ClientCommand::Container(
                 Stamp {
                     session_id,

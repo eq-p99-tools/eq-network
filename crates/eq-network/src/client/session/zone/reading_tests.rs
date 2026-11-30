@@ -8,6 +8,7 @@ use eq_network_game::{
     inventory::{InventorySlot, InventoryUpdate},
     world::{Capability, WorldEvent},
 };
+use eq_network_game::{items::ItemCommand, stamp::Stamp, stamp::Stamped};
 
 fn setup(flag: u8) -> (Features, World) {
     let server = servers::server_type(ServerProtocol::Project1999);
@@ -49,12 +50,18 @@ fn observe(features: &mut Features, world: &mut World, update: InventoryUpdate) 
 }
 
 fn request(world: &World, slot: i32) -> ClientCommand {
-    ClientCommand::ReadItem {
-        session_id: world.session_id(),
-        revision: world.inventory.revision(),
-        selection: Box::new(ReadSelection::capture(&world.inventory, InventorySlot(slot)).unwrap()),
-        created: Instant::now(),
-    }
+    ClientCommand::Item(
+        Stamp {
+            session_id: world.session_id(),
+            created: Instant::now(),
+        }
+        .on(ItemCommand::Read {
+            revision: world.inventory.revision(),
+            selection: Box::new(
+                ReadSelection::capture(&world.inventory, InventorySlot(slot)).unwrap(),
+            ),
+        }),
+    )
 }
 
 fn submit(
@@ -179,11 +186,13 @@ fn p99_reading_uses_normal_admission_and_age_guards() {
     for case in 0..3 {
         let (mut features, mut world) = setup(0);
         let mut command = request(&world, 23);
-        if let ClientCommand::ReadItem {
-            session_id,
-            created,
-            ..
-        } = &mut command
+        if let ClientCommand::Item(Stamped {
+            stamp: Stamp {
+                session_id,
+                created,
+            },
+            command: ItemCommand::Read { .. },
+        }) = &mut command
         {
             match case {
                 0 => *session_id = 4,

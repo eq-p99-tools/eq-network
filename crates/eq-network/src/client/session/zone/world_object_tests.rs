@@ -1,6 +1,7 @@
 //! Real server policy/zone dispatch with synthetic world-object packets.
 use super::*;
 use crate::client::{session::feature::testing, ServerProtocol};
+use eq_network_game::items::ItemCommand;
 use eq_network_game::{doors::DoorCommand, stamp::Stamp};
 use eq_network_game::{
     objects::ObjectUpdate,
@@ -131,11 +132,13 @@ fn a_new_eqmac_zone_replays_empty_state_and_never_reuses_an_old_object() {
         outcome.result.unwrap();
         assert!(outcome.events.iter().any(|event| matches!(event, ClientEvent::World(WorldEvent::Doors(eq_network_game::doors::DoorUpdate::Spawn(doors))) if doors.is_empty())));
         assert!(outcome.events.iter().any(|event| matches!(event, ClientEvent::World(WorldEvent::Objects(ObjectUpdate::Snapshot(objects))) if objects.is_empty())));
-        let old_object = ClientCommand::PickUp {
-            session_id: 6,
-            drop_id: 71,
-            created: Instant::now(),
-        };
+        let old_object = ClientCommand::Item(
+            Stamp {
+                session_id: 6,
+                created: Instant::now(),
+            }
+            .on(ItemCommand::PickUp { drop_id: 71 }),
+        );
         let outcome = testing::run_on(server.wire(), |out| {
             features.handle(&old_object, &mut world, out)
         });
@@ -152,10 +155,14 @@ fn eqmac_policy_routes_pickups_and_foreign_removal_cancels_the_wait() {
         let (mut features, mut world) = staged(protocol);
         world.player.admit(testing::player(7));
         *world.admitted.write(&super::OWNER) = Some(Instant::now());
-        let pickup = || ClientCommand::PickUp {
-            session_id: 5,
-            drop_id: 71,
-            created: Instant::now(),
+        let pickup = || {
+            ClientCommand::Item(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(ItemCommand::PickUp { drop_id: 71 }),
+            )
         };
         let outcome = testing::run_on(wire, |out| features.handle(&pickup(), &mut world, out));
         assert!(outcome.result.unwrap());
@@ -246,11 +253,13 @@ fn projected_empty_cursor_allows_pickup_without_acknowledging_prior_moves() {
         assert_eq!(outcome.sent.len(), 1);
         assert_eq!(world.inventory.unresolved_predictions(), 1);
         assert!(!world.inventory.items().contains_key(&InventorySlot::CURSOR));
-        let pickup = ClientCommand::PickUp {
-            session_id: 5,
-            drop_id: 71,
-            created: Instant::now(),
-        };
+        let pickup = ClientCommand::Item(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(ItemCommand::PickUp { drop_id: 71 }),
+        );
         assert_eq!(features.refusal(&pickup, &world, Instant::now()), None);
         let outcome = testing::run_on(wire, |out| features.handle(&pickup, &mut world, out));
         assert!(outcome.result.unwrap());
@@ -316,11 +325,13 @@ fn pending_eqmac_pickup_allows_inventory_moves_and_cancellation_preserves_their_
             )
             .unwrap();
         *world.admitted.write(&super::OWNER) = Some(Instant::now());
-        let pickup = ClientCommand::PickUp {
-            session_id: 5,
-            drop_id: 71,
-            created: Instant::now(),
-        };
+        let pickup = ClientCommand::Item(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(ItemCommand::PickUp { drop_id: 71 }),
+        );
         let outcome = testing::run_on(wire, |out| features.handle(&pickup, &mut world, out));
         assert!(outcome.result.unwrap());
         assert_eq!(
@@ -385,10 +396,14 @@ fn eqmac_snapshot_cancels_the_wait_without_making_a_late_refusal_answer_a_new_pi
         testing::run_on(wire, |out| features.admitted(&mut world, out))
             .result
             .unwrap();
-        let pickup = || ClientCommand::PickUp {
-            session_id: 5,
-            drop_id: 71,
-            created: Instant::now(),
+        let pickup = || {
+            ClientCommand::Item(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(ItemCommand::PickUp { drop_id: 71 }),
+            )
         };
         let outcome = testing::run_on(wire, |out| features.handle(&pickup(), &mut world, out));
         assert!(outcome.result.unwrap());

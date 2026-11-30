@@ -17,6 +17,7 @@ use eq_network_game::doors::DoorCommand;
 use eq_network_game::exchange::TradeCommand;
 use eq_network_game::food::FoodCommand;
 use eq_network_game::inspection::InspectCommand;
+use eq_network_game::items::ItemCommand;
 use eq_network_game::loot::LootCommand;
 use eq_network_game::merchant::MerchantCommand;
 use eq_network_game::movement::MotionCommand;
@@ -194,7 +195,10 @@ fn touches_cursor_or_station(command: &ClientCommand) -> bool {
         }) => touches(*slot),
         ClientCommand::DestroyItem(_)
         | ClientCommand::DropItem(_)
-        | ClientCommand::PickUp { .. }
+        | ClientCommand::Item(Stamped {
+            command: ItemCommand::PickUp { .. },
+            ..
+        })
         | ClientCommand::Spellbook(Stamped {
             command: SpellbookCommand::Scribe { .. },
             ..
@@ -263,7 +267,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
             &[Casting, Inventory]
         }
         // A pickup needs the cursor and its own duplicate-request gate.
-        ClientCommand::PickUp { .. } => &[Inventory, GroundPickup],
+        ClientCommand::Item(Stamped { command: ItemCommand::PickUp { .. }, .. }) => &[Inventory, GroundPickup],
         ClientCommand::DropItem(_) => &[Casting, Inventory, GroundPickup],
         // Give hands the trade slots over.
         ClientCommand::MoveInventory(_)
@@ -290,7 +294,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Chat(_)
         // The chat server's link is its own connection.
         | ClientCommand::Target(_)
-        | ClientCommand::InspectItem { .. }
+        | ClientCommand::Item(_)
         | ClientCommand::Combat(_)
         | ClientCommand::Leave(_)
         // A death holds nothing: whatever was under way ends with it.
@@ -338,7 +342,6 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Track { .. }
         | ClientCommand::Guild(_)
         | ClientCommand::Raid(_)
-        | ClientCommand::ReadItem { .. }
         // Opening a container holds nothing, and closing one must always be
         // possible.
         | ClientCommand::Container(Stamped { command: ContainerCommand::Open { .. } | ContainerCommand::Close { .. }, .. })
@@ -507,7 +510,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Task(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Report(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Guild(Stamped { stamp: Stamp { session_id, .. }, .. })
-        | ClientCommand::ReadItem { session_id, .. }
+        | ClientCommand::Item(Stamped { stamp: Stamp { session_id, .. }, command: ItemCommand::Read { .. } })
         | ClientCommand::Container(Stamped { stamp: Stamp { session_id, .. }, command: ContainerCommand::Combine { .. } })
         | ClientCommand::PointPurchase { session_id, .. }
         | ClientCommand::Corpse(Stamped { stamp: Stamp { session_id, .. }, .. })
@@ -518,11 +521,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         ClientCommand::Raid(stamped) => {
             return reasoned(command, stamped.stamp.session_id, reason.into());
         }
-        ClientCommand::PickUp {
-            session_id,
-            drop_id,
-            ..
-        }
+        ClientCommand::Item(Stamped { stamp: Stamp { session_id, .. }, command: ItemCommand::PickUp { drop_id, .. } })
         | ClientCommand::Container(Stamped { stamp: Stamp { session_id, .. }, command: ContainerCommand::Open { drop_id, .. } }) => WorldEvent::ObjectAction {
             session_id: *session_id,
             drop_id: *drop_id,
@@ -561,7 +560,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::SendChat(_)
         | ClientCommand::Chat(Stamped { command: ChatCommand::InAdmission { .. }, .. })
         | ClientCommand::Target(Stamped { command: TargetCommand::DepopLocalNpc { .. }, .. })
-        | ClientCommand::InspectItem { .. }
+        | ClientCommand::Item(Stamped { command: ItemCommand::InspectLink { .. }, .. })
         | ClientCommand::Merchant(Stamped { command: MerchantCommand::Shop { .. }, .. })
         | ClientCommand::Trade(Stamped { command: TradeCommand::Cancel | TradeCommand::SetPolicy { .. }, .. })
         | ClientCommand::EnvironmentalDamage { .. }
@@ -739,7 +738,10 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
                 arguments: Vec::new(),
             },
         }),
-        ClientCommand::ReadItem { .. } => WorldEvent::ReadRefused { session_id, reason },
+        ClientCommand::Item(Stamped {
+            command: ItemCommand::Read { .. },
+            ..
+        }) => WorldEvent::ReadRefused { session_id, reason },
         ClientCommand::Advancement(_) => WorldEvent::AlternateAdvancementRefused {
             session_id,
             reason,
@@ -793,10 +795,9 @@ mod tests {
                 "Rejected SendChat command: Not available on this server",
             ),
             (
-                ClientCommand::InspectItem {
-                    session_id: 123_456_789,
+                ClientCommand::Item(Stamp::now(123_456_789).on(ItemCommand::InspectLink {
                     link_body: "SyntheticLinkBody".into(),
-                },
+                })),
                 "Rejected InspectItem command: Not available on this server",
             ),
         ] {

@@ -2,6 +2,7 @@
 use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
+use eq_network_game::items::ItemCommand;
 use eq_network_game::tradeskills::ContainerCommand;
 use eq_network_game::{exchange::TradeCommand, stamp::Stamp};
 use eq_network_game::{
@@ -1145,11 +1146,13 @@ fn ordinary_drop_projects_once_and_allows_another_item_without_readmission() {
     assert!(world.inventory.ground_drop_projected() && !world.inventory.stale());
     assert!(!world.inventory.items().contains_key(&InventorySlot::CURSOR));
 
-    let pickup = ClientCommand::PickUp {
-        session_id: world.session_id(),
-        drop_id: 41,
-        created: Instant::now(),
-    };
+    let pickup = ClientCommand::Item(
+        Stamp {
+            session_id: world.session_id(),
+            created: Instant::now(),
+        }
+        .on(ItemCommand::PickUp { drop_id: 41 }),
+    );
     let normal = submit(protocol, &mut features, &mut world, &pickup);
     assert!(normal.result.unwrap());
     assert_eq!(normal.sent.len(), 1);
