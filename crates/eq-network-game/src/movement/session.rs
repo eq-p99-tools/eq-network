@@ -1341,7 +1341,7 @@ impl MotionSession {
     /// [`Self::try_send_ground_sample`], waiting when its real stamp is too early.
     ///
     /// # Errors
-    /// Rejects withdrawn, suspended, foreign, stale or changing-calibration input.
+    /// Rejects withdrawn, suspended, foreign or stale input.
     pub fn observe_ground_input(
         &mut self,
         session_id: u64,
@@ -1368,18 +1368,13 @@ impl MotionSession {
                 && now.duration_since(created) <= Duration::from_millis(250),
             "stale ground input"
         );
-        ensure!(
-            self.earlier
-                .iter()
-                .all(|(until, _)| *until <= self.guard.sampled),
-            "current ground state crosses a calibration change"
-        );
-        let animation = if self.rooted || !forward {
-            0
+        // A change made in place since the last accepted sample is not a
+        // reason to refuse: the input is read against the grant in force
+        // when it was made, as the sample it leads to is.
+        let animation = if forward {
+            self.in_force_at(created).map_or(0, |grant| grant.animation)
         } else {
-            self.calibration
-                .ok_or_else(|| anyhow::anyhow!("ground input is not calibrated"))?
-                .animation
+            0
         };
         if let Some(UpdateGate::Flagged { rule, .. }) = self.gate {
             self.flags.observe_forward_input(animation, now, &rule);
@@ -1400,9 +1395,12 @@ impl MotionSession {
     /// admission neither forces a packet nor acknowledges server delivery.
     ///
     /// # Errors
-    /// Rejects stale, unsupported, uncalibrated or excessive state, and failed
-    /// transport. Known carrier, jump, water and changing-calibration intervals
-    /// retain the existing request path. This method certifies no geometry.
+    /// Rejects stale, unsupported or excessive state, and failed transport.
+    /// Known carrier, jump and water intervals retain the existing request
+    /// path. An interval across a speed changed in place is measured as the
+    /// request path measures it ([`Self::over_interval`]): the host keeps
+    /// sending its frames, which the change neither refuses nor speeds up.
+    /// This method certifies no geometry.
     pub fn try_send_ground_sample(
         &mut self,
         request: Stamped<&MovementRequest>,
@@ -1427,12 +1425,6 @@ impl MotionSession {
                 && !self.guard.previous_swim,
             "current ground state requires ordinary Forward without moving support"
         );
-        ensure!(
-            self.earlier
-                .iter()
-                .all(|(until, _)| *until <= self.guard.sampled),
-            "current ground state crosses a calibration change"
-        );
         self.guard.check_current(stamp, request, now)?;
         ensure!(
             stamp.created >= self.guard.sampled,
@@ -1443,10 +1435,15 @@ impl MotionSession {
                 .is_none_or(|waiting| stamp.created >= waiting),
             "ground frame predates a newer observation"
         );
+        // The velocity is the frame's own, so the grant in force when it was
+        // made caps it: rooted, none. The interval's travel is measured over
+        // every grant in force in it ([`Self::over_interval`]), so a speed
+        // changed in place since the last accepted sample neither refuses
+        // the frames after it nor lets them cover more than each grant
+        // allows.
         let maximum = self
-            .calibration
-            .ok_or_else(|| anyhow::anyhow!("ground state is not calibrated"))?
-            .units_per_second
+            .in_force_at(stamp.created)
+            .map_or(0.0, |grant| grant.units_per_second)
             * self.options.run_speed_multiplier.factor();
         state.check(maximum)?;
         if !self.guard.sample_interval_ready(stamp.created) {
@@ -1729,7 +1726,8 @@ impl MotionSession {
         // interval. A current ground-state sample supplies its owned velocity
         // below, while retaining the same position/heading budget.
         let elapsed = guard.interval(stamp.created);
-        let rates = self.over_interval(current, stamp.created, elapsed, along, diagonal);
+        let (rates, at_created) =
+            self.over_interval(current, stamp.created, elapsed, along, diagonal);
         let Rates {
             speed,
             velocity_scale,
@@ -1799,7 +1797,7 @@ impl MotionSession {
             .iter()
             .any(|d| d.abs() > f32::EPSILON);
         let (delta, animation, moving) = if let Some(state) = state {
-            state.check(current.speed * run_speed_multiplier.factor())?;
+            state.check(at_created.speed * run_speed_multiplier.factor())?;
             let animation = if state.forward() { animation } else { 0 };
             (
                 state.wire(velocity_scale),
@@ -1906,7 +1904,8 @@ impl MotionSession {
     /// `created`: each grant in force in it counts for its own span, so the
     /// allowance is exact across changes made in place. A mode an earlier
     /// grant did not take counts as rooted there, the slower side. The
-    /// update carries what the grant in force at `created` sends.
+    /// update carries what the grant in force at `created` sends, and the
+    /// second rates are that grant's own.
     fn over_interval(
         &self,
         current: Rates,
@@ -1914,14 +1913,14 @@ impl MotionSession {
         elapsed: f32,
         along: MovementMode,
         diagonal: Option<super::GroundedDiagonal>,
-    ) -> Rates {
+    ) -> (Rates, Rates) {
         if self
             .earlier
             .iter()
             .all(|(until, _)| *until <= self.guard.sampled)
             || elapsed <= 0.0
         {
-            return current;
+            return (current, current);
         }
         let start = created
             .checked_sub(Duration::from_secs_f32(elapsed))
@@ -1967,14 +1966,29 @@ impl MotionSession {
                 break;
             }
         }
-        Rates {
-            speed,
-            velocity_scale: at_created.velocity_scale,
-            animation: at_created.animation,
-            lateral: diagonal.map(|_| lateral),
-            swim_backward: backing_bound.then_some(backing),
-            swim_caps: at_created.swim_caps.map(|_| caps),
-        }
+        (
+            Rates {
+                speed,
+                velocity_scale: at_created.velocity_scale,
+                animation: at_created.animation,
+                lateral: diagonal.map(|_| lateral),
+                swim_backward: backing_bound.then_some(backing),
+                swim_caps: at_created.swim_caps.map(|_| caps),
+            },
+            at_created,
+        )
+    }
+
+    /// The grant in force at `created`, None while rooted: the first
+    /// change made in place after the last accepted sample that ended at
+    /// or after it, else the current one. The same span
+    /// [`Self::over_interval`] takes the update's own fields from.
+    fn in_force_at(&self, created: Instant) -> Option<MotionCalibration> {
+        self.earlier
+            .iter()
+            .filter(|(until, _)| *until > self.guard.sampled)
+            .find(|(until, _)| *until >= created)
+            .map_or(self.calibration, |(_, grant)| *grant)
     }
 
     /// What the generation's gate does with an accepted sample at `now`;
