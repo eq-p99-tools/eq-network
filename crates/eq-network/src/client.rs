@@ -5,8 +5,8 @@
 //! This example stops on a full or closed queue rather than dropping records.
 //!
 //! ```no_run
-//! use eq_network::{chat::OutboundChat, client::{CancellationToken,
-//!     Client, ClientCommand, ClientConfig, ClientIdentity, RunOptions}};
+//! use eq_network::{chat::OutboundChat, client::{CancellationToken, Client,
+//!     ClientCommand, ClientConfig, ClientIdentity, CommandSender, RunOptions, Wake}};
 //! use std::{sync::mpsc, thread};
 //!
 //! # fn example() -> anyhow::Result<()> {
@@ -14,11 +14,14 @@
 //!     "Project 1999: Green (Velious, PvE)", "ExampleCharacter");
 //! // Supply short metadata chosen by the host app (1 to 15 bytes per field).
 //! let identity = ClientIdentity::new("example-device", "example-user");
-//! let client = Client::new(config, identity)?;
+//! // A queued command then ends the zone session's wait for a packet.
+//! let wake = Wake::new();
+//! let client = Client::new(config, identity)?.with_wake(wake.clone());
 //! let cancel = CancellationToken::default();
 //! let worker_cancel = cancel.clone();
 //! let (events, receiver) = mpsc::sync_channel(512);
 //! let (commands, command_queue) = mpsc::sync_channel(32);
+//! let commands = CommandSender::new(commands, wake);
 //! let worker = thread::spawn(move || {
 //!     client.run_with_commands(&worker_cancel, RunOptions::default(), &command_queue, |event| {
 //!         events.try_send(event).map_err(|_| anyhow::anyhow!("UI event queue unavailable"))
@@ -38,6 +41,7 @@
 mod gaps;
 mod selection;
 mod session;
+mod wake;
 
 pub use gaps::{
     Gap, GapKind, GapStage, INTERVAL as GAP_INTERVAL, MORE_KINDS, MOST_KINDS, SAMPLE_BYTES,
@@ -83,6 +87,7 @@ fn unix_seconds(at: jiff::Timestamp) -> i64 {
 pub use eq_network_game::command::GameCommand as ClientCommand;
 /// The selected network policy's installed-spell provider contract.
 pub use eq_network_game::spell_tables::ProviderPolicy;
+pub use wake::{CommandSender, Wake};
 
 /// Wire protocol and client family used by a server.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -279,6 +284,10 @@ pub struct ClientConfig {
     /// Optional host lookup for observed Titanium vision buffs. Without installed
     /// mechanics ordinary invisibility remains gated as it was before.
     pub sight_catalog: Option<std::sync::Arc<dyn eq_network_game::vision::SightCatalog>>,
+    /// Ends the zone session's wait when the host queues a command, so the
+    /// command is taken at once. Without one a command is taken at the next
+    /// packet or after at most 50 ms.
+    pub wake: Option<Wake>,
     /// Installed WLD boundaries for P99's local pads. The current server
     /// admission and any indexed server route still control resolution.
     pub installed_zone_boundaries: Option<std::sync::Arc<dyn InstalledZoneBoundaries>>,
@@ -328,6 +337,7 @@ impl ClientConfig {
             server_filters: eq_network_game::filters::ServerFilters::default(),
             sysinfo: None,
             sight_catalog: None,
+            wake: None,
             installed_zone_boundaries: None,
             installed_language_levels: None,
         }
@@ -846,6 +856,15 @@ impl Client {
         catalog: std::sync::Arc<dyn eq_network_game::vision::SightCatalog>,
     ) -> Self {
         self.config.sight_catalog = Some(catalog);
+        self
+    }
+
+    /// Let the host end the zone session's wait as it queues a command:
+    /// keep a clone of `wake`, or send through a [`CommandSender`] made
+    /// with one.
+    #[must_use]
+    pub fn with_wake(mut self, wake: Wake) -> Self {
+        self.config.wake = Some(wake);
         self
     }
 

@@ -432,6 +432,11 @@ fn run_connected(
     let follows_zones = offered.contains(&Capability::Zoning);
     let repeats_position = offered.contains(&Capability::Moving);
     let mut pacing = pacing::Pacing::default();
+    // The host's wake ends this connection's waits for as long as it runs.
+    let _woken = config
+        .wake
+        .as_ref()
+        .map(|wake| wake.attach(session.waker()));
     loop {
         if stop.is_cancelled() || duration.is_some_and(|limit| connected.elapsed() >= limit) {
             session.close()?;
@@ -515,6 +520,13 @@ fn run_connected(
             }
         }
         pacing.took(commands.len(), gap);
+        if let Some(waited) = config
+            .wake
+            .as_ref()
+            .and_then(|wake| wake.answer(Instant::now()))
+        {
+            pacing.woke(waited);
+        }
         // Apply opt-outs before any due send. Death and transfers invalidate
         // a queued reply; a fresh admission never inherits one.
         let may_reply = context.answer_list_polls.get()
@@ -540,7 +552,8 @@ fn run_connected(
             session.close()?;
             return Ok(exit);
         }
-        let received = match session.receive() {
+        // A packet, the host's wake or the turn's end, whichever is first.
+        let received = match session.receive_until(Instant::now() + pacing::TURN) {
             Ok(received) => received,
             Err(error) => {
                 // A feature may expect the zone to close the connection.

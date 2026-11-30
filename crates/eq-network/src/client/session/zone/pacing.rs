@@ -1,12 +1,18 @@
 //! How evenly the zone loop turns.
 //!
 //! The loop serves the window's commands and every timer once a turn, and a
-//! turn ends when a packet arrives or the socket's read timeout passes. The
-//! gap between two turns is therefore the longest a command can have sat in
-//! its queue and the latest a due timer can be served. This counts those gaps
-//! so a session's own log says how the loop was paced.
+//! turn ends when a packet arrives, the host wakes the session or [`TURN`]
+//! passes. The gap between two turns is therefore the longest a command can
+//! have sat in its queue and the latest a due timer can be served. This
+//! counts those gaps, and how fast the host's wakes were answered, so a
+//! session's own log says how the loop was paced.
 
 use std::time::{Duration, Instant};
+
+/// The longest the loop waits for a packet before it serves its timers
+/// again: the transport's own read timeout, which paced the loop before it
+/// could be woken.
+pub(super) const TURN: Duration = Duration::from_millis(50);
 
 /// A gap at least this long counts as a slow turn.
 const SLOW: Duration = Duration::from_millis(25);
@@ -30,6 +36,12 @@ pub(super) struct Pacing {
     command_total: Duration,
     /// The longest such gap.
     command_longest: Duration,
+    /// Wakes from the host that a turn answered.
+    wakes: u32,
+    /// Sum of the times from a wake to the turn that answered it.
+    wake_total: Duration,
+    /// The longest such time.
+    wake_longest: Duration,
 }
 
 impl Pacing {
@@ -64,6 +76,13 @@ impl Pacing {
         self.command_longest = self.command_longest.max(gap);
     }
 
+    /// Counts a wake from the host, answered `waited` after it was asked.
+    pub(super) fn woke(&mut self, waited: Duration) {
+        self.wakes = self.wakes.saturating_add(1);
+        self.wake_total = self.wake_total.saturating_add(waited);
+        self.wake_longest = self.wake_longest.max(waited);
+    }
+
     /// Describes the turns since the last report and starts counting again.
     /// Says nothing where no gap was measured.
     pub(super) fn report(&mut self) -> Option<String> {
@@ -83,8 +102,18 @@ impl Pacing {
                 (told.command_total / told.commands).as_millis(),
             )
         };
+        let wakes = if told.wakes == 0 {
+            String::new()
+        } else {
+            format!(
+                "; {} wakes answered in {} us on average, {} us at most",
+                told.wakes,
+                (told.wake_total / told.wakes).as_micros(),
+                told.wake_longest.as_micros(),
+            )
+        };
         Some(format!(
-            "Zone loop: {} turns, mean gap {} ms, longest {} ms, {} of {} ms or more{commands}",
+            "Zone loop: {} turns, mean gap {} ms, longest {} ms, {} of {} ms or more{commands}{wakes}",
             told.turns,
             (told.total / told.turns).as_millis(),
             told.longest.as_millis(),
@@ -139,6 +168,23 @@ mod tests {
             Some(
                 "Zone loop: 3 turns, mean gap 20 ms, longest 40 ms, 1 of 25 ms or more; \
                  3 commands waited at most 40 ms (mean bound 30 ms)"
+            )
+        );
+    }
+
+    #[test]
+    fn a_report_tells_how_fast_wakes_were_answered() {
+        let start = Instant::now();
+        let mut pacing = Pacing::default();
+        pacing.turn(start);
+        pacing.turn(after(start, 10));
+        pacing.woke(Duration::from_micros(100));
+        pacing.woke(Duration::from_micros(500));
+        assert_eq!(
+            pacing.report().as_deref(),
+            Some(
+                "Zone loop: 1 turns, mean gap 10 ms, longest 10 ms, 0 of 25 ms or more; \
+                 2 wakes answered in 300 us on average, 500 us at most"
             )
         );
     }
