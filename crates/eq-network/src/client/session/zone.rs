@@ -1074,6 +1074,7 @@ mod tests {
     use eq_network_game::alternate_advancement::AdvancementCommand;
     use eq_network_game::bandolier::BandolierCommand;
     use eq_network_game::bazaar::BazaarCommand;
+    use eq_network_game::confirmations::ConsentCommand;
     use eq_network_game::confirmations::DuelCommand;
     use eq_network_game::corpses::CorpseCommand;
     use eq_network_game::exchange::TradeCommand;
@@ -1450,8 +1451,14 @@ mod tests {
             }
             ClientCommand::EnvironmentalDamage { .. } => 66,
             ClientCommand::BledOut { .. } => 67,
-            ClientCommand::AnswerSacrifice { .. } => 68,
-            ClientCommand::AnswerTranslocate { .. } => 69,
+            ClientCommand::Consent(Stamped {
+                command: ConsentCommand::Sacrifice { .. },
+                ..
+            }) => 68,
+            ClientCommand::Consent(Stamped {
+                command: ConsentCommand::Translocate { .. },
+                ..
+            }) => 69,
             ClientCommand::Duel(Stamped {
                 command: DuelCommand::Answer { .. },
                 ..
@@ -2224,19 +2231,17 @@ mod tests {
                 },
                 accept: true,
             },
-            ClientCommand::AnswerSacrifice {
-                session_id,
-                accept: false,
-            },
-            ClientCommand::AnswerTranslocate {
-                session_id,
+            ClientCommand::Consent(
+                Stamp::now(session_id).on(ConsentCommand::Sacrifice { accept: false }),
+            ),
+            ClientCommand::Consent(Stamp::now(session_id).on(ConsentCommand::Translocate {
                 offer_id: eq_network_game::confirmations::ConsentId {
                     session_id,
                     kind: eq_network_game::confirmations::ConsentKind::Translocate,
                     sequence: 1,
                 },
                 accept: true,
-            },
+            })),
             ClientCommand::Duel(Stamp::now(session_id).on(DuelCommand::Answer {
                 offer_id: eq_network_game::confirmations::ConsentId {
                     session_id,
@@ -3795,11 +3800,12 @@ mod tests {
             else {
                 panic!("expected a scoped consent offer");
             };
-            let commands = [ClientCommand::AnswerTranslocate {
-                session_id: 5,
-                offer_id: question.id,
-                accept: true,
-            }];
+            let commands = [ClientCommand::Consent(Stamp::now(5).on(
+                ConsentCommand::Translocate {
+                    offer_id: question.id,
+                    accept: true,
+                },
+            ))];
             let answered =
                 testing::run(|out| apply_commands(&commands, &mut features, &mut world, out, true));
             assert!(answered.result.unwrap().is_none());

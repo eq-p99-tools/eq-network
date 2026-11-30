@@ -433,6 +433,39 @@ impl DuelCommand {
     }
 }
 
+/// What the player answers to an offer that needs their consent. Each
+/// arrives under one [`Stamp`](crate::stamp::Stamp) in a
+/// [`Stamped`](crate::stamp::Stamped) envelope, and neither grows stale with
+/// age.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ConsentCommand {
+    /// Accept or decline the sacrifice offered last, which takes the
+    /// player's life: only ever on the player's own choice.
+    Sacrifice {
+        /// True accepts.
+        accept: bool,
+    },
+    /// Accept or decline the identified translocate offer. A Yes requires
+    /// the player's own choice.
+    Translocate {
+        /// Identity from the offer event.
+        offer_id: ConsentId,
+        /// True accepts.
+        accept: bool,
+    },
+}
+
+impl ConsentCommand {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Sacrifice { .. } => "AnswerSacrifice",
+            Self::Translocate { .. } => "AnswerTranslocate",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -2,6 +2,7 @@
 use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
+use eq_network_game::confirmations::ConsentCommand;
 use eq_network_game::{confirmations::DuelCommand, stamp::Stamp};
 use eq_network_game::{
     confirmations::{ConsentClosure, ConsentId, ConsentKind, TRANSLOCATE_OPCODE},
@@ -72,11 +73,12 @@ impl Visit {
                 offer_id: id,
                 accept,
             },
-            ConsentKind::Translocate => ClientCommand::AnswerTranslocate {
-                session_id: id.session_id,
-                offer_id: id,
-                accept,
-            },
+            ConsentKind::Translocate => {
+                ClientCommand::Consent(Stamp::now(id.session_id).on(ConsentCommand::Translocate {
+                    offer_id: id,
+                    accept,
+                }))
+            }
             ConsentKind::Duel => {
                 ClientCommand::Duel(Stamp::now(id.session_id).on(DuelCommand::Answer {
                     offer_id: id,

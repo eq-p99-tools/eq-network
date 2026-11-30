@@ -9,6 +9,7 @@
 use super::{casting, ClientCommand, ClientEvent, Events};
 use anyhow::Result;
 use eq_network_game::bandolier::BandolierCommand;
+use eq_network_game::confirmations::ConsentCommand;
 use eq_network_game::confirmations::DuelCommand;
 use eq_network_game::exchange::TradeCommand;
 use eq_network_game::inspection::InspectCommand;
@@ -310,8 +311,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Pet { .. }
         | ClientCommand::Training { .. }
         | ClientCommand::AnswerResurrection { .. }
-        | ClientCommand::AnswerSacrifice { .. }
-        | ClientCommand::AnswerTranslocate { .. }
+        | ClientCommand::Consent(_)
         | ClientCommand::RespondToPopup { .. }
         | ClientCommand::Inspect(_)
         | ClientCommand::Group(_)
@@ -488,8 +488,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Pet { session_id, .. }
         | ClientCommand::Training { session_id, .. }
         | ClientCommand::AnswerResurrection { session_id, .. }
-        | ClientCommand::AnswerSacrifice { session_id, .. }
-        | ClientCommand::AnswerTranslocate { session_id, .. }
+        | ClientCommand::Consent(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Duel(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::RespondToPopup { session_id, .. }
         | ClientCommand::Inspect(Stamped { stamp: Stamp { session_id, .. }, .. })
@@ -659,10 +658,14 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             session_id,
             reason,
         },
-        ClientCommand::AnswerSacrifice { .. } => {
-            WorldEvent::SacrificeRefused { session_id, reason }
-        }
-        ClientCommand::AnswerTranslocate { offer_id, .. } => WorldEvent::TranslocateRefused {
+        ClientCommand::Consent(Stamped {
+            command: ConsentCommand::Sacrifice { .. },
+            ..
+        }) => WorldEvent::SacrificeRefused { session_id, reason },
+        ClientCommand::Consent(Stamped {
+            command: ConsentCommand::Translocate { offer_id, .. },
+            ..
+        }) => WorldEvent::TranslocateRefused {
             offer_id: *offer_id,
             session_id,
             reason,

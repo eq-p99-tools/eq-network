@@ -2,6 +2,7 @@
 
 use crate::bandolier::BandolierCommand;
 use crate::bazaar::BazaarCommand;
+use crate::confirmations::ConsentCommand;
 use crate::confirmations::DuelCommand;
 use crate::corpses::CorpseCommand;
 use crate::inspection::InspectCommand;
@@ -504,24 +505,8 @@ pub enum GameCommand {
         /// True accepts.
         accept: bool,
     },
-    /// Accept or decline the sacrifice offered last, which takes the
-    /// player's life: only ever on the player's own choice.
-    AnswerSacrifice {
-        /// Current zone admission.
-        session_id: u64,
-        /// True accepts.
-        accept: bool,
-    },
-    /// Accept or decline the identified translocate offer. A Yes requires
-    /// the player's own choice.
-    AnswerTranslocate {
-        /// Identity from the offer event.
-        offer_id: crate::confirmations::ConsentId,
-        /// Current zone admission.
-        session_id: u64,
-        /// True accepts.
-        accept: bool,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Consent(crate::stamp::Stamped<crate::confirmations::ConsentCommand>),
     /// What the player asks of this feature, under one stamp.
     Duel(crate::stamp::Stamped<crate::confirmations::DuelCommand>),
     /// Choose a button on the exact popup that was displayed.
@@ -783,8 +768,7 @@ impl GameCommand {
             Self::Training { .. } => "Training",
             Self::ReadItem { .. } => "ReadItem",
             Self::AnswerResurrection { .. } => "AnswerResurrection",
-            Self::AnswerSacrifice { .. } => "AnswerSacrifice",
-            Self::AnswerTranslocate { .. } => "AnswerTranslocate",
+            Self::Consent(stamped) => stamped.command.name(),
             Self::Duel(stamped) => stamped.command.name(),
             Self::RespondToPopup { .. } => "RespondToPopup",
             Self::Inspect(stamped) => stamped.command.name(),
@@ -915,8 +899,10 @@ impl GameCommand {
             | Self::Pet { session_id, .. }
             | Self::Training { session_id, .. }
             | Self::AnswerResurrection { session_id, .. }
-            | Self::AnswerSacrifice { session_id, .. }
-            | Self::AnswerTranslocate { session_id, .. }
+            | Self::Consent(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Duel(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -1164,8 +1150,14 @@ impl GameCommand {
             Self::Pet { .. } => Capability::Pets,
             Self::Training { .. } => Capability::Training,
             Self::AnswerResurrection { .. } => Capability::Resurrection,
-            Self::AnswerSacrifice { .. } => Capability::Sacrifice,
-            Self::AnswerTranslocate { .. } => Capability::Translocate,
+            Self::Consent(Stamped {
+                command: ConsentCommand::Sacrifice { .. },
+                ..
+            }) => Capability::Sacrifice,
+            Self::Consent(Stamped {
+                command: ConsentCommand::Translocate { .. },
+                ..
+            }) => Capability::Translocate,
             Self::Duel(Stamped {
                 command: DuelCommand::Answer { .. } | DuelCommand::Challenge { .. },
                 ..
@@ -1299,8 +1291,7 @@ impl GameCommand {
             | Self::DoorRadii { .. }
             | Self::Who(_)
             | Self::AnswerResurrection { .. }
-            | Self::AnswerSacrifice { .. }
-            | Self::AnswerTranslocate { .. }
+            | Self::Consent(_)
             | Self::DropInvisibility { .. }
             | Self::Group(_)
             | Self::Listing(_)
@@ -1594,8 +1585,7 @@ pub fn encode(
         | GameCommand::Pet { .. }
         | GameCommand::Training { .. }
         | GameCommand::AnswerResurrection { .. }
-        | GameCommand::AnswerSacrifice { .. }
-        | GameCommand::AnswerTranslocate { .. }
+        | GameCommand::Consent(_)
         | GameCommand::Duel(_)
         | GameCommand::RespondToPopup { .. }
         | GameCommand::Inspect(_)
