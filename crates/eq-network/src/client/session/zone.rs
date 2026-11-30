@@ -1107,6 +1107,7 @@ mod tests {
     use eq_network_game::names::NameCommand;
     use eq_network_game::pets::PetRequest;
     use eq_network_game::poisons::PoisonCommand;
+    use eq_network_game::purchases::PurchaseCommand;
     use eq_network_game::reports::ReportCommand;
     use eq_network_game::settings::SettingCommand;
     use eq_network_game::socials::SocialCommand;
@@ -1449,7 +1450,7 @@ mod tests {
                 command: CorpseCommand::SetAutoConsent { .. },
                 ..
             }) => 158,
-            ClientCommand::PointPurchase { .. } => 159,
+            ClientCommand::Purchase(_) => 159,
             ClientCommand::Corpse(Stamped {
                 command: CorpseCommand::Summon { .. },
                 ..
@@ -2410,10 +2411,9 @@ mod tests {
                 audience: eq_network_game::corpses::ConsentAudience::Group,
                 enabled: true,
             })),
-            ClientCommand::PointPurchase {
-                session_id,
+            ClientCommand::Purchase(Stamp::now(session_id).on(PurchaseCommand::Points {
                 action: eq_network_game::purchases::Action::OpenAdventure { merchant: 4 },
-            },
+            })),
             ClientCommand::Corpse(Stamp::now(session_id).on(CorpseCommand::Consent {
                 name: "Helper".into(),
                 given: true,

@@ -25,6 +25,7 @@ use eq_network_game::loot::LootCommand;
 use eq_network_game::merchant::MerchantCommand;
 use eq_network_game::movement::MotionCommand;
 use eq_network_game::poisons::PoisonCommand;
+use eq_network_game::purchases::PurchaseCommand;
 use eq_network_game::reports::ReportCommand;
 use eq_network_game::settings::SettingCommand;
 use eq_network_game::spells::CastCommand;
@@ -347,7 +348,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // Opening a container holds nothing, and closing one must always be
         // possible.
         | ClientCommand::Container(Stamped { command: ContainerCommand::Open { .. } | ContainerCommand::Close { .. }, .. })
-        | ClientCommand::PointPurchase { .. }
+        | ClientCommand::Purchase(_)
         | ClientCommand::Corpse(_)
         | ClientCommand::Motion(_)
         | ClientCommand::Food(Stamped { command: FoodCommand::AutoEat { .. }, .. })
@@ -512,7 +513,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Guild(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Item(Stamped { stamp: Stamp { session_id, .. }, command: ItemCommand::Read { .. } })
         | ClientCommand::Container(Stamped { stamp: Stamp { session_id, .. }, command: ContainerCommand::Combine { .. } })
-        | ClientCommand::PointPurchase { session_id, .. }
+        | ClientCommand::Purchase(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Corpse(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Zoning(Stamped { stamp: Stamp { session_id, .. }, command: ZoningCommand::CrossLine { .. } })
         => {
@@ -766,7 +767,10 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             reason,
             string_id: None,
         },
-        ClientCommand::PointPurchase { action, .. } => WorldEvent::PointPurchases {
+        ClientCommand::Purchase(Stamped {
+            command: PurchaseCommand::Points { action, .. },
+            ..
+        }) => WorldEvent::PointPurchases {
             session_id,
             update: eq_network_game::purchases::Update::Refused(*action, reason),
         },

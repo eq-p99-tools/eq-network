@@ -190,13 +190,8 @@ pub enum GameCommand {
     Setting(crate::stamp::Stamped<crate::settings::SettingCommand>),
     /// What the player asks of this feature, under one stamp.
     Skill(crate::stamp::Stamped<crate::abilities::SkillCommand>),
-    /// An adventure catalog or rank/item purchase request.
-    PointPurchase {
-        /// The current zone admission.
-        session_id: u64,
-        /// The specific offer or catalog to request.
-        action: crate::purchases::Action,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Purchase(crate::stamp::Stamped<crate::purchases::PurchaseCommand>),
     /// What the player asks of this feature, under one stamp.
     Corpse(crate::stamp::Stamped<crate::corpses::CorpseCommand>),
     /// What the player asks of this feature, under one stamp.
@@ -322,7 +317,7 @@ impl GameCommand {
             Self::Motion(stamped) => stamped.command.name(),
             Self::Skill(stamped) => stamped.command.name(),
             Self::Task(stamped) => stamped.command.name(),
-            Self::PointPurchase { .. } => "PointPurchase",
+            Self::Purchase(stamped) => stamped.command.name(),
             Self::Corpse(stamped) => stamped.command.name(),
             Self::Pet(stamped) => stamped.command.name(),
             Self::Answer(stamped) => stamped.command.name(),
@@ -525,7 +520,10 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::PointPurchase { session_id, .. }
+            | Self::Purchase(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Corpse(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -890,7 +888,7 @@ impl GameCommand {
                 command: ContainerCommand::Open { .. } | ContainerCommand::Close { .. },
                 ..
             }) => Capability::WorldContainers,
-            Self::PointPurchase { .. } => Capability::PointPurchases,
+            Self::Purchase(_) => Capability::PointPurchases,
             Self::Corpse(Stamped {
                 command: CorpseCommand::SetAutoConsent { .. },
                 ..
@@ -969,7 +967,7 @@ impl GameCommand {
             | Self::Bandolier(_)
             | Self::Guild(_)
             | Self::Raid(_)
-            | Self::PointPurchase { .. }
+            | Self::Purchase(_)
             | Self::Corpse(_) => None,
             Self::CancelBuff(request) => Some(request.created),
             Self::RangedAttack(request) => Some(request.created),
@@ -1251,7 +1249,7 @@ pub fn encode(
         | GameCommand::Bandolier(_)
         | GameCommand::Guild(_)
         | GameCommand::Raid(_)
-        | GameCommand::PointPurchase { .. }
+        | GameCommand::Purchase(_)
         | GameCommand::Corpse(_)
         | GameCommand::UseItem(_)
         | GameCommand::UseBeltItem(_) => {

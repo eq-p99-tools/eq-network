@@ -334,6 +334,28 @@ fn words<const N: usize>(words: [u32; N]) -> Vec<u8> {
     words.into_iter().flat_map(u32::to_le_bytes).collect()
 }
 
+/// What the player asks of an adventure merchant's point catalog. It
+/// arrives under one [`Stamp`](crate::stamp::Stamp) in a
+/// [`Stamped`](crate::stamp::Stamped) envelope, and never grows stale with age.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PurchaseCommand {
+    /// An adventure catalog or rank/item purchase request.
+    Points {
+        /// The specific offer or catalog to request.
+        action: Action,
+    },
+}
+
+impl PurchaseCommand {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Points { .. } => "PointPurchase",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
