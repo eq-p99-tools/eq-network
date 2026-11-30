@@ -677,7 +677,7 @@ pub enum Capability {
     /// ([`crate::poisons`]).
     ApplyingPoison,
     /// Keeping the character's server filters for every zone-in
-    /// ([`crate::command::GameCommand::SetServerFilters`]); every server
+    /// ([`crate::settings::SettingCommand::ServerFilters`]); every server
     /// type takes the set.
     ServerFilters,
     /// Sending a change of the server filters at once, mid-zone, where the

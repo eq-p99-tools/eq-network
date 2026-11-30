@@ -17,6 +17,7 @@ use eq_network_game::loot::LootCommand;
 use eq_network_game::merchant::MerchantCommand;
 use eq_network_game::poisons::PoisonCommand;
 use eq_network_game::reports::ReportCommand;
+use eq_network_game::settings::SettingCommand;
 use eq_network_game::spells::CastCommand;
 use eq_network_game::spells::SpellbookCommand;
 use eq_network_game::tradeskills::ContainerCommand;
@@ -316,8 +317,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Inspect(_)
         | ClientCommand::Group(_)
         | ClientCommand::Listing(_)
-        | ClientCommand::LookForGroup { .. }
-        | ClientCommand::ShowHelm { .. }
+        | ClientCommand::Setting(_)
         | ClientCommand::Name(_)
         // The server judges an activation's cast in flight itself; the
         // program's own check is read R49-39b.
@@ -340,9 +340,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::DoorRadii { .. }
         | ClientCommand::AutoEat { .. }
         | ClientCommand::Poison(Stamped { command: PoisonCommand::Wait { .. }, .. })
-        | ClientCommand::AnswerListPolls { .. }
         | ClientCommand::ChooseServerFilters { .. }
-        | ClientCommand::SetServerFilters { .. }
         | ClientCommand::SetMovementOptions { .. }
         | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::SetOptions { .. } | SpellbookCommand::Poll, .. })
         | ClientCommand::BoatControl { .. }
@@ -432,7 +430,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
             session_id: None,
             reason: reason.into(),
         },
-        ClientCommand::SetServerFilters { session_id, .. } => WorldEvent::ServerFiltersRefused {
+        ClientCommand::Setting(Stamped { stamp: Stamp { session_id, .. }, command: SettingCommand::ServerFilters { .. } }) => WorldEvent::ServerFiltersRefused {
             session_id: Some(*session_id),
             reason: reason.into(),
         },
@@ -494,8 +492,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Inspect(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Group(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Listing(Stamped { stamp: Stamp { session_id, .. }, .. })
-        | ClientCommand::LookForGroup { session_id, .. }
-        | ClientCommand::ShowHelm { session_id, .. }
+        | ClientCommand::Setting(Stamped { stamp: Stamp { session_id, .. }, command: SettingCommand::LookForGroup { .. } | SettingCommand::ShowHelm { .. } })
         | ClientCommand::Social(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Name(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Advancement(Stamped { stamp: Stamp { session_id, .. }, .. })
@@ -587,7 +584,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::DoorRadii { .. }
         | ClientCommand::AutoEat { .. }
         | ClientCommand::Poison(Stamped { command: PoisonCommand::Wait { .. }, .. })
-        | ClientCommand::AnswerListPolls { .. }
+        | ClientCommand::Setting(Stamped { command: SettingCommand::ListPolls { .. }, .. })
         | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::SetOptions { .. } | SpellbookCommand::Poll, .. })
         | ClientCommand::Container(Stamped { command: ContainerCommand::Close { .. }, .. })
         // The host sends a death report on its own; nobody waits on it.
@@ -688,8 +685,10 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             string_id: None,
         },
         ClientCommand::Listing(_)
-        | ClientCommand::LookForGroup { .. }
-        | ClientCommand::ShowHelm { .. } => WorldEvent::ListingRefused {
+        | ClientCommand::Setting(Stamped {
+            command: SettingCommand::LookForGroup { .. } | SettingCommand::ShowHelm { .. },
+            ..
+        }) => WorldEvent::ListingRefused {
             session_id,
             reason,
             string_id: None,

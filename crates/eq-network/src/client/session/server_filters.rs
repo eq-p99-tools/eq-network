@@ -8,6 +8,7 @@
 use super::{actions, servers::ServerType, ClientCommand, ClientEvent, Events};
 use anyhow::Result;
 use eq_network_game::{filters, world::WorldEvent, GameDialect};
+use eq_network_game::{settings::SettingCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_transport::Transport;
 use std::cell::RefCell;
 
@@ -56,10 +57,13 @@ pub(super) fn set(
     session: &mut dyn Transport,
     log: &mut Events<'_>,
 ) -> Result<bool> {
-    let ClientCommand::SetServerFilters {
-        session_id: requested,
-        filters,
-    } = command
+    let ClientCommand::Setting(Stamped {
+        stamp: Stamp {
+            session_id: requested,
+            ..
+        },
+        command: SettingCommand::ServerFilters { filters },
+    }) = command
     else {
         return Ok(false);
     };
@@ -148,10 +152,9 @@ mod tests {
     #[test]
     fn eqemu_sends_a_change_at_once_and_keeps_it() {
         let kept = RefCell::default();
-        let command = ClientCommand::SetServerFilters {
-            session_id: 7,
+        let command = ClientCommand::Setting(Stamp::now(7).on(SettingCommand::ServerFilters {
             filters: hidden_ooc(),
-        };
+        }));
         let (sent, events) = run_set(ServerProtocol::EqEmu, &command, &kept);
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].0, 0x6563);
@@ -171,10 +174,9 @@ mod tests {
         // The Titanium client sends the packet again on every change
         // (eqgame.exe 0x53cc29 to 0x53cd7d), whatever the server.
         let kept = RefCell::default();
-        let command = ClientCommand::SetServerFilters {
-            session_id: 7,
+        let command = ClientCommand::Setting(Stamp::now(7).on(SettingCommand::ServerFilters {
             filters: hidden_ooc(),
-        };
+        }));
         let (sent, _) = run_set(ServerProtocol::Project1999, &command, &kept);
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].0, 0x6563);
@@ -185,10 +187,9 @@ mod tests {
         // The EQMac client's side is unread.
         for protocol in [ServerProtocol::Quarm, ServerProtocol::Takp] {
             let kept = RefCell::default();
-            let command = ClientCommand::SetServerFilters {
-                session_id: 7,
+            let command = ClientCommand::Setting(Stamp::now(7).on(SettingCommand::ServerFilters {
                 filters: hidden_ooc(),
-            };
+            }));
             let (sent, events) = run_set(protocol, &command, &kept);
             assert_eq!(sent, Vec::new(), "{protocol:?}");
             assert_eq!(*kept.borrow(), hidden_ooc(), "{protocol:?}");
@@ -204,14 +205,12 @@ mod tests {
         let mut bad = ServerFilters::default();
         bad.set(FilterCategory::MeleeCrits, FilterMode::GroupOnly);
         for command in [
-            ClientCommand::SetServerFilters {
-                session_id: 7,
-                filters: bad,
-            },
-            ClientCommand::SetServerFilters {
-                session_id: 8,
+            ClientCommand::Setting(
+                Stamp::now(7).on(SettingCommand::ServerFilters { filters: bad }),
+            ),
+            ClientCommand::Setting(Stamp::now(8).on(SettingCommand::ServerFilters {
                 filters: hidden_ooc(),
-            },
+            })),
         ] {
             let kept = RefCell::default();
             let (sent, events) = run_set(ServerProtocol::EqEmu, &command, &kept);

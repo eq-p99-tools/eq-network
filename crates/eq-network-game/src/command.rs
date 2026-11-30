@@ -11,6 +11,7 @@ use crate::merchant::MerchantCommand;
 use crate::money::CoinCommand;
 use crate::names::NameCommand;
 use crate::reports::ReportCommand;
+use crate::settings::SettingCommand;
 use crate::socials::SocialCommand;
 use crate::spells::CastCommand;
 use crate::spells::SpellbookCommand;
@@ -418,26 +419,8 @@ pub enum GameCommand {
         /// Reject expired requests rather than replaying an immediate logout.
         created: std::time::Instant,
     },
-    /// Change the current character's server filters. Every later zone-in
-    /// sends them; where the server type takes a change mid-zone
-    /// ([`crate::world::Capability::ServerFiltersAtOnce`]) they are sent at
-    /// once too. When the official client sends them again is unread
-    /// (recording checklist 6.494c).
-    SetServerFilters {
-        /// Current zone admission.
-        session_id: u64,
-        /// The character's filters.
-        filters: crate::filters::ServerFilters,
-    },
-    /// Enable or disable automatic P99 list presence replies for this
-    /// character until returning to character selection. Disabling cancels
-    /// an owed reply, including while dead or transferring zones.
-    AnswerListPolls {
-        /// Current zone admission.
-        session_id: u64,
-        /// Whether future presence polls may be answered automatically.
-        enabled: bool,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Setting(crate::stamp::Stamped<crate::settings::SettingCommand>),
     /// Use an ability on the unchanged expected target, or on the player.
     UseAbility {
         /// Current zone admission.
@@ -533,25 +516,8 @@ pub enum GameCommand {
     },
     /// What the player asks of this feature, under one stamp.
     Group(crate::stamp::Stamped<crate::group::GroupCommand>),
-    /// Say the player looks for a group, or no longer: `/lfg`. `on` sets
-    /// it; None turns it the other way (checklist 6.515, the word forms
-    /// pending R49-6i).
-    LookForGroup {
-        /// Current zone admission.
-        session_id: u64,
-        /// The state asked for, or None to turn it over.
-        on: Option<bool>,
-    },
     /// What the player asks of this feature, under one stamp.
     Listing(crate::stamp::Stamped<crate::listing::ListingCommand>),
-    /// Show or hide the player's helm to others: the Titanium client's
-    /// option, sent on every change of it.
-    ShowHelm {
-        /// Current zone admission.
-        session_id: u64,
-        /// Whether the helm shows.
-        show: bool,
-    },
     /// What the player asks of this feature, under one stamp.
     Name(crate::stamp::Stamped<crate::names::NameCommand>),
     /// What the player asks of this feature, under one stamp.
@@ -714,7 +680,7 @@ impl GameCommand {
             Self::SelectServer { .. } => "SelectServer",
             Self::SelectCharacter { .. } => "SelectCharacter",
             Self::ChooseServerFilters { .. } => "ChooseServerFilters",
-            Self::SetServerFilters { .. } => "SetServerFilters",
+            Self::Setting(stamped) => stamped.command.name(),
             Self::DeleteCharacter(_) => "DeleteCharacter",
             Self::CreateCharacter { .. } => "CreateCharacter",
             Self::GenerateName { .. } => "GenerateName",
@@ -756,7 +722,6 @@ impl GameCommand {
             Self::Poison(stamped) => stamped.command.name(),
             Self::ChatChannel { .. } => "ChatChannel",
             Self::AutoEat { .. } => "AutoEat",
-            Self::AnswerListPolls { .. } => "AnswerListPolls",
             Self::SetMovementOptions { .. } => "SetMovementOptions",
             Self::ExitAtOnce { .. } => "ExitAtOnce",
             Self::UseAbility { .. } => "UseAbility",
@@ -775,8 +740,6 @@ impl GameCommand {
             Self::DropInvisibility { .. } => "DropInvisibility",
             Self::Group(stamped) => stamped.command.name(),
             Self::Listing(stamped) => stamped.command.name(),
-            Self::LookForGroup { .. } => "LookForGroup",
-            Self::ShowHelm { .. } => "ShowHelm",
             Self::Name(stamped) => stamped.command.name(),
             Self::Advancement(stamped) => stamped.command.name(),
             Self::Bazaar(stamped) => stamped.command.name(),
@@ -878,8 +841,10 @@ impl GameCommand {
             })
             | Self::ChatChannel { session_id, .. }
             | Self::AutoEat { session_id, .. }
-            | Self::AnswerListPolls { session_id, .. }
-            | Self::SetServerFilters { session_id, .. }
+            | Self::Setting(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::SetMovementOptions { session_id, .. }
             | Self::ExitAtOnce { session_id, .. }
             | Self::UseAbility { session_id, .. }
@@ -925,8 +890,6 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::LookForGroup { session_id, .. }
-            | Self::ShowHelm { session_id, .. }
             | Self::Name(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -1068,8 +1031,14 @@ impl GameCommand {
             Self::Consume { .. } | Self::AutoEat { .. } => Capability::Meals,
             Self::Poison(_) => Capability::ApplyingPoison,
             Self::ChatChannel { .. } => Capability::ChatChannels,
-            Self::AnswerListPolls { .. } => Capability::AnsweringListPolls,
-            Self::SetServerFilters { .. } => Capability::ServerFilters,
+            Self::Setting(Stamped {
+                command: SettingCommand::ListPolls { .. },
+                ..
+            }) => Capability::AnsweringListPolls,
+            Self::Setting(Stamped {
+                command: SettingCommand::ServerFilters { .. },
+                ..
+            }) => Capability::ServerFilters,
             Self::SendChat(_)
             | Self::SendChatInAdmission { .. }
             | Self::InspectItem { .. }
@@ -1177,8 +1146,14 @@ impl GameCommand {
             }) => Capability::InspectAnswer,
             Self::Group(_) => Capability::Grouping,
             Self::Listing(_) => Capability::Listing,
-            Self::LookForGroup { .. } => Capability::LookingForGroup,
-            Self::ShowHelm { .. } => Capability::ShowingHelm,
+            Self::Setting(Stamped {
+                command: SettingCommand::LookForGroup { .. },
+                ..
+            }) => Capability::LookingForGroup,
+            Self::Setting(Stamped {
+                command: SettingCommand::ShowHelm { .. },
+                ..
+            }) => Capability::ShowingHelm,
             Self::Social(Stamped {
                 command: SocialCommand::Random { .. },
                 ..
@@ -1281,8 +1256,7 @@ impl GameCommand {
             | Self::SendChatInAdmission { .. }
             | Self::InspectItem { .. }
             | Self::AutoEat { .. }
-            | Self::AnswerListPolls { .. }
-            | Self::SetServerFilters { .. }
+            | Self::Setting(_)
             | Self::EnvironmentalDamage { .. }
             // The latest report stands however long it waited.
             | Self::SpeedInputs { .. }
@@ -1295,8 +1269,6 @@ impl GameCommand {
             | Self::DropInvisibility { .. }
             | Self::Group(_)
             | Self::Listing(_)
-            | Self::LookForGroup { .. }
-            | Self::ShowHelm { .. }
             | Self::Name(_)
             | Self::Advancement(_)
             | Self::Bazaar(_)
@@ -1563,8 +1535,7 @@ pub fn encode(
         | GameCommand::Poison(_)
         | GameCommand::ChatChannel { .. }
         | GameCommand::AutoEat { .. }
-        | GameCommand::AnswerListPolls { .. }
-        | GameCommand::SetServerFilters { .. }
+        | GameCommand::Setting(_)
         | GameCommand::SetMovementOptions { .. }
         | GameCommand::Spellbook(_)
         | GameCommand::ExitAtOnce { .. }
@@ -1593,8 +1564,6 @@ pub fn encode(
         | GameCommand::Report(_)
         | GameCommand::Group(_)
         | GameCommand::Listing(_)
-        | GameCommand::LookForGroup { .. }
-        | GameCommand::ShowHelm { .. }
         | GameCommand::Name(_)
         | GameCommand::Advancement(_)
         | GameCommand::Bazaar(_)

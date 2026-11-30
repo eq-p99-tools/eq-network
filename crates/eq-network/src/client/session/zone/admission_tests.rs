@@ -3,6 +3,7 @@ use super::*;
 use crate::client::{
     session::login::Credentials, CancellationToken, ClientConfig, ClientIdentity, ServerProtocol,
 };
+use eq_network_game::settings::SettingCommand;
 use eq_network_game::{
     chat::OutboundChat,
     list_poll,
@@ -376,10 +377,9 @@ fn a_failed_due_list_reply_refuses_every_move_drained_by_the_zone_loop() {
                 session_id, player, ..
             }) => {
                 admitted = Some((session_id, player.position));
-                sender.send(ClientCommand::AnswerListPolls {
-                    session_id,
-                    enabled: true,
-                })?;
+                sender.send(ClientCommand::Setting(
+                    Stamp::now(session_id).on(SettingCommand::ListPolls { enabled: true }),
+                ))?;
             }
             ClientEvent::Diagnostic(line) if line == "Received a /list presence poll." => {
                 let (session_id, position) = admitted.expect("poll after admission");

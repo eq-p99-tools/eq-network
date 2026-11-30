@@ -1087,6 +1087,7 @@ mod tests {
     use eq_network_game::names::NameCommand;
     use eq_network_game::poisons::PoisonCommand;
     use eq_network_game::reports::ReportCommand;
+    use eq_network_game::settings::SettingCommand;
     use eq_network_game::socials::SocialCommand;
     use eq_network_game::spells::CastCommand;
     use eq_network_game::tasks::TaskCommand;
@@ -1114,7 +1115,10 @@ mod tests {
             // The world server's, before any zone session.
             ClientCommand::SelectCharacter { .. } => 0,
             ClientCommand::ChooseServerFilters { .. } => 113,
-            ClientCommand::SetServerFilters { .. } => 114,
+            ClientCommand::Setting(Stamped {
+                command: SettingCommand::ServerFilters { .. },
+                ..
+            }) => 114,
             ClientCommand::DeleteCharacter(_) => 75,
             ClientCommand::CreateCharacter { .. } | ClientCommand::GenerateName { .. } => 1,
             ClientCommand::Spellbook(Stamped {
@@ -1185,7 +1189,10 @@ mod tests {
                 ..
             }) => 112,
             ClientCommand::ChatChannel { .. } => 121,
-            ClientCommand::LookForGroup { .. } => 123,
+            ClientCommand::Setting(Stamped {
+                command: SettingCommand::LookForGroup { .. },
+                ..
+            }) => 123,
             ClientCommand::DepopLocalNpc { .. } => 84,
             ClientCommand::SetPosture { .. } => 12,
             ClientCommand::FeignLanded { .. } => 104,
@@ -1374,7 +1381,10 @@ mod tests {
                 command: PoisonCommand::Wait { .. },
                 ..
             }) => 147,
-            ClientCommand::AnswerListPolls { .. } => 76,
+            ClientCommand::Setting(Stamped {
+                command: SettingCommand::ListPolls { .. },
+                ..
+            }) => 76,
             ClientCommand::SetMovementOptions { .. } => 77,
             ClientCommand::Spellbook(Stamped {
                 command: SpellbookCommand::SetOptions { .. },
@@ -1487,7 +1497,10 @@ mod tests {
             ClientCommand::SelectServer { .. } => 70,
             ClientCommand::DropInvisibility { .. } => 71,
             ClientCommand::SpeedInputs { .. } => 72,
-            ClientCommand::ShowHelm { .. } => 73,
+            ClientCommand::Setting(Stamped {
+                command: SettingCommand::ShowHelm { .. },
+                ..
+            }) => 73,
             ClientCommand::ClimbReach { .. } => 74,
             ClientCommand::MovementPacketSnapshot { .. } => 153,
             ClientCommand::DoorRadii { .. } => 150,
@@ -2162,14 +2175,12 @@ mod tests {
                 text: "/list".into(),
                 created,
             },
-            ClientCommand::AnswerListPolls {
-                session_id,
-                enabled: false,
-            },
-            ClientCommand::SetServerFilters {
-                session_id,
+            ClientCommand::Setting(
+                Stamp::now(session_id).on(SettingCommand::ListPolls { enabled: false }),
+            ),
+            ClientCommand::Setting(Stamp::now(session_id).on(SettingCommand::ServerFilters {
                 filters: eq_network_game::filters::ServerFilters::default(),
-            },
+            })),
             ClientCommand::SetMovementOptions {
                 session_id,
                 request_id: 1,
@@ -2281,16 +2292,14 @@ mod tests {
             })),
             ClientCommand::Group(Stamp::now(session_id).on(GroupCommand::Disband)),
             ClientCommand::Listing(Stamp::now(session_id).on(ListingCommand::ToggleAway)),
-            ClientCommand::LookForGroup {
-                session_id,
-                on: None,
-            },
+            ClientCommand::Setting(
+                Stamp::now(session_id).on(SettingCommand::LookForGroup { on: None }),
+            ),
             ClientCommand::Listing(Stamp::now(session_id).on(ListingCommand::ToggleAnonymous)),
             ClientCommand::Listing(Stamp::now(session_id).on(ListingCommand::ToggleRoleplay)),
-            ClientCommand::ShowHelm {
-                session_id,
-                show: true,
-            },
+            ClientCommand::Setting(
+                Stamp::now(session_id).on(SettingCommand::ShowHelm { show: true }),
+            ),
             ClientCommand::ClimbReach {
                 session_id,
                 per_step: 3.15,
@@ -2776,6 +2785,31 @@ mod tests {
         }
     }
 
+    /// Whether the session owns the command itself, before the gameplay
+    /// feature gates, checking that it does where it should.
+    fn owned_before_the_gates(command: &ClientCommand, servers: &[Features]) -> bool {
+        let ClientCommand::Setting(Stamped { command, .. }) = command else {
+            return false;
+        };
+        match command {
+            // Session control.
+            SettingCommand::ListPolls { .. } => {
+                assert!(servers.iter().any(|features| features.answers_list_polls));
+                true
+            }
+            // The session keeps the filters itself on every server type.
+            SettingCommand::ServerFilters { .. } => {
+                assert!(servers.iter().all(|features| {
+                    features
+                        .capabilities()
+                        .contains(&crate::world::Capability::ServerFilters)
+                }));
+                true
+            }
+            SettingCommand::ShowHelm { .. } | SettingCommand::LookForGroup { .. } => false,
+        }
+    }
+
     #[test]
     fn exactly_one_feature_owns_each_command_a_zone_takes() {
         // Every server type, so that each command has an owner somewhere:
@@ -2798,19 +2832,7 @@ mod tests {
         })
         .collect();
         for command in zone_commands() {
-            if matches!(command, ClientCommand::AnswerListPolls { .. }) {
-                // Session control is owned before the gameplay feature gates.
-                assert!(servers.iter().any(|features| features.answers_list_polls));
-                continue;
-            }
-            if matches!(command, ClientCommand::SetServerFilters { .. }) {
-                // The session keeps the filters itself, before the feature
-                // gates, on every server type.
-                assert!(servers.iter().all(|features| {
-                    features
-                        .capabilities()
-                        .contains(&crate::world::Capability::ServerFilters)
-                }));
+            if owned_before_the_gates(&command, &servers) {
                 continue;
             }
             // Built and tested, and listed by no server type until each

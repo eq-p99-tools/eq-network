@@ -148,6 +148,8 @@ pub mod rof2_world;
 pub mod rules;
 /// The worlds a login server lists, and the player's choice among them.
 pub mod servers;
+/// The choices a player makes for their character on the server.
+pub mod settings;
 /// A Warrior's `/shield` of another player.
 pub mod shielding;
 /// Rolling dice, emoting and assisting; and other players' yells for help,
