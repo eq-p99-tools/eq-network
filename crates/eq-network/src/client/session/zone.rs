@@ -1086,6 +1086,7 @@ mod tests {
     use eq_network_game::reports::ReportCommand;
     use eq_network_game::socials::SocialCommand;
     use eq_network_game::tasks::TaskCommand;
+    use eq_network_game::who::WhoCommand;
     use eq_network_game::{
         chat::OutboundChat,
         inventory::{InventoryMove, InventorySlot, ItemUse, MoveQuantity},
@@ -1310,7 +1311,10 @@ mod tests {
             }) => 146,
             ClientCommand::UseAbility { .. } => 33,
             ClientCommand::Consume { .. } => 34,
-            ClientCommand::WhoAll { .. } => 35,
+            ClientCommand::Who(Stamped {
+                command: WhoCommand::All { .. },
+                ..
+            }) => 35,
             ClientCommand::Corpse(Stamped {
                 command: CorpseCommand::Consent { .. },
                 ..
@@ -1447,7 +1451,10 @@ mod tests {
                 command: InspectCommand::Spawn { .. },
                 ..
             }) => 149,
-            ClientCommand::WhoFriends { .. } => 92,
+            ClientCommand::Who(Stamped {
+                command: WhoCommand::Friends { .. },
+                ..
+            }) => 92,
             ClientCommand::Track { .. } => 103,
             ClientCommand::Coins(Stamped {
                 command: CoinCommand::Change,
@@ -2106,10 +2113,9 @@ mod tests {
                 session_id,
                 total_ms: Some(5000),
             },
-            ClientCommand::WhoAll {
-                session_id,
+            ClientCommand::Who(Stamp::now(session_id).on(WhoCommand::All {
                 filter: eq_network_game::who::WhoFilter::default(),
-            },
+            })),
             ClientCommand::Corpse(Stamp::now(session_id).on(CorpseCommand::SetAutoConsent {
                 audience: eq_network_game::corpses::ConsentAudience::Group,
                 enabled: true,
@@ -2360,10 +2366,9 @@ mod tests {
                 }
                 .on(InspectCommand::Spawn { spawn_id: 1 }),
             ),
-            ClientCommand::WhoFriends {
-                session_id,
+            ClientCommand::Who(Stamp::now(session_id).on(WhoCommand::Friends {
                 names: vec!["Friend".into()],
-            },
+            })),
             ClientCommand::Track {
                 session_id,
                 action: eq_network_game::tracking::TrackAction::Stop,

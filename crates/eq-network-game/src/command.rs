@@ -11,6 +11,7 @@ use crate::money::CoinCommand;
 use crate::reports::ReportCommand;
 use crate::socials::SocialCommand;
 use crate::spells::SpellbookCommand;
+use crate::who::WhoCommand;
 use crate::{chat, chat::OutboundChat, GameDialect};
 use crate::{guild::GuildCommand, stamp::Stamp, stamp::Stamped};
 use anyhow::Result;
@@ -683,13 +684,8 @@ pub enum GameCommand {
     /// A raid command: inviting, answering an invitation, leaving, and the
     /// raid leader's own; see [`RaidCommand`](crate::raid::RaidCommand).
     Raid(crate::stamp::Stamped<crate::raid::RaidCommand>),
-    /// Ask which of the player's friends are online: `/who all friends`.
-    WhoFriends {
-        /// Current zone admission.
-        session_id: u64,
-        /// The names on the player's friends list.
-        names: Vec<String>,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Who(crate::stamp::Stamped<crate::who::WhoCommand>),
     /// Tracking's window: ask for the list again, follow a spawn from it,
     /// or stop following (`/stoptracking`); see [`crate::tracking`].
     Track {
@@ -700,13 +696,6 @@ pub enum GameCommand {
     },
     /// What the player asks of this feature, under one stamp.
     Guild(crate::stamp::Stamped<crate::guild::GuildCommand>),
-    /// Ask the world who is online: `/who all`.
-    WhoAll {
-        /// Current zone admission.
-        session_id: u64,
-        /// Which players to ask about.
-        filter: crate::who::WhoFilter,
-    },
     /// Start or stop melee auto-attack against the current server-side target.
     AutoAttack {
         /// Current zone admission.
@@ -970,8 +959,7 @@ impl GameCommand {
             Self::Bazaar(stamped) => stamped.command.name(),
             Self::Bandolier(stamped) => stamped.command.name(),
             Self::Raid(stamped) => stamped.command.name(),
-            Self::WhoAll { .. } => "WhoAll",
-            Self::WhoFriends { .. } => "WhoFriends",
+            Self::Who(stamped) => stamped.command.name(),
             Self::Track { .. } => "Track",
             Self::Guild(stamped) => stamped.command.name(),
             Self::AutoAttack { .. } => "AutoAttack",
@@ -1077,7 +1065,10 @@ impl GameCommand {
                 ..
             })
             | Self::UseDiscipline { session_id, .. }
-            | Self::WhoAll { session_id, .. }
+            | Self::Who(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Pet { session_id, .. }
             | Self::Training { session_id, .. }
             | Self::AnswerResurrection { session_id, .. }
@@ -1124,7 +1115,6 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::WhoFriends { session_id, .. }
             | Self::Track { session_id, .. }
             | Self::Guild(Stamped {
                 stamp: Stamp { session_id, .. },
@@ -1282,8 +1272,14 @@ impl GameCommand {
             }) => Capability::WeaponStances,
             Self::Task(_) => Capability::Tasks,
             Self::UseDiscipline { .. } => Capability::UsingDisciplines,
-            Self::WhoAll { .. } => Capability::Who,
-            Self::WhoFriends { .. } => Capability::FriendsWho,
+            Self::Who(Stamped {
+                command: WhoCommand::All { .. },
+                ..
+            }) => Capability::Who,
+            Self::Who(Stamped {
+                command: WhoCommand::Friends { .. },
+                ..
+            }) => Capability::FriendsWho,
             Self::Coins(Stamped {
                 command: CoinCommand::Change,
                 ..
@@ -1428,7 +1424,7 @@ impl GameCommand {
             | Self::ClimbReach { .. }
             | Self::MovementPacketSnapshot { .. }
             | Self::DoorRadii { .. }
-            | Self::WhoAll { .. }
+            | Self::Who(_)
             | Self::AnswerResurrection { .. }
             | Self::AnswerSacrifice { .. }
             | Self::AnswerTranslocate { .. }
@@ -1443,7 +1439,6 @@ impl GameCommand {
             | Self::Advancement(_)
             | Self::Bazaar(_)
             | Self::Bandolier(_)
-            | Self::WhoFriends { .. }
             | Self::Track { .. }
             | Self::Guild(_)
             | Self::Raid(_)
@@ -1726,7 +1721,7 @@ pub fn encode(
         | GameCommand::Social(_)
         | GameCommand::Task(_)
         | GameCommand::UseDiscipline { .. }
-        | GameCommand::WhoAll { .. }
+        | GameCommand::Who(_)
         | GameCommand::Pet { .. }
         | GameCommand::Training { .. }
         | GameCommand::AnswerResurrection { .. }
@@ -1749,7 +1744,6 @@ pub fn encode(
         | GameCommand::Advancement(_)
         | GameCommand::Bazaar(_)
         | GameCommand::Bandolier(_)
-        | GameCommand::WhoFriends { .. }
         | GameCommand::Track { .. }
         | GameCommand::Guild(_)
         | GameCommand::Raid(_)

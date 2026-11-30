@@ -301,7 +301,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Report(_)
         | ClientCommand::AutoAttack { .. }
         | ClientCommand::SelectTarget { .. }
-        | ClientCommand::WhoAll { .. }
+        | ClientCommand::Who(_)
         | ClientCommand::Pet { .. }
         | ClientCommand::Training { .. }
         | ClientCommand::AnswerResurrection { .. }
@@ -321,7 +321,6 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Advancement(_)
         | ClientCommand::Bazaar(_)
         | ClientCommand::Bandolier(Stamped { command: BandolierCommand::Clear { .. } | BandolierCommand::SetPotion { .. } | BandolierCommand::ClearPotion { .. }, .. })
-        | ClientCommand::WhoFriends { .. }
         | ClientCommand::Track { .. }
         | ClientCommand::Guild(_)
         | ClientCommand::Raid(_)
@@ -587,8 +586,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::DropInvisibility { .. }
         | ClientCommand::StopSong { .. }
         | ClientCommand::StopCasting { .. }
-        | ClientCommand::WhoAll { .. }
-        | ClientCommand::WhoFriends { .. }
+        | ClientCommand::Who(_)
         | ClientCommand::Track { .. }
         | ClientCommand::ConfigureMotion { .. }
         | ClientCommand::SpeedInputs { .. }
