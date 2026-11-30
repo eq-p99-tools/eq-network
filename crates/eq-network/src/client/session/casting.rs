@@ -7,6 +7,7 @@ use super::{
 };
 use anyhow::{Context, Result};
 use eq_network_game::buffs::BuffCommand;
+use eq_network_game::inventory::InventoryCommand;
 use eq_network_game::{
     bandolier::BeltUse,
     inventory::{InventorySlot, ItemUse},
@@ -860,6 +861,7 @@ impl Casting {
     /// or a bank (B4); the order is inferred until read R49-45 c.
     fn use_belt_item(
         &mut self,
+        session_id: u64,
         request: &BeltUse,
         world: &World,
         out: &mut Out<'_, '_>,
@@ -868,17 +870,15 @@ impl Casting {
             Ok(slot) => {
                 let item = ItemUse {
                     request_id: request.request_id,
-                    session_id: request.session_id,
                     revision: world.inventory.revision(),
                     slot,
                     target_id: request.target_id,
-                    created: request.created,
                     installed_class_spell: request.installed_class_spell,
                 };
-                self.use_item(&item, Source::Belt, world, out)
+                self.use_item(session_id, &item, Source::Belt, world, out)
             }
             Err(error) => out.log.send(ClientEvent::World(WorldEvent::ItemUseAction {
-                session_id: request.session_id,
+                session_id,
                 request_id: request.request_id,
                 error: Some(error.into()),
                 string_id: None,
@@ -889,6 +889,7 @@ impl Casting {
     /// Casts an item's click effect at a target the player can see.
     fn use_item(
         &mut self,
+        session_id: u64,
         request: &ItemUse,
         source: Source,
         world: &World,
@@ -896,7 +897,7 @@ impl Casting {
     ) -> Result<()> {
         if let Some(string_id) = lying_refusal(world, out) {
             return out.log.send(ClientEvent::World(WorldEvent::ItemUseAction {
-                session_id: request.session_id,
+                session_id,
                 request_id: request.request_id,
                 error: Some(LYING.into()),
                 string_id: Some(string_id),
@@ -919,7 +920,7 @@ impl Casting {
         });
         if program_lines && recasting {
             return out.log.send(ClientEvent::World(WorldEvent::ItemUseAction {
-                session_id: request.session_id,
+                session_id,
                 request_id: request.request_id,
                 error: Some("The item is not ready to use again yet".into()),
                 string_id: Some(ITEM_RECAST_LINE),
@@ -987,7 +988,7 @@ impl Casting {
             .filter(|_| program_lines)
             .map(|refusal| refusal.string_id);
         out.log.send(ClientEvent::World(WorldEvent::ItemUseAction {
-            session_id: request.session_id,
+            session_id,
             request_id: request.request_id,
             error: error.map(|error| error.to_string()),
             string_id,
@@ -1104,13 +1105,22 @@ impl Feature for Casting {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        if matches!(command, ClientCommand::UseBeltItem(_)) {
+        if matches!(
+            command,
+            ClientCommand::Inventory(Stamped {
+                command: InventoryCommand::UseBelt(_),
+                ..
+            })
+        ) {
             return self.belt_use == BeltUses::Offered;
         }
         matches!(
             command,
             ClientCommand::Casting(_)
-                | ClientCommand::UseItem(_)
+                | ClientCommand::Inventory(Stamped {
+                    command: InventoryCommand::Use(_),
+                    ..
+                })
                 | ClientCommand::Buff(Stamped {
                     command: BuffCommand::DropInvisibility { .. },
                     ..
@@ -1194,8 +1204,14 @@ impl Feature for Casting {
                 world,
                 out,
             ),
-            ClientCommand::UseItem(request) => self.use_item(request, Source::Item, world, out),
-            ClientCommand::UseBeltItem(request) => self.use_belt_item(request, world, out),
+            ClientCommand::Inventory(Stamped {
+                stamp,
+                command: InventoryCommand::Use(request),
+            }) => self.use_item(stamp.session_id, request, Source::Item, world, out),
+            ClientCommand::Inventory(Stamped {
+                stamp,
+                command: InventoryCommand::UseBelt(request),
+            }) => self.use_belt_item(stamp.session_id, request, world, out),
             ClientCommand::Buff(Stamped {
                 command: BuffCommand::DropInvisibility { steps, .. },
                 ..
@@ -1536,15 +1552,19 @@ mod tests {
         inventory.apply(InventoryUpdate::Snapshot(vec![item]));
         *world.inventory = inventory.into();
         let now = Instant::now();
-        let item = ClientCommand::UseItem(ItemUse {
-            installed_class_spell: None,
-            request_id: 1,
-            session_id: 5,
-            revision: world.inventory.revision(),
-            slot,
-            target_id: 7,
-            created: now,
-        });
+        let item = ClientCommand::Inventory(
+            Stamp {
+                session_id: 5,
+                created: now,
+            }
+            .on(InventoryCommand::Use(ItemUse {
+                installed_class_spell: None,
+                request_id: 1,
+                revision: world.inventory.revision(),
+                slot,
+                target_id: 7,
+            })),
+        );
         let stop = ClientCommand::Casting(
             Stamp {
                 session_id: 5,
@@ -1721,15 +1741,13 @@ mod tests {
         *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
         world.posture.observed(PostureState::Lying);
-        let item = ClientCommand::UseItem(ItemUse {
+        let item = ClientCommand::Inventory(Stamp::now(5).on(InventoryCommand::Use(ItemUse {
             installed_class_spell: None,
             request_id: 3,
-            session_id: 5,
             revision: 1,
             slot: eq_network_game::inventory::InventorySlot(22),
             target_id: 7,
-            created: Instant::now(),
-        });
+        })));
         let outcome = testing::run(|out| casting.handle(&item, &mut world, out));
         outcome.result.unwrap();
         assert!(outcome.sent.is_empty(), "sent {:?}", outcome.sent);
@@ -1816,15 +1834,19 @@ mod tests {
     #[test]
     fn item_activations_share_cast_exclusion_without_blocking_posture_interrupts() {
         let now = Instant::now();
-        let request = ClientCommand::UseItem(eq_network_game::inventory::ItemUse {
-            installed_class_spell: None,
-            request_id: 1,
-            session_id: 12,
-            revision: 1,
-            slot: eq_network_game::inventory::InventorySlot(22),
-            target_id: 7,
-            created: now,
-        });
+        let request = ClientCommand::Inventory(
+            Stamp {
+                session_id: 12,
+                created: now,
+            }
+            .on(InventoryCommand::Use(eq_network_game::inventory::ItemUse {
+                installed_class_spell: None,
+                request_id: 1,
+                revision: 1,
+                slot: eq_network_game::inventory::InventorySlot(22),
+                target_id: 7,
+            })),
+        );
         let mut guard = CastGuard::default();
         assert!(!guard.blocks(&request));
         guard.submitted(73, None, now);

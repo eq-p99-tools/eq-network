@@ -443,15 +443,13 @@ fn an_items_song_not_of_the_class_stops_here_only() {
     inventory.apply(InventoryUpdate::Snapshot(items));
     *bard.world.inventory = inventory.into();
     let used = |bard: &mut Bard, slot| {
-        let command = ClientCommand::UseItem(ItemUse {
+        let command = ClientCommand::Inventory(Stamp::now(5).on(InventoryCommand::Use(ItemUse {
             installed_class_spell: None,
             request_id: 1,
-            session_id: 5,
             revision: bard.world.inventory.revision(),
             slot,
             target_id: 7,
-            created: Instant::now(),
-        });
+        })));
         let output = bard.command(&command);
         output.result.unwrap();
         bard.hear(refreshed(10, 999));
@@ -636,15 +634,13 @@ fn an_items_song_is_left_to_its_records_cast_time() {
     let mut inventory = Inventory::default();
     inventory.apply(InventoryUpdate::Snapshot(vec![item]));
     *bard.world.inventory = inventory.into();
-    let command = ClientCommand::UseItem(ItemUse {
+    let command = ClientCommand::Inventory(Stamp::now(5).on(InventoryCommand::Use(ItemUse {
         installed_class_spell: None,
         request_id: 1,
-        session_id: 5,
         revision: bard.world.inventory.revision(),
         slot,
         target_id: 7,
-        created: Instant::now(),
-    });
+    })));
     bard.command(&command).result.unwrap();
     bard.hear(began_in(7, 202, 0));
     assert_eq!(
@@ -701,15 +697,13 @@ fn item_song(word: Option<bool>) -> Bard {
     let mut inventory = Inventory::default();
     inventory.apply(InventoryUpdate::Snapshot(vec![item]));
     *bard.world.inventory = inventory.into();
-    let command = ClientCommand::UseItem(ItemUse {
+    let command = ClientCommand::Inventory(Stamp::now(5).on(InventoryCommand::Use(ItemUse {
         installed_class_spell: word,
         request_id: 1,
-        session_id: 5,
         revision: bard.world.inventory.revision(),
         slot,
         target_id: 7,
-        created: Instant::now(),
-    });
+    })));
     bard.command(&command).result.unwrap();
     bard.hear(refreshed(10, 999));
     bard
@@ -759,15 +753,13 @@ fn the_hosts_word_never_starts_a_song_or_sends_a_stop_alone() {
     let mut inventory = Inventory::default();
     inventory.apply(InventoryUpdate::Snapshot(vec![item]));
     *bard.world.inventory = inventory.into();
-    let command = ClientCommand::UseItem(ItemUse {
+    let command = ClientCommand::Inventory(Stamp::now(5).on(InventoryCommand::Use(ItemUse {
         installed_class_spell: Some(true),
         request_id: 1,
-        session_id: 5,
         revision: bard.world.inventory.revision(),
         slot,
         target_id: 7,
-        created: Instant::now(),
-    });
+    })));
     bard.command(&command).result.unwrap();
     bard.hear(refreshed(10, 999));
     assert_eq!(bard.casting.song, None);

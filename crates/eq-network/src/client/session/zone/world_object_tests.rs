@@ -1,6 +1,7 @@
 //! Real server policy/zone dispatch with synthetic world-object packets.
 use super::*;
 use crate::client::{session::feature::testing, ServerProtocol};
+use eq_network_game::inventory::InventoryCommand;
 use eq_network_game::items::ItemCommand;
 use eq_network_game::{doors::DoorCommand, stamp::Stamp};
 use eq_network_game::{
@@ -238,15 +239,14 @@ fn projected_empty_cursor_allows_pickup_without_acknowledging_prior_moves() {
             )
             .unwrap();
         *world.admitted.write(&super::OWNER) = Some(Instant::now());
-        let movement = ClientCommand::MoveInventory(InventoryMove {
-            sequence: None,
-            session_id: 5,
-            revision: world.inventory.revision(),
-            from: InventorySlot::CURSOR,
-            to: InventorySlot(22),
-            quantity: MoveQuantity::Whole,
-            created: Instant::now(),
-        });
+        let movement =
+            ClientCommand::Inventory(Stamp::now(5).on(InventoryCommand::Move(InventoryMove {
+                sequence: None,
+                revision: world.inventory.revision(),
+                from: InventorySlot::CURSOR,
+                to: InventorySlot(22),
+                quantity: MoveQuantity::Whole,
+            })));
         assert_eq!(features.refusal(&movement, &world, Instant::now()), None);
         let outcome = testing::run_on(wire, |out| features.handle(&movement, &mut world, out));
         assert!(outcome.result.unwrap());
@@ -348,15 +348,14 @@ fn pending_eqmac_pickup_allows_inventory_moves_and_cancellation_preserves_their_
             [actions::Resource::GroundPickup]
         );
 
-        let movement = ClientCommand::MoveInventory(InventoryMove {
-            sequence: None,
-            session_id: 5,
-            revision: world.inventory.revision(),
-            from: InventorySlot(22),
-            to: InventorySlot(23),
-            quantity: MoveQuantity::Whole,
-            created: Instant::now(),
-        });
+        let movement =
+            ClientCommand::Inventory(Stamp::now(5).on(InventoryCommand::Move(InventoryMove {
+                sequence: None,
+                revision: world.inventory.revision(),
+                from: InventorySlot(22),
+                to: InventorySlot(23),
+                quantity: MoveQuantity::Whole,
+            })));
         assert_eq!(features.refusal(&movement, &world, Instant::now()), None);
         let outcome = testing::run_on(wire, |out| features.handle(&movement, &mut world, out));
         assert!(outcome.result.unwrap());

@@ -5,7 +5,6 @@ use crate::{
 };
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
-use std::time::Instant;
 
 /// Titanium `OP_CastSpell`, which also casts an item's click effect.
 pub const CAST_OPCODE: u16 = 0x304b;
@@ -35,21 +34,19 @@ pub const ITEM_NOT_WORN_LINE: u32 = 0xb3;
 /// Its line for an item with no charges left (colour 0x111).
 pub const ITEM_NO_CHARGES_LINE: u32 = 0xb6;
 
-/// One explicit item-use intent, bound to the selected inventory and zone admission.
+/// One explicit item-use intent, bound to the selected inventory. Its stamp
+/// names the zone admission and when it was made; stalls and reconnects do
+/// not replay requests.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ItemUse {
     /// Caller-generated correlation ID, unique within an admission.
     pub request_id: u64,
-    /// Owning zone admission.
-    pub session_id: u64,
     /// Inventory revision at selection time.
     pub revision: u64,
     /// Occupied equipment or main inventory slot.
     pub slot: super::InventorySlot,
     /// Explicit own or known zone spawn ID.
     pub target_id: u16,
-    /// Local creation time; stalls and reconnects do not replay requests.
-    pub created: Instant,
     /// The host's word, from its installed spell data, on whether the
     /// item's spell is the player's class's: the class's level for it
     /// (spells fields 104-119) is neither 0 nor 255, read R49-21b's song

@@ -2,19 +2,15 @@
 use super::{Inventory, InventoryItem, InventorySlot, InventoryUpdate, MoveRules, BAG_SLOT_COUNT};
 use crate::command::EncodedCommand;
 use anyhow::{ensure, Context, Result};
-use std::time::Instant;
 
 /// Confirmed intent bound to the exact received cursor and inventory revision.
+/// Its stamp's time is the fresh confirmation, not when the dialog opened.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InventoryDestroy {
-    /// Current zone admission.
-    pub session_id: u64,
     /// Inventory revision shown by the confirmation.
     pub revision: u64,
     /// Whole instance, including stack quantity, charges and container capacity.
     pub item: InventoryItem,
-    /// Fresh confirmation time, not the time the dialog opened.
-    pub created: Instant,
 }
 
 /// Titanium's explicit destroy sender: `MoveItem`, cursor, invalid destination,
@@ -151,10 +147,8 @@ mod tests {
         let mut inventory = Inventory::default();
         inventory.apply(InventoryUpdate::Snapshot(vec![item.clone()]));
         let request = InventoryDestroy {
-            session_id: 7,
             revision: inventory.revision(),
             item,
-            created: Instant::now(),
         };
         (inventory, request)
     }

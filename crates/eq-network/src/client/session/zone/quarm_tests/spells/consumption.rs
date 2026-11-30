@@ -1,5 +1,6 @@
 //! Wholly synthetic records through decoding, explanation, worker and host projection.
 use super::*;
+use eq_network_game::inventory::InventoryCommand;
 use eq_network_game::movement::MotionCommand;
 use eq_network_game::{
     inventory::{Inventory, InventoryMove, MoveQuantity, WeightUnavailable},
@@ -96,15 +97,14 @@ fn prepare(
     book_slot: u16,
 ) -> Vec<u8> {
     let wire = servers::server_type(ServerProtocol::Quarm).wire();
-    let command = ClientCommand::MoveInventory(InventoryMove {
-        sequence: None,
-        session_id: 5,
-        revision: world.inventory.revision(),
-        from: InventorySlot(from),
-        to: InventorySlot::CURSOR,
-        quantity: MoveQuantity::Whole,
-        created: Instant::now(),
-    });
+    let command =
+        ClientCommand::Inventory(Stamp::now(5).on(InventoryCommand::Move(InventoryMove {
+            sequence: None,
+            revision: world.inventory.revision(),
+            from: InventorySlot(from),
+            to: InventorySlot::CURSOR,
+            quantity: MoveQuantity::Whole,
+        })));
     assert!(features.refusal(&command, world, Instant::now()).is_none());
     let output = testing::run_on(wire, |out| features.handle(&command, world, out));
     assert!(output.result.unwrap());

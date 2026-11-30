@@ -271,13 +271,11 @@ fn titanium_held_model_omission_confirms_only_its_slot_without_a_correction() {
     let mut state = Inventory::default();
     state.apply(decode(0x5394, snapshot.as_bytes()).unwrap().unwrap());
     let request = InventoryMove {
-        session_id: 1,
         revision: state.revision(),
         sequence: None,
         from: cursor,
         to: primary,
         quantity: MoveQuantity::Whole,
-        created: std::time::Instant::now(),
     };
     let actor = InventoryActor {
         bank_access: false,
@@ -491,12 +489,10 @@ fn container_correction_resolves_children_and_snapshot_resets_all_uncertainty() 
 fn move_item(state: &mut Inventory, from: i32, to: i32) {
     let request = InventoryMove {
         sequence: None,
-        session_id: 0,
         revision: state.revision(),
         from: InventorySlot(from),
         to: InventorySlot(to),
         quantity: MoveQuantity::Whole,
-        created: std::time::Instant::now(),
     };
     let actor = InventoryActor {
         bank_access: false,
@@ -808,15 +804,12 @@ fn item_cast_uses_current_effect_and_titanium_item_slot_without_consuming_invent
         .collect();
     assert_eq!(packet.as_slice(), expected);
     assert_eq!(inventory, before);
-    let now = std::time::Instant::now();
     let request = ItemUse {
         installed_class_spell: None,
         request_id: 1,
-        session_id: 12,
         revision: inventory.revision(),
         slot: InventorySlot(13),
         target_id: 7,
-        created: now,
     };
     let (spell_id, cast) = inventory.prepare_item_cast(&request, 20, true).unwrap();
     assert_eq!((spell_id, cast.opcode), (73, super::CAST_OPCODE));

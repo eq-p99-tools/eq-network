@@ -515,12 +515,10 @@ fn state(items: Vec<InventoryItem>) -> Inventory {
 fn request(state: &Inventory, from: i32, to: i32) -> InventoryMove {
     InventoryMove {
         sequence: None,
-        session_id: 7,
         revision: state.revision(),
         from: InventorySlot(from),
         to: InventorySlot(to),
         quantity: MoveQuantity::Whole,
-        created: Instant::now(),
     }
 }
 #[test]

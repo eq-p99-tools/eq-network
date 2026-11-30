@@ -3,6 +3,7 @@ use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
 use eq_network_game::food::FoodCommand;
+use eq_network_game::inventory::InventoryCommand;
 use eq_network_game::movement::MotionCommand;
 use eq_network_game::GameDialect;
 use eq_network_game::{exchange::TradeCommand, stamp::Stamp};
@@ -41,17 +42,17 @@ fn setup(items: Vec<InventoryItem>) -> (Features, World) {
 }
 
 fn request(world: &World, from: i32, to: i32, count: Option<u32>) -> ClientCommand {
-    ClientCommand::MoveInventory(InventoryMove {
-        sequence: None,
-        session_id: world.session_id(),
-        revision: world.inventory.revision(),
-        from: InventorySlot(from),
-        to: InventorySlot(to),
-        quantity: count.map_or(MoveQuantity::Whole, |n| {
-            MoveQuantity::Count(NonZeroU32::new(n).unwrap())
-        }),
-        created: Instant::now(),
-    })
+    ClientCommand::Inventory(Stamp::now(world.session_id()).on(InventoryCommand::Move(
+        InventoryMove {
+            sequence: None,
+            revision: world.inventory.revision(),
+            from: InventorySlot(from),
+            to: InventorySlot(to),
+            quantity: count.map_or(MoveQuantity::Whole, |n| {
+                MoveQuantity::Count(NonZeroU32::new(n).unwrap())
+            }),
+        },
+    )))
 }
 
 /// Runs the zone loop's actual gate and feature dispatch with a recording sink.
@@ -307,19 +308,21 @@ fn quarm_rejects_stale_unavailable_bad_slots_and_quantities_before_sending() {
     );
     assert_eq!(submit(&mut features, &mut world, &current).sent.len(), 0);
     for old_session in [true, false] {
-        let ClientCommand::MoveInventory(mut stale) = request(&world, 22, 30, None) else {
+        let ClientCommand::Inventory(Stamped { mut stamp, command }) =
+            request(&world, 22, 30, None)
+        else {
             unreachable!()
         };
         if old_session {
-            stale.session_id = 4;
+            stamp.session_id = 4;
         } else {
-            stale.created = stale.created.checked_sub(Duration::from_secs(2)).unwrap();
+            stamp.created = stamp.created.checked_sub(Duration::from_secs(2)).unwrap();
         }
         assert_eq!(
             submit(
                 &mut features,
                 &mut world,
-                &ClientCommand::MoveInventory(stale)
+                &ClientCommand::Inventory(stamp.on(command))
             )
             .sent
             .len(),

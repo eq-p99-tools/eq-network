@@ -1214,6 +1214,38 @@ impl Inventory {
     }
 }
 
+/// What the player does with the items they carry. Each arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope, and each grows stale with age: none is replayed after a stall.
+#[derive(Clone, Debug, PartialEq)]
+pub enum InventoryCommand {
+    /// Activate the click effect on a current carried or equipped item.
+    Use(ItemUse),
+    /// Use the item a potion belt slot names, as an item click from the
+    /// first slot the player wears or carries it in (6.568).
+    UseBelt(crate::bandolier::BeltUse),
+    /// Move an inventory item using the admitted session state.
+    Move(InventoryMove),
+    /// Explicitly destroy the confirmed whole cursor item or stack.
+    Destroy(Box<InventoryDestroy>),
+    /// Drop the exact current ordinary cursor item into the zone.
+    Drop(Box<InventoryDrop>),
+}
+
+impl InventoryCommand {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Use(_) => "UseItem",
+            Self::UseBelt(_) => "UseBeltItem",
+            Self::Move(_) => "MoveInventory",
+            Self::Destroy(_) => "DestroyItem",
+            Self::Drop(_) => "DropItem",
+        }
+    }
+}
+
 mod arrivals;
 mod prediction;
 mod stack_weight;

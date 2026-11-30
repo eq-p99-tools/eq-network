@@ -18,6 +18,7 @@ use anyhow::{bail, ensure, Context, Result};
 use consumption::ScribeConsumption;
 use edits::BookEdits;
 use eq_network_game::command::PostureCommand;
+use eq_network_game::inventory::InventoryCommand;
 use eq_network_game::spells::CastCommand;
 use eq_network_game::{
     command::Posture,
@@ -515,8 +516,10 @@ impl Feature for Spellbook {
                             | CastCommand::Discipline { .. },
                         ..
                     })
-                    | ClientCommand::UseItem(_)
-                    | ClientCommand::UseBeltItem(_)
+                    | ClientCommand::Inventory(Stamped {
+                        command: InventoryCommand::Use(_) | InventoryCommand::UseBelt(_),
+                        ..
+                    })
                     | ClientCommand::Posture(Stamped {
                         command: PostureCommand::Set { .. },
                         ..

@@ -3,21 +3,18 @@ use super::{Inventory, InventoryItem, InventorySlot, InventoryUpdate};
 use crate::command::EncodedCommand;
 use anyhow::{ensure, Context, Result};
 use serde::{ser::SerializeSeq, Serialize, Serializer};
-use std::{collections::BTreeMap, num::NonZeroU32, time::Instant};
+use std::{collections::BTreeMap, num::NonZeroU32};
 
-/// A drop bound to the actor, admission, revision and observed cursor instance.
+/// A drop bound to the actor, revision and observed cursor instance. Its
+/// stamp names the admission and when the request was made.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InventoryDrop {
-    /// Current zone admission.
-    pub session_id: u64,
     /// Actor's own spawn ID in this admission.
     pub own_id: u16,
     /// Inventory revision seen by the caller.
     pub revision: u64,
     /// The whole observed item or stack, including its instance serial.
     pub item: InventoryItem,
-    /// When this explicit request was made.
-    pub created: Instant,
 }
 
 /// Explicit local projection tied to the submitted inventory and instance.
@@ -373,11 +370,9 @@ mod tests {
 
     fn request(inventory: &Inventory, item: InventoryItem) -> InventoryDrop {
         InventoryDrop {
-            session_id: 5,
             own_id: 7,
             revision: inventory.revision(),
             item,
-            created: Instant::now(),
         }
     }
 

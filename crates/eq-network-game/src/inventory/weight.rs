@@ -582,11 +582,9 @@ mod tests {
             assert_eq!(inventory.drop_mass.len(), 2);
         }
         let request = super::super::InventoryDrop {
-            session_id: 1,
             own_id: 1,
             revision: inventory.revision(),
             item: candidate,
-            created: std::time::Instant::now(),
         };
         assert_eq!(inventory.plan_ground_drop(&request).unwrap().get(), 18);
         let projection = super::super::InventoryDropProjection::from(&request);
@@ -611,13 +609,11 @@ mod tests {
         bank_access: bool,
     ) {
         let request = super::super::InventoryMove {
-            session_id: 1,
             revision: inventory.revision(),
             sequence: None,
             from: InventorySlot(from),
             to: InventorySlot(to),
             quantity: super::super::MoveQuantity::Whole,
-            created: std::time::Instant::now(),
         };
         let actor = super::super::InventoryActor {
             bank_access,

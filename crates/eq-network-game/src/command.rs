@@ -13,6 +13,7 @@ use crate::control::VitalsCommand;
 use crate::corpses::CorpseCommand;
 use crate::hazards::HazardCommand;
 use crate::inspection::InspectCommand;
+use crate::inventory::InventoryCommand;
 use crate::items::ItemCommand;
 use crate::loot::LootCommand;
 use crate::merchant::MerchantCommand;
@@ -128,11 +129,8 @@ pub enum GameCommand {
     },
     /// What the player asks of this feature, under one stamp.
     Spellbook(crate::stamp::Stamped<crate::spells::SpellbookCommand>),
-    /// Activate the click effect on a current carried or equipped item.
-    UseItem(crate::inventory::ItemUse),
-    /// Use the item a potion belt slot names, as an item click from the
-    /// first slot the player wears or carries it in (6.568).
-    UseBeltItem(crate::bandolier::BeltUse),
+    /// What the player asks of this feature, under one stamp.
+    Inventory(crate::stamp::Stamped<crate::inventory::InventoryCommand>),
     /// What the player asks of this feature, under one stamp.
     Boat(crate::stamp::Stamped<crate::boats::BoatCommand>),
     /// What the player asks of this feature, under one stamp.
@@ -153,12 +151,6 @@ pub enum GameCommand {
     Posture(crate::stamp::Stamped<PostureCommand>),
     /// What the player asks of this feature, under one stamp.
     Vitals(crate::stamp::Stamped<crate::control::VitalsCommand>),
-    /// Move an inventory item using the admitted session state.
-    MoveInventory(crate::inventory::InventoryMove),
-    /// Explicitly destroy the confirmed whole cursor item or stack.
-    DestroyItem(Box<crate::inventory::InventoryDestroy>),
-    /// Drop the exact current ordinary cursor item into the zone.
-    DropItem(Box<crate::inventory::InventoryDrop>),
     /// Send one chat message in the common tongue.
     SendChat(OutboundChat),
     /// What the player asks of this feature, under one stamp.
@@ -276,8 +268,7 @@ impl GameCommand {
             Self::CreateCharacter { .. } => "CreateCharacter",
             Self::GenerateName { .. } => "GenerateName",
             Self::Spellbook(stamped) => stamped.command.name(),
-            Self::UseItem(..) => "UseItem",
-            Self::UseBeltItem(..) => "UseBeltItem",
+            Self::Inventory(stamped) => stamped.command.name(),
             Self::Door(stamped) => stamped.command.name(),
             Self::Boat(stamped) => stamped.command.name(),
             Self::Zoning(stamped) => stamped.command.name(),
@@ -288,9 +279,6 @@ impl GameCommand {
             Self::Report(stamped) => stamped.command.name(),
             Self::Posture(stamped) => stamped.command.name(),
             Self::Vitals(stamped) => stamped.command.name(),
-            Self::MoveInventory(..) => "MoveInventory",
-            Self::DestroyItem(..) => "DestroyItem",
-            Self::DropItem(..) => "DropItem",
             Self::SendChat(..) => "SendChat",
             Self::Chat(stamped) => stamped.command.name(),
             Self::Target(stamped) => stamped.command.name(),
@@ -345,11 +333,7 @@ impl GameCommand {
             | Self::CreateCharacter { .. }
             | Self::SendChat(_) => None,
             Self::Raid(stamped) => Some(stamped.stamp.session_id),
-            Self::UseItem(request) => Some(request.session_id),
-            Self::UseBeltItem(request) => Some(request.session_id),
-            Self::MoveInventory(request) => Some(request.session_id),
-            Self::DestroyItem(request) => Some(request.session_id),
-            Self::DropItem(request) => Some(request.session_id),
+            Self::Inventory(stamped) => Some(stamped.stamp.session_id),
             Self::Move(request)
             | Self::GroundFrame { request, .. }
             | Self::SwimFrame { request, .. } => Some(request.session_id),
@@ -604,12 +588,18 @@ impl GameCommand {
                 command: CastCommand::Spell { .. },
                 ..
             })
-            | Self::UseItem(_)
+            | Self::Inventory(Stamped {
+                command: InventoryCommand::Use(_),
+                ..
+            })
             | Self::Buff(Stamped {
                 command: BuffCommand::DropInvisibility { .. },
                 ..
             }) => Capability::Casting,
-            Self::UseBeltItem(_) => Capability::UsingPotionBelt,
+            Self::Inventory(Stamped {
+                command: InventoryCommand::UseBelt(_),
+                ..
+            }) => Capability::UsingPotionBelt,
             Self::Boat(_) => Capability::BoatControl,
             Self::Zoning(Stamped {
                 command: ZoningCommand::Arrival { .. },
@@ -662,8 +652,14 @@ impl GameCommand {
                 }
                 crate::hazards::LiquidHazard::Cold => Capability::ColdWater,
             },
-            Self::MoveInventory(_) | Self::DestroyItem(_) => Capability::Inventory,
-            Self::DropItem(_) => Capability::GroundDropping,
+            Self::Inventory(Stamped {
+                command: InventoryCommand::Move(_) | InventoryCommand::Destroy(_),
+                ..
+            }) => Capability::Inventory,
+            Self::Inventory(Stamped {
+                command: InventoryCommand::Drop(_),
+                ..
+            }) => Capability::GroundDropping,
             Self::Food(_) => Capability::Meals,
             Self::Poison(_) => Capability::ApplyingPoison,
             Self::Chat(Stamped {
@@ -967,11 +963,7 @@ impl GameCommand {
             | Self::Purchase(_)
             | Self::Corpse(_) => None,
             Self::Buff(stamped) => stale(stamped.command.expires(), stamped.stamp),
-            Self::UseItem(request) => Some(request.created),
-            Self::UseBeltItem(request) => Some(request.created),
-            Self::MoveInventory(request) => Some(request.created),
-            Self::DestroyItem(request) => Some(request.created),
-            Self::DropItem(request) => Some(request.created),
+            Self::Inventory(stamped) => Some(stamped.stamp.created),
             Self::Move(request)
             | Self::GroundFrame { request, .. }
             | Self::SwimFrame { request, .. } => Some(request.created),
@@ -1187,9 +1179,7 @@ pub fn encode(
         }) => encode_combat(dialect, command),
         GameCommand::Looting(_) | GameCommand::Merchant(_) => encode_trade(dialect, command),
         // What these send depends on the admitted session's state.
-        GameCommand::MoveInventory(_)
-        | GameCommand::DestroyItem(_)
-        | GameCommand::DropItem(_)
+        GameCommand::Inventory(_)
         | GameCommand::Boat(_)
         | GameCommand::Zoning(_)
         | GameCommand::Door(_)
@@ -1255,9 +1245,7 @@ pub fn encode(
         | GameCommand::Guild(_)
         | GameCommand::Raid(_)
         | GameCommand::Purchase(_)
-        | GameCommand::Corpse(_)
-        | GameCommand::UseItem(_)
-        | GameCommand::UseBeltItem(_) => {
+        | GameCommand::Corpse(_) => {
             anyhow::bail!("this command requires the admitted session controller")
         }
         GameCommand::SendChat(message) => {

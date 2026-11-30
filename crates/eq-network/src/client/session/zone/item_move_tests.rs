@@ -4,6 +4,7 @@ use super::*;
 use crate::client::ServerProtocol;
 use eq_network_game::abilities::SkillCommand;
 use eq_network_game::hazards::HazardCommand;
+use eq_network_game::inventory::InventoryCommand;
 use eq_network_game::items::ItemCommand;
 use eq_network_game::tradeskills::ContainerCommand;
 use eq_network_game::{exchange::TradeCommand, stamp::Stamp};
@@ -59,15 +60,15 @@ fn setup_on(
 }
 
 fn command(world: &World, from: i32, to: i32, quantity: MoveQuantity) -> ClientCommand {
-    ClientCommand::MoveInventory(InventoryMove {
-        sequence: None,
-        session_id: world.session_id(),
-        revision: world.inventory.revision(),
-        from: InventorySlot(from),
-        to: InventorySlot(to),
-        quantity,
-        created: Instant::now(),
-    })
+    ClientCommand::Inventory(Stamp::now(world.session_id()).on(InventoryCommand::Move(
+        InventoryMove {
+            sequence: None,
+            revision: world.inventory.revision(),
+            from: InventorySlot(from),
+            to: InventorySlot(to),
+            quantity,
+        },
+    )))
 }
 
 #[test]
@@ -972,13 +973,12 @@ fn explicit_destroy_is_single_submission_through_p99_and_eqemu_inventory_owner()
     for protocol in [ServerProtocol::Project1999, ServerProtocol::EqEmu] {
         let cursor = stack(30, 7);
         let (mut features, mut world) = setup(protocol, vec![cursor.clone()]);
-        let request =
-            ClientCommand::DestroyItem(Box::new(eq_network_game::inventory::InventoryDestroy {
-                session_id: world.session_id(),
+        let request = ClientCommand::Inventory(Stamp::now(world.session_id()).on(
+            InventoryCommand::Destroy(Box::new(eq_network_game::inventory::InventoryDestroy {
                 revision: world.inventory.revision(),
                 item: cursor,
-                created: Instant::now(),
-            }));
+            })),
+        ));
         let output = submit(protocol, &mut features, &mut world, &request);
         assert!(output.result.unwrap());
         assert_eq!(
@@ -1028,13 +1028,12 @@ fn explicit_destroy_is_single_submission_through_p99_and_eqemu_inventory_owner()
             &mut world,
             InventoryUpdate::Cursor(vec![next.clone()]),
         );
-        let second =
-            ClientCommand::DestroyItem(Box::new(eq_network_game::inventory::InventoryDestroy {
-                session_id: world.session_id(),
+        let second = ClientCommand::Inventory(Stamp::now(world.session_id()).on(
+            InventoryCommand::Destroy(Box::new(eq_network_game::inventory::InventoryDestroy {
                 revision: world.inventory.revision(),
                 item: next,
-                created: Instant::now(),
-            }));
+            })),
+        ));
         let output = submit(protocol, &mut features, &mut world, &second);
         assert!(output.result.unwrap());
         assert_eq!(
@@ -1068,13 +1067,13 @@ fn ordinary_drop_projects_once_and_allows_another_item_without_readmission() {
     cursor.rules.ground_drop_serial = NonZeroU32::new(17);
     let (mut features, mut world) = setup_on(protocol, vec![cursor.clone()], true);
     let request = |world: &World, own_id| {
-        ClientCommand::DropItem(Box::new(InventoryDrop {
-            session_id: world.session_id(),
-            own_id,
-            revision: world.inventory.revision(),
-            item: cursor.clone(),
-            created: Instant::now(),
-        }))
+        ClientCommand::Inventory(Stamp::now(world.session_id()).on(InventoryCommand::Drop(
+            Box::new(InventoryDrop {
+                own_id,
+                revision: world.inventory.revision(),
+                item: cursor.clone(),
+            }),
+        )))
     };
     let wrong_actor = request(&world, 8);
     let refused = submit(protocol, &mut features, &mut world, &wrong_actor);
@@ -1144,13 +1143,13 @@ fn ordinary_drop_projects_once_and_allows_another_item_without_readmission() {
     .unwrap();
     assert!(!world.inventory.predicted());
     arrival.slot = InventorySlot::CURSOR;
-    let second = ClientCommand::DropItem(Box::new(InventoryDrop {
-        session_id: world.session_id(),
-        own_id: 7,
-        revision: world.inventory.revision(),
-        item: arrival,
-        created: Instant::now(),
-    }));
+    let second = ClientCommand::Inventory(Stamp::now(world.session_id()).on(
+        InventoryCommand::Drop(Box::new(InventoryDrop {
+            own_id: 7,
+            revision: world.inventory.revision(),
+            item: arrival,
+        })),
+    ));
     let output = submit(protocol, &mut features, &mut world, &second);
     assert!(output.result.unwrap());
     assert_eq!(output.sent, [titanium_ground_drop()]);
@@ -1187,13 +1186,13 @@ fn direct_drop_command_is_refused_on_unoffered_providers() {
         assert!(!features
             .capabilities()
             .contains(&Capability::GroundDropping));
-        let command = ClientCommand::DropItem(Box::new(InventoryDrop {
-            session_id: world.session_id(),
-            own_id: 7,
-            revision: world.inventory.revision(),
-            item: cursor,
-            created: Instant::now(),
-        }));
+        let command = ClientCommand::Inventory(Stamp::now(world.session_id()).on(
+            InventoryCommand::Drop(Box::new(InventoryDrop {
+                own_id: 7,
+                revision: world.inventory.revision(),
+                item: cursor,
+            })),
+        ));
         let before = world.inventory.clone();
         let output = testing::run_on(servers::server_type(protocol).wire(), |out| {
             apply_commands(&[command], &mut features, &mut world, out, false)
@@ -1218,15 +1217,14 @@ fn destroy_stale_admission_expiry_and_replacement_send_nothing() {
         let protocol = ServerProtocol::Project1999;
         let cursor = stack(30, 7);
         let (mut features, mut world) = setup(protocol, vec![cursor.clone()]);
-        let mut destroy = eq_network_game::inventory::InventoryDestroy {
-            session_id: world.session_id(),
+        let destroy = eq_network_game::inventory::InventoryDestroy {
             revision: world.inventory.revision(),
             item: cursor.clone(),
-            created: Instant::now(),
         };
+        let mut stamp = Stamp::now(world.session_id());
         match case {
-            0 => destroy.session_id += 1,
-            1 => destroy.created -= Duration::from_secs(2),
+            0 => stamp.session_id += 1,
+            1 => stamp.created -= Duration::from_secs(2),
             2 => observe(
                 protocol,
                 &mut features,
@@ -1240,7 +1238,7 @@ fn destroy_stale_admission_expiry_and_replacement_send_nothing() {
             protocol,
             &mut features,
             &mut world,
-            &ClientCommand::DestroyItem(Box::new(destroy)),
+            &ClientCommand::Inventory(stamp.on(InventoryCommand::Destroy(Box::new(destroy)))),
         );
         output.result.unwrap();
         assert!(output.sent.is_empty(), "case {case}");
@@ -1286,20 +1284,28 @@ fn cursor_actions_attempt_transport_once_and_uncertain_drop_never_restores_or_re
         let revision = world.inventory.revision();
         let created = Instant::now();
         let command = if drop {
-            ClientCommand::DropItem(Box::new(InventoryDrop {
-                session_id,
-                own_id: 7,
-                revision,
-                item: cursor,
-                created,
-            }))
+            ClientCommand::Inventory(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(InventoryCommand::Drop(Box::new(InventoryDrop {
+                    own_id: 7,
+                    revision,
+                    item: cursor,
+                }))),
+            )
         } else {
-            ClientCommand::DestroyItem(Box::new(InventoryDestroy {
-                session_id,
-                revision,
-                item: cursor,
-                created,
-            }))
+            ClientCommand::Inventory(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(InventoryCommand::Destroy(Box::new(InventoryDestroy {
+                    revision,
+                    item: cursor,
+                }))),
+            )
         };
         let original = world.inventory.clone();
         let mut sink = FailingSink::default();
@@ -1620,7 +1626,6 @@ fn projected_commands_enqueue_before_feedback_and_send_in_order() {
         {
             let id = u64::try_from(index).unwrap() + 1;
             let request = InventoryMove {
-                session_id: world.session_id(),
                 revision: projected.revision(),
                 sequence: Some(MoveSequence {
                     id,
@@ -1629,10 +1634,11 @@ fn projected_commands_enqueue_before_feedback_and_send_in_order() {
                 from: InventorySlot(from),
                 to: InventorySlot(to),
                 quantity: MoveQuantity::Whole,
-                created: Instant::now(),
             };
             projected.apply(projected.plan_move(&request, actor).unwrap());
-            commands.push(ClientCommand::MoveInventory(request));
+            commands.push(ClientCommand::Inventory(
+                Stamp::now(world.session_id()).on(InventoryCommand::Move(request)),
+            ));
         }
         for request in &commands {
             let outcome = submit(protocol, &mut features, &mut world, request);
@@ -1661,7 +1667,10 @@ fn rejected_predecessor_cannot_alias_a_later_revision_and_a_fresh_sequence_recov
     use eq_network_game::inventory::MoveSequence;
     let protocol = ServerProtocol::Takp;
     let (mut features, mut world) = setup(protocol, vec![stack(22, 12)]);
-    let ClientCommand::MoveInventory(mut rejected) = command(&world, 22, 30, MoveQuantity::Whole)
+    let ClientCommand::Inventory(Stamped {
+        stamp,
+        command: InventoryCommand::Move(mut rejected),
+    }) = command(&world, 22, 30, MoveQuantity::Whole)
     else {
         unreachable!()
     };
@@ -1678,12 +1687,15 @@ fn rejected_predecessor_cannot_alias_a_later_revision_and_a_fresh_sequence_recov
             protocol,
             &mut features,
             &mut world,
-            &ClientCommand::MoveInventory(rejected)
+            &ClientCommand::Inventory(stamp.on(InventoryCommand::Move(rejected)))
         )
         .sent,
         []
     );
-    let ClientCommand::MoveInventory(mut descendant) = command(&world, 23, 30, MoveQuantity::Whole)
+    let ClientCommand::Inventory(Stamped {
+        stamp,
+        command: InventoryCommand::Move(mut descendant),
+    }) = command(&world, 23, 30, MoveQuantity::Whole)
     else {
         unreachable!()
     };
@@ -1697,12 +1709,15 @@ fn rejected_predecessor_cannot_alias_a_later_revision_and_a_fresh_sequence_recov
             protocol,
             &mut features,
             &mut world,
-            &ClientCommand::MoveInventory(descendant)
+            &ClientCommand::Inventory(stamp.on(InventoryCommand::Move(descendant)))
         )
         .sent,
         []
     );
-    let ClientCommand::MoveInventory(mut fresh) = command(&world, 23, 30, MoveQuantity::Whole)
+    let ClientCommand::Inventory(Stamped {
+        stamp,
+        command: InventoryCommand::Move(mut fresh),
+    }) = command(&world, 23, 30, MoveQuantity::Whole)
     else {
         unreachable!()
     };
@@ -1712,7 +1727,7 @@ fn rejected_predecessor_cannot_alias_a_later_revision_and_a_fresh_sequence_recov
             protocol,
             &mut features,
             &mut world,
-            &ClientCommand::MoveInventory(fresh)
+            &ClientCommand::Inventory(stamp.on(InventoryCommand::Move(fresh)))
         )
         .sent
         .len(),
@@ -1745,8 +1760,10 @@ fn transport_failure_reports_no_submitted_prediction_and_leaves_inventory_unchan
     ] {
         let (mut features, mut world) = setup(protocol, vec![stack(22, 12)]);
         let original = (*world.inventory).clone();
-        let ClientCommand::MoveInventory(mut request) =
-            command(&world, 22, 30, MoveQuantity::Whole)
+        let ClientCommand::Inventory(Stamped {
+            command: InventoryCommand::Move(mut request),
+            ..
+        }) = command(&world, 22, 30, MoveQuantity::Whole)
         else {
             unreachable!()
         };
@@ -1754,7 +1771,9 @@ fn transport_failure_reports_no_submitted_prediction_and_leaves_inventory_unchan
         let mut sink = FailingSink::default();
         let outcome = testing::run_on(servers::server_type(protocol).wire(), |out| {
             features.handle(
-                &ClientCommand::MoveInventory(request),
+                &ClientCommand::Inventory(
+                    Stamp::now(world.session_id()).on(InventoryCommand::Move(request)),
+                ),
                 &mut world,
                 &mut Out {
                     sink: &mut sink,
