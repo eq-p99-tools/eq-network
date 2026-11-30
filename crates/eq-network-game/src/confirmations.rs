@@ -466,6 +466,49 @@ impl ConsentCommand {
     }
 }
 
+/// What the player answers to a prompt the server showed. Each arrives
+/// under one [`Stamp`](crate::stamp::Stamp) in a
+/// [`Stamped`](crate::stamp::Stamped) envelope. A popup's answer grows stale
+/// with age; a resurrection's never does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AnswerCommand {
+    /// Accept or decline the identified resurrection offer.
+    Resurrection {
+        /// Identity from the offer event.
+        offer_id: ConsentId,
+        /// True accepts.
+        accept: bool,
+    },
+    /// Choose a button on the exact popup that was displayed.
+    Popup {
+        /// The worker's local dialog serial.
+        serial: u64,
+        /// The explicit button action.
+        action: crate::popups::PopupAction,
+    },
+}
+
+impl AnswerCommand {
+    /// Whether the command grows stale with age. Every command is named, so
+    /// a new one must choose.
+    #[must_use]
+    pub const fn expires(&self) -> bool {
+        match self {
+            Self::Popup { .. } => true,
+            Self::Resurrection { .. } => false,
+        }
+    }
+
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Resurrection { .. } => "AnswerResurrection",
+            Self::Popup { .. } => "RespondToPopup",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

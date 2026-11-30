@@ -12,6 +12,7 @@ use eq_network_game::abilities::SkillCommand;
 use eq_network_game::bandolier::BandolierCommand;
 use eq_network_game::chat::ChatCommand;
 use eq_network_game::combat::CombatCommand;
+use eq_network_game::confirmations::AnswerCommand;
 use eq_network_game::confirmations::ConsentCommand;
 use eq_network_game::confirmations::DuelCommand;
 use eq_network_game::doors::DoorCommand;
@@ -329,9 +330,8 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Who(_)
         | ClientCommand::Pet { .. }
         | ClientCommand::Skill(_)
-        | ClientCommand::AnswerResurrection { .. }
+        | ClientCommand::Answer(_)
         | ClientCommand::Consent(_)
-        | ClientCommand::RespondToPopup { .. }
         | ClientCommand::Inspect(_)
         | ClientCommand::Group(_)
         | ClientCommand::Listing(_)
@@ -493,10 +493,9 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Chat(Stamped { stamp: Stamp { session_id, .. }, command: ChatCommand::Channel { .. } })
         | ClientCommand::Skill(Stamped { stamp: Stamp { session_id, .. }, command: SkillCommand::Use { .. } | SkillCommand::Train { .. } })
         | ClientCommand::Pet { session_id, .. }
-        | ClientCommand::AnswerResurrection { session_id, .. }
+        | ClientCommand::Answer(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Consent(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Duel(Stamped { stamp: Stamp { session_id, .. }, .. })
-        | ClientCommand::RespondToPopup { session_id, .. }
         | ClientCommand::Inspect(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Group(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Listing(Stamped { stamp: Stamp { session_id, .. }, .. })
@@ -651,7 +650,10 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             string_id: None,
             arguments: Vec::new(),
         },
-        ClientCommand::AnswerResurrection { offer_id, .. } => WorldEvent::ResurrectionRefused {
+        ClientCommand::Answer(Stamped {
+            command: AnswerCommand::Resurrection { offer_id, .. },
+            ..
+        }) => WorldEvent::ResurrectionRefused {
             offer_id: *offer_id,
             session_id,
             reason,

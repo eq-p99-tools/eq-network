@@ -1087,6 +1087,7 @@ mod tests {
     use eq_network_game::bazaar::BazaarCommand;
     use eq_network_game::combat::CombatCommand;
     use eq_network_game::command::PostureCommand;
+    use eq_network_game::confirmations::AnswerCommand;
     use eq_network_game::confirmations::ConsentCommand;
     use eq_network_game::confirmations::DuelCommand;
     use eq_network_game::control::VitalsCommand;
@@ -1488,7 +1489,10 @@ mod tests {
                 command: SkillCommand::Train { .. },
                 ..
             }) => 42,
-            ClientCommand::AnswerResurrection { .. } => 43,
+            ClientCommand::Answer(Stamped {
+                command: AnswerCommand::Resurrection { .. },
+                ..
+            }) => 43,
             ClientCommand::Item(Stamped {
                 command: ItemCommand::Read { .. },
                 ..
@@ -1625,7 +1629,10 @@ mod tests {
                 command: HazardCommand::Liquid { .. },
                 ..
             }) => 85,
-            ClientCommand::RespondToPopup { .. } => 89,
+            ClientCommand::Answer(Stamped {
+                command: AnswerCommand::Popup { .. },
+                ..
+            }) => 89,
             ClientCommand::Inspect(Stamped {
                 command: InspectCommand::Player { .. },
                 ..
@@ -2426,15 +2433,14 @@ mod tests {
                     request: eq_network_game::training::TrainingRequest::End,
                 }),
             ),
-            ClientCommand::AnswerResurrection {
-                session_id,
+            ClientCommand::Answer(Stamp::now(session_id).on(AnswerCommand::Resurrection {
                 offer_id: eq_network_game::confirmations::ConsentId {
                     session_id,
                     kind: eq_network_game::confirmations::ConsentKind::Resurrection,
                     sequence: 1,
                 },
                 accept: true,
-            },
+            })),
             ClientCommand::Consent(
                 Stamp::now(session_id).on(ConsentCommand::Sacrifice { accept: false }),
             ),
@@ -2626,12 +2632,16 @@ mod tests {
                     sampled_at: created,
                 },
             })),
-            ClientCommand::RespondToPopup {
-                session_id,
-                serial: 1,
-                action: eq_network_game::popups::PopupAction::Positive,
-                created,
-            },
+            ClientCommand::Answer(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(AnswerCommand::Popup {
+                    serial: 1,
+                    action: eq_network_game::popups::PopupAction::Positive,
+                }),
+            ),
             ClientCommand::Inspect(
                 Stamp {
                     session_id,

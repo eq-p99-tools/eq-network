@@ -5,6 +5,7 @@ use crate::bandolier::BandolierCommand;
 use crate::bazaar::BazaarCommand;
 use crate::chat::ChatCommand;
 use crate::combat::CombatCommand;
+use crate::confirmations::AnswerCommand;
 use crate::confirmations::ConsentCommand;
 use crate::confirmations::DuelCommand;
 use crate::control::VitalsCommand;
@@ -219,30 +220,12 @@ pub enum GameCommand {
         /// When the host made the request.
         created: std::time::Instant,
     },
-    /// Accept or decline the identified resurrection offer.
-    AnswerResurrection {
-        /// Identity from the offer event.
-        offer_id: crate::confirmations::ConsentId,
-        /// Current zone admission.
-        session_id: u64,
-        /// True accepts.
-        accept: bool,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Answer(crate::stamp::Stamped<crate::confirmations::AnswerCommand>),
     /// What the player asks of this feature, under one stamp.
     Consent(crate::stamp::Stamped<crate::confirmations::ConsentCommand>),
     /// What the player asks of this feature, under one stamp.
     Duel(crate::stamp::Stamped<crate::confirmations::DuelCommand>),
-    /// Choose a button on the exact popup that was displayed.
-    RespondToPopup {
-        /// Current zone admission.
-        session_id: u64,
-        /// The worker's local dialog serial.
-        serial: u64,
-        /// The explicit button action.
-        action: crate::popups::PopupAction,
-        /// When the choice was made.
-        created: std::time::Instant,
-    },
     /// What the player asks of this feature, under one stamp.
     Inspect(crate::stamp::Stamped<crate::inspection::InspectCommand>),
     /// Drop the player's invisibility as the client generation's program
@@ -361,10 +344,9 @@ impl GameCommand {
             Self::PointPurchase { .. } => "PointPurchase",
             Self::Corpse(stamped) => stamped.command.name(),
             Self::Pet { .. } => "Pet",
-            Self::AnswerResurrection { .. } => "AnswerResurrection",
+            Self::Answer(stamped) => stamped.command.name(),
             Self::Consent(stamped) => stamped.command.name(),
             Self::Duel(stamped) => stamped.command.name(),
-            Self::RespondToPopup { .. } => "RespondToPopup",
             Self::Inspect(stamped) => stamped.command.name(),
             Self::DropInvisibility { .. } => "DropInvisibility",
             Self::Group(stamped) => stamped.command.name(),
@@ -507,7 +489,10 @@ impl GameCommand {
                 ..
             })
             | Self::Pet { session_id, .. }
-            | Self::AnswerResurrection { session_id, .. }
+            | Self::Answer(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Consent(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -516,7 +501,6 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::RespondToPopup { session_id, .. }
             | Self::Inspect(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -820,7 +804,10 @@ impl GameCommand {
                 command: SkillCommand::Train { .. },
                 ..
             }) => Capability::Training,
-            Self::AnswerResurrection { .. } => Capability::Resurrection,
+            Self::Answer(Stamped {
+                command: AnswerCommand::Resurrection { .. },
+                ..
+            }) => Capability::Resurrection,
             Self::Consent(Stamped {
                 command: ConsentCommand::Sacrifice { .. },
                 ..
@@ -837,7 +824,10 @@ impl GameCommand {
                 command: DuelCommand::Decline,
                 ..
             }) => Capability::DecliningDuels,
-            Self::RespondToPopup { .. } => Capability::ServerDialogs,
+            Self::Answer(Stamped {
+                command: AnswerCommand::Popup { .. },
+                ..
+            }) => Capability::ServerDialogs,
             Self::Inspect(Stamped {
                 command: InspectCommand::Player { .. } | InspectCommand::Spawn { .. },
                 ..
@@ -938,6 +928,7 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Answer(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Skill(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Vitals(stamped) => Some(stamped.stamp.created),
             Self::Item(stamped) => stale(stamped.command.expires(), stamped.stamp),
@@ -979,7 +970,6 @@ impl GameCommand {
                 ..
             })
             | Self::Who(_)
-            | Self::AnswerResurrection { .. }
             | Self::Consent(_)
             | Self::DropInvisibility { .. }
             | Self::Group(_)
@@ -1003,9 +993,7 @@ impl GameCommand {
             | Self::GroundFrame { request, .. }
             | Self::SwimFrame { request, .. } => Some(request.created),
             Self::Spellbook(stamped) => stale(stamped.command.expires(), stamped.stamp),
-            Self::RespondToPopup { created, .. }
-            | Self::BoatControl { created, .. }
-            | Self::Pet { created, .. } => Some(*created),
+            Self::BoatControl { created, .. } | Self::Pet { created, .. } => Some(*created),
         }
     }
 }
@@ -1261,10 +1249,9 @@ pub fn encode(
         | GameCommand::Task(_)
         | GameCommand::Who(_)
         | GameCommand::Pet { .. }
-        | GameCommand::AnswerResurrection { .. }
+        | GameCommand::Answer(_)
         | GameCommand::Consent(_)
         | GameCommand::Duel(_)
-        | GameCommand::RespondToPopup { .. }
         | GameCommand::Inspect(_)
         | GameCommand::DropInvisibility { .. }
         | GameCommand::Report(_)

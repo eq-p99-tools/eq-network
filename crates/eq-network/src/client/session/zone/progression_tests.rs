@@ -3,6 +3,7 @@ use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
 use eq_network_game::abilities::SkillCommand;
+use eq_network_game::confirmations::AnswerCommand;
 use eq_network_game::confirmations::ConsentCommand;
 use eq_network_game::{confirmations::DuelCommand, stamp::Stamp};
 use eq_network_game::{
@@ -69,11 +70,12 @@ impl Visit {
         accept: bool,
     ) -> testing::Outcome<Result<Option<ZoneExit>>> {
         self.command(match id.kind {
-            ConsentKind::Resurrection => ClientCommand::AnswerResurrection {
-                session_id: id.session_id,
-                offer_id: id,
-                accept,
-            },
+            ConsentKind::Resurrection => {
+                ClientCommand::Answer(Stamp::now(id.session_id).on(AnswerCommand::Resurrection {
+                    offer_id: id,
+                    accept,
+                }))
+            }
             ConsentKind::Translocate => {
                 ClientCommand::Consent(Stamp::now(id.session_id).on(ConsentCommand::Translocate {
                     offer_id: id,

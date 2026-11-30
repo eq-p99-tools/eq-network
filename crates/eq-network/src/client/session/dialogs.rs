@@ -5,6 +5,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::confirmations::AnswerCommand;
 use eq_network_game::{inspection::InspectCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{
     inspection::{self, Inspection, PlayerInspection},
@@ -259,7 +260,10 @@ impl Feature for Dialogs {
     fn owns(&self, command: &ClientCommand) -> bool {
         matches!(
             command,
-            ClientCommand::RespondToPopup { .. } | ClientCommand::Inspect(_)
+            ClientCommand::Answer(Stamped {
+                command: AnswerCommand::Popup { .. },
+                ..
+            }) | ClientCommand::Inspect(_)
         )
     }
 
@@ -270,12 +274,10 @@ impl Feature for Dialogs {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         match command {
-            ClientCommand::RespondToPopup {
-                session_id,
-                serial,
-                action,
-                ..
-            } => {
+            ClientCommand::Answer(Stamped {
+                stamp: Stamp { session_id, .. },
+                command: AnswerCommand::Popup { serial, action, .. },
+            }) => {
                 self.tick(Instant::now(), world, out)?;
                 let Some(offer) = self.popup.as_ref().filter(|offer| {
                     offer.session_id == *session_id
@@ -418,11 +420,17 @@ mod tests {
             opened.result.unwrap();
             assert_eq!(opened.sent, []);
         }
-        let choose = |session_id, serial| ClientCommand::RespondToPopup {
-            session_id,
-            serial,
-            action: PopupAction::Positive,
-            created: Instant::now(),
+        let choose = |session_id, serial| {
+            ClientCommand::Answer(
+                Stamp {
+                    session_id,
+                    created: Instant::now(),
+                }
+                .on(AnswerCommand::Popup {
+                    serial,
+                    action: PopupAction::Positive,
+                }),
+            )
         };
         for cmd in [choose(5, 1), choose(4, 2)] {
             let refused = testing::run(|out| feature.handle(&cmd, &mut world, out));

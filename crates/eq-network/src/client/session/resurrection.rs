@@ -10,6 +10,7 @@ use super::{
 };
 use crate::client::GapKind;
 use anyhow::Result;
+use eq_network_game::{confirmations::AnswerCommand, stamp::Stamped};
 use eq_network_game::{
     confirmations::{ConsentClosure, ConsentKind, ConsentOffer},
     message::Message,
@@ -102,7 +103,13 @@ impl Feature for Resurrection {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(command, ClientCommand::AnswerResurrection { .. })
+        matches!(
+            command,
+            ClientCommand::Answer(Stamped {
+                command: AnswerCommand::Resurrection { .. },
+                ..
+            })
+        )
     }
 
     fn handle(
@@ -111,9 +118,13 @@ impl Feature for Resurrection {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let ClientCommand::AnswerResurrection {
-            offer_id, accept, ..
-        } = *command
+        let ClientCommand::Answer(Stamped {
+            command:
+                AnswerCommand::Resurrection {
+                    offer_id, accept, ..
+                },
+            ..
+        }) = *command
         else {
             return Ok(());
         };
@@ -198,17 +209,14 @@ impl Feature for Resurrection {
 mod tests {
     use super::super::feature::testing;
     use super::*;
+    use eq_network_game::stamp::Stamp;
     use eq_network_game::{
         confirmations::ConsentId,
         resurrection::{titanium_answer, OFFER_OPCODE},
     };
 
     fn answer(offer_id: ConsentId, accept: bool) -> ClientCommand {
-        ClientCommand::AnswerResurrection {
-            session_id: 5,
-            offer_id,
-            accept,
-        }
+        ClientCommand::Answer(Stamp::now(5).on(AnswerCommand::Resurrection { offer_id, accept }))
     }
 
     fn offer(name: &[u8]) -> Message {
