@@ -45,6 +45,32 @@ every one but `DeclineAll`, and `SocialCommand::expires` for `YellForHelp`,
 `Animate` and `ToggleStance` only. Every report grows stale. `Stamp::now(session_id)` makes a stamp
 for a host that asks at once. Each sub-command keeps the diagnostic name its
 variant had (`GuildCommand::Invite` is still named `GuildInvite`).
+
+Twelve more follow those, on the same terms:
+
+| Group | Sub-commands |
+| --- | --- |
+| `Merchant(Stamped<merchant::MerchantCommand>)` | `Shop`, `Buy`, `Sell` |
+| `Trade(Stamped<exchange::TradeCommand>)` | `SetPolicy`, `Offer`, `Accept`, `Cancel` |
+| `Coins(Stamped<money::CoinCommand>)` | `Move`, `Destroy`, `Change`, `Split`, `SetAutoSplit` |
+| `Bazaar(Stamped<bazaar::BazaarCommand>)` | `Search`, `Welcome`, `Browse`, `EndBrowse` |
+| `Duel(Stamped<confirmations::DuelCommand>)` | `Answer`, `Challenge`, `Decline` |
+| `Inspect(Stamped<inspection::InspectCommand>)` | `Player`, `Spawn`, `SetNote` |
+| `Who(Stamped<who::WhoCommand>)` | `Friends`, `All` |
+| `Name(Stamped<names::NameCommand>)` | `RequestTitles`, `SetTitle`, `SetSurname` |
+| `Casting(Stamped<spells::CastCommand>)` | `Spell`, `StopSong`, `Stop`, `Discipline`, `AskDisciplineReuse`, `KnightAbility` |
+| `Container(Stamped<tradeskills::ContainerCommand>)` | `Open`, `Close`, `Combine` |
+| `Poison(Stamped<poisons::PoisonCommand>)` | `Apply`, `Wait` |
+| `Consent(Stamped<confirmations::ConsentCommand>)` | `Sacrifice`, `Translocate` |
+
+Every merchant, casting and container command grows stale; no bazaar, who,
+name or consent command does. Of the rest, `TradeCommand::expires` is true for
+`Offer` and `Accept`, `CoinCommand::expires` for `Move` and `Destroy`,
+`DuelCommand::expires` for `Challenge` and `Decline`,
+`InspectCommand::expires` for `Player` and `Spawn`, and
+`PoisonCommand::expires` for `Apply`. Each `expires` names every command of
+its group, so a new one must choose.
+
 Commands not yet moved keep their own `session_id` and `created` fields.
 
 ## Incoming player trade and automatic corpse consent
@@ -52,7 +78,7 @@ Commands not yet moved keep their own `session_id` and `created` fields.
 The host includes a character's incoming trade setting in `SelectCharacter`.
 Hosts automatically entering a configured character can supply an
 `InitialPlayerTrade` provider. The provider can read the character's policy
-once the world reports its short name. `SetPlayerTrade` changes the setting
+once the world reports its short name. `TradeCommand::SetPolicy` changes the setting
 for the current character and survives zone transfers. The exchange worker
 uses the received group roster for party-only requests. Outgoing offers and
 NPC hand-ins retain their established custody rules.
@@ -165,8 +191,8 @@ a Bard sings, that is, while the session keeps a song of the class's spell
   `SpellbookCommand::Memorize` and `Forget` (both inferred, R49-48 a) go at once.
   The rest that wait on a cast still wait. Any other cast, including an
   item cast started alongside the song, holds as before.
-- **A gem cast (`CastSpell`) while singing stops the song** (the empty
-  `0x4839`, as `StopSong` sends) **and casts nothing.** The host gets the
+- **A gem cast (`CastCommand::Spell`) while singing stops the song** (the
+  empty `0x4839`, as `CastCommand::StopSong` sends) **and casts nothing.** The host gets the
   stop's `WorldEvent::SongStopped` (below) and no `CastRejected`. The gem
   timers the program resets on a stop are the host's to reset (6.542).
 - **A forget's answer** (the server's gem clear, mode 2) **stops the song**
@@ -178,8 +204,8 @@ a Bard sings, that is, while the session keeps a song of the class's spell
 
 - **Each song stop says the program's line** (0x40f06d, read R49-21):
   `WorldEvent::SongStopped` carries the song's spell and `string_id`
-  0x318f. That covers the player's stop (`StopSong`, a Bard's
-  `StopCasting`, a gem click while singing, a forget's answer) and the
+  0x318f. That covers the player's stop (`CastCommand::StopSong`, a Bard's
+  `CastCommand::Stop`, a gem click while singing, a forget's answer) and the
   server's cast update ending the song for the song's own spell, the
   current one, or a memorized spell (taken as a song). A stop the
   program's non-song path makes says nothing: another class's song stopped
@@ -199,8 +225,8 @@ The Mac-era program is unread. First use on P99 is attended.
 `Capability::Melody` says where the server type takes a Bard's `/melody`
 (read R49-33 c): the Titanium server types, P99 (by the owner's word) and
 stock `EQEmu`. The Mac-era program is unread, so TAKP and Quarm don't. The host keeps the melody
-list and runs each step on the player's own gem refresh as `StopSong` then
-the next gem's `CastSpell`; the session adds no command for it. The stop
+list and runs each step on the player's own gem refresh as `CastCommand::StopSong` then
+the next gem's `CastCommand::Spell`; the session adds no command for it. The stop
 ends the song, so the press that follows casts.
 
 `Capability::BardRefreshTimers` says where the Titanium program's gem
@@ -528,16 +554,16 @@ time, from where it stood, and whether it sank over an interval.
 `GuildManagement`, `BankerChange` and `Splitting`. Each sends what the
 Titanium program sends, and the server decides what it allows.
 
-- `GameCommand::WhoFriends` carries the host's friends list. The answer is an
+- `WhoCommand::Friends` carries the host's friends list. The answer is an
   ordinary `WorldEvent::WhoList`. A list the packet cannot carry is not sent.
-- `GameCommand::SplitCoins` names platinum, gold, silver and copper. It is
+- `CoinCommand::Split` names platinum, gold, silver and copper. It is
   refused outside a group, for nothing, and for more of a kind than the purse
   holds, each with the official client's string ID on `CoinsRefused`. It is
   withheld without a word while a banker's change is unanswered. A sent split
   takes the coins from the purse at once, as the official client does, and
   reports `WorldEvent::Coins`. If no money update follows within the wait,
   the purse becomes uncertain (`PurseUncertain`).
-- `GameCommand::SetAutoSplit` sends the appearance update and reports
+- `CoinCommand::SetAutoSplit` sends the appearance update and reports
   `WorldEvent::AutoSplitSet`, as the server answers nothing. The Titanium
   profile's setting arrives at admission as `WorldEvent::AutoSplit`, so a
   host can toggle it as the official client does.
@@ -548,11 +574,11 @@ Titanium program sends, and the server decides what it allows.
   gives none, and the zone-in goes on. The server sends no change when a
   bind lands mid-session, so a host should take it as current only until
   the next zone-in (inferred, pending R49-6m).
-- `GameCommand::ChangeCoins` needs a banker within the bank reach. It holds
+- `CoinCommand::Change` needs a banker within the bank reach. It holds
   coin moves until `WorldEvent::CoinsChanged` arrives, which the worker
   follows with `Coins` and `CoinsElsewhere`. If no answer arrives within the
   wait, `CoinsRefused` reports it and the coins stay as they were.
-- `GameCommand::DestroyCoins` destroys coins of one kind from the cursor,
+- `CoinCommand::Destroy` destroys coins of one kind from the cursor,
   under `Capability::DestroyingCoins`, which only stock `EQEmu` offers
   (`Client::OPMoveCoin` takes slot -1 as destroyed). It must name exactly
   what the cursor holds of that kind; anything else is refused on
@@ -622,8 +648,8 @@ admission and serial. Pass both to `GameCommand::RespondToPopup`.
 reply only for a supported choice with a response ID. Closing and expiration
 are local, and a successful send does not establish a quest outcome.
 
-`GameCommand::InspectPlayer` uses the current available `TargetState`.
-`GameCommand::InspectSpawn` inspects a spawn by its ID without selecting it,
+`InspectCommand::Player` uses the current available `TargetState`.
+`InspectCommand::Spawn` inspects a spawn by its ID without selecting it,
 as the Titanium program's right-click on a player or on the player's own
 spawn does (read R49-16, R49-16e; checklist 6.644). It needs
 `Capability::PlayerInspection` and has the same rules: a visible player or
@@ -633,7 +659,7 @@ too-far line (0x305a) before asking. Its answer arrives as
 `WorldEvent::PlayerInspection`, as `InspectPlayer`'s does.
 `WorldEvent::PlayerInspection` carries the equipment names, icons and note
 received for the matching nearby player. These fields carry no inventory
-custody. `GameCommand::SetInspectNote` supplies the admission's known note
+custody. `InspectCommand::SetNote` supplies the admission's known note
 for automatic replies; it needs `Capability::InspectAnswer`, which both
 Titanium types offer with `PlayerInspection`. A known empty string can be
 sent. An absent note leaves the automatic reply withheld.
@@ -1043,7 +1069,7 @@ the line changes nothing. The `EqMac` wire's refusal is unread and falls to
 the timeout.
 
 Titanium EQEmu offers `Capability::StoppingSongs` and handles an explicit
-`ClientCommand::StopSong { session_id, created }` for the current Bard.
+`CastCommand::StopSong` for the current Bard.
 The wire request is empty `OP_ManaChange` (`0x4839`), as implemented by the
 [server handler](https://github.com/EQEmu/EQEmu/blob/master/zone/client_packet.cpp)
 and [Titanium opcode table](https://github.com/EQEmu/EQEmu/blob/master/utils/patches/patch_Titanium.conf).
@@ -1116,7 +1142,7 @@ session error policy.
 On stock `EQEmu` Titanium, four existing actions now put one more packet on
 the wire, after their own: `ListingCommand::ToggleRoleplay` and
 `ListingCommand::ToggleAnonymous` (after the appearance update), the player's
-`ClientCommand::Shop` close of an open merchant's window (after the close),
+`MerchantCommand::Shop` close of an open merchant's window (after the close),
 and the server's end of an open loot (`LootUpdate::Closed`). Each sends
 `OP_Save` (0x736b, 192 bytes): the zone save's body with the event's reason
 at +4 (`zoning::save_reason`: 0x0a, 0x0b, 0x14, 0x15), carrying the own
@@ -1223,7 +1249,7 @@ allowance policies remain with the existing inventory owner.
 
 ## Applying a poison
 
-`Capability::ApplyingPoison` gates `GameCommand::ApplyPoison { slot }`. The
+`Capability::ApplyingPoison` gates `PoisonCommand::Apply { slot }`. The
 inventory feature offers it with `Inventory`, on Titanium and `EQMac`
 admissions; RoF2 offers no features. The session follows the Titanium
 program's flow (read R49-1, recording checklist 6.493); `EQMac` takes the
@@ -1248,7 +1274,7 @@ same flow, inferred, as its program is not read.
   the delay, read each tick as the program reads it (read R49-1f): effect
   234's total in ms where that is not 0, else 10 s. A negative total never
   sends; the wait then ends only with a posture or zone change.
-- The host reports that total with `GameCommand::PoisonWait { total_ms }`
+- The host reports that total with `PoisonCommand::Wait { total_ms }`
   (6.493b), offered with `Capability::ApplyingPoison`, whenever it changes
   and after each admission: effect 234 from every active buff at its
   caster's level (type-4 records negated) and every AA the class may use at
@@ -2333,7 +2359,8 @@ keeps the prior accepted heading when it uses those limits.
 
 **Breaking:** `Capability::WorldContainers` is a new variant and
 `Capability::ALL` grows from 43 to 44. `Tradeskills` offers carried manual
-combines; `OpenContainer`, `CloseContainer` and `Combine(WORLD_CONTAINER)`
+combines; `ContainerCommand::Open`, `ContainerCommand::Close` and
+`ContainerCommand::Combine` on `WORLD_CONTAINER`
 require `WorldContainers`. `tradeskills::combine_capability` supplies the
 same distinction to frontends. EQEmu offers both; P99 offers carried combines
 and the guarded ordinary forge (`WorldContainers` scoped to one-unit placements
@@ -2519,7 +2546,7 @@ whether a duel is on. It tells the host what happened in
 `WorldEvent::DuelNews` with a `socials::DuelNews`, one for each line the
 program shows; the host words them from the installed string table.
 
-`GameCommand::ChallengeDuel` is `/duel`. Put the player's target in
+`DuelCommand::Challenge` is `/duel`. Put the player's target in
 `target`, or 0 for none. It always acts on that target:
 
 - At no player, or at the player themself, it sends nothing and tells
@@ -2562,7 +2589,7 @@ The player's own death, zoning and logging out forget the duel.
 A waiting challenge also comes as `WorldEvent::DuelOffer` with a
 `socials::DuelQuestion`. The program has no such window, so the host shows
 it only as a setting that says it departs from the original. Answer it
-with `GameCommand::AnswerDuel`, copying `id` into `offer_id`. A yes sends
+with `DuelCommand::Answer`, copying `id` into `offer_id`. A yes sends
 exactly what `/duel` at the challenger sends. A no forgets the challenge
 here and sends nothing: Titanium has no decline. It closes with
 `WorldEvent::ConsentClosed`, `AnswerSent` after an answer and
@@ -2595,7 +2622,7 @@ differences:
   one the player challenged it is `TurnedDown`, reason 0 (their `/decline`
   or ignore list), 1 or 2, as Titanium's refusal is. Quarm sends a line of
   text instead.
-- `Capability::DecliningDuels` and `GameCommand::DeclineDuel` are its
+- `Capability::DecliningDuels` and `DuelCommand::Decline` are its
   `/decline`: during a duel it tells `DecliningWhileDueling` and sends
   nothing; with a challenge waiting it sends 0xd040 with reason 0, forgets
   the challenge, closes the question and tells `Declining`; otherwise it
@@ -2641,7 +2668,7 @@ host's: they may only be stricter than the server's.
 TAKP and Quarm send a Mac player no list of disciplines and no reuse
 timers. Where they are offered (`Capability::UsingDisciplines`, from both
 servers' own `Handle_OP_Discipline`, not yet checked live), send
-`GameCommand::UseDiscipline` by spell as on Titanium. The session sends the
+`CastCommand::Discipline` by spell as on Titanium. The session sends the
 servers' number for that spell and the player's class (`OP_Discipline`,
 the number and three zero bytes), and refuses only a spell with no number
 for the class (`WorldEvent::CastRejected`, nothing sent) and a second try
@@ -2650,7 +2677,7 @@ discipline still active and the player's state, and answers each with a
 line of its own. `OP_DisciplineChange` reports the discipline begun and
 ended. Nothing waits for a cast.
 
-`GameCommand::AskDisciplineReuse` (`Capability::DisciplineReuse`) is the
+`CastCommand::AskDisciplineReuse` (`Capability::DisciplineReuse`) is the
 bare `/disc`: it sends the number 0, under the same one-second guard. The
 server answers with a line either way; the one that says a discipline is
 ready reaches the host as chat with string 393 and the server's color.
@@ -2660,7 +2687,7 @@ ready reaches the host as chat with string 393 and the server's color.
 Where the server type takes `/surname` (`Capability::Surnaming`: stock
 `EQEmu`, TAKP and Quarm, each from its own source and not yet checked live),
 send
-`GameCommand::Surname` with the word the host's `/surname` settled on (the
+`NameCommand::SetSurname` with the word the host's `/surname` settled on (the
 Titanium program's is the first word, quotes taken whole, cut to 19 bytes:
 read R49-10). It goes as given, a quoted word's spaces included, its case
 left for the server to set. Only what the record cannot carry is refused
@@ -2684,7 +2711,7 @@ answered yes.
 
 Where the server type offers titles (`Capability::Titling`: stock `EQEmu`
 so far, from its source and not yet checked live), send
-`GameCommand::RequestTitles` to ask for the list the character may choose
+`NameCommand::RequestTitles` to ask for the list the character may choose
 from. It goes with an empty body (inferred, pending read R49-14b; the server
 reads none of it). One request waits at a time, until its answer, a zone
 change, or 10 s, and the next waits the session's 500 ms settling after an
@@ -2694,7 +2721,7 @@ nonzero `id`, a `prefix` and a `suffix`, either possibly empty, each at most
 id keeps its first entry. A list that is short, overruns, lacks a NUL, holds
 a zero id or has trailing bytes is refused whole and goes to the gap log by
 opcode and length; a list no request asked for is withheld and goes there
-too. `GameCommand::SetTitle { title_id, suffix }` chooses from the latest
+too. `NameCommand::SetTitle { title_id, suffix }` chooses from the latest
 list of this admission: the id must be on it and have text of the kind
 asked (`suffix` true for the suffix, false for the title), or it is refused
 with `WorldEvent::SocialRefused` and nothing is sent. `title_id` 0 clears
@@ -2850,7 +2877,7 @@ once its local live row passes (6.550a). No buy, browse or trader mode is
 sent: a later buy must send the listed price exactly, since stock `EQEmu`
 charges the price the client sends.
 
-`GameCommand::BazaarSearch { criteria }` sends `OP_BazaarSearch` (0x1ee9)
+`BazaarCommand::Search { criteria }` sends `OP_BazaarSearch` (0x1ee9)
 action 7 as `BazaarSearch_Struct`, 108 bytes. Each `BazaarCriteria` field
 left `None` is sent as the value the server takes as open: all ones for
 the class, race, stat, slot and item type, 0 for a price, 1 and 100 for the
@@ -2858,7 +2885,7 @@ levels (what the official client sends for an open criterion is owed to
 read R49-42a). The trader is a spawn id, 0 for all. The name is at most 63
 bytes of printable ASCII; prices are whole platinum from 1 (the server
 counts them in thousands of copper); levels are 1 to 100; each least must
-not pass its most. `GameCommand::BazaarWelcome` sends action 9, padded to
+not pass its most. `BazaarCommand::Welcome` sends action 9, padded to
 20 bytes (inferred). Each is refused with `WorldEvent::BazaarRefused` and
 nothing is sent outside the Bazaar (zone 151; `EQEmu` searches only the
 player's own zone and instance, so elsewhere it finds nothing, and where
@@ -2918,7 +2945,7 @@ server's yellow line comes as ordinary chat.
 source and offered by no server type until its local live row passes
 (6.558a). Nothing is bought.
 
-`GameCommand::BrowseTrader { trader }` sends `OP_TraderShop` (0x35e8) as
+`BazaarCommand::Browse { trader }` sends `OP_TraderShop` (0x35e8) as
 Titanium's `TraderClick_Struct` `{trader, 0, 0, 0}`, 16 bytes. It is
 refused with `WorldEvent::BazaarRefused`, nothing sent, outside the Bazaar;
 for a spawn that is not a player the session saw turn their trader sign on
@@ -2940,7 +2967,7 @@ The server's admission comes as `BazaarEvent::Admitted { trader, approved }`
 count and the item. A listing of a serial already listed replaces it (a
 price cut or a re-list). `BazaarEvent::Delisted { trader, serial }` takes
 one out (`OP_TraderDelItem`, or a price of 0). Outside a browse these
-packets stay the merchant's, unchanged. `GameCommand::EndBrowse` sends
+packets stay the merchant's, unchanged. `BazaarCommand::EndBrowse` sends
 `OP_Trader` (0x524e) action 4 as `Trader_ShowItems_Struct`, 20 bytes, which
 the server does not answer, and `BazaarEvent::BrowseEnded { trader }`
 follows at once. A zone offer, answer or handoff also ends an open browse
@@ -3049,7 +3076,7 @@ A live session exposes `WorldEvent::Resurrection` and
 `WorldEvent::TranslocateOffer` with `confirmations::ConsentOffer<T>` where
 its server policy supports the operation. Read the decoded fields from
 `offer`. Copy `id` into `AnswerResurrection::offer_id` or
-`AnswerTranslocate::offer_id` and use the admission from the same token as
+`ConsentCommand::Translocate`'s `offer_id` and use the admission from the same token as
 `session_id`. A fresh admission can reuse a sequence. The ID combines its
 admission, question kind and sequence and has no wire representation.
 

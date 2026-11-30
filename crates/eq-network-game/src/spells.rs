@@ -680,10 +680,19 @@ pub enum SpellbookCommand {
 
 impl SpellbookCommand {
     /// Whether the command grows stale with age: every one but the book's
-    /// options, which the session keeps whenever it hears them.
+    /// options, which the session keeps whenever it hears them. Every command
+    /// is named, so a new one must choose.
     #[must_use]
     pub const fn expires(&self) -> bool {
-        !matches!(self, Self::SetOptions { .. })
+        match self {
+            Self::Swap { .. }
+            | Self::Scribe { .. }
+            | Self::Delete { .. }
+            | Self::Forget { .. }
+            | Self::Memorize { .. }
+            | Self::Poll => true,
+            Self::SetOptions { .. } => false,
+        }
     }
 
     /// The command's name, without any payload, for diagnostics.

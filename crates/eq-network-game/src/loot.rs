@@ -269,10 +269,14 @@ pub enum LootCommand {
 }
 
 impl LootCommand {
-    /// Whether the command grows stale with age.
+    /// Whether the command grows stale with age. Every command is named, so
+    /// a new one must choose.
     #[must_use]
     pub const fn expires(&self) -> bool {
-        !matches!(self, Self::End { .. })
+        match self {
+            Self::Open { .. } | Self::Take { .. } => true,
+            Self::End { .. } => false,
+        }
     }
 
     /// The command's name, without any payload, for diagnostics.

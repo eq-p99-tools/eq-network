@@ -605,10 +605,17 @@ pub enum TaskCommand {
 }
 
 impl TaskCommand {
-    /// Whether the command grows stale with age.
+    /// Whether the command grows stale with age. Every command is named, so
+    /// a new one must choose.
     #[must_use]
     pub const fn expires(&self) -> bool {
-        !matches!(self, Self::DeclineAll)
+        match self {
+            Self::Accept { .. }
+            | Self::Cancel { .. }
+            | Self::AskHistory { .. }
+            | Self::ListTimers => true,
+            Self::DeclineAll => false,
+        }
     }
 
     /// The command's name, without any payload, for diagnostics.
