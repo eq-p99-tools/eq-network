@@ -340,6 +340,30 @@ impl HazardCommand {
     }
 }
 
+/// What the session tells of the zone's hazards, each for one admission in an
+/// [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub enum HazardAnswer {
+    /// The worker has delivered its changed inputs for a liquid sample.
+    LiquidRevision {
+        /// Opaque revision to echo when reporting the sample.
+        revision: u64,
+    },
+    /// The session sent a report of damage the world did to the player, as
+    /// the server type takes it. The Titanium program prints its own line
+    /// for each such report (read R49-3 e), so a front end can too.
+    Reported {
+        /// What did the damage.
+        hazard: Hazard,
+        /// The amount reported.
+        amount: u32,
+        /// Whether the damage record followed the report (Titanium's falls,
+        /// drowning, lava and cold, R49-3a). `EQEmu` echoes the record to
+        /// its sender for every type but a fall.
+        record: bool,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

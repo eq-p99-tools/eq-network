@@ -43,6 +43,7 @@ use eq_network_game::{
     request::Request,
     world::{PostureState, WorldEvent},
 };
+use eq_network_game::{poisons::PoisoningAnswer, stamp::Admitted};
 use std::time::{Duration, Instant};
 
 /// How long the program waits, seated, before it sends when effect 234's
@@ -146,11 +147,13 @@ impl Poisons {
         }
         self.starting = Some((slot, Instant::now(), world.posture.changes()));
         out.log
-            .send(ClientEvent::World(WorldEvent::PoisonStarted {
+            .send(ClientEvent::World(WorldEvent::PoisoningAnswer(Admitted {
                 session_id: world.session_id(),
-                slot,
-                string_id: STARTED,
-            }))
+                event: PoisoningAnswer::Started {
+                    slot,
+                    string_id: STARTED,
+                },
+            })))
             .map(|()| None)
     }
 
@@ -212,10 +215,12 @@ impl Poisons {
         }
         self.starting = None;
         out.log
-            .send(ClientEvent::World(WorldEvent::PoisonInterrupted {
+            .send(ClientEvent::World(WorldEvent::PoisoningAnswer(Admitted {
                 session_id: world.session_id(),
-                string_id: INTERRUPTED,
-            }))
+                event: PoisoningAnswer::Interrupted {
+                    string_id: INTERRUPTED,
+                },
+            })))
     }
 
     /// Hears the server's answer, which ends the request in flight. An answer

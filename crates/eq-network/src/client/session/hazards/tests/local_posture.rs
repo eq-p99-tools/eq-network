@@ -1,5 +1,6 @@
 use super::*;
 use crate::client::{ClientConfig, ServerProtocol};
+use eq_network_game::hazards::HazardAnswer;
 use eq_network_game::{
     command::{self, EncodedCommand, Posture},
     hazards::LiquidObservation,
@@ -508,7 +509,7 @@ fn a_report_that_would_leave_the_player_dead_sends_no_damage_record() {
         assert!(
             outcome.events.iter().any(|event| matches!(
                 event,
-                ClientEvent::World(WorldEvent::HazardReported { record, .. }) if *record == recorded
+                ClientEvent::World(WorldEvent::HazardAnswer(Admitted { event: HazardAnswer::Reported { record, .. }, .. })) if *record == recorded
             )),
             "hp {hp}, amount {amount}"
         );

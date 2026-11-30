@@ -578,6 +578,29 @@ impl CoinCommand {
     }
 }
 
+/// What the session tells of the player's coins, each for one admission in an
+/// [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum CoinAnswer {
+    /// The current purse cannot be established; keep it unknown until an
+    /// authoritative purse update or a new admission supplies it.
+    PurseUncertain,
+    /// The player turned the sharing of looted coins on or off
+    /// (`/autosplit`); the server answers nothing.
+    AutoSplitSet {
+        /// Whether looted coins are now shared.
+        on: bool,
+    },
+    /// A coin move that was not sent, and why.
+    Refused {
+        /// Why it was not sent.
+        reason: String,
+        /// The official client's line for it, an `eqstr_us.txt` string ID,
+        /// where it says one.
+        string_id: Option<u32>,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

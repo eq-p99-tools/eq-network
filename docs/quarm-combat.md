@@ -37,7 +37,7 @@ They establish source behavior, not the deployed public server revision.
 
 ## Authority and refusal
 
-`WorldEvent::CombatRequest` reports local submission or refusal, with admission
+`combat::CombatAnswer::Request` reports local submission or refusal, with admission
 and request kind. Shared command age/admission checks and unavailable-policy
 checks use this event too. The combat owner requires an admitted, active,
 living player and, for consider, the correct own ID and a visible target or

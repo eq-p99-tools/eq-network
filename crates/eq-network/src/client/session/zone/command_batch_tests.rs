@@ -1,4 +1,5 @@
 use super::{super::feature::testing, *};
+use eq_network_game::movement::MotionAnswer;
 use eq_network_game::{
     command::EncodedCommand,
     movement::{MotionSession, MovementMode, MovementRequest, StepCommand},
@@ -6,6 +7,7 @@ use eq_network_game::{
     world::{Position, WorldEvent},
     zoning::ZoneOffer,
 };
+use eq_network_game::{doors::DoorAnswer, stamp::Admitted};
 use eq_network_game::{doors::DoorCommand, stamp::Stamp, stamp::Stamped};
 
 #[derive(Default)]
@@ -95,20 +97,22 @@ fn every_dequeued_move_gets_one_stamped_result_even_when_a_send_ends_the_batch()
         .events
         .iter()
         .filter_map(|event| match event {
-            ClientEvent::World(WorldEvent::MotionSent {
+            ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
                 session_id,
-                created,
-                position,
-                refused,
-            }) => {
+                event:
+                    MotionAnswer::Sent {
+                        created,
+                        position,
+                        refused,
+                    },
+            })) => {
                 assert_eq!(*position, original);
                 Some((*session_id, *created, refused.as_deref()))
             }
-            ClientEvent::World(WorldEvent::MotionRefused {
+            ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
                 session_id,
-                created,
-                reason,
-            }) => Some((*session_id, *created, Some(reason.as_str()))),
+                event: MotionAnswer::Refused { created, reason },
+            })) => Some((*session_id, *created, Some(reason.as_str()))),
             _ => None,
         })
         .collect();
@@ -250,12 +254,15 @@ fn a_transition_refuses_each_command_already_drained_behind_it() {
                 if matches!(event, ClientEvent::Diagnostic(_)) {
                     return None;
                 }
-                let ClientEvent::World(WorldEvent::DoorAction {
+                let ClientEvent::World(WorldEvent::DoorAnswer(Admitted {
                     session_id: 5,
-                    door_id,
-                    error: Some(reason),
-                    ..
-                }) = event
+                    event:
+                        DoorAnswer::Action {
+                            door_id,
+                            error: Some(reason),
+                            ..
+                        },
+                })) = event
                 else {
                     panic!("expected a refusal scoped to the original admission");
                 };
@@ -324,11 +331,10 @@ fn settlement_failure_refuses_every_move_behind_the_completed_command() {
         .events
         .iter()
         .filter_map(|event| match event {
-            ClientEvent::World(WorldEvent::MotionRefused {
+            ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
                 session_id,
-                created,
-                reason,
-            }) => Some((*session_id, *created, reason.as_str())),
+                event: MotionAnswer::Refused { created, reason },
+            })) => Some((*session_id, *created, reason.as_str())),
             _ => None,
         })
         .collect();

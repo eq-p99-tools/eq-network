@@ -5,6 +5,7 @@ use crate::client::{ClientConfig, ServerProtocol};
 use eq_network_game::abilities::AbilityAnswer;
 use eq_network_game::abilities::SkillCommand;
 use eq_network_game::chat::ChatCommand;
+use eq_network_game::vision::SightAnswer;
 use eq_network_game::{
     abilities::Ability,
     chat::OutboundChat,
@@ -620,10 +621,12 @@ fn titanium_observer_sight_gates_the_normal_target_queue_and_revokes_on_fade() {
     applied.result.unwrap();
     assert!(applied.events.iter().any(|event| matches!(
         event,
-        ClientEvent::World(WorldEvent::ObserverSight {
+        ClientEvent::World(WorldEvent::SightAnswer(Admitted {
             session_id: 5,
-            sees_invisible: true
-        })
+            event: SightAnswer::Observer {
+                sees_invisible: true
+            }
+        }))
     )));
     let sent = select(2, 42, &mut features, &mut world);
     sent.result.unwrap();
@@ -643,10 +646,12 @@ fn titanium_observer_sight_gates_the_normal_target_queue_and_revokes_on_fade() {
     faded.result.unwrap();
     assert!(faded.events.iter().any(|event| matches!(
         event,
-        ClientEvent::World(WorldEvent::ObserverSight {
+        ClientEvent::World(WorldEvent::SightAnswer(Admitted {
             session_id: 5,
-            sees_invisible: false
-        })
+            event: SightAnswer::Observer {
+                sees_invisible: false
+            }
+        }))
     )));
     assert!(!world.target.state().available);
     assert_eq!(world.target.state().spawn_id, Some(42));
@@ -712,10 +717,12 @@ fn a_landing_waits_for_sight_mechanics_and_a_fade_retires_it() {
     assert!(world.visible(45));
     assert!(refreshed.events.iter().any(|event| matches!(
         event,
-        ClientEvent::World(WorldEvent::ObserverSight {
+        ClientEvent::World(WorldEvent::SightAnswer(Admitted {
             session_id: 5,
-            sees_invisible: true,
-        })
+            event: SightAnswer::Observer {
+                sees_invisible: true
+            }
+        }))
     )));
     let faded = hear_events(
         protocol,
@@ -734,9 +741,11 @@ fn a_landing_waits_for_sight_mechanics_and_a_fade_retires_it() {
     assert!(!world.visible(45));
     assert!(faded.events.iter().any(|event| matches!(
         event,
-        ClientEvent::World(WorldEvent::ObserverSight {
+        ClientEvent::World(WorldEvent::SightAnswer(Admitted {
             session_id: 5,
-            sees_invisible: false,
-        })
+            event: SightAnswer::Observer {
+                sees_invisible: false
+            }
+        }))
     )));
 }

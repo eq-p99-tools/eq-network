@@ -10,7 +10,7 @@ identity plus the preceding queued identity. The worker checks both revision
 and predecessor before sending. A refused predecessor prevents dependent moves
 from becoming valid merely because an unrelated update advances the revision.
 
-The worker reports its prediction inside `WorldEvent::InventoryAction`, once,
+The worker reports its prediction inside `inventory::InventoryAnswer::Action`, once,
 after transport submission. A host keeps its worker replica separate from the
 temporary enqueue overlay, consumes results in order, and discards speculative
 descendants on a refusal or intervening authoritative inventory change. It

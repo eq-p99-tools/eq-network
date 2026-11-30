@@ -2,6 +2,7 @@
 use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
+use eq_network_game::pets::PetAnswer;
 use eq_network_game::pets::PetRequest;
 use eq_network_game::{
     control::Charm,
@@ -74,9 +75,10 @@ impl Session {
             .events
             .iter()
             .find_map(|event| match event {
-                ClientEvent::World(WorldEvent::OwnPet { session_id, pet })
-                    if *session_id == self.world.session_id() =>
-                {
+                ClientEvent::World(WorldEvent::PetAnswer(Admitted {
+                    session_id,
+                    event: PetAnswer::Own { pet },
+                })) if *session_id == self.world.session_id() => {
                     Some(pet.map_or(PetObservation::Cleared, PetObservation::Owned))
                 }
                 _ => None,
@@ -136,7 +138,7 @@ fn refused(outcome: testing::Outcome<Result<Option<ZoneExit>>>, expected: &str) 
         [] as [eq_network_game::command::EncodedCommand; 0]
     );
     assert!(outcome.events.iter().any(|event| {
-        matches!(event, ClientEvent::World(WorldEvent::PetRefused { reason, .. }) if reason == expected)
+        matches!(event, ClientEvent::World(WorldEvent::PetAnswer(Admitted { event: PetAnswer::Refused { reason, .. }, .. })) if reason == expected)
     }));
 }
 
@@ -169,7 +171,10 @@ fn an_order_with_no_pet_goes_out_once_on_every_server() {
         assert!(
             !outcome.events.iter().any(|event| matches!(
                 event,
-                ClientEvent::World(WorldEvent::PetRefused { .. }) | ClientEvent::Diagnostic(_)
+                ClientEvent::World(WorldEvent::PetAnswer(Admitted {
+                    event: PetAnswer::Refused { .. },
+                    ..
+                })) | ClientEvent::Diagnostic(_)
             )),
             "{protocol:?} {:?}",
             outcome.events

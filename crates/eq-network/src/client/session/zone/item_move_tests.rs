@@ -3,7 +3,9 @@ use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
 use eq_network_game::abilities::SkillCommand;
+use eq_network_game::hazards::HazardAnswer;
 use eq_network_game::hazards::HazardCommand;
+use eq_network_game::inventory::InventoryAnswer;
 use eq_network_game::inventory::InventoryCommand;
 use eq_network_game::items::ItemCommand;
 use eq_network_game::tradeskills::ContainerCommand;
@@ -70,6 +72,17 @@ fn command(world: &World, from: i32, to: i32, quantity: MoveQuantity) -> ClientC
             quantity,
         },
     )))
+}
+
+/// The update and the error of an inventory action's answer.
+fn acted(event: &ClientEvent) -> Option<(Option<&InventoryUpdate>, Option<&String>)> {
+    match event {
+        ClientEvent::World(WorldEvent::InventoryAnswer(Admitted {
+            event: InventoryAnswer::Action { update, error, .. },
+            ..
+        })) => Some((update.as_ref(), error.as_ref())),
+        _ => None,
+    }
 }
 
 #[test]
@@ -960,10 +973,8 @@ fn an_equip_invalidates_a_liquid_sample_at_the_same_position() {
     assert!(output.events.windows(3).any(|events| matches!(
         events,
         [
-            ClientEvent::World(WorldEvent::InventoryAction {
-                session_id: 5, update: Some(InventoryUpdate::Prediction(_)), error: None, ..
-            }),
-            ClientEvent::World(WorldEvent::LiquidHazardRevision { session_id: 5, revision: 2 }),
+            ClientEvent::World(WorldEvent::InventoryAnswer(Admitted { session_id: 5, event: InventoryAnswer::Action { update: Some(InventoryUpdate::Prediction(_)), error: None, .. } })),
+            ClientEvent::World(WorldEvent::HazardAnswer(Admitted { session_id: 5, event: HazardAnswer::LiquidRevision { revision: 2 } })),
             ClientEvent::Diagnostic(line),
         ] if line.contains("The liquid observation is no longer current")
     )));
@@ -988,11 +999,14 @@ fn explicit_destroy_is_single_submission_through_p99_and_eqemu_inventory_owner()
         );
         assert!(output.events.iter().any(|event| matches!(
             event,
-            ClientEvent::World(WorldEvent::InventoryAction {
-                update: Some(InventoryUpdate::DestroyCursor),
-                error: None,
+            ClientEvent::World(WorldEvent::InventoryAnswer(Admitted {
+                event: InventoryAnswer::Action {
+                    update: Some(InventoryUpdate::DestroyCursor),
+                    error: None,
+                    ..
+                },
                 ..
-            })
+            }))
         )));
         assert!(world.inventory.predicted());
         assert!(!world.inventory.items().contains_key(&InventorySlot::CURSOR));
@@ -1001,11 +1015,14 @@ fn explicit_destroy_is_single_submission_through_p99_and_eqemu_inventory_owner()
         assert_eq!(duplicate.sent, []);
         assert!(duplicate.events.iter().any(|event| matches!(
             event,
-            ClientEvent::World(WorldEvent::InventoryAction {
-                update: None,
-                error: Some(_),
+            ClientEvent::World(WorldEvent::InventoryAnswer(Admitted {
+                event: InventoryAnswer::Action {
+                    update: None,
+                    error: Some(_),
+                    ..
+                },
                 ..
-            })
+            }))
         )));
         // Inside the refusal window the destroy is still a prediction.
         let wire = servers::server_type(protocol).wire();
@@ -1094,7 +1111,7 @@ fn ordinary_drop_projects_once_and_allows_another_item_without_readmission() {
         assert!(unweighed.result.unwrap() && unweighed.sent.is_empty());
         assert!(unweighed.events.iter().any(|event| matches!(
             event,
-            ClientEvent::World(WorldEvent::InventoryAction { error: Some(reason), .. })
+            ClientEvent::World(WorldEvent::InventoryAnswer(Admitted { event: InventoryAnswer::Action { error: Some(reason), .. }, .. }))
                 if reason == "A cursor drop needs current carried coin information"
         )));
         assert!(!world.inventory.ground_drop_projected());
@@ -1203,11 +1220,7 @@ fn direct_drop_command_is_refused_on_unoffered_providers() {
         assert_eq!(&**world.inventory, &before);
         assert!(output.events.iter().any(|event| matches!(
             event,
-            ClientEvent::World(WorldEvent::InventoryAction {
-                update: None,
-                error: Some(reason),
-                ..
-            }) if reason == UNOFFERED
+            ClientEvent::World(WorldEvent::InventoryAnswer(Admitted { event: InventoryAnswer::Action { update: None, error: Some(reason), .. }, .. })) if reason == UNOFFERED
         )));
     }
 }
@@ -1246,11 +1259,14 @@ fn destroy_stale_admission_expiry_and_replacement_send_nothing() {
         assert_eq!(&**world.inventory, &before, "case {case}");
         assert!(output.events.iter().any(|event| matches!(
             event,
-            ClientEvent::World(WorldEvent::InventoryAction {
-                update: None,
-                error: Some(_),
+            ClientEvent::World(WorldEvent::InventoryAnswer(Admitted {
+                event: InventoryAnswer::Action {
+                    update: None,
+                    error: Some(_),
+                    ..
+                },
                 ..
-            })
+            }))
         )));
     }
 }
@@ -1328,12 +1344,8 @@ fn cursor_actions_attempt_transport_once_and_uncertain_drop_never_restores_or_re
             assert!(world.inventory.stale() && world.inventory.ground_drop_projected());
             assert!(!world.inventory.items().contains_key(&InventorySlot::CURSOR));
             assert!(output.events.iter().any(|event| matches!(
-                event,
-                ClientEvent::World(WorldEvent::InventoryAction {
-                    update: Some(InventoryUpdate::GroundDropUncertain(_)),
-                    error: None,
-                    ..
-                })
+                acted(event),
+                Some((Some(InventoryUpdate::GroundDropUncertain(_)), None))
             )));
             let repeated = testing::run_on(servers::server_type(protocol).wire(), |out| {
                 features.handle(
@@ -1351,10 +1363,10 @@ fn cursor_actions_attempt_transport_once_and_uncertain_drop_never_restores_or_re
             assert_eq!(sink.0, 1);
         } else {
             assert_eq!(&**world.inventory, &original);
-            assert!(!output.events.iter().any(|event| matches!(
-                event,
-                ClientEvent::World(WorldEvent::InventoryAction { error: None, .. })
-            )));
+            assert!(!output
+                .events
+                .iter()
+                .any(|event| matches!(acted(event), Some((_, None)))));
         }
     }
 }
@@ -1394,11 +1406,14 @@ fn root_stack_splits_keep_worker_mass_bounded_without_acknowledging_moves() {
                 assert_eq!(output.sent.len(), 1);
                 assert!(output.events.iter().any(|event| matches!(
                     event,
-                    ClientEvent::World(WorldEvent::InventoryAction {
-                        update: Some(InventoryUpdate::Prediction(_)),
-                        error: None,
+                    ClientEvent::World(WorldEvent::InventoryAnswer(Admitted {
+                        event: InventoryAnswer::Action {
+                            update: Some(InventoryUpdate::Prediction(_)),
+                            error: None,
+                            ..
+                        },
                         ..
-                    })
+                    }))
                 )));
                 let bound = if cycle == 0 && from == 22 { 45 } else { 46 };
                 assert_eq!(
@@ -1647,12 +1662,15 @@ fn projected_commands_enqueue_before_feedback_and_send_in_order() {
             assert_eq!(outcome.sent.len(), 1, "{protocol:?}: {:?}", outcome.events);
             assert!(matches!(
                 outcome.events[..],
-                [ClientEvent::World(WorldEvent::InventoryAction {
-                    sequence: Some(_),
-                    update: Some(InventoryUpdate::Prediction(_)),
-                    error: None,
+                [ClientEvent::World(WorldEvent::InventoryAnswer(Admitted {
+                    event: InventoryAnswer::Action {
+                        sequence: Some(_),
+                        update: Some(InventoryUpdate::Prediction(_)),
+                        error: None,
+                        ..
+                    },
                     ..
-                })]
+                }))]
             ));
         }
         assert_eq!(**world.inventory, projected);
@@ -1789,7 +1807,10 @@ fn transport_failure_reports_no_submitted_prediction_and_leaves_inventory_unchan
         assert_eq!(**world.inventory, original);
         assert!(!outcome.events.iter().any(|event| matches!(
             event,
-            ClientEvent::World(WorldEvent::InventoryAction { error: None, .. })
+            ClientEvent::World(WorldEvent::InventoryAnswer(Admitted {
+                event: InventoryAnswer::Action { error: None, .. },
+                ..
+            }))
         )));
     }
 }
@@ -1826,13 +1847,7 @@ fn eqmac_partial_slot_observations_do_not_retire_affecting_equipment_history() {
             assert!(
                 matches!(
                     &outcome.events[..],
-                    [ClientEvent::World(WorldEvent::InventoryAction {
-                        session_id: 5,
-                        revision: actual_revision,
-                        sequence: None,
-                        update: Some(InventoryUpdate::Prediction(items)),
-                        error: None,
-                    })] if *actual_revision == revision && items.as_slice() == [moved]
+                    [ClientEvent::World(WorldEvent::InventoryAnswer(Admitted { session_id: 5, event: InventoryAnswer::Action { revision: actual_revision, sequence: None, update: Some(InventoryUpdate::Prediction(items)), error: None } }))] if *actual_revision == revision && items.as_slice() == [moved]
                 ),
                 "{protocol:?} {from}->{to}: {:?}",
                 outcome.events
@@ -1903,11 +1918,14 @@ fn eqmac_cursor_arrivals_recover_a_mass_bound_without_settling_local_moves() {
                 assert_eq!(outcome.sent[0].opcode, 0x2c41);
                 assert!(matches!(
                     outcome.events.as_slice(),
-                    [ClientEvent::World(WorldEvent::InventoryAction {
-                        update: Some(InventoryUpdate::Prediction(_)),
-                        error: None,
+                    [ClientEvent::World(WorldEvent::InventoryAnswer(Admitted {
+                        event: InventoryAnswer::Action {
+                            update: Some(InventoryUpdate::Prediction(_)),
+                            error: None,
+                            ..
+                        },
                         ..
-                    })]
+                    }))]
                 ));
             }
             observe(
@@ -1959,13 +1977,7 @@ fn assert_unknown_equipment_actor_refused(protocol: ServerProtocol, original: &I
     assert!(
         matches!(
             &outcome.events[..],
-            [ClientEvent::World(WorldEvent::InventoryAction {
-                session_id: 5,
-                revision: actual_revision,
-                sequence: None,
-                update: None,
-                error: Some(error),
-            })] if *actual_revision == revision && error == "Character class is not known"
+            [ClientEvent::World(WorldEvent::InventoryAnswer(Admitted { session_id: 5, event: InventoryAnswer::Action { revision: actual_revision, sequence: None, update: None, error: Some(error) } }))] if *actual_revision == revision && error == "Character class is not known"
         ),
         "{protocol:?}: {:?}",
         outcome.events

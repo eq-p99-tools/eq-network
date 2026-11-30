@@ -6,6 +6,7 @@ use eq_network_game::{
     bandolier::{BeltItem, BeltUse, BELT_SLOTS},
     inventory::{ClickEffect, ClickKind, Inventory, InventoryItem, InventoryUpdate, CAST_OPCODE},
 };
+use eq_network_game::{inventory::InventoryAnswer, stamp::Admitted};
 use eq_network_game::{spells::CastCommand, stamp::Stamp};
 
 const SPELL: u32 = 2706;
@@ -125,11 +126,15 @@ fn cast(outcome: &testing::Outcome<Result<()>>) -> Option<Vec<u32>> {
 fn refusal(outcome: &testing::Outcome<Result<()>>) -> Option<String> {
     assert!(cast(outcome).is_none());
     outcome.events.iter().find_map(|event| match event {
-        ClientEvent::World(WorldEvent::ItemUseAction {
-            request_id: 1,
-            error: Some(error),
+        ClientEvent::World(WorldEvent::InventoryAnswer(Admitted {
+            event:
+                InventoryAnswer::ItemUse {
+                    request_id: 1,
+                    error: Some(error),
+                    ..
+                },
             ..
-        }) => Some(error.clone()),
+        })) => Some(error.clone()),
         _ => None,
     })
 }
@@ -241,12 +246,16 @@ fn an_item_use_the_programs_item_path_refuses_names_its_line() {
     let line = |outcome: &testing::Outcome<Result<()>>| {
         assert!(cast(outcome).is_none());
         outcome.events.iter().find_map(|event| match event {
-            ClientEvent::World(WorldEvent::ItemUseAction {
-                request_id: 1,
-                error: Some(_),
-                string_id,
+            ClientEvent::World(WorldEvent::InventoryAnswer(Admitted {
+                event:
+                    InventoryAnswer::ItemUse {
+                        request_id: 1,
+                        error: Some(_),
+                        string_id,
+                        ..
+                    },
                 ..
-            }) => Some(*string_id),
+            })) => Some(*string_id),
             _ => None,
         })
     };
@@ -283,12 +292,16 @@ fn an_item_used_before_its_recast_names_the_programs_line() {
     // Read R49-34 k: a use before the item's recast stamp is 0xec.
     let line = |outcome: &testing::Outcome<Result<()>>| {
         outcome.events.iter().find_map(|event| match event {
-            ClientEvent::World(WorldEvent::ItemUseAction {
-                request_id: 1,
-                error: Some(_),
-                string_id,
+            ClientEvent::World(WorldEvent::InventoryAnswer(Admitted {
+                event:
+                    InventoryAnswer::ItemUse {
+                        request_id: 1,
+                        error: Some(_),
+                        string_id,
+                        ..
+                    },
                 ..
-            }) => Some(*string_id),
+            })) => Some(*string_id),
             _ => None,
         })
     };

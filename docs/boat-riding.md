@@ -81,7 +81,7 @@ EQEmu leaves this field empty.
 - **Found.** The program looks the name up once, among the spawns already in
   at the profile (0x47981d). Names are cleaned, the spawn's must start with the
   saved one ignoring ASCII case, and the shortest wins. When a spawn is found,
-  `WorldEvent::Arrival` carries `Arrival::Aboard`: the name, the found spawn's
+  `boats::BoatAnswer::Arrival` carries `Arrival::Aboard`: the name, the found spawn's
   report, the profile's position fields as received, and the restore point
   in the boat's frame. Movement is held.
 - **The restore point.** The program's profile loader (0x4ba21e-0x4ba25d;

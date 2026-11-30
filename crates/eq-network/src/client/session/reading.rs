@@ -90,6 +90,7 @@ mod tests {
     use super::super::{feature::testing, ClientEvent};
     use super::*;
     use eq_network_game::stamp::Stamp;
+    use eq_network_game::{books::ReadAnswer, stamp::Admitted};
     use eq_network_game::{
         books::{titanium_request, Book, ReadSelection},
         inventory::{Inventory, InventorySlot, InventoryUpdate},
@@ -139,7 +140,7 @@ mod tests {
         assert!(outcome
             .events
             .iter()
-            .any(|event| matches!(event, ClientEvent::World(WorldEvent::ReadRefused { .. }))));
+            .any(|event| matches!(event, ClientEvent::World(WorldEvent::ReadAnswer(_)))));
     }
 
     #[test]
@@ -196,7 +197,7 @@ mod tests {
                 output.result.unwrap();
                 assert_eq!(output.sent, []);
                 assert!(
-                    matches!(output.events.as_slice(), [ClientEvent::World(WorldEvent::ReadRefused { session_id: 5, reason }), ClientEvent::Diagnostic(_)] if reason == "not a book a server can find")
+                    matches!(output.events.as_slice(), [ClientEvent::World(WorldEvent::ReadAnswer(Admitted { session_id: 5, event: ReadAnswer::Refused { reason } })), ClientEvent::Diagnostic(_)] if reason == "not a book a server can find")
                 );
             }
         }

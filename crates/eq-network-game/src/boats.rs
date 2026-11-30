@@ -156,6 +156,23 @@ impl BoatCommand {
     }
 }
 
+/// What the session tells a rider of a vessel, each for one admission in an
+/// [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum BoatAnswer {
+    /// How the player arrives aboard the vehicle the profile names,
+    /// scoped to its zone admission.
+    Arrival {
+        /// The step reached.
+        arrival: riders::Arrival,
+    },
+    /// Correlated boat control knowledge, scoped to its zone admission.
+    ControlState {
+        /// Explicit pending, acquired or unconfirmed state.
+        state: ControlState,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

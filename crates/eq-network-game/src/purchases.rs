@@ -357,6 +357,17 @@ impl PurchaseCommand {
     }
 }
 
+/// What became of a point purchase, for one admission in an
+/// [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum PurchaseAnswer {
+    /// An admission-scoped point-purchase update from the worker.
+    Points {
+        /// The observed state or request outcome.
+        update: Update,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

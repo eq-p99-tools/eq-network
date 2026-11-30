@@ -5,6 +5,7 @@ use crate::client::session::{
     ClientCommand, ClientEvent,
 };
 use anyhow::{bail, ensure, Context, Result};
+use eq_network_game::knights::KnightAnswer;
 use eq_network_game::{
     knights::{titanium_cast, KnightAbility, ReuseSource},
     targets::TargetState,
@@ -147,11 +148,14 @@ impl Casting {
         let Some((ready, source)) = self.knights.as_ref().and_then(|reuse| reuse.ready) else {
             return Ok(());
         };
-        out.log.send(ClientEvent::World(WorldEvent::KnightReuse {
-            session_id: world.session_id(),
-            remaining: ready.saturating_duration_since(now),
-            source,
-        }))
+        out.log
+            .send(ClientEvent::World(WorldEvent::KnightAnswer(Admitted {
+                session_id: world.session_id(),
+                event: KnightAnswer::Reuse {
+                    remaining: ready.saturating_duration_since(now),
+                    source,
+                },
+            })))
     }
 
     /// Send a guarded ability and use the normal cast stream for its result.
@@ -293,10 +297,13 @@ mod tests {
         assert!(matches!(
             output.events.as_slice(),
             [
-                ClientEvent::World(WorldEvent::KnightReuse {
-                    source: ReuseSource::LocalEstimate,
+                ClientEvent::World(WorldEvent::KnightAnswer(Admitted {
+                    event: KnightAnswer::Reuse {
+                        source: ReuseSource::LocalEstimate,
+                        ..
+                    },
                     ..
-                }),
+                })),
                 ClientEvent::World(WorldEvent::CastAnswer(Admitted {
                     event: CastAnswer::Pending {
                         spell_id: Some(87),
@@ -579,11 +586,7 @@ mod tests {
         assert_eq!(first.sent, [titanium_cast(ability, 7).unwrap()]);
         assert!(first.events.iter().any(|event| matches!(
             event,
-            ClientEvent::World(WorldEvent::KnightReuse {
-                session_id: 5,
-                remaining,
-                source: ReuseSource::LocalEstimate,
-            }) if *remaining == estimate
+            ClientEvent::World(WorldEvent::KnightAnswer(Admitted { session_id: 5, event: KnightAnswer::Reuse { remaining, source: ReuseSource::LocalEstimate } })) if *remaining == estimate
         )));
         let result = Message::Event(WorldEvent::Spell(SpellUpdate::Mana {
             spell_id: 87,

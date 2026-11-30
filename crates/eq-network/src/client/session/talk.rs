@@ -7,6 +7,7 @@ use super::{
 use anyhow::Result;
 use eq_network_game::chat::ChatCommand;
 use eq_network_game::items::ItemCommand;
+use eq_network_game::{chat::ChatAnswer, stamp::Admitted};
 use eq_network_game::{chat::OutboundChat, world::SpawnKind};
 use eq_network_game::{stamp::Stamp, stamp::Stamped, targets::TargetCommand};
 
@@ -114,10 +115,12 @@ impl Feature for Talk {
             Err(paced) => {
                 let reason = paced.reason();
                 out.log.send(crate::client::ClientEvent::World(
-                    eq_network_game::world::WorldEvent::ChatRefused {
+                    eq_network_game::world::WorldEvent::ChatAnswer(Admitted {
                         session_id: world.session_id(),
-                        reason: reason.clone(),
-                    },
+                        event: ChatAnswer::Refused {
+                            reason: reason.clone(),
+                        },
+                    }),
                 ))?;
                 super::actions::refuse(command, &reason, out.log)
             }
@@ -142,7 +145,7 @@ mod tests {
     }
 
     /// One pace holds all chat a host asks for, across zone sessions; a
-    /// paced line sends nothing, is told by `ChatRefused` without its words
+    /// paced line sends nothing, is told by `ChatAnswer::Refused` without its words
     /// and is not counted (6.523).
     #[test]
     fn chat_past_the_pace_is_refused_and_told_across_zones() {
@@ -169,10 +172,10 @@ mod tests {
             paced.result.unwrap();
             assert_eq!(paced.sent, []);
             let told = paced.events.iter().find_map(|event| match event {
-                crate::client::ClientEvent::World(WorldEvent::ChatRefused {
+                crate::client::ClientEvent::World(WorldEvent::ChatAnswer(Admitted {
                     session_id,
-                    reason,
-                }) => Some((*session_id, reason.clone())),
+                    event: ChatAnswer::Refused { reason },
+                })) => Some((*session_id, reason.clone())),
                 _ => None,
             });
             let (session_id, reason) = told.expect("told");

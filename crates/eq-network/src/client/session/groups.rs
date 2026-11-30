@@ -426,6 +426,7 @@ mod tests {
     use super::*;
     use eq_network_game::group;
     use eq_network_game::stamp::Stamp;
+    use eq_network_game::{group::GroupAnswer, stamp::Admitted};
 
     /// What a command sends.
     fn sent(
@@ -456,7 +457,10 @@ mod tests {
         let outcome = testing::run(|out| groups.handle(command, world, out));
         assert_eq!(outcome.sent, []);
         outcome.events.iter().find_map(|event| match event {
-            ClientEvent::World(WorldEvent::GroupRefused { string_id, .. }) => *string_id,
+            ClientEvent::World(WorldEvent::GroupAnswer(Admitted {
+                event: GroupAnswer::Refused { string_id, .. },
+                ..
+            })) => *string_id,
             _ => None,
         })
     }
@@ -475,7 +479,7 @@ mod tests {
         assert!(refused
             .events
             .iter()
-            .any(|event| matches!(event, ClientEvent::World(WorldEvent::GroupRefused { .. }))));
+            .any(|event| matches!(event, ClientEvent::World(WorldEvent::GroupAnswer(_)))));
         let invited = || GroupUpdate::Invited {
             inviter: "Leader".into(),
             player: "Tester".into(),
@@ -736,7 +740,7 @@ mod tests {
             assert!(refused
                 .events
                 .iter()
-                .any(|event| matches!(event, ClientEvent::World(WorldEvent::GroupRefused { .. }))));
+                .any(|event| matches!(event, ClientEvent::World(WorldEvent::GroupAnswer(_)))));
         }
         let accept = consent(&groups, true);
         let answered = sent(&mut groups, &mut world, &accept);

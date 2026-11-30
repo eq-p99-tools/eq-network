@@ -6,6 +6,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::vision::SightAnswer;
 use eq_network_game::{
     appearance::AppearanceChange, message::Message, targets::TargetState, world::WorldEvent,
 };
@@ -110,10 +111,10 @@ impl Targeting {
         let Some(sees_invisible) = world.sight.changed() else {
             return false;
         };
-        world.happened(Message::Event(WorldEvent::ObserverSight {
+        world.happened(Message::Event(WorldEvent::SightAnswer(Admitted {
             session_id: world.session_id(),
-            sees_invisible,
-        }));
+            event: SightAnswer::Observer { sees_invisible },
+        })));
         true
     }
 
@@ -242,10 +243,11 @@ impl Feature for Targeting {
 
     fn admitted(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
         if let Some(sees_invisible) = world.sight.changed() {
-            out.log.send(ClientEvent::World(WorldEvent::ObserverSight {
-                session_id: world.session_id(),
-                sees_invisible,
-            }))?;
+            out.log
+                .send(ClientEvent::World(WorldEvent::SightAnswer(Admitted {
+                    session_id: world.session_id(),
+                    event: SightAnswer::Observer { sees_invisible },
+                })))?;
         }
         Self::publish(world, out)
     }

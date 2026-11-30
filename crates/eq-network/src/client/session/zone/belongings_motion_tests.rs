@@ -18,6 +18,7 @@ use eq_network_game::{
     },
     world::{Capability, Coins, WorldEvent},
 };
+use eq_network_game::{movement::MotionAnswer, stamp::Admitted};
 
 /// Every server type that moves and eats on its own.
 const SERVERS: [ServerProtocol; 4] = [
@@ -75,7 +76,10 @@ fn asked(world: &mut World) -> Option<u64> {
         .take_news()
         .into_iter()
         .filter_map(|message| match message {
-            Message::Event(WorldEvent::SpeedInputsRequired { revision, .. }) => Some(revision),
+            Message::Event(WorldEvent::MotionAnswer(Admitted {
+                event: MotionAnswer::SpeedInputsRequired { revision, .. },
+                ..
+            })) => Some(revision),
             _ => None,
         })
         .next_back()
@@ -111,10 +115,13 @@ fn withdrew(events: &[ClientEvent]) -> bool {
     events.iter().any(|event| {
         matches!(
             event,
-            ClientEvent::World(WorldEvent::MotionState {
-                units_per_second: None,
+            ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+                event: MotionAnswer::State {
+                    units_per_second: None,
+                    ..
+                },
                 ..
-            })
+            }))
         )
     })
 }
@@ -181,7 +188,10 @@ fn move_and_jump(features: &mut Features, world: &mut World, protocol: ServerPro
     assert!(
         step.events.iter().any(|event| matches!(
             event,
-            ClientEvent::World(WorldEvent::MotionSent { refused: None, .. })
+            ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+                event: MotionAnswer::Sent { refused: None, .. },
+                ..
+            }))
         )),
         "{protocol:?}: {:?}",
         step.events

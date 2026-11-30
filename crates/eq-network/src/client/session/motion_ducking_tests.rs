@@ -7,6 +7,7 @@ use eq_network_game::command;
 use eq_network_game::movement::MotionCommand;
 use eq_network_game::movement::{titanium_jump, MovementMode};
 use eq_network_game::{command::PostureCommand, stamp::Stamp};
+use eq_network_game::{movement::MotionAnswer, stamp::Admitted};
 use std::time::Duration;
 
 const EQMAC: &dyn super::super::wire::Wire = &super::super::wire::EqMac;
@@ -125,10 +126,13 @@ fn refused(events: &[ClientEvent]) -> bool {
     events.iter().any(|event| {
         matches!(
             event,
-            ClientEvent::World(WorldEvent::MotionSent {
-                refused: Some(_),
+            ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+                event: MotionAnswer::Sent {
+                    refused: Some(_),
+                    ..
+                },
                 ..
-            })
+            }))
         )
     })
 }
@@ -138,9 +142,12 @@ fn grants(events: &[ClientEvent]) -> (Vec<f32>, bool) {
     let mut speeds = Vec::new();
     let mut withdrawn = false;
     for event in events {
-        if let ClientEvent::World(WorldEvent::MotionState {
-            units_per_second, ..
-        }) = event
+        if let ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+            event: MotionAnswer::State {
+                units_per_second, ..
+            },
+            ..
+        })) = event
         {
             match units_per_second {
                 Some(speed) => speeds.push(*speed),

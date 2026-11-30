@@ -446,6 +446,7 @@ mod tests {
     use super::*;
     use crate::client::ConnectionStage;
     use eq_network_game::alternate_advancement::{Points, Progress, Rank, Selection, Timer};
+    use eq_network_game::hazards::HazardAnswer;
     use eq_network_game::stamp::Stamp;
 
     fn entered(out: &mut Out<'_, '_>) -> Result<()> {
@@ -530,9 +531,9 @@ mod tests {
         assert_eq!(facts.len(), 118);
         assert!(matches!(outcome.events.as_slice(), [
             ClientEvent::World(WorldEvent::Entered { session_id: 5, .. }),
-            ClientEvent::World(WorldEvent::LiquidHazardRevision { session_id: 5, revision: 0 }),
+            ClientEvent::World(WorldEvent::HazardAnswer(Admitted { session_id: 5, event: HazardAnswer::LiquidRevision { revision: 0 } })),
             ClientEvent::World(WorldEvent::AdvancementAnswer(Admitted { session_id: 5, event: AdvancementAnswer::Updated { updates } })),
-            ClientEvent::World(WorldEvent::LiquidHazardRevision { session_id: 5, revision: 1 }),
+            ClientEvent::World(WorldEvent::HazardAnswer(Admitted { session_id: 5, event: HazardAnswer::LiquidRevision { revision: 1 } })),
             ClientEvent::Progress(ConnectionStage::Ready),
         ] if updates == &facts));
     }
@@ -555,7 +556,7 @@ mod tests {
         outcome.result.unwrap();
         assert!(matches!(&outcome.events[2..], [
             ClientEvent::World(WorldEvent::AdvancementAnswer(Admitted { session_id: 5, event: AdvancementAnswer::Updated { updates } })),
-            ClientEvent::World(WorldEvent::LiquidHazardRevision { session_id: 5, revision: 1 }),
+            ClientEvent::World(WorldEvent::HazardAnswer(Admitted { session_id: 5, event: HazardAnswer::LiquidRevision { revision: 1 } })),
         ] if updates == &[Update::Unknown]));
     }
 

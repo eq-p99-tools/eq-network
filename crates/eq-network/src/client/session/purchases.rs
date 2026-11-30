@@ -1,4 +1,5 @@
 //! Admission custody for stock Titanium's point purchases.
+use eq_network_game::{purchases::PurchaseAnswer, stamp::Admitted};
 use eq_network_game::{purchases::PurchaseCommand, stamp::Stamp, stamp::Stamped};
 use std::time::{Duration, Instant};
 
@@ -46,10 +47,11 @@ pub(super) struct Purchases {
 }
 
 fn publish(world: &World, update: Update, out: &mut Out<'_, '_>) -> Result<()> {
-    out.log.send(ClientEvent::World(WorldEvent::PointPurchases {
-        session_id: world.session_id(),
-        update,
-    }))
+    out.log
+        .send(ClientEvent::World(WorldEvent::PurchaseAnswer(Admitted {
+            session_id: world.session_id(),
+            event: PurchaseAnswer::Points { update },
+        })))
 }
 
 fn merchant_near(world: &World, merchant: u16) -> bool {
@@ -452,10 +454,12 @@ mod tests {
         );
         assert!(events.iter().any(|event| matches!(
             event,
-            ClientEvent::World(WorldEvent::PointPurchases {
+            ClientEvent::World(WorldEvent::PurchaseAnswer(Admitted {
                 session_id: 9,
-                update: Update::AdventureReceived(42)
-            })
+                event: PurchaseAnswer::Points {
+                    update: Update::AdventureReceived(42)
+                }
+            }))
         )));
         assert!(purchases.pending.is_none());
     }

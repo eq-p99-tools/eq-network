@@ -7,6 +7,7 @@ use super::{
 };
 use anyhow::{Context, Result};
 use eq_network_game::buffs::BuffCommand;
+use eq_network_game::inventory::InventoryAnswer;
 use eq_network_game::inventory::InventoryCommand;
 use eq_network_game::{
     bandolier::BeltUse,
@@ -492,6 +493,23 @@ enum BeltUses {
 
 const BARD_CLASS: u32 = 8;
 
+/// What became of an item use, as the host is told.
+fn item_use_answer(
+    session_id: u64,
+    request_id: u64,
+    error: Option<String>,
+    string_id: Option<u32>,
+) -> ClientEvent {
+    ClientEvent::World(WorldEvent::InventoryAnswer(Admitted {
+        session_id,
+        event: InventoryAnswer::ItemUse {
+            request_id,
+            error,
+            string_id,
+        },
+    }))
+}
+
 impl Casting {
     pub(super) fn with_song_stop() -> Self {
         Self {
@@ -891,12 +909,12 @@ impl Casting {
                 };
                 self.use_item(session_id, &item, Source::Belt, world, out)
             }
-            Err(error) => out.log.send(ClientEvent::World(WorldEvent::ItemUseAction {
+            Err(error) => out.log.send(item_use_answer(
                 session_id,
-                request_id: request.request_id,
-                error: Some(error.into()),
-                string_id: None,
-            })),
+                request.request_id,
+                Some(error.into()),
+                None,
+            )),
         }
     }
 
@@ -910,12 +928,12 @@ impl Casting {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         if let Some(string_id) = lying_refusal(world, out) {
-            return out.log.send(ClientEvent::World(WorldEvent::ItemUseAction {
+            return out.log.send(item_use_answer(
                 session_id,
-                request_id: request.request_id,
-                error: Some(LYING.into()),
-                string_id: Some(string_id),
-            }));
+                request.request_id,
+                Some(LYING.into()),
+                Some(string_id),
+            ));
         }
         // Titanium's program reads its item recasts first (step 6); the
         // Mac-era and RoF2 programs' aren't read.
@@ -933,12 +951,12 @@ impl Casting {
                 && now < self.item_recasts.ready(request.slot, item)
         });
         if program_lines && recasting {
-            return out.log.send(ClientEvent::World(WorldEvent::ItemUseAction {
+            return out.log.send(item_use_answer(
                 session_id,
-                request_id: request.request_id,
-                error: Some("The item is not ready to use again yet".into()),
-                string_id: Some(ITEM_RECAST_LINE),
-            }));
+                request.request_id,
+                Some("The item is not ready to use again yet".into()),
+                Some(ITEM_RECAST_LINE),
+            ));
         }
         let target_available = world.player.is_some() && world.visible(request.target_id);
         let prepared = world
@@ -1001,12 +1019,12 @@ impl Casting {
             .and_then(|error| error.downcast_ref::<eq_network_game::inventory::ItemRefusal>())
             .filter(|_| program_lines)
             .map(|refusal| refusal.string_id);
-        out.log.send(ClientEvent::World(WorldEvent::ItemUseAction {
+        out.log.send(item_use_answer(
             session_id,
-            request_id: request.request_id,
-            error: error.map(|error| error.to_string()),
+            request.request_id,
+            error.map(|error| error.to_string()),
             string_id,
-        }))
+        ))
     }
 
     /// Holds casting until the server answers the request.
@@ -1785,12 +1803,15 @@ mod tests {
         assert!(outcome.sent.is_empty(), "sent {:?}", outcome.sent);
         assert!(matches!(
             &outcome.events[..],
-            [ClientEvent::World(WorldEvent::ItemUseAction {
-                request_id: 3,
-                error: Some(_),
-                string_id: Some(0x3099),
+            [ClientEvent::World(WorldEvent::InventoryAnswer(Admitted {
+                event: InventoryAnswer::ItemUse {
+                    request_id: 3,
+                    error: Some(_),
+                    string_id: Some(0x3099),
+                    ..
+                },
                 ..
-            })]
+            }))]
         ));
         assert_eq!(casting.holds(&world, Instant::now()).len(), 0);
     }

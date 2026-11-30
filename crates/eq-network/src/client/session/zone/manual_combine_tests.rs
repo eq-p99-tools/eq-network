@@ -2,6 +2,7 @@
 use super::*;
 use crate::client::{session::feature::testing, ServerProtocol};
 use eq_network_game::inventory::InventoryCommand;
+use eq_network_game::tradeskills::CombineAnswer;
 use eq_network_game::{
     food::AutoEat,
     inventory::{Inventory, InventoryMove, InventorySlot, InventoryUpdate, MoveQuantity},
@@ -9,6 +10,7 @@ use eq_network_game::{
     tradeskills::{CombineUpdate, WORLD_CONTAINER},
     world::{Capability, WorldEvent},
 };
+use eq_network_game::{objects::ObjectAnswer, stamp::Admitted};
 use eq_network_game::{stamp::Stamp, stamp::Stamped, tradeskills::ContainerCommand};
 
 fn setup() -> (Features, World) {
@@ -109,21 +111,23 @@ fn p99_handles_carried_combines_and_refuses_missing_station_state() {
                 ..
             }) => assert!(matches!(
                 outcome.events.first(),
-                Some(ClientEvent::World(WorldEvent::ObjectAction {
+                Some(ClientEvent::World(WorldEvent::ObjectAnswer(Admitted {
                     session_id: 5,
-                    drop_id: 71,
-                    error: Some(_),
-                }))
+                    event: ObjectAnswer::Action {
+                        drop_id: 71,
+                        error: Some(_)
+                    }
+                })))
             )),
             ClientCommand::Container(Stamped {
                 command: ContainerCommand::Combine { .. },
                 ..
             }) => assert!(matches!(
                 outcome.events.first(),
-                Some(ClientEvent::World(WorldEvent::CombineRefused {
+                Some(ClientEvent::World(WorldEvent::CombineAnswer(Admitted {
                     session_id: 5,
                     ..
-                }))
+                })))
             )),
             _ => assert_eq!(outcome.events.len(), 1),
         }
@@ -925,7 +929,7 @@ fn the_current_container_and_components_are_rechecked_before_sending() {
         assert_eq!(outcome.sent, []);
         assert!(matches!(
             outcome.events.as_slice(),
-            [ClientEvent::World(WorldEvent::CombineRefused { .. })]
+            [ClientEvent::World(WorldEvent::CombineAnswer(_))]
         ));
         assert_eq!(world.inventory.items(), &before);
         assert_eq!(features.holds(&world, Instant::now()), []);
@@ -942,7 +946,7 @@ fn the_current_container_and_components_are_rechecked_before_sending() {
     assert!(outcome.result.unwrap());
     assert_eq!(outcome.sent, []);
     assert!(
-        matches!(outcome.events.as_slice(), [ClientEvent::World(WorldEvent::CombineRefused { reason, .. })]
+        matches!(outcome.events.as_slice(), [ClientEvent::World(WorldEvent::CombineAnswer(Admitted { event: CombineAnswer::Refused { reason, .. }, .. }))]
         if reason == "The inventory changed since that combine was requested")
     );
 }

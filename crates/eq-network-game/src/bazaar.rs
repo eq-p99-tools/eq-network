@@ -554,6 +554,18 @@ impl BazaarCommand {
     }
 }
 
+/// A bazaar request the session refused, for one admission in an
+/// [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum BazaarAnswer {
+    /// A Bazaar search, welcome request, click on a trader or end of a
+    /// browse was not sent, and why.
+    Refused {
+        /// Why not.
+        reason: String,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

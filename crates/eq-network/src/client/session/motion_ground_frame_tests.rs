@@ -10,6 +10,7 @@ use crate::client::session::{
     wire::{EqMac, Titanium, Wire},
 };
 use eq_network_game::movement::{HeadingUpdate, MovementMode};
+use eq_network_game::{movement::MotionAnswer, stamp::Admitted};
 use eq_network_game::{movement::MotionCommand, stamp::Stamp};
 
 fn world(start: Instant, wire: &'static dyn Wire) -> World {
@@ -62,12 +63,16 @@ fn received(events: &[ClientEvent]) -> Vec<(Instant, Position, bool)> {
     events
         .iter()
         .filter_map(|event| match event {
-            ClientEvent::World(WorldEvent::MotionSent {
-                created,
-                position,
-                refused,
+            ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+                event:
+                    MotionAnswer::Sent {
+                        created,
+                        position,
+                        refused,
+                        ..
+                    },
                 ..
-            }) => Some((*created, *position, refused.is_none())),
+            })) => Some((*created, *position, refused.is_none())),
             _ => None,
         })
         .collect()

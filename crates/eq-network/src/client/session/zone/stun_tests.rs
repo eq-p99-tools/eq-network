@@ -2,6 +2,7 @@
 use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
+use eq_network_game::{control::ControlAnswer, stamp::Admitted};
 use eq_network_game::{control::StunState, food::AutoEat, world::WorldEvent};
 
 fn setup(protocol: ServerProtocol) -> (Features, World) {
@@ -45,11 +46,10 @@ fn own_stuns(events: &[ClientEvent]) -> Vec<(u64, u64, StunState)> {
     events
         .iter()
         .filter_map(|event| match event {
-            ClientEvent::World(WorldEvent::OwnStun {
+            ClientEvent::World(WorldEvent::ControlAnswer(Admitted {
                 session_id,
-                revision,
-                state,
-            }) => Some((*session_id, *revision, *state)),
+                event: ControlAnswer::Stun { revision, state },
+            })) => Some((*session_id, *revision, *state)),
             _ => None,
         })
         .collect()

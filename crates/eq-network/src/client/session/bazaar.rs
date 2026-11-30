@@ -825,7 +825,9 @@ impl Feature for Browsing {
 mod tests {
     use super::super::{feature::testing, ClientEvent};
     use super::*;
+    use eq_network_game::bazaar::BazaarAnswer;
     use eq_network_game::bazaar::{BazaarCriteria, BazaarListing};
+    use eq_network_game::stamp::Admitted;
     use eq_network_game::stamp::Stamp;
 
     fn in_bazaar() -> World {
@@ -849,10 +851,10 @@ mod tests {
             return None;
         }
         outcome.events.iter().find_map(|event| match event {
-            ClientEvent::World(WorldEvent::BazaarRefused {
+            ClientEvent::World(WorldEvent::BazaarAnswer(Admitted {
                 session_id: 5,
-                reason,
-            }) => Some(reason.clone()),
+                event: BazaarAnswer::Refused { reason },
+            })) => Some(reason.clone()),
             _ => None,
         })
     }
@@ -1190,7 +1192,11 @@ mod tests {
     mod browsing {
         use super::super::super::{actions, feature::testing, ClientEvent};
         use super::super::*;
-        use eq_network_game::{bazaar::BazaarListing, merchant::MerchantItem, stamp::Stamp};
+        use eq_network_game::{
+            bazaar::{BazaarAnswer, BazaarListing},
+            merchant::MerchantItem,
+            stamp::{Admitted, Stamp},
+        };
 
         const TRADER: u16 = 40;
 
@@ -1231,10 +1237,10 @@ mod tests {
                 return None;
             }
             outcome.events.iter().find_map(|event| match event {
-                ClientEvent::World(WorldEvent::BazaarRefused {
+                ClientEvent::World(WorldEvent::BazaarAnswer(Admitted {
                     session_id: 5,
-                    reason,
-                }) => Some(reason.clone()),
+                    event: BazaarAnswer::Refused { reason },
+                })) => Some(reason.clone()),
                 _ => None,
             })
         }

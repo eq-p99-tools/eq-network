@@ -1273,6 +1273,23 @@ impl ChatCommand {
     }
 }
 
+/// A chat line the session did not send, for one admission in an
+/// [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum ChatAnswer {
+    /// A chat line was not sent, and is not kept for later: the session's
+    /// pace for all chat held it (recording checklist 6.523).
+    Refused {
+        /// Why not, in this library's words, never the line itself.
+        reason: String,
+    },
+    /// A chat channel command was not sent, and is not kept for later.
+    ChannelRefused {
+        /// Why not, in this library's words.
+        reason: String,
+    },
+}
+
 #[cfg(test)]
 mod rof2_tests;
 

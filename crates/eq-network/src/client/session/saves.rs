@@ -35,6 +35,7 @@ use super::{
     ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::{binding::BindAnswer, stamp::Admitted};
 use eq_network_game::{
     binding::{self, Landing},
     buffs::SpellEffect,
@@ -145,10 +146,13 @@ pub(super) fn bind_landing(
     match binding::titanium_landing(&bind) {
         Landing::Saves => event(world, zoning::save_reason::BIND_LANDED, out),
         Landing::Binds => Ok(()),
-        Landing::Refused(string_id) => out.log.send(ClientEvent::World(WorldEvent::BindRefused {
-            session_id: world.session_id(),
-            string_id,
-        })),
+        Landing::Refused(string_id) => {
+            out.log
+                .send(ClientEvent::World(WorldEvent::BindAnswer(Admitted {
+                    session_id: world.session_id(),
+                    event: BindAnswer::Refused { string_id },
+                })))
+        }
     }
 }
 
@@ -407,10 +411,10 @@ mod tests {
     }
 
     fn refused(string_id: u32) -> WorldEvent {
-        WorldEvent::BindRefused {
+        WorldEvent::BindAnswer(Admitted {
             session_id: 5,
-            string_id,
-        }
+            event: BindAnswer::Refused { string_id },
+        })
     }
 
     #[test]

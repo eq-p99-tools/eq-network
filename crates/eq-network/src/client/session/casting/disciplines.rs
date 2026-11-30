@@ -9,6 +9,7 @@ use crate::client::session::{
     ClientCommand, ClientEvent,
 };
 use anyhow::{ensure, Context, Result};
+use eq_network_game::{disciplines::DisciplineAnswer, stamp::Admitted};
 use eq_network_game::{
     disciplines::{eqmac, titanium_cast, Active, Timers},
     message::Message,
@@ -80,10 +81,10 @@ impl DisciplineState {
         }
         if std::mem::take(&mut self.staged_active) {
             out.log
-                .send(ClientEvent::World(WorldEvent::DisciplineAdmission {
+                .send(ClientEvent::World(WorldEvent::DisciplineAnswer(Admitted {
                     session_id,
-                    state: self.active,
-                }))?;
+                    event: DisciplineAnswer::Admission { state: self.active },
+                })))?;
         }
         Ok(())
     }

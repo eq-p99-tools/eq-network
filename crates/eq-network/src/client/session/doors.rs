@@ -6,6 +6,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::{anyhow, ensure, Result};
+use eq_network_game::{doors::DoorAnswer, stamp::Admitted};
 use eq_network_game::{doors::DoorCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{
     doors::{
@@ -14,7 +15,7 @@ use eq_network_game::{
     inventory::InventorySlot,
     message::Message,
     request::Request,
-    world::{Position, WorldEvent, WorldEvent::DoorAction},
+    world::{Position, WorldEvent},
     GameDialect,
 };
 use std::{collections::BTreeMap, time::Instant};
@@ -349,12 +350,15 @@ impl Feature for Doors {
                     .map(|_| OutOfReach::STRING),
             ),
         };
-        out.log.send(ClientEvent::World(DoorAction {
-            session_id: world.session_id(),
-            door_id: *door_id,
-            error,
-            string_id,
-        }))
+        out.log
+            .send(ClientEvent::World(WorldEvent::DoorAnswer(Admitted {
+                session_id: world.session_id(),
+                event: DoorAnswer::Action {
+                    door_id: *door_id,
+                    error,
+                    string_id,
+                },
+            })))
     }
 
     fn observe(
@@ -626,9 +630,12 @@ mod tests {
     ) -> (usize, Option<u32>, Option<String>) {
         let outcome = testing::run(|out| doors.handle(click, world, out));
         outcome.result.unwrap();
-        let [ClientEvent::World(DoorAction {
-            string_id, error, ..
-        })] = &outcome.events[..]
+        let [ClientEvent::World(WorldEvent::DoorAnswer(Admitted {
+            event: DoorAnswer::Action {
+                string_id, error, ..
+            },
+            ..
+        }))] = &outcome.events[..]
         else {
             panic!("one door answer: {:?}", outcome.events);
         };
@@ -832,10 +839,13 @@ mod tests {
         assert_eq!(outcome.sent, []);
         assert!(matches!(
             outcome.events[..],
-            [ClientEvent::World(DoorAction {
-                string_id: Some(OutOfReach::STRING),
+            [ClientEvent::World(WorldEvent::DoorAnswer(Admitted {
+                event: DoorAnswer::Action {
+                    string_id: Some(OutOfReach::STRING),
+                    ..
+                },
                 ..
-            })]
+            }))]
         ));
         // EQMac's conservative base door reach is 2-D.
         assert_eq!(
@@ -887,7 +897,7 @@ mod tests {
         );
         assert!(matches!(
             &outcome.events[..],
-            [ClientEvent::World(DoorAction { door_id: 1, error: Some(error), .. })]
+            [ClientEvent::World(WorldEvent::DoorAnswer(Admitted { event: DoorAnswer::Action { door_id: 1, error: Some(error), .. }, .. }))]
                 if error == "player is unavailable"
         ));
         world.player.admit(testing::player(7));
@@ -897,11 +907,14 @@ mod tests {
         assert_eq!(outcome.sent[0].opcode, eq_network_game::doors::CLICK_OPCODE);
         assert!(matches!(
             outcome.events[..],
-            [ClientEvent::World(DoorAction {
-                door_id: 1,
-                error: None,
+            [ClientEvent::World(WorldEvent::DoorAnswer(Admitted {
+                event: DoorAnswer::Action {
+                    door_id: 1,
+                    error: None,
+                    ..
+                },
                 ..
-            })]
+            }))]
         ));
     }
 
@@ -1123,7 +1136,7 @@ mod tests {
         );
         assert!(matches!(
             &outcome.events[..],
-            [ClientEvent::World(DoorAction { door_id: 255, error: Some(error), .. })]
+            [ClientEvent::World(WorldEvent::DoorAnswer(Admitted { event: DoorAnswer::Action { door_id: 255, error: Some(error), .. }, .. }))]
                 if error == "a static object cannot be used"
         ));
     }

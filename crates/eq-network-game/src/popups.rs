@@ -210,6 +210,17 @@ fn titanium_marquee(body: &[u8]) -> Result<Marquee> {
     })
 }
 
+/// What became of a popup the player answered, for one admission in an
+/// [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum PopupAnswer {
+    /// The identified dialog was closed by the worker.
+    Closed {
+        /// The dialog that closed.
+        serial: u64,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

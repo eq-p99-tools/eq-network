@@ -2,6 +2,7 @@
 use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
+use eq_network_game::disciplines::DisciplineAnswer;
 use eq_network_game::{
     buffs::{cancel::Request, Buff, BuffCommand, BuffUpdate},
     disciplines::{Active, TITANIUM_BUFF_SLOT},
@@ -103,7 +104,7 @@ fn staged_discipline_presence_or_fade_keeps_cancellation_revision_aligned() {
             .position(|event| {
                 matches!(
                     event,
-                    ClientEvent::World(WorldEvent::DisciplineAdmission { session_id: 5, state })
+                    ClientEvent::World(WorldEvent::DisciplineAnswer(Admitted { session_id: 5, event: DisciplineAnswer::Admission { state } }))
                         if *state == expected
                 )
             })

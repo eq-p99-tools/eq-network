@@ -1,6 +1,19 @@
 //! The Quarm feature assembly, using synthetic state and an in-memory wire.
 mod spells;
 
+/// Whether the session told of a movement sample it sent without refusing it.
+fn sent_unrefused(events: &[ClientEvent]) -> bool {
+    events.iter().any(|event| {
+        matches!(
+            event,
+            ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+                event: MotionAnswer::Sent { refused: None, .. },
+                ..
+            }))
+        )
+    })
+}
+
 #[test]
 fn only_quarms_death_bind_path_classifies_death_and_stale_notices_do_not() {
     for protocol in [ServerProtocol::Quarm, ServerProtocol::Takp] {
@@ -151,6 +164,7 @@ use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
 use eq_network_game::command::PostureCommand;
+use eq_network_game::movement::MotionAnswer;
 use eq_network_game::movement::MotionCommand;
 use eq_network_game::zoning::ZoningAnswer;
 use eq_network_game::{
@@ -308,14 +322,7 @@ fn quarm_moves_and_jumps_with_eqmac_packets_and_obeys_corrections() {
         )
     });
     assert!(output.result.unwrap());
-    assert!(
-        output.events.iter().any(|event| matches!(
-            event,
-            ClientEvent::World(WorldEvent::MotionSent { refused: None, .. })
-        )),
-        "{:?}",
-        output.events
-    );
+    assert!(sent_unrefused(&output.events), "{:?}", output.events);
     assert_eq!(output.unreliable.len(), 1);
     assert_eq!(output.unreliable[0].opcode, 0xf340);
     assert_eq!(output.unreliable[0].body.len(), 15);

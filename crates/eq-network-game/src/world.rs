@@ -907,46 +907,15 @@ pub enum WorldEvent {
     /// One received Titanium boat-control echo, without request correlation
     /// or permission to move a vessel.
     BoatControl(crate::boats::ControlBoat),
-    /// How the player arrives aboard the vehicle the profile names,
-    /// scoped to its zone admission.
-    Arrival {
-        /// The admission it belongs to.
-        session_id: u64,
-        /// The step reached.
-        arrival: crate::boats::riders::Arrival,
-    },
-    /// Correlated boat control knowledge, scoped to its zone admission.
-    BoatControlState {
-        /// Admission whose control owner produced this state.
-        session_id: u64,
-        /// Explicit pending, acquired or unconfirmed state.
-        state: crate::boats::ControlState,
-    },
+    /// A vessel's arrival and the state of its helm, as a rider is told: each for
+    /// one admission.
+    BoatAnswer(crate::stamp::Admitted<crate::boats::BoatAnswer>),
     /// Alternate advancement facts the session read, and a refused request: each
     /// for one admission.
     AdvancementAnswer(crate::stamp::Admitted<crate::alternate_advancement::AdvancementAnswer>),
-    /// The worker has delivered its changed inputs for a liquid sample.
-    LiquidHazardRevision {
-        /// The admission whose inputs changed.
-        session_id: u64,
-        /// Opaque revision to echo when reporting the sample.
-        revision: u64,
-    },
-    /// The session sent a report of damage the world did to the player, as
-    /// the server type takes it. The Titanium program prints its own line
-    /// for each such report (read R49-3 e), so a front end can too.
-    HazardReported {
-        /// The admission that sent the report.
-        session_id: u64,
-        /// What did the damage.
-        hazard: crate::hazards::Hazard,
-        /// The amount reported.
-        amount: u32,
-        /// Whether the damage record followed the report (Titanium's falls,
-        /// drowning, lava and cold, R49-3a). `EQEmu` echoes the record to
-        /// its sender for every type but a fall.
-        record: bool,
-    },
+    /// The zone's liquid hazards as revised, and a hazard the session reported:
+    /// each for one admission.
+    HazardAnswer(crate::stamp::Admitted<crate::hazards::HazardAnswer>),
     /// P99 spell-table facts, delivered in world/zone receive order even
     /// before profile admission. Installed definitions and provider epochs
     /// remain host-owned; unavailable updates must not fall back silently.
@@ -955,13 +924,8 @@ pub enum WorldEvent {
     SpellEffect(crate::buffs::SpellEffect),
     /// Admission buff slots; holes retain their original indexes.
     BuffSnapshot(Vec<Option<crate::buffs::Buff>>),
-    /// Worker projection of received own buffs using the host's effective Titanium spell data.
-    ObserverSight {
-        /// Admission that supplied the buffs.
-        session_id: u64,
-        /// Whether a known active effect grants ordinary see-invisibility.
-        sees_invisible: bool,
-    },
+    /// What the player's own eyes see, for one admission.
+    SightAnswer(crate::stamp::Admitted<crate::vision::SightAnswer>),
     /// A server-owned slot replacement or fade for an entity.
     Buff(crate::buffs::BuffUpdate),
     /// A spawn's buff icons, as `RoF2`'s icon messages give them (6.527).
@@ -1047,46 +1011,19 @@ pub enum WorldEvent {
         /// Deletion offered by this server policy, scoped to this exact list.
         deletion: Option<crate::deletion::Rules>,
     },
-    /// Local item-use validation/submission result, not proof that its effect landed.
-    ItemUseAction {
-        /// Admission from the request.
-        session_id: u64,
-        /// Caller-generated correlation ID.
-        request_id: u64,
-        /// None means transport submission succeeded; otherwise a local rejection.
-        error: Option<String>,
-        /// The installed client's own line for a rejection (`eqstr_us.txt`),
-        /// where the program says one.
-        string_id: Option<u32>,
-    },
+    /// What became of an item use or an inventory action, for one admission.
+    InventoryAnswer(crate::stamp::Admitted<crate::inventory::InventoryAnswer>),
     /// Server-defined doors and their latest action instructions.
     Doors(crate::doors::DoorUpdate),
     /// What the session tells of leaving this zone: the zone lines' destinations,
     /// a death's bind offer and the refusals, each for one admission.
     ZoningAnswer(crate::stamp::Admitted<crate::zoning::ZoningAnswer>),
-    /// Result of validating/submitting a door request, not proof that the door opened.
-    DoorAction {
-        /// Current admission.
-        session_id: u64,
-        /// Requested door identifier.
-        door_id: u8,
-        /// Local rejection; None means submission to transport succeeded.
-        error: Option<String>,
-        /// The program's string for the rejection, where it says one: 1462
-        /// for a door out of reach ([`crate::doors::OutOfReach`]).
-        string_id: Option<u32>,
-    },
+    /// What became of a door request, for one admission.
+    DoorAnswer(crate::stamp::Admitted<crate::doors::DoorAnswer>),
     /// Items on the ground and world containers.
     Objects(crate::objects::ObjectUpdate),
-    /// Result of validating/submitting a pickup, not proof that the item was taken.
-    ObjectAction {
-        /// Current admission.
-        session_id: u64,
-        /// Requested object.
-        drop_id: u32,
-        /// Local rejection; None means submission to transport succeeded.
-        error: Option<String>,
-    },
+    /// What became of a request about a ground object, for one admission.
+    ObjectAnswer(crate::stamp::Admitted<crate::objects::ObjectAnswer>),
     /// Received movement within this exact zone admission.
     SameZoneRelocated(crate::zoning::SameZoneRelocation),
     /// A local WLD pad snap, independent of any received move.
@@ -1122,113 +1059,15 @@ pub enum WorldEvent {
         /// Authoritative stance, independent of local requests.
         posture: PostureState,
     },
-    /// Result of local validation and transport submission, not a server acknowledgment.
-    InventoryAction {
-        /// Admission identifier from the request.
-        session_id: u64,
-        /// Inventory revision the request referenced.
-        revision: u64,
-        /// Local projection identity echoed from the request, never a wire ACK.
-        sequence: Option<crate::inventory::MoveSequence>,
-        /// The worker's post-send prediction, applied exactly once by the host.
-        /// None on refusal. This replaces a separate Inventory prediction event.
-        update: Option<crate::inventory::InventoryUpdate>,
-        /// Validation failure; None means the request was handed to transport.
-        error: Option<String>,
-    },
     /// Server inventory snapshot or incremental update.
     Inventory(crate::inventory::InventoryUpdate),
-    /// Recalculate host-owned inputs after admission or an authoritative change.
-    /// Reports for any older revision are refused, even in the same admission.
-    SpeedInputsRequired {
-        /// Current zone admission.
-        session_id: u64,
-        /// Opaque revision to echo in `crate::movement::MotionCommand::SpeedInputs`.
-        revision: u64,
-    },
+    /// The player's own movement as the session grants, sends and refuses it:
+    /// each for one admission.
+    MotionAnswer(crate::stamp::Admitted<crate::movement::MotionAnswer>),
     /// The local session accepted exact ready inputs and evaluated their grant,
     /// including when numeric speeds did not change. This never grants movement
-    /// by itself; consumers still honor `MotionState` and lifecycle withdrawals.
+    /// by itself; consumers still honor `MotionAnswer::State` and lifecycle withdrawals.
     SpeedInputsAccepted(crate::movement::SpeedInputAcceptance),
-    /// Local session movement gate; None clears pending input and disables walking.
-    MotionState {
-        /// Current zone admission.
-        session_id: u64,
-        /// Calibrated forward world units per second, if movement is enabled.
-        units_per_second: Option<f32>,
-        /// Independently calibrated backward speed; None disables backing up.
-        backward_units_per_second: Option<f32>,
-        /// Optional separately calibrated walking speed.
-        walk_units_per_second: Option<f32>,
-        /// Optional separately calibrated sideways speed; with
-        /// `strafe_walk_units_per_second`, the rate running.
-        strafe_units_per_second: Option<f32>,
-        /// The sideways speed with walking selected, where it is slower
-        /// (`movement::StrafeCalibration::walk_units_per_second`); None
-        /// strafes at `strafe_units_per_second` either way.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        strafe_walk_units_per_second: Option<f32>,
-        /// Backing up in water, in the land's units per second before the
-        /// water's share applies
-        /// (`movement::MotionCalibration::swim_backward_units_per_second`):
-        /// 0 backs up not at all. None backs up in water as any swim stroke.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        swim_backward_units_per_second: Option<f32>,
-        /// Swimming as the generation's program moves it
-        /// (`movement::MotionCalibration::swim`): the swimmer's inputs and
-        /// the zone's water set. None swims at the conservative 3-axis rate.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        swim: Option<crate::movement::SwimCalibration>,
-        /// Lateral rates while longitudinal input is active.
-        #[serde(skip_serializing_if = "crate::movement::DiagonalRates::is_unavailable")]
-        diagonal: crate::movement::DiagonalRates,
-        /// Whether this server's session accepts `MovementMode::Fall` samples.
-        falls: bool,
-        /// The share of the generation's jump speed a jump starts with now:
-        /// the health and weight factor that also slows running
-        /// (`movement::Speeds::jump_factor`); 1 where the session does not
-        /// work speeds out itself.
-        #[serde(default = "crate::movement::full_jump")]
-        jump_factor: f32,
-    },
-    /// The worker's local result for a movement sample. Accepted samples may
-    /// be held for pacing or left unchanged by the update gate.
-    MotionSent {
-        /// Current zone admission.
-        session_id: u64,
-        /// Original process-local request stamp, omitted from serialized logs.
-        #[serde(skip)]
-        created: std::time::Instant,
-        /// Position accepted by local motion validation; after a refusal, the last
-        /// accepted one.
-        position: Position,
-        /// Why the worker refused the sample. None means locally accepted.
-        refused: Option<String>,
-    },
-    /// Process-local owned swim continuity, queued after its correction or
-    /// local movement result. It is not a server acknowledgment.
-    SwimState {
-        /// Current admission.
-        session_id: u64,
-        /// Exact accepted position associated with this receipt.
-        position: Position,
-        /// Matching local proposal, absent for a real reset/grant observation.
-        #[serde(skip)]
-        created: Option<std::time::Instant>,
-        /// Opaque state receipt, absent when continuity was withdrawn.
-        #[serde(skip)]
-        basis: Option<crate::movement::SwimBasis>,
-    },
-    /// The worker discarded a movement request without publishing a position.
-    MotionRefused {
-        /// Admission named by the original request.
-        session_id: u64,
-        /// Process-local request stamp, omitted from serialized logs.
-        #[serde(skip)]
-        created: std::time::Instant,
-        /// Why the request was refused.
-        reason: String,
-    },
     /// Server-provided item definition for a clicked chat link.
     ItemDetails(crate::items::ItemDetails),
     /// Server death notification; consumers compare its ID with their own spawn.
@@ -1308,13 +1147,8 @@ pub enum WorldEvent {
     Popup(crate::popups::Popup),
     /// The active, admission-scoped dialog the host may present.
     PopupOpened(crate::popups::PopupOffer),
-    /// The identified dialog was closed by the worker.
-    PopupClosed {
-        /// The admission that owned the dialog.
-        session_id: u64,
-        /// The dialog that closed.
-        serial: u64,
-    },
+    /// A popup the player's answer closed, for one admission.
+    PopupAnswer(crate::stamp::Admitted<crate::popups::PopupAnswer>),
     /// Large text the server shows across the player's screen, for quests,
     /// bots and the world's broadcasts ([`crate::popups`]).
     Marquee(crate::popups::Marquee),
@@ -1370,21 +1204,10 @@ pub enum WorldEvent {
     /// The profile's sets and belt could not be read at this admission:
     /// they are unknown until the next, and the session changes neither.
     BandoliersUnknown,
-    /// A bandolier set or potion belt change was not sent, and why.
-    BandolierRefused {
-        /// Admission from the request.
-        session_id: u64,
-        /// Why not.
-        reason: String,
-    },
-    /// A Bazaar search, welcome request, click on a trader or end of a
-    /// browse was not sent, and why.
-    BazaarRefused {
-        /// Admission from the request.
-        session_id: u64,
-        /// Why not.
-        reason: String,
-    },
+    /// A bandolier or potion belt request the session refused, for one admission.
+    BandolierAnswer(crate::stamp::Admitted<crate::bandolier::BandolierAnswer>),
+    /// A bazaar request the session refused, for one admission.
+    BazaarAnswer(crate::stamp::Admitted<crate::bazaar::BazaarAnswer>),
     /// The server's answer to the player's `/surname`
     /// (`OP_Surname`'s reply): whether it took the surname, and
     /// the surname as it took it or refused it. Where taken, the zone's
@@ -1520,46 +1343,15 @@ pub enum WorldEvent {
     },
     /// The server's assessment of a considered entity.
     Consideration(crate::combat::Consideration),
-    /// Local submission or refusal of a normal combat request. A sent toggle
-    /// does not establish authoritative attack state or predict any result;
-    /// only the server's consideration, damage and animation records report those.
-    CombatRequest {
-        /// The zone admission the request was made for.
-        session_id: u64,
-        /// What the host requested.
-        request: crate::combat::CombatRequest,
-        /// Whether it was submitted or refused locally.
-        status: crate::combat::CombatRequestStatus,
-    },
-    /// The local session installed explicit movement policy. This is not a
-    /// server acknowledgment or a new speed grant.
-    MovementOptionsApplied {
-        /// Current zone admission.
-        session_id: u64,
-        /// Identity of the caller's option request.
-        request_id: u64,
-        /// Policy now installed in the movement owner.
-        options: crate::movement::MovementOptions,
-    },
-    /// The local session refused an option request; prior policy remains.
-    MovementOptionsRefused {
-        /// Admission from the request.
-        session_id: u64,
-        /// Identity of the caller's option request.
-        request_id: u64,
-        /// Why it was not installed.
-        reason: String,
-    },
+    /// What became of a combat request, for one admission.
+    CombatAnswer(crate::stamp::Admitted<crate::combat::CombatAnswer>),
     /// Camp progress for the current admission.
     Camp(CampStatus),
     /// Carried coins, from admission or a server money update.
     Coins(Coins),
-    /// The current purse cannot be established; keep it unknown until an
-    /// authoritative purse update or a new admission supplies it.
-    PurseUncertain {
-        /// Admission whose purse projection became uncertain.
-        session_id: u64,
-    },
+    /// The purse when it is in doubt, auto-split as set, and a refused coin
+    /// request: each for one admission.
+    CoinAnswer(crate::stamp::Admitted<crate::money::CoinAnswer>),
     /// The coins outside the purse: from the profile at admission, and after
     /// every change the session makes or hears of (the purse's own changes
     /// come as [`WorldEvent::Coins`]).
@@ -1591,13 +1383,8 @@ pub enum WorldEvent {
     AutoSplit(bool),
     /// The three corpse auto-consent flags in the received Titanium profile.
     CorpseAutoConsent([Option<bool>; 3]),
-    /// An admission-scoped point-purchase update from the worker.
-    PointPurchases {
-        /// Zone admission this state belongs to.
-        session_id: u64,
-        /// The observed state or request outcome.
-        update: crate::purchases::Update,
-    },
+    /// What became of a point purchase, for one admission.
+    PurchaseAnswer(crate::stamp::Admitted<crate::purchases::PurchaseAnswer>),
     /// A corpse consent the session sent, or a corpse request it refused, for one
     /// admission.
     CorpseAnswer(crate::stamp::Admitted<crate::corpses::CorpseAnswer>),
@@ -1612,34 +1399,8 @@ pub enum WorldEvent {
         /// The bind point's zone number; 0 where the profile says 0.
         zone_id: u16,
     },
-    /// The player turned the sharing of looted coins on or off
-    /// (`/autosplit`); the server answers nothing.
-    AutoSplitSet {
-        /// Admission from the request.
-        session_id: u64,
-        /// Whether looted coins are now shared.
-        on: bool,
-    },
-    /// A guild request that was not sent, and why.
-    GuildRefused {
-        /// Admission from the request.
-        session_id: u64,
-        /// Why it was not sent.
-        reason: String,
-        /// The official client's line for it, an `eqstr_us.txt` string ID,
-        /// where it says one.
-        string_id: Option<u32>,
-    },
-    /// A coin move that was not sent, and why.
-    CoinsRefused {
-        /// Admission from the request.
-        session_id: u64,
-        /// Why it was not sent.
-        reason: String,
-        /// The official client's line for it, an `eqstr_us.txt` string ID,
-        /// where it says one.
-        string_id: Option<u32>,
-    },
+    /// A guild request the session refused, for one admission.
+    GuildAnswer(crate::stamp::Admitted<crate::guild::GuildAnswer>),
     /// What a quest or a task gives the player: coins the server added to
     /// the purse with no money update, and the experience and items it gave,
     /// which come with messages of their own.
@@ -1647,20 +1408,8 @@ pub enum WorldEvent {
     /// The sound the official client plays for a quest's `ding`
     /// ([`Sound::Ding`](crate::rewards::Sound::Ding)).
     Ding,
-    /// Local disposition of an original loot action. Server denials remain
-    /// loot updates, and only ordinary inventory/coin updates establish holdings.
-    LootRequest {
-        /// Admission named by the original command, including stale commands.
-        session_id: u64,
-        /// Original local creation time for open/item requests; close has none.
-        /// This process-local correlation value is omitted from serialized logs.
-        #[serde(skip)]
-        created: Option<std::time::Instant>,
-        /// Original action and its corpse/player/place/placement parameters.
-        request: crate::loot::LootRequest,
-        /// Whether the action reached transport or was refused locally.
-        status: crate::loot::LootRequestStatus,
-    },
+    /// What became of a loot request, for one admission.
+    LootAnswer(crate::stamp::Admitted<crate::loot::LootAnswer>),
     /// Corpse loot session changes.
     Loot(crate::loot::LootUpdate),
     /// Merchant window changes.
@@ -1669,13 +1418,8 @@ pub enum WorldEvent {
     MerchantAnswer(crate::stamp::Admitted<crate::merchant::MerchantAnswer>),
     /// Give and trade window changes.
     Exchange(crate::exchange::ExchangeUpdate),
-    /// A request to trade that was not sent, or that went unanswered.
-    ExchangeRefused {
-        /// Admission from the request.
-        session_id: u64,
-        /// Why no window opened.
-        reason: String,
-    },
+    /// A trade request the session refused, for one admission.
+    TradeAnswer(crate::stamp::Admitted<crate::exchange::TradeAnswer>),
     /// How fed and watered the player is, from the profile and the
     /// server's updates.
     Nourishment(crate::food::Nourishment),
@@ -1687,52 +1431,18 @@ pub enum WorldEvent {
         /// Why a thirsty player went without drink.
         water: Option<crate::food::Shortage>,
     },
-    /// An item was not eaten or drunk, and why.
-    ConsumeRefused {
-        /// Admission from the request.
-        session_id: u64,
-        /// Why not.
-        reason: String,
-        /// The official client's own words for this refusal, as an
-        /// `eqstr_us.txt` string ID, for a host with the installed strings;
-        /// `reason` says the same in this library's words.
-        string_id: Option<u32>,
-    },
+    /// A request to eat or drink the session refused, for one admission.
+    FoodAnswer(crate::stamp::Admitted<crate::food::FoodAnswer>),
     /// The server's answer to a poison put on ([`crate::poisons`]): where it
     /// sat and whether it took. The server's own inventory record removes
     /// it. The program says 0x3269 when it took, else 0x326a, in colour
     /// 0x10e (read R49-1 d).
     PoisonAnswered(crate::poisons::PoisonAnswer),
-    /// A poison started going on (read R49-1): the player sits for it, and
-    /// its request goes out when the program's wait ends. The host says
-    /// `string_id` (0x305e).
-    PoisonStarted {
-        /// Admission from the request.
-        session_id: u64,
-        /// Where the poison sits.
-        slot: crate::inventory::InventorySlot,
-        /// The program's line for it, as an `eqstr_us.txt` string ID.
-        string_id: u32,
-    },
-    /// A poison waiting to go out was stopped by a posture change before
-    /// its request went (read R49-1 d); nothing was sent. The host says
-    /// `string_id` (0x30d1), in colour 0x111 (read R49-1f).
-    PoisonInterrupted {
-        /// Admission from the request.
-        session_id: u64,
-        /// The program's line for it, as an `eqstr_us.txt` string ID.
-        string_id: u32,
-    },
-    /// A bind spell landed on the player and the Titanium program refused
-    /// it ([`crate::binding`]): the host says `string_id` (0x69 in a no-bind
-    /// zone, else 0x103) in colour [`crate::binding::LINE_COLOUR`], with no
-    /// arguments. Nothing was sent.
-    BindRefused {
-        /// The admission it happened in.
-        session_id: u64,
-        /// The program's line for it, as an `eqstr_us.txt` string ID.
-        string_id: u32,
-    },
+    /// How applying a poison began, was interrupted or was refused, for one
+    /// admission.
+    PoisoningAnswer(crate::stamp::Admitted<crate::poisons::PoisoningAnswer>),
+    /// A bind the program refuses, for one admission.
+    BindAnswer(crate::stamp::Admitted<crate::binding::BindAnswer>),
     /// What the chat server told about its channels
     /// ([`crate::chat_server`]).
     Channel(crate::chat_server::ChannelEvent),
@@ -1741,33 +1451,8 @@ pub enum WorldEvent {
     /// The task journal, offers and history as the server tells them, and a
     /// refused task request: each for one admission.
     TaskAnswer(crate::stamp::Admitted<crate::tasks::TaskAnswer>),
-    /// A chat line was not sent, and is not kept for later: the session's
-    /// pace for all chat held it (recording checklist 6.523).
-    ChatRefused {
-        /// Admission the line was asked in.
-        session_id: u64,
-        /// Why not, in this library's words, never the line itself.
-        reason: String,
-    },
-    /// A chat channel command was not sent, and is not kept for later.
-    ChatChannelRefused {
-        /// Admission from the request.
-        session_id: u64,
-        /// Why not, in this library's words.
-        reason: String,
-    },
-    /// A poison was not put on: nothing was sent.
-    ApplyPoisonRefused {
-        /// Admission from the request.
-        session_id: u64,
-        /// Why not.
-        reason: String,
-        /// The official client's own words for this refusal, as an
-        /// `eqstr_us.txt` string ID (read R49-1 b): 0x305f without the
-        /// Apply Poison skill, 0x305d when the player is still not sitting.
-        /// None where the refusal is this library's own.
-        string_id: Option<u32>,
-    },
+    /// A chat line or channel request the session did not send, for one admission.
+    ChatAnswer(crate::stamp::Admitted<crate::chat::ChatAnswer>),
     /// An ability the player used, or one the session refused, for one admission.
     AbilityAnswer(crate::stamp::Admitted<crate::abilities::AbilityAnswer>),
     /// The abilities this server type offers, as the zone admits the player;
@@ -1815,67 +1500,26 @@ pub enum WorldEvent {
         /// Its new owner's spawn, if any.
         owner: Option<u16>,
     },
-    /// The session's current commandable pet, derived from zone ownership.
-    OwnPet {
-        /// The admission that owns this observation.
-        session_id: u64,
-        /// The sole known living pet, if resolved.
-        pet: Option<crate::pets::PetIdentity>,
-    },
+    /// The player's own pet as the session knows it, and a refused pet order:
+    /// each for one admission.
+    PetAnswer(crate::stamp::Admitted<crate::pets::PetAnswer>),
     /// The player's pet's buffs.
     PetBuffs(crate::pets::PetBuffs),
-    /// A command to the pet was not sent, and why.
-    PetRefused {
-        /// Admission from the request.
-        session_id: u64,
-        /// Why not.
-        reason: String,
-        /// The official client's own words for this refusal, as an
-        /// `eqstr_us.txt` string ID, for a host with the installed strings;
-        /// `reason` says the same in this library's words.
-        string_id: Option<u32>,
-    },
     /// Training at a guildmaster opened, took a practice or ended.
     Training(crate::training::TrainingUpdate),
-    /// A training request was not sent, and why.
-    TrainingRefused {
-        /// Admission from the request.
-        session_id: u64,
-        /// Why not.
-        reason: String,
-        /// The official client's own words for this refusal, as a string ID
-        /// of its installed strings, for a host that has them; `reason` says
-        /// the same in this library's words.
-        string_id: Option<u32>,
-        /// What the official words name, in order: the guildmaster's name,
-        /// or for the `EQMac` program's maxed-language line (0x327e) the
-        /// language's number, which the host names from its own list.
-        arguments: Vec<String>,
-    },
+    /// A training request the session refused, for one admission.
+    TrainingAnswer(crate::stamp::Admitted<crate::training::TrainingAnswer>),
     /// How many practice points the player has left.
     PracticePoints(u32),
     /// A resurrection was cast on the player's corpse; the player may accept
     /// or decline it.
     Resurrection(crate::confirmations::ConsentOffer<crate::resurrection::ResurrectionOffer>),
-    /// An answer to a resurrection was not sent, and why.
-    ResurrectionRefused {
-        /// The offer the command named.
-        offer_id: crate::confirmations::ConsentId,
-        /// Admission from the request.
-        session_id: u64,
-        /// Why not.
-        reason: String,
-    },
+    /// An answer to a resurrection, sacrifice, translocation or duel offer that
+    /// the session refused, for one admission.
+    OfferAnswer(crate::stamp::Admitted<crate::confirmations::OfferAnswer>),
     /// A sacrifice was cast on the player; the player may accept, giving
     /// their life for the caster's gain, or decline it.
     SacrificeOffer(crate::confirmations::SacrificeOffer),
-    /// An answer to a sacrifice was not sent, and why.
-    SacrificeRefused {
-        /// Admission from the request.
-        session_id: u64,
-        /// Why not.
-        reason: String,
-    },
     /// A translocate was cast on the player; the player may accept, going
     /// where it takes them, or decline it.
     TranslocateOffer(crate::confirmations::ConsentOffer<crate::confirmations::TranslocateOffer>),
@@ -1886,30 +1530,12 @@ pub enum WorldEvent {
         /// Why the session closed it.
         closure: crate::confirmations::ConsentClosure,
     },
-    /// An answer to a translocate was not sent, and why.
-    TranslocateRefused {
-        /// The offer the command named.
-        offer_id: crate::confirmations::ConsentId,
-        /// Admission from the request.
-        session_id: u64,
-        /// Why not.
-        reason: String,
-    },
     /// News of groups: the server's word (an invitation, an answer to the
     /// player's, who joined or left, the group's members and leader, or its
     /// end) and the requests the session sent for the player.
     Group(crate::group::GroupUpdate),
-    /// A group request was not sent, and why.
-    GroupRefused {
-        /// Admission from the request.
-        session_id: u64,
-        /// Why not.
-        reason: String,
-        /// The official client's own words for this refusal, as an
-        /// `eqstr_us.txt` string ID, for a host with the installed strings;
-        /// `reason` says the same in this library's words.
-        string_id: Option<u32>,
-    },
+    /// A group request the session refused, for one admission.
+    GroupAnswer(crate::stamp::Admitted<crate::group::GroupAnswer>),
     /// The player's listing as asked and as set, or a refused change, for one
     /// admission.
     ListingAnswer(crate::stamp::Admitted<crate::listing::ListingAnswer>),
@@ -1950,30 +1576,12 @@ pub enum WorldEvent {
         /// Who asks, as their client names them.
         inspector_id: u16,
     },
-    /// The player's program answered another player's inspection (the
-    /// `EQMac` program's line 0x57c, %1 their name, colour 0x111; shown
-    /// always, its option being unread: 6.621).
-    InspectedBy {
-        /// The admission that answered.
-        session_id: u64,
-        /// Who asked.
-        inspector_id: u16,
-        /// Their name, as the spawn table has it.
-        name: String,
-        /// The line, as an `eqstr_us.txt` string ID.
-        string_id: u32,
-    },
+    /// Who inspected the player, and a refused inspection: each for one admission.
+    InspectionAnswer(crate::stamp::Admitted<crate::inspection::InspectionAnswer>),
     /// A decoded Titanium inspection response.
     InspectAnswer(crate::inspection::Inspection),
     /// A received response matched to the host's current inspection request.
     PlayerInspection(crate::inspection::PlayerInspection),
-    /// The worker could not send the requested inspection.
-    PlayerInspectionRefused {
-        /// The requesting admission.
-        session_id: u64,
-        /// The local refusal reason.
-        reason: String,
-    },
     /// News of a duel: a challenge or its acceptance, its start, or a
     /// client turning it down ([`crate::socials`]). Where the server type
     /// answers duels, a challenge also comes as a [`WorldEvent::DuelOffer`].
@@ -1983,15 +1591,6 @@ pub enum WorldEvent {
     /// What a Titanium duel means to the player, as the official program
     /// words it (R49-6 a, e, h); the session tells it.
     DuelNews(crate::socials::DuelNews),
-    /// An answer to a duel was not sent, and why.
-    DuelRefused {
-        /// The offer the command named.
-        offer_id: crate::confirmations::ConsentId,
-        /// Admission from the request.
-        session_id: u64,
-        /// Why not.
-        reason: String,
-    },
     /// News of the player's guild ([`crate::guild`]). The session keeps no
     /// roster.
     Guild(crate::guild::GuildUpdate),
@@ -2013,39 +1612,16 @@ pub enum WorldEvent {
     RaidRefused(crate::stamp::Admitted<crate::raid::RaidRefusal>),
     /// A report that was sent or refused, for one admission.
     ReportAnswer(crate::stamp::Admitted<crate::reports::ReportAnswer>),
-    /// A roll, emote, assist or surname was not sent, and why.
-    SocialRefused {
-        /// Admission from the request.
-        session_id: u64,
-        /// Why not.
-        reason: String,
-        /// The official client's own words for this refusal, as an
-        /// `eqstr_us.txt` string ID, for a host with the installed strings;
-        /// `reason` says the same in this library's words.
-        string_id: Option<u32>,
-    },
+    /// A social request the session refused, for one admission.
+    SocialAnswer(crate::stamp::Admitted<crate::socials::SocialAnswer>),
     /// A book's or note's text, to read.
     BookText(crate::books::BookText),
-    /// A request to read was not sent, and why.
-    ReadRefused {
-        /// Admission from the request.
-        session_id: u64,
-        /// Why not.
-        reason: String,
-    },
+    /// A request to read the session refused, for one admission.
+    ReadAnswer(crate::stamp::Admitted<crate::books::ReadAnswer>),
     /// A tradeskill combine started, or the server judged it.
     Combine(crate::tradeskills::CombineUpdate),
-    /// A combine was not sent, and why.
-    CombineRefused {
-        /// Admission from the request.
-        session_id: u64,
-        /// Why not.
-        reason: String,
-        /// The official client's own words for this refusal, as an
-        /// `eqstr_us.txt` string ID, for a host with the installed strings;
-        /// `reason` says the same in this library's words.
-        string_id: Option<u32>,
-    },
+    /// A combine the session refused, for one admission.
+    CombineAnswer(crate::stamp::Admitted<crate::tradeskills::CombineAnswer>),
     /// A melee, skill or spell damage record for any nearby entities.
     Damage(crate::combat::Damage),
     /// A one-shot motion for a nearby spawn, the player's own included, such
@@ -2054,40 +1630,9 @@ pub enum WorldEvent {
     /// A raw own-player stun duration, or received zero (`None`). Zero is
     /// not a portable release rule; see [`crate::control::stun`].
     Stun(Option<std::time::Duration>),
-    /// The session's interpreted own-player stun state. Revisions increase
-    /// within this admission, including expiry, so a delayed projection
-    /// cannot restore an old hold or release.
-    OwnStun {
-        /// The admission that owns this state.
-        session_id: u64,
-        /// Monotonic state revision within this admission.
-        revision: u64,
-        /// A verified stun state, not generic control ownership.
-        state: crate::control::StunState,
-    },
-    /// The posture owner's accepted HP count and unconscious state. Only
-    /// Titanium has this rule; death remains separate server lifecycle news.
-    OwnUnconscious {
-        /// The zone admission that owns this state.
-        session_id: u64,
-        /// Increases on each unconscious/awake transition this admission.
-        revision: u64,
-        /// Whether the accepted signed HP count is below 1.
-        unconscious: bool,
-        /// The accepted received report and host equipment contribution.
-        basis: crate::control::HitPointBasis,
-    },
-    /// The Titanium program's own stun roll on a bash or a kick (its hit
-    /// routine 0x41c905, read R49-50) was saved by one of the player's stun
-    /// resists, which the program says in colour 10. The session rolls it,
-    /// as the program does, and sends nothing for it.
-    StunSaved {
-        /// The admission whose player was saved.
-        session_id: u64,
-        /// The line: 0x1679 for the frontal stun resist, 0x2375 for the
-        /// stun resist.
-        string_id: u32,
-    },
+    /// The player's own stun and consciousness as the session follows them, each
+    /// for one admission.
+    ControlAnswer(crate::stamp::Admitted<crate::control::ControlAnswer>),
     /// A player's charm takes hold or ends, or the server gives a player
     /// back the control it took for a charm or a fear.
     Charm(crate::control::Charm),
@@ -2108,16 +1653,6 @@ pub enum WorldEvent {
     /// ([`crate::abilities::titanium_unhide`]); TAKP and Quarm end both
     /// before they send it.
     HideAndSneakEnded,
-    /// The player started or stopped carrying more than they can, as the
-    /// generation's client counts it; once each way.
-    Encumbrance {
-        /// Current zone-admission identifier.
-        session_id: u64,
-        /// Whether they now carry too much.
-        encumbered: bool,
-        /// The official client's line for it, an `eqstr_us.txt` string ID.
-        string_id: u32,
-    },
     /// Own-character skill update; unknown skill IDs remain available to consumers.
     Skill {
         /// Protocol skill index (22 is dual wield); from
@@ -2146,28 +1681,15 @@ pub enum WorldEvent {
     /// zone-in of timers 11 to 19 carry its other reuse timers
     /// ([`crate::disciplines`]).
     DisciplineReuse(crate::disciplines::Reuse),
-    /// Ability-slot recovery from the server profile or a local estimate.
-    KnightReuse {
-        /// Admission that owns the estimate or received the profile.
-        session_id: u64,
-        /// Remaining time, including an explicit zero.
-        remaining: std::time::Duration,
-        /// Profile observation or local estimate.
-        source: crate::knights::ReuseSource,
-    },
+    /// When a knight's ability can be used again, for one admission.
+    KnightAnswer(crate::stamp::Admitted<crate::knights::KnightAnswer>),
     /// A reuse timer a group of spells shares, as the server set it.
     LinkedReuse(crate::disciplines::Reuse),
     /// `EQMac`'s servers: the discipline the player began, by the servers'
     /// number for it, or none as it ends.
     Discipline(Option<u8>),
-    /// Discipline state observed before admission and published separately
-    /// from the general buff-slot snapshot.
-    DisciplineAdmission {
-        /// Admission that owns the observation.
-        session_id: u64,
-        /// Received active state as of admission.
-        state: crate::disciplines::Active,
-    },
+    /// The player's running discipline as admitted, for one admission.
+    DisciplineAnswer(crate::stamp::Admitted<crate::disciplines::DisciplineAnswer>),
 }
 
 /// A profile heading on the 0..512 scale live movement uses. Project 1999 saves

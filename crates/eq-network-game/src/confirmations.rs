@@ -509,6 +509,38 @@ impl AnswerCommand {
     }
 }
 
+/// An answer to an offer that the session refused, for one admission in an
+/// [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum OfferAnswer {
+    /// An answer to a resurrection was not sent, and why.
+    ResurrectionRefused {
+        /// The offer the command named.
+        offer_id: ConsentId,
+        /// Why not.
+        reason: String,
+    },
+    /// An answer to a sacrifice was not sent, and why.
+    SacrificeRefused {
+        /// Why not.
+        reason: String,
+    },
+    /// An answer to a translocate was not sent, and why.
+    TranslocateRefused {
+        /// The offer the command named.
+        offer_id: ConsentId,
+        /// Why not.
+        reason: String,
+    },
+    /// An answer to a duel was not sent, and why.
+    DuelRefused {
+        /// The offer the command named.
+        offer_id: ConsentId,
+        /// Why not.
+        reason: String,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

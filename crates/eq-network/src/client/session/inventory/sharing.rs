@@ -55,6 +55,7 @@ use eq_network_game::{
     request::Request,
     world::{Coins, WorldEvent},
 };
+use eq_network_game::{money::CoinAnswer, stamp::Admitted};
 use std::time::{Duration, Instant};
 
 /// How long a split waits for the money update that gives the player their
@@ -96,11 +97,14 @@ pub(super) struct Sharing {
 
 /// Tells the host a banker's change went unanswered.
 fn refused(session_id: u64, reason: &str, out: &mut Out<'_, '_>) -> Result<()> {
-    out.log.send(ClientEvent::World(WorldEvent::CoinsRefused {
-        session_id,
-        reason: reason.into(),
-        string_id: None,
-    }))?;
+    out.log
+        .send(ClientEvent::World(WorldEvent::CoinAnswer(Admitted {
+            session_id,
+            event: CoinAnswer::Refused {
+                reason: reason.into(),
+                string_id: None,
+            },
+        })))?;
     out.log
         .diagnostic(format!("Coin request refused: {reason}"))
 }
@@ -196,10 +200,11 @@ impl Sharing {
             return actions::refuse(command, "Your character is not ready yet.", out.log);
         };
         out.send(&packet)?;
-        out.log.send(ClientEvent::World(WorldEvent::AutoSplitSet {
-            session_id: world.session_id(),
-            on,
-        }))
+        out.log
+            .send(ClientEvent::World(WorldEvent::CoinAnswer(Admitted {
+                session_id: world.session_id(),
+                event: CoinAnswer::AutoSplitSet { on },
+            })))
     }
 
     /// Asks the banker nearest the player to change the coins.

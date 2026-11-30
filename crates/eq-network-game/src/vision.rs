@@ -96,3 +96,14 @@ pub trait SightCatalog: std::fmt::Debug + Send + Sync {
         None
     }
 }
+
+/// What the session knows of the player's own sight, for one admission in an
+/// [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum SightAnswer {
+    /// Worker projection of received own buffs using the host's effective Titanium spell data.
+    Observer {
+        /// Whether a known active effect grants ordinary see-invisibility.
+        sees_invisible: bool,
+    },
+}

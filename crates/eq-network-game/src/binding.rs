@@ -270,6 +270,20 @@ pub fn titanium_landing(bind: &Bind) -> Landing {
     }
 }
 
+/// A bind the program refuses, for one admission in an
+/// [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub enum BindAnswer {
+    /// A bind spell landed on the player and the Titanium program refused
+    /// it ([`crate::binding`]): the host says `string_id` (0x69 in a no-bind
+    /// zone, else 0x103) in colour [`LINE_COLOUR`], with no
+    /// arguments. Nothing was sent.
+    Refused {
+        /// The program's line for it, as an `eqstr_us.txt` string ID.
+        string_id: u32,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

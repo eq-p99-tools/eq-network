@@ -6,6 +6,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::pets::PetAnswer;
 use eq_network_game::{
     message::Message,
     pets::{PetCommand, PetIdentity},
@@ -77,10 +78,12 @@ impl Pets {
                 revision: self.revision,
             }
         });
-        Some(WorldEvent::OwnPet {
+        Some(WorldEvent::PetAnswer(Admitted {
             session_id: world.session_id(),
-            pet: *world.own_pet,
-        })
+            event: PetAnswer::Own {
+                pet: *world.own_pet,
+            },
+        }))
     }
 }
 

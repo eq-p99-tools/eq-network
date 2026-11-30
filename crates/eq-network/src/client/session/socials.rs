@@ -657,6 +657,7 @@ mod tests {
     use super::super::{feature::testing, ClientEvent};
     use super::*;
     use eq_network_game::stamp::Stamp;
+    use eq_network_game::{socials::SocialAnswer, stamp::Admitted};
 
     #[test]
     fn titles_are_asked_for_once_and_chosen_only_from_the_latest_list() {
@@ -669,7 +670,10 @@ mod tests {
                 && outcome.events.iter().any(|event| {
                     matches!(
                         event,
-                        ClientEvent::World(WorldEvent::SocialRefused { session_id: 5, .. })
+                        ClientEvent::World(WorldEvent::SocialAnswer(Admitted {
+                            session_id: 5,
+                            ..
+                        }))
                     )
                 })
         };
@@ -776,7 +780,10 @@ mod tests {
                 && outcome.events.iter().any(|event| {
                     matches!(
                         event,
-                        ClientEvent::World(WorldEvent::SocialRefused { session_id: 5, .. })
+                        ClientEvent::World(WorldEvent::SocialAnswer(Admitted {
+                            session_id: 5,
+                            ..
+                        }))
                     )
                 })
         };
@@ -814,7 +821,10 @@ mod tests {
                 && outcome.events.iter().any(|event| {
                     matches!(
                         event,
-                        ClientEvent::World(WorldEvent::SocialRefused { session_id: 5, .. })
+                        ClientEvent::World(WorldEvent::SocialAnswer(Admitted {
+                            session_id: 5,
+                            ..
+                        }))
                     )
                 })
         };
@@ -1167,10 +1177,13 @@ mod tests {
         assert_eq!(own.sent, []);
         assert!(own.events.iter().any(|event| matches!(
             event,
-            ClientEvent::World(WorldEvent::SocialRefused {
-                string_id: Some(ASSIST_SELF),
+            ClientEvent::World(WorldEvent::SocialAnswer(Admitted {
+                event: SocialAnswer::Refused {
+                    string_id: Some(ASSIST_SELF),
+                    ..
+                },
                 ..
-            })
+            }))
         )));
     }
 

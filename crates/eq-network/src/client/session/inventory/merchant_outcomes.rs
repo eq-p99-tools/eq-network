@@ -4,6 +4,7 @@ use super::{
     *,
 };
 use crate::client::session::feature::testing::{self, item, Outcome};
+use eq_network_game::money::CoinAnswer;
 use eq_network_game::{merchant::MerchantAnswer, stamp::Admitted};
 use eq_network_game::{merchant::MerchantCommand, stamp::Stamp, stamp::Stamped};
 
@@ -92,7 +93,7 @@ fn timeout_drops_purse_knowledge_without_changing_items_or_resending() {
         output.result.unwrap();
         assert!(matches!(
             &output.events[..],
-            [ClientEvent::World(WorldEvent::PurseUncertain { session_id: 5 }), ClientEvent::World(WorldEvent::MerchantAnswer(Admitted { session_id: 5, event: MerchantAnswer::Unanswered { reason } })), ClientEvent::Diagnostic(_)]
+            [ClientEvent::World(WorldEvent::CoinAnswer(Admitted { session_id: 5, event: CoinAnswer::PurseUncertain })), ClientEvent::World(WorldEvent::MerchantAnswer(Admitted { session_id: 5, event: MerchantAnswer::Unanswered { reason } })), ClientEvent::Diagnostic(_)]
                 if reason.contains("unknown")
         ));
         assert!(
@@ -571,7 +572,10 @@ fn an_absolute_snapshot_before_a_result_cannot_be_charged_again() {
         );
         assert!(output.events.iter().any(|event| matches!(
             event,
-            ClientEvent::World(WorldEvent::PurseUncertain { session_id: 5 })
+            ClientEvent::World(WorldEvent::CoinAnswer(Admitted {
+                session_id: 5,
+                event: CoinAnswer::PurseUncertain
+            }))
         )));
         assert!(!belongings.trades.active());
         testing::run(|out| belongings.observe(&fresh, &mut world, out))
@@ -898,7 +902,10 @@ fn a_merchant_spawn_replacement_requires_a_fresh_window_and_stock() {
         assert!(matches!(
             &retired.events[..],
             [
-                ClientEvent::World(WorldEvent::PurseUncertain { .. }),
+                ClientEvent::World(WorldEvent::CoinAnswer(Admitted {
+                    event: CoinAnswer::PurseUncertain,
+                    ..
+                })),
                 ClientEvent::World(WorldEvent::MerchantAnswer(Admitted {
                     event: MerchantAnswer::Unanswered { .. },
                     ..

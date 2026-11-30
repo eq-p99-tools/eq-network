@@ -77,6 +77,7 @@ impl Feature for Shielding {
 mod tests {
     use super::super::{feature::testing, ClientEvent};
     use super::*;
+    use eq_network_game::stamp::Admitted;
     use eq_network_game::stamp::Stamp;
     use eq_network_game::world::WorldEvent;
 
@@ -95,7 +96,7 @@ mod tests {
             && outcome.events.iter().any(|event| {
                 matches!(
                     event,
-                    ClientEvent::World(WorldEvent::SocialRefused { session_id: 5, .. })
+                    ClientEvent::World(WorldEvent::SocialAnswer(Admitted { session_id: 5, .. }))
                 )
             })
     }

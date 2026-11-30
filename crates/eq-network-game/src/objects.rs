@@ -410,6 +410,19 @@ pub(crate) fn text(field: &[u8]) -> Option<String> {
     .then(|| String::from_utf8_lossy(name).into_owned())
 }
 
+/// What became of a request about a ground object, for one admission in an
+/// [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum ObjectAnswer {
+    /// Result of validating/submitting a pickup, not proof that the item was taken.
+    Action {
+        /// Requested object.
+        drop_id: u32,
+        /// Local rejection; None means submission to transport succeeded.
+        error: Option<String>,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

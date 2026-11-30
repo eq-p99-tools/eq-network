@@ -51,6 +51,7 @@ use eq_network_game::{
     zoning::ZoneOffer,
     GameDialect,
 };
+use eq_network_game::{boats::BoatAnswer, stamp::Admitted};
 use eq_network_game::{stamp::Stamp, stamp::Stamped, zoning::ZoningCommand};
 use std::{
     sync::{
@@ -228,10 +229,11 @@ impl Riders {
     }
 
     fn publish(arrival: Arrival, world: &World, out: &mut Out<'_, '_>) -> Result<()> {
-        out.log.send(ClientEvent::World(WorldEvent::Arrival {
-            session_id: world.session_id(),
-            arrival,
-        }))
+        out.log
+            .send(ClientEvent::World(WorldEvent::BoatAnswer(Admitted {
+                session_id: world.session_id(),
+                event: BoatAnswer::Arrival { arrival },
+            })))
     }
 
     /// Stands the player where the session decided and tells the host.

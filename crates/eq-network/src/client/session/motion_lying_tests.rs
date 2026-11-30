@@ -4,6 +4,7 @@ use super::*;
 use crate::client::session::feature::testing;
 use eq_network_game::movement::{DiagonalRates, MovementMode, WalkCalibration};
 use eq_network_game::{command::PostureCommand, stamp::Stamp};
+use eq_network_game::{movement::MotionAnswer, stamp::Admitted};
 use std::time::Duration;
 
 const EQMAC: &dyn super::super::wire::Wire = &super::super::wire::EqMac;
@@ -67,10 +68,13 @@ fn ahead(distance: f32) -> Position {
 fn refused(events: &[ClientEvent]) -> bool {
     matches!(
         events[..],
-        [ClientEvent::World(WorldEvent::MotionSent {
-            refused: Some(_),
+        [ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+            event: MotionAnswer::Sent {
+                refused: Some(_),
+                ..
+            },
             ..
-        })]
+        }))]
     )
 }
 

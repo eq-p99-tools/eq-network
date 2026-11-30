@@ -366,6 +366,7 @@ impl Feature for Translocate {
 mod tests {
     use super::super::feature::testing;
     use super::*;
+    use eq_network_game::confirmations::OfferAnswer;
     use eq_network_game::confirmations::{
         eqmac_translocate_answer, sacrifice, titanium_sacrifice_answer, titanium_translocate,
         titanium_translocate_answer,
@@ -416,7 +417,10 @@ mod tests {
         assert!(outcome.sent.is_empty(), "sent {:?}", outcome.sent);
         assert!(outcome.events.iter().any(|event| matches!(
             event,
-            ClientEvent::World(WorldEvent::SacrificeRefused { .. })
+            ClientEvent::World(WorldEvent::OfferAnswer(Admitted {
+                event: OfferAnswer::SacrificeRefused { .. },
+                ..
+            }))
         )));
         // A sacrifice from spawn 581 to the player, spawn 7.
         let body: Vec<u8> = [581u32, 7, 0]
@@ -494,7 +498,7 @@ mod tests {
             assert!(matches!(
                 outcome.events.as_slice(),
                 [
-                    ClientEvent::World(WorldEvent::TranslocateRefused { session_id: 5, offer_id, .. }),
+                    ClientEvent::World(WorldEvent::OfferAnswer(Admitted { session_id: 5, event: OfferAnswer::TranslocateRefused { offer_id, .. } })),
                     ClientEvent::Diagnostic(message),
                 ] if *offer_id == stale
                     && message == "Rejected AnswerTranslocate command: That translocate offer is no longer current."
@@ -559,7 +563,7 @@ mod tests {
         assert_eq!(late.sent, []);
         assert!(matches!(
             late.events.first(),
-            Some(ClientEvent::World(WorldEvent::TranslocateRefused { offer_id, .. }))
+            Some(ClientEvent::World(WorldEvent::OfferAnswer(Admitted { event: OfferAnswer::TranslocateRefused { offer_id, .. }, .. })))
                 if *offer_id == question.id
         ));
     }

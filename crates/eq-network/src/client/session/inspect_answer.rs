@@ -23,6 +23,7 @@ use super::{
 };
 use anyhow::Result;
 use eq_network_game::{inspection::InspectCommand, stamp::Stamp, stamp::Stamped};
+use eq_network_game::{inspection::InspectionAnswer, stamp::Admitted};
 use eq_network_game::{
     inspection::{self, Equipment},
     inventory::InventorySlot,
@@ -105,12 +106,15 @@ impl MacInspectAnswer {
         let Some(asker) = world.spawns.get(inspector) else {
             return Ok(());
         };
-        out.log.send(ClientEvent::World(WorldEvent::InspectedBy {
-            session_id: world.session_id(),
-            inspector_id: inspector,
-            name: asker.name.clone(),
-            string_id: ANSWERED_LINE,
-        }))
+        out.log
+            .send(ClientEvent::World(WorldEvent::InspectionAnswer(Admitted {
+                session_id: world.session_id(),
+                event: InspectionAnswer::InspectedBy {
+                    inspector_id: inspector,
+                    name: asker.name.clone(),
+                    string_id: ANSWERED_LINE,
+                },
+            })))
     }
 }
 
@@ -216,12 +220,16 @@ mod tests {
         events
             .iter()
             .filter_map(|event| match event {
-                ClientEvent::World(WorldEvent::InspectedBy {
-                    inspector_id,
-                    name,
-                    string_id,
+                ClientEvent::World(WorldEvent::InspectionAnswer(Admitted {
+                    event:
+                        InspectionAnswer::InspectedBy {
+                            inspector_id,
+                            name,
+                            string_id,
+                            ..
+                        },
                     ..
-                }) => Some((*inspector_id, name.clone(), *string_id)),
+                })) => Some((*inspector_id, name.clone(), *string_id)),
                 _ => None,
             })
             .collect()

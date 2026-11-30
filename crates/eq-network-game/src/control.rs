@@ -289,6 +289,40 @@ impl VitalsCommand {
     }
 }
 
+/// What the session tells of the player's own stun and consciousness, each for
+/// one admission in an [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum ControlAnswer {
+    /// The session's interpreted own-player stun state. Revisions increase
+    /// within this admission, including expiry, so a delayed projection
+    /// cannot restore an old hold or release.
+    Stun {
+        /// Monotonic state revision within this admission.
+        revision: u64,
+        /// A verified stun state, not generic control ownership.
+        state: StunState,
+    },
+    /// The posture owner's accepted HP count and unconscious state. Only
+    /// Titanium has this rule; death remains separate server lifecycle news.
+    Unconscious {
+        /// Increases on each unconscious/awake transition this admission.
+        revision: u64,
+        /// Whether the accepted signed HP count is below 1.
+        unconscious: bool,
+        /// The accepted received report and host equipment contribution.
+        basis: HitPointBasis,
+    },
+    /// The Titanium program's own stun roll on a bash or a kick (its hit
+    /// routine 0x41c905, read R49-50) was saved by one of the player's stun
+    /// resists, which the program says in colour 10. The session rolls it,
+    /// as the program does, and sends nothing for it.
+    StunSaved {
+        /// The line: 0x1679 for the frontal stun resist, 0x2375 for the
+        /// stun resist.
+        string_id: u32,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

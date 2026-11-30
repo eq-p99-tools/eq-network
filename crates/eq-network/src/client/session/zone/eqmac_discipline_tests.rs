@@ -137,7 +137,7 @@ fn a_bare_mac_disc_asks_the_server_and_its_ready_answer_is_a_line() {
         assert!(
             outcome.events.iter().any(|event| matches!(
                 event,
-                ClientEvent::World(WorldEvent::SocialRefused { session_id: 5, .. })
+                ClientEvent::World(WorldEvent::SocialAnswer(Admitted { session_id: 5, .. }))
             )),
             "{protocol:?}"
         );

@@ -10,6 +10,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::{exchange::TradeAnswer, stamp::Admitted};
 use eq_network_game::{exchange::TradeCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{
     exchange::{self, ExchangeUpdate, Partner, PlayerTrade, Refusal},
@@ -100,10 +101,12 @@ pub(super) struct Exchanges {
 /// Tells the host why no window opened or why it went away.
 fn refused(session_id: u64, reason: &str, out: &mut Out<'_, '_>) -> Result<()> {
     out.log
-        .send(ClientEvent::World(WorldEvent::ExchangeRefused {
+        .send(ClientEvent::World(WorldEvent::TradeAnswer(Admitted {
             session_id,
-            reason: reason.into(),
-        }))?;
+            event: TradeAnswer::Refused {
+                reason: reason.into(),
+            },
+        })))?;
     out.log.diagnostic(format!("Trade refused: {reason}"))
 }
 
@@ -551,9 +554,10 @@ mod tests {
         events
             .iter()
             .filter_map(|event| match event {
-                ClientEvent::World(WorldEvent::ExchangeRefused { reason, .. }) => {
-                    Some(reason.clone())
-                }
+                ClientEvent::World(WorldEvent::TradeAnswer(Admitted {
+                    event: TradeAnswer::Refused { reason, .. },
+                    ..
+                })) => Some(reason.clone()),
                 _ => None,
             })
             .collect()

@@ -60,7 +60,7 @@ under the existing gate. Neither local acceptance nor queued receipt is a
 packet submission or server acknowledgement.
 
 `SwimFrame` follows normal request ownership/lifecycle and the common position
-sender and successful-submit counter. `WorldEvent::SwimState` queues actual
+sender and successful-submit counter. `movement::MotionAnswer::Swim` queues actual
 position and opaque process-local basis after the originating correction or
 local result. Basis and timestamp are skipped in serialization. A producer
 must retain reset/input/result chronology, restore its trial on refusal or

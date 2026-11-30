@@ -289,6 +289,18 @@ fn words<const N: usize>(body: &[u8], what: &str) -> Result<[u32; N]> {
     }))
 }
 
+/// What the session tells of the player's running discipline, for one
+/// admission in an [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum DisciplineAnswer {
+    /// Discipline state observed before admission and published separately
+    /// from the general buff-slot snapshot.
+    Admission {
+        /// Received active state as of admission.
+        state: Active,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

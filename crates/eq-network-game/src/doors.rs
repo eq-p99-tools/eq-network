@@ -518,6 +518,22 @@ impl DoorCommand {
     }
 }
 
+/// What became of a door request, for one admission in an
+/// [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum DoorAnswer {
+    /// Result of validating/submitting a door request, not proof that the door opened.
+    Action {
+        /// Requested door identifier.
+        door_id: u8,
+        /// Local rejection; None means submission to transport succeeded.
+        error: Option<String>,
+        /// The program's string for the rejection, where it says one: 1462
+        /// for a door out of reach ([`OutOfReach`]).
+        string_id: Option<u32>,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

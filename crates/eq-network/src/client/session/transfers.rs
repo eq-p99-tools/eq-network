@@ -626,6 +626,7 @@ mod points_tests;
 mod tests {
     use super::super::feature::testing;
     use super::*;
+    use eq_network_game::movement::MotionAnswer;
     use eq_network_game::movement::{DiagonalRates, MotionSession};
 
     #[test]
@@ -1262,10 +1263,13 @@ mod tests {
             [
                 ClientEvent::Diagnostic(_),
                 ClientEvent::World(WorldEvent::ZoneTransfer(_)),
-                ClientEvent::World(WorldEvent::MotionState {
-                    units_per_second: None,
+                ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+                    event: MotionAnswer::State {
+                        units_per_second: None,
+                        ..
+                    },
                     ..
-                }),
+                })),
                 ClientEvent::Status(_),
             ]
         ));

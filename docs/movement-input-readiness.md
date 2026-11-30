@@ -6,7 +6,7 @@ STR and movement modifier. Missing input is a state, never numeric zero.
 
 ## Host API migration
 
-On `WorldEvent::SpeedInputsRequired { session_id, revision }`, send
+On `movement::MotionAnswer::SpeedInputsRequired { revision }`, send
 `MotionCommand::SpeedInputs { revision, report_id, state }` under the
 admission's stamp, in `GameCommand::Motion` (also exported as
 `ClientCommand::Motion`). The report fields are defined in

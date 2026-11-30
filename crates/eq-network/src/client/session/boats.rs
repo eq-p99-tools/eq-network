@@ -4,6 +4,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::{ensure, Result};
+use eq_network_game::{boats::BoatAnswer, stamp::Admitted};
 use eq_network_game::{boats::BoatCommand, stamp::Stamp};
 use eq_network_game::{
     boats::{Control, ControlState, Intent, Request as BoatRequest, Vessel},
@@ -31,10 +32,12 @@ impl Boats {
     fn publish(&self, world: &World, out: &mut Out<'_, '_>) -> Result<()> {
         if let Some(control) = &self.control {
             out.log
-                .send(ClientEvent::World(WorldEvent::BoatControlState {
+                .send(ClientEvent::World(WorldEvent::BoatAnswer(Admitted {
                     session_id: world.session_id(),
-                    state: control.state(),
-                }))?;
+                    event: BoatAnswer::ControlState {
+                        state: control.state(),
+                    },
+                })))?;
         }
         Ok(())
     }

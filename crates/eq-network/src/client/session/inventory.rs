@@ -26,10 +26,14 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::{Context, Result};
+use eq_network_game::food::FoodAnswer;
 use eq_network_game::food::FoodCommand;
+use eq_network_game::inventory::InventoryAnswer;
 use eq_network_game::inventory::InventoryCommand;
 use eq_network_game::merchant::MerchantCommand;
+use eq_network_game::money::CoinAnswer;
 use eq_network_game::poisons::PoisonCommand;
+use eq_network_game::poisons::PoisoningAnswer;
 use eq_network_game::{bandolier::BandolierCommand, stamp::Stamped};
 use eq_network_game::{
     exchange::ExchangeUpdate,
@@ -155,9 +159,10 @@ fn merchant_refused(world: &World, reason: &str, out: &mut Out<'_, '_>) -> Resul
 fn purse_uncertain(world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
     if world.coins.write(&OWNER).0.purse.take().is_some() {
         out.log
-            .send(ClientEvent::World(WorldEvent::PurseUncertain {
+            .send(ClientEvent::World(WorldEvent::CoinAnswer(Admitted {
                 session_id: world.session_id(),
-            }))?;
+                event: CoinAnswer::PurseUncertain,
+            })))?;
     }
     Ok(())
 }
@@ -689,13 +694,15 @@ impl Belongings {
             Err(error) => (None, Some(error.to_string())),
         };
         out.log
-            .send(ClientEvent::World(WorldEvent::InventoryAction {
+            .send(ClientEvent::World(WorldEvent::InventoryAnswer(Admitted {
                 session_id: stamp.session_id,
-                revision: request.revision,
-                sequence: request.sequence,
-                update,
-                error,
-            }))
+                event: InventoryAnswer::Action {
+                    revision: request.revision,
+                    sequence: request.sequence,
+                    update,
+                    error,
+                },
+            })))
     }
 
     /// Destruction is owned here, once. Transport failure ends admission and
@@ -724,13 +731,15 @@ impl Belongings {
             Err(error) => (None, Some(error.to_string())),
         };
         out.log
-            .send(ClientEvent::World(WorldEvent::InventoryAction {
+            .send(ClientEvent::World(WorldEvent::InventoryAnswer(Admitted {
                 session_id,
-                revision: request.revision,
-                sequence: None,
-                update,
-                error,
-            }))
+                event: InventoryAnswer::Action {
+                    revision: request.revision,
+                    sequence: None,
+                    update,
+                    error,
+                },
+            })))
     }
 
     /// Submits once, then projects local removal without inventing a receipt.
@@ -771,13 +780,15 @@ impl Belongings {
                     let uncertain = InventoryUpdate::GroundDropUncertain(request.into());
                     world.inventory.write(&OWNER).0.apply(uncertain.clone());
                     out.log
-                        .send(ClientEvent::World(WorldEvent::InventoryAction {
+                        .send(ClientEvent::World(WorldEvent::InventoryAnswer(Admitted {
                             session_id,
-                            revision: request.revision,
-                            sequence: None,
-                            update: Some(uncertain),
-                            error: None,
-                        }))?;
+                            event: InventoryAnswer::Action {
+                                revision: request.revision,
+                                sequence: None,
+                                update: Some(uncertain),
+                                error: None,
+                            },
+                        })))?;
                     return Err(error);
                 }
                 world.inventory.write(&OWNER).0.apply(update.clone());
@@ -786,13 +797,15 @@ impl Belongings {
             Err(error) => (None, Some(error.to_string())),
         };
         out.log
-            .send(ClientEvent::World(WorldEvent::InventoryAction {
+            .send(ClientEvent::World(WorldEvent::InventoryAnswer(Admitted {
                 session_id,
-                revision: request.revision,
-                sequence: None,
-                update,
-                error,
-            }))
+                event: InventoryAnswer::Action {
+                    revision: request.revision,
+                    sequence: None,
+                    update,
+                    error,
+                },
+            })))
     }
 
     /// Buys or sells; the merchant's echo settles the trade. A purchase the
@@ -1091,11 +1104,14 @@ impl Belongings {
             }
         };
         let reason = refusal.unwrap_or_default();
-        out.log.send(ClientEvent::World(WorldEvent::CoinsRefused {
-            session_id: *session_id,
-            reason: reason.clone(),
-            string_id: None,
-        }))?;
+        out.log
+            .send(ClientEvent::World(WorldEvent::CoinAnswer(Admitted {
+                session_id: *session_id,
+                event: CoinAnswer::Refused {
+                    reason: reason.clone(),
+                    string_id: None,
+                },
+            })))?;
         out.log.diagnostic(format!("Coin move refused: {reason}"))
     }
 
@@ -1135,11 +1151,14 @@ impl Belongings {
         } else {
             "Destroy the coins on the cursor, all of one kind".to_owned()
         };
-        out.log.send(ClientEvent::World(WorldEvent::CoinsRefused {
-            session_id: *session_id,
-            reason: refusal.clone(),
-            string_id: None,
-        }))?;
+        out.log
+            .send(ClientEvent::World(WorldEvent::CoinAnswer(Admitted {
+                session_id: *session_id,
+                event: CoinAnswer::Refused {
+                    reason: refusal.clone(),
+                    string_id: None,
+                },
+            })))?;
         out.log
             .diagnostic(format!("Coin destroy refused: {refusal}"))
     }
@@ -1446,11 +1465,14 @@ impl Feature for Belongings {
                 command: FoodCommand::Consume { slot, .. },
             }) => match self.meals.by_hand(*slot, world, out)? {
                 Some((reason, string_id)) => {
-                    out.log.send(ClientEvent::World(WorldEvent::ConsumeRefused {
-                        session_id: *session_id,
-                        reason: reason.into(),
-                        string_id,
-                    }))
+                    out.log
+                        .send(ClientEvent::World(WorldEvent::FoodAnswer(Admitted {
+                            session_id: *session_id,
+                            event: FoodAnswer::Refused {
+                                reason: reason.into(),
+                                string_id,
+                            },
+                        })))
                 }
                 None => Ok(()),
             },
@@ -1460,11 +1482,13 @@ impl Feature for Belongings {
             }) => match self.poisons.apply(*slot, world, out)? {
                 Some((reason, string_id)) => {
                     out.log
-                        .send(ClientEvent::World(WorldEvent::ApplyPoisonRefused {
+                        .send(ClientEvent::World(WorldEvent::PoisoningAnswer(Admitted {
                             session_id: *session_id,
-                            reason: reason.into(),
-                            string_id,
-                        }))
+                            event: PoisoningAnswer::Refused {
+                                reason: reason.into(),
+                                string_id,
+                            },
+                        })))
                 }
                 None => Ok(()),
             },
@@ -2189,11 +2213,7 @@ mod tests {
                             posture: PostureState::Sitting,
                             ..
                         },
-                        WorldEvent::PoisonStarted {
-                            session_id: 5,
-                            slot,
-                            string_id: 0x305e,
-                        },
+                        WorldEvent::PoisoningAnswer(Admitted { session_id: 5, event: PoisoningAnswer::Started { slot, string_id: 0x305e } }),
                     ] if *slot == vial
                 ),
                 "{:?}",
@@ -2283,7 +2303,10 @@ mod tests {
         assert_eq!(next.sent, no_sends());
         assert!(matches!(
             world_events(&next.events).as_slice(),
-            [WorldEvent::PoisonStarted { .. }]
+            [WorldEvent::PoisoningAnswer(Admitted {
+                event: PoisoningAnswer::Started { .. },
+                ..
+            })]
         ));
     }
 
@@ -2322,10 +2345,10 @@ mod tests {
         assert!(
             matches!(
                 world_events(&tick.events).as_slice(),
-                [WorldEvent::PoisonInterrupted {
+                [WorldEvent::PoisoningAnswer(Admitted {
                     session_id: 5,
-                    string_id: 0x30d1,
-                }]
+                    event: PoisoningAnswer::Interrupted { string_id: 0x30d1 }
+                })]
             ),
             "{:?}",
             tick.events
@@ -2367,15 +2390,21 @@ mod tests {
             matches!(
                 world_events(&restart.events).as_slice(),
                 [
-                    WorldEvent::PoisonInterrupted {
-                        string_id: 0x30d1,
+                    WorldEvent::PoisoningAnswer(Admitted {
+                        event: PoisoningAnswer::Interrupted {
+                            string_id: 0x30d1,
+                            ..
+                        },
                         ..
-                    },
+                    }),
                     WorldEvent::Posture {
                         posture: PostureState::Sitting,
                         ..
                     },
-                    WorldEvent::PoisonStarted { .. },
+                    WorldEvent::PoisoningAnswer(Admitted {
+                        event: PoisoningAnswer::Started { .. },
+                        ..
+                    }),
                 ]
             ),
             "{:?}",
@@ -2413,10 +2442,13 @@ mod tests {
         assert!(
             matches!(
                 world_events(&ducked.events).as_slice(),
-                [WorldEvent::ApplyPoisonRefused {
-                    string_id: Some(0x305d),
+                [WorldEvent::PoisoningAnswer(Admitted {
+                    event: PoisoningAnswer::Refused {
+                        string_id: Some(0x305d),
+                        ..
+                    },
                     ..
-                }]
+                })]
             ),
             "{:?}",
             ducked.events
@@ -2523,7 +2555,10 @@ mod tests {
         tick.result.unwrap();
         assert!(matches!(
             world_events(&tick.events).as_slice(),
-            [WorldEvent::PoisonInterrupted { .. }]
+            [WorldEvent::PoisoningAnswer(Admitted {
+                event: PoisoningAnswer::Interrupted { .. },
+                ..
+            })]
         ));
     }
 
@@ -2558,7 +2593,10 @@ mod tests {
         assert!(
             matches!(
                 world_events(&tick.events).as_slice(),
-                [WorldEvent::PoisonInterrupted { .. }]
+                [WorldEvent::PoisoningAnswer(Admitted {
+                    event: PoisoningAnswer::Interrupted { .. },
+                    ..
+                })]
             ),
             "{:?}",
             tick.events
@@ -2595,11 +2633,10 @@ mod tests {
             outcome.result.unwrap();
             assert_eq!(outcome.sent, no_sends());
             match world_events(&outcome.events).as_slice() {
-                [WorldEvent::ApplyPoisonRefused {
+                [WorldEvent::PoisoningAnswer(Admitted {
                     session_id: 5,
-                    reason,
-                    string_id,
-                }] => (reason.clone(), *string_id),
+                    event: PoisoningAnswer::Refused { reason, string_id },
+                })] => (reason.clone(), *string_id),
                 other => panic!("{other:?}"),
             }
         };
@@ -2773,9 +2810,10 @@ mod tests {
             events
                 .iter()
                 .filter_map(|event| match event {
-                    ClientEvent::World(WorldEvent::ConsumeRefused { reason, .. }) => {
-                        Some(reason.clone())
-                    }
+                    ClientEvent::World(WorldEvent::FoodAnswer(Admitted {
+                        event: FoodAnswer::Refused { reason, .. },
+                        ..
+                    })) => Some(reason.clone()),
                     _ => None,
                 })
                 .collect()
@@ -2799,10 +2837,14 @@ mod tests {
             .filter_map(|event| match event {
                 ClientEvent::World(
                     WorldEvent::Inventory(update)
-                    | WorldEvent::InventoryAction {
-                        update: Some(update),
+                    | WorldEvent::InventoryAnswer(Admitted {
+                        event:
+                            InventoryAnswer::Action {
+                                update: Some(update),
+                                ..
+                            },
                         ..
-                    },
+                    }),
                 ) => Some(update),
                 _ => None,
             })
@@ -3601,7 +3643,7 @@ mod tests {
         assert!(outcome
             .events
             .iter()
-            .any(|event| matches!(event, ClientEvent::World(WorldEvent::ConsumeRefused { .. }))));
+            .any(|event| matches!(event, ClientEvent::World(WorldEvent::FoodAnswer(_)))));
     }
 
     #[test]
@@ -3648,11 +3690,14 @@ mod tests {
         assert_eq!(outcome.sent[0].opcode, MOVE_OPCODE);
         assert!(matches!(
             outcome.events[..],
-            [ClientEvent::World(WorldEvent::InventoryAction {
-                update: Some(InventoryUpdate::Prediction(_)),
-                error: None,
+            [ClientEvent::World(WorldEvent::InventoryAnswer(Admitted {
+                event: InventoryAnswer::Action {
+                    update: Some(InventoryUpdate::Prediction(_)),
+                    error: None,
+                    ..
+                },
                 ..
-            })]
+            }))]
         ));
         assert!(world.inventory.predicted());
         let later = Instant::now() + REFUSAL_WINDOW;
@@ -3767,7 +3812,10 @@ mod tests {
         assert!(matches!(
             outcome.events[..],
             [
-                ClientEvent::World(WorldEvent::PurseUncertain { session_id: 5 }),
+                ClientEvent::World(WorldEvent::CoinAnswer(Admitted {
+                    session_id: 5,
+                    event: CoinAnswer::PurseUncertain
+                })),
                 ClientEvent::World(WorldEvent::MerchantAnswer(Admitted {
                     session_id: 5,
                     event: MerchantAnswer::Unanswered { .. }
@@ -3940,7 +3988,10 @@ mod tests {
         events
             .iter()
             .filter_map(|event| match event {
-                ClientEvent::World(WorldEvent::CoinsRefused { reason, .. }) => Some(reason.clone()),
+                ClientEvent::World(WorldEvent::CoinAnswer(Admitted {
+                    event: CoinAnswer::Refused { reason, .. },
+                    ..
+                })) => Some(reason.clone()),
                 _ => None,
             })
             .collect()
@@ -4274,7 +4325,10 @@ mod tests {
         assert!(!world.inventory.items().contains_key(&InventorySlot::CURSOR));
         assert!(matches!(
             result.events.first(),
-            Some(ClientEvent::World(WorldEvent::PurseUncertain { .. }))
+            Some(ClientEvent::World(WorldEvent::CoinAnswer(Admitted {
+                event: CoinAnswer::PurseUncertain,
+                ..
+            })))
         ));
 
         let returned = Coins {
@@ -4698,9 +4752,13 @@ mod tests {
         let (mut belongings, mut world, _) = eqmac_split(before, asked);
         let events = eqmac_answers(&mut belongings, &mut world, &short);
         assert_eq!(world.coins.purse, None);
-        assert!(events
-            .iter()
-            .any(|event| matches!(event, ClientEvent::World(WorldEvent::PurseUncertain { .. }))));
+        assert!(events.iter().any(|event| matches!(
+            event,
+            ClientEvent::World(WorldEvent::CoinAnswer(Admitted {
+                event: CoinAnswer::PurseUncertain,
+                ..
+            }))
+        )));
     }
 
     #[test]
@@ -4737,9 +4795,13 @@ mod tests {
         purse.copper -= 100;
         let events = eqmac_answers(&mut belongings, &mut world, &additions(1, 0, 0, 0));
         assert_eq!(world.coins.purse, None);
-        assert!(events
-            .iter()
-            .any(|event| matches!(event, ClientEvent::World(WorldEvent::PurseUncertain { .. }))));
+        assert!(events.iter().any(|event| matches!(
+            event,
+            ClientEvent::World(WorldEvent::CoinAnswer(Admitted {
+                event: CoinAnswer::PurseUncertain,
+                ..
+            }))
+        )));
     }
 
     #[test]
@@ -4804,10 +4866,13 @@ mod tests {
         );
         assert!(outcome.events.iter().any(|event| matches!(
             event,
-            ClientEvent::World(WorldEvent::CoinsRefused {
-                string_id: Some(0x302d),
+            ClientEvent::World(WorldEvent::CoinAnswer(Admitted {
+                event: CoinAnswer::Refused {
+                    string_id: Some(0x302d),
+                    ..
+                },
                 ..
-            })
+            }))
         )));
         let outcome = testing::run(|out| belongings.handle(&split(0), &mut world, out));
         assert_eq!(coins_refused(&outcome.events), ["Name the coins to split."]);
@@ -4850,10 +4915,13 @@ mod tests {
         let outcome = testing::run(|out| belongings.tick(Instant::now(), &mut world, out));
         outcome.result.unwrap();
         assert_eq!(world.coins.purse, None);
-        assert!(outcome
-            .events
-            .iter()
-            .any(|event| matches!(event, ClientEvent::World(WorldEvent::PurseUncertain { .. }))));
+        assert!(outcome.events.iter().any(|event| matches!(
+            event,
+            ClientEvent::World(WorldEvent::CoinAnswer(Admitted {
+                event: CoinAnswer::PurseUncertain,
+                ..
+            }))
+        )));
         let auto = ClientCommand::Coins(Stamp::now(5).on(CoinCommand::SetAutoSplit { on: true }));
         assert!(belongings.owns(&auto));
         let outcome = testing::run(|out| belongings.handle(&auto, &mut world, out));
@@ -4864,7 +4932,10 @@ mod tests {
         );
         assert!(outcome.events.iter().any(|event| matches!(
             event,
-            ClientEvent::World(WorldEvent::AutoSplitSet { on: true, .. })
+            ClientEvent::World(WorldEvent::CoinAnswer(Admitted {
+                event: CoinAnswer::AutoSplitSet { on: true, .. },
+                ..
+            }))
         )));
     }
 
@@ -5004,7 +5075,10 @@ mod tests {
         assert_eq!(world.coins.0.purse, None);
         assert!(matches!(
             short.events[..],
-            [ClientEvent::World(WorldEvent::PurseUncertain { .. })]
+            [ClientEvent::World(WorldEvent::CoinAnswer(Admitted {
+                event: CoinAnswer::PurseUncertain,
+                ..
+            }))]
         ));
     }
 }
