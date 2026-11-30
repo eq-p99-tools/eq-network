@@ -567,6 +567,72 @@ mod tests {
         spawn_id: Some(7),
     };
 
+    /// Bodies a server could send under any opcode: every short length,
+    /// lengths around the fixed records' sizes, and each filled with
+    /// zeros, with ones and with noise.
+    fn hostile_bodies() -> Vec<Vec<u8>> {
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut noise = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state.to_le_bytes()[0]
+        };
+        let lengths = (0..=40).chain([
+            63, 64, 65, 99, 100, 127, 128, 255, 256, 257, 511, 512, 1023, 1024, 1791, 1792, 4096,
+        ]);
+        lengths
+            .flat_map(|length| {
+                [
+                    vec![0; length],
+                    vec![0xff; length],
+                    (0..length).map(|_| noise()).collect(),
+                ]
+            })
+            .collect()
+    }
+
+    /// Every opcode with every hostile body, for one generation. A panic
+    /// here would end the player's session on the session thread.
+    fn never_panics(wire: &(impl Wire + std::panic::RefUnwindSafe), rules: ItemRules) {
+        let bodies = hostile_bodies();
+        let mut panics = Vec::new();
+        for opcode in 0..=u16::MAX {
+            for body in &bodies {
+                let read = std::panic::catch_unwind(|| {
+                    let _ = wire.messages(opcode, body, rules);
+                    let _ = wire.answer(opcode, body);
+                    let _ = wire.chat(opcode, body, true);
+                    let _ = wire.chat(opcode, body, false);
+                });
+                if read.is_err() {
+                    panics.push((opcode, body.len(), body.first().copied()));
+                    break;
+                }
+            }
+        }
+        assert!(
+            panics.is_empty(),
+            "{} opcodes panic on a hostile body (opcode, length, first byte): {panics:x?}",
+            panics.len()
+        );
+    }
+
+    #[test]
+    fn titanium_reads_any_bytes_without_a_panic() {
+        never_panics(&Titanium, ItemRules::Takp);
+    }
+
+    #[test]
+    fn eqmac_reads_any_bytes_without_a_panic() {
+        never_panics(&EqMac, ItemRules::Quarm);
+    }
+
+    #[test]
+    fn rof2_reads_any_bytes_without_a_panic() {
+        never_panics(&Rof2, ItemRules::Takp);
+    }
+
     #[test]
     fn titanium_reads_what_the_titanium_decoders_read() {
         // A logout reply: the server ends the session.
