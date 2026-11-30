@@ -314,7 +314,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // Damage done holds nothing back.
         | ClientCommand::Hazard(_)
         // Nor does dropping invisibility, which goes before the cast.
-        | ClientCommand::DropInvisibility { .. }
+        | ClientCommand::Buff(_)
         // Stopping a cast must work during one, and asking about a
         // discipline's reuse holds nothing: the server answers it.
         | ClientCommand::Casting(Stamped { command: CastCommand::StopSong | CastCommand::Stop | CastCommand::AskDisciplineReuse, .. })
@@ -567,7 +567,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Merchant(Stamped { command: MerchantCommand::Shop { .. }, .. })
         | ClientCommand::Trade(Stamped { command: TradeCommand::Cancel | TradeCommand::SetPolicy { .. }, .. })
         | ClientCommand::Hazard(_)
-        | ClientCommand::DropInvisibility { .. }
+        | ClientCommand::Buff(_)
         | ClientCommand::Casting(Stamped { command: CastCommand::StopSong | CastCommand::Stop, .. })
         | ClientCommand::Who(_)
         | ClientCommand::Skill(Stamped { command: SkillCommand::Track { .. }, .. })

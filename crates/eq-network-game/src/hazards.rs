@@ -298,8 +298,8 @@ pub const fn safe_fall(titanium: bool) -> EncodedCommand {
 
 /// The damage the world did to the player, as the host worked it out. Each
 /// arrives under one [`Stamp`](crate::stamp::Stamp) in a
-/// [`Stamped`](crate::stamp::Stamped) envelope, and neither grows stale by its
-/// stamp: a fall's damage was done, and a liquid's is as old as its
+/// [`Stamped`](crate::stamp::Stamped) envelope, and neither grows stale by
+/// its stamp: a fall's damage was done, and a liquid's is as old as its
 /// observation.
 #[derive(Clone, Debug, PartialEq)]
 pub enum HazardCommand {

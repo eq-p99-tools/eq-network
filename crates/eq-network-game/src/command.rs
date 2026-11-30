@@ -204,15 +204,8 @@ pub enum GameCommand {
     Duel(crate::stamp::Stamped<crate::confirmations::DuelCommand>),
     /// What the player asks of this feature, under one stamp.
     Inspect(crate::stamp::Stamped<crate::inspection::InspectCommand>),
-    /// Drop the player's invisibility as the client generation's program
-    /// does before a cast, a song or an item's click: the steps in order.
-    /// It never expires, since the cast that follows needs it done.
-    DropInvisibility {
-        /// Current zone admission.
-        session_id: u64,
-        /// The steps, in the program's order.
-        steps: Vec<crate::buffs::InvisibilityStep>,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Buff(crate::stamp::Stamped<crate::buffs::BuffCommand>),
     /// What the player asks of this feature, under one stamp.
     Group(crate::stamp::Stamped<crate::group::GroupCommand>),
     /// What the player asks of this feature, under one stamp.
@@ -324,7 +317,7 @@ impl GameCommand {
             Self::Consent(stamped) => stamped.command.name(),
             Self::Duel(stamped) => stamped.command.name(),
             Self::Inspect(stamped) => stamped.command.name(),
-            Self::DropInvisibility { .. } => "DropInvisibility",
+            Self::Buff(stamped) => stamped.command.name(),
             Self::Group(stamped) => stamped.command.name(),
             Self::Listing(stamped) => stamped.command.name(),
             Self::Name(stamped) => stamped.command.name(),
@@ -487,7 +480,10 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::DropInvisibility { session_id, .. }
+            | Self::Buff(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Report(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -610,7 +606,7 @@ impl GameCommand {
                 ..
             })
             | Self::UseItem(_)
-            | Self::DropInvisibility { .. } => Capability::Casting,
+            | Self::Buff(_) => Capability::Casting,
             Self::UseBeltItem(_) => Capability::UsingPotionBelt,
             Self::Boat(_) => Capability::BoatControl,
             Self::Zoning(Stamped {
@@ -958,7 +954,7 @@ impl GameCommand {
             })
             | Self::Who(_)
             | Self::Consent(_)
-            | Self::DropInvisibility { .. }
+            | Self::Buff(_)
             | Self::Group(_)
             | Self::Listing(_)
             | Self::Name(_)
@@ -1239,7 +1235,7 @@ pub fn encode(
         | GameCommand::Consent(_)
         | GameCommand::Duel(_)
         | GameCommand::Inspect(_)
-        | GameCommand::DropInvisibility { .. }
+        | GameCommand::Buff(_)
         | GameCommand::Report(_)
         | GameCommand::Group(_)
         | GameCommand::Listing(_)

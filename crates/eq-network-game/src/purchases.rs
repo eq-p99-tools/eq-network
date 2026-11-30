@@ -336,7 +336,8 @@ fn words<const N: usize>(words: [u32; N]) -> Vec<u8> {
 
 /// What the player asks of an adventure merchant's point catalog. It
 /// arrives under one [`Stamp`](crate::stamp::Stamp) in a
-/// [`Stamped`](crate::stamp::Stamped) envelope, and never grows stale with age.
+/// [`Stamped`](crate::stamp::Stamped) envelope, and never grows stale with
+/// age.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PurchaseCommand {
     /// An adventure catalog or rank/item purchase request.

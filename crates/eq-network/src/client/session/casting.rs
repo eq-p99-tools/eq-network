@@ -6,6 +6,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::{Context, Result};
+use eq_network_game::buffs::BuffCommand;
 use eq_network_game::{
     bandolier::BeltUse,
     inventory::{InventorySlot, ItemUse},
@@ -1108,9 +1109,7 @@ impl Feature for Casting {
         }
         matches!(
             command,
-            ClientCommand::Casting(_)
-                | ClientCommand::UseItem(_)
-                | ClientCommand::DropInvisibility { .. }
+            ClientCommand::Casting(_) | ClientCommand::UseItem(_) | ClientCommand::Buff(_)
         )
     }
 
@@ -1192,7 +1191,10 @@ impl Feature for Casting {
             ),
             ClientCommand::UseItem(request) => self.use_item(request, Source::Item, world, out),
             ClientCommand::UseBeltItem(request) => self.use_belt_item(request, world, out),
-            ClientCommand::DropInvisibility { steps, .. } => drop_invisibility(steps, out),
+            ClientCommand::Buff(Stamped {
+                command: BuffCommand::DropInvisibility { steps, .. },
+                ..
+            }) => drop_invisibility(steps, out),
             _ => self.cast(command, world, out),
         };
         handled?;

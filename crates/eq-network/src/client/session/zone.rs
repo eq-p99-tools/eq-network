@@ -1086,6 +1086,7 @@ mod tests {
     use eq_network_game::bandolier::BandolierCommand;
     use eq_network_game::bazaar::BazaarCommand;
     use eq_network_game::boats::BoatCommand;
+    use eq_network_game::buffs::BuffCommand;
     use eq_network_game::combat::CombatCommand;
     use eq_network_game::command::PostureCommand;
     use eq_network_game::confirmations::AnswerCommand;
@@ -1607,7 +1608,7 @@ mod tests {
             }) => 148,
             // The login server's, before the world.
             ClientCommand::SelectServer { .. } => 70,
-            ClientCommand::DropInvisibility { .. } => 71,
+            ClientCommand::Buff(_) => 71,
             ClientCommand::Motion(Stamped {
                 command: MotionCommand::SpeedInputs { .. },
                 ..
@@ -2484,10 +2485,9 @@ mod tests {
                 }
                 .on(DuelCommand::Decline),
             ),
-            ClientCommand::DropInvisibility {
-                session_id,
+            ClientCommand::Buff(Stamp::now(session_id).on(BuffCommand::DropInvisibility {
                 steps: vec![eq_network_game::buffs::InvisibilityStep::State(0)],
-            },
+            })),
             ClientCommand::Group(Stamp::now(session_id).on(GroupCommand::Invite {
                 name: "Friend".into(),
             })),
