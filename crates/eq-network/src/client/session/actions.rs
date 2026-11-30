@@ -21,6 +21,7 @@ use eq_network_game::reports::ReportCommand;
 use eq_network_game::settings::SettingCommand;
 use eq_network_game::spells::CastCommand;
 use eq_network_game::spells::SpellbookCommand;
+use eq_network_game::targets::TargetCommand;
 use eq_network_game::tradeskills::ContainerCommand;
 use eq_network_game::{
     abilities::Ability,
@@ -274,7 +275,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::SendChatInAdmission { .. }
         // The chat server's link is its own connection.
         | ClientCommand::ChatChannel { .. }
-        | ClientCommand::DepopLocalNpc { .. }
+        | ClientCommand::Target(_)
         | ClientCommand::InspectItem { .. }
         | ClientCommand::Combat(_)
         | ClientCommand::Camp { .. }
@@ -306,7 +307,6 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Duel(_)
         // A report to the staff holds nothing back either.
         | ClientCommand::Report(_)
-        | ClientCommand::SelectTarget { .. }
         | ClientCommand::Who(_)
         | ClientCommand::Pet { .. }
         | ClientCommand::Training { .. }
@@ -538,12 +538,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
             reason: reason.into(),
         },
         ClientCommand::Camp { .. } | ClientCommand::ExitAtOnce { .. } => WorldEvent::Camp(CampStatus::Rejected(reason.into())),
-        ClientCommand::SelectTarget {
-            session_id,
-            request_id,
-            spawn_id,
-            ..
-        } => WorldEvent::TargetRejected {
+        ClientCommand::Target(Stamped { stamp: Stamp { session_id, .. }, command: TargetCommand::Select { request_id, spawn_id, .. } }) => WorldEvent::TargetRejected {
             session_id: *session_id,
             request_id: *request_id,
             spawn_id: *spawn_id,
@@ -564,7 +559,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::OwnHitPoints { .. }
         | ClientCommand::SendChat(_)
         | ClientCommand::SendChatInAdmission { .. }
-        | ClientCommand::DepopLocalNpc { .. }
+        | ClientCommand::Target(Stamped { command: TargetCommand::DepopLocalNpc { .. }, .. })
         | ClientCommand::InspectItem { .. }
         | ClientCommand::Merchant(Stamped { command: MerchantCommand::Shop { .. }, .. })
         | ClientCommand::Trade(Stamped { command: TradeCommand::Cancel | TradeCommand::SetPolicy { .. }, .. })
@@ -932,12 +927,13 @@ mod tests {
         assert!(casting.conflict(&cast()).is_some());
         assert!(casting.conflict(&memorize()).is_some());
         assert_eq!(
-            casting.conflict(&ClientCommand::SelectTarget {
-                request_id: 1,
-                session_id: 1,
-                spawn_id: Some(7),
-                expected_pet: None,
-            }),
+            casting.conflict(&ClientCommand::Target(Stamp::now(1).on(
+                TargetCommand::Select {
+                    request_id: 1,
+                    spawn_id: Some(7),
+                    expected_pet: None
+                }
+            ))),
             None
         );
 

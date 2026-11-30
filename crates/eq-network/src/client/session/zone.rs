@@ -1091,6 +1091,7 @@ mod tests {
     use eq_network_game::settings::SettingCommand;
     use eq_network_game::socials::SocialCommand;
     use eq_network_game::spells::CastCommand;
+    use eq_network_game::targets::TargetCommand;
     use eq_network_game::tasks::TaskCommand;
     use eq_network_game::tradeskills::ContainerCommand;
     use eq_network_game::who::WhoCommand;
@@ -1194,7 +1195,10 @@ mod tests {
                 command: SettingCommand::LookForGroup { .. },
                 ..
             }) => 123,
-            ClientCommand::DepopLocalNpc { .. } => 84,
+            ClientCommand::Target(Stamped {
+                command: TargetCommand::DepopLocalNpc { .. },
+                ..
+            }) => 84,
             ClientCommand::SetPosture { .. } => 12,
             ClientCommand::FeignLanded { .. } => 104,
             ClientCommand::OwnHitPoints { .. } => 155,
@@ -1238,7 +1242,10 @@ mod tests {
                 command: CombatCommand::AutoAttack { .. },
                 ..
             }) => 25,
-            ClientCommand::SelectTarget { .. } => 26,
+            ClientCommand::Target(Stamped {
+                command: TargetCommand::Select { .. },
+                ..
+            }) => 26,
             ClientCommand::ConfigureMotion { .. } => 27,
             ClientCommand::BoatControl { .. } => 106,
             ClientCommand::ArrivalPlacement { .. } => 107,
@@ -1923,11 +1930,15 @@ mod tests {
                 message: OutboundChat::Say("Hail".into()),
                 tongue: eq_network_game::chat::Tongue::COMMON,
             },
-            ClientCommand::DepopLocalNpc {
-                session_id,
-                target: eq_network_game::targets::TargetState::default(),
-                created,
-            },
+            ClientCommand::Target(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(TargetCommand::DepopLocalNpc {
+                    target: eq_network_game::targets::TargetState::default(),
+                }),
+            ),
             ClientCommand::InspectItem {
                 session_id,
                 link_body: String::new(),
@@ -2017,12 +2028,11 @@ mod tests {
                 }
                 .on(CombatCommand::AutoAttack { enabled: true }),
             ),
-            ClientCommand::SelectTarget {
+            ClientCommand::Target(Stamp::now(session_id).on(TargetCommand::Select {
                 request_id: 1,
-                session_id,
                 spawn_id: None,
                 expected_pet: None,
-            },
+            })),
             ClientCommand::ConfigureMotion {
                 session_id,
                 calibration: MotionCalibration {

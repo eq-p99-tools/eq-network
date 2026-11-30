@@ -10,6 +10,7 @@ use eq_network_game::{
     targets::TargetState,
     world::{SpawnKind, WorldEvent},
 };
+use eq_network_game::{stamp::Stamp, targets::TargetCommand};
 
 const SERVERS: [ServerProtocol; 4] = [
     ServerProtocol::Project1999,
@@ -127,11 +128,13 @@ fn queued_local_depop_refuses_target_changes_and_reused_spawn_ids_at_drain() {
         .result
         .unwrap();
     let original = world.target.state();
-    let queued = ClientCommand::DepopLocalNpc {
-        session_id: world.session_id(),
-        target: original,
-        created: Instant::now(),
-    };
+    let queued = ClientCommand::Target(
+        Stamp {
+            session_id: world.session_id(),
+            created: Instant::now(),
+        }
+        .on(TargetCommand::DepopLocalNpc { target: original }),
+    );
 
     receive_target(protocol, &mut features, &mut world, Some(43))
         .result
@@ -168,11 +171,15 @@ fn queued_local_depop_refuses_target_changes_and_reused_spawn_ids_at_drain() {
     assert!(replacement.available && replacement.revision > original.revision);
     refused(drain_depop(protocol, &mut features, &mut world, queued));
 
-    let current = ClientCommand::DepopLocalNpc {
-        session_id: world.session_id(),
-        target: replacement,
-        created: Instant::now(),
-    };
+    let current = ClientCommand::Target(
+        Stamp {
+            session_id: world.session_id(),
+            created: Instant::now(),
+        }
+        .on(TargetCommand::DepopLocalNpc {
+            target: replacement,
+        }),
+    );
     let output = drain_depop(protocol, &mut features, &mut world, current);
     assert!(output.result.unwrap().is_none());
     let expected = server
@@ -205,11 +212,15 @@ fn depop_requires_a_local_eqemu_connection_and_the_current_admission() {
         receive_target(protocol, &mut features, &mut world, Some(42))
             .result
             .unwrap();
-        let queued = ClientCommand::DepopLocalNpc {
-            session_id,
-            target: world.target.state(),
-            created: Instant::now(),
-        };
+        let queued = ClientCommand::Target(
+            Stamp {
+                session_id,
+                created: Instant::now(),
+            }
+            .on(TargetCommand::DepopLocalNpc {
+                target: world.target.state(),
+            }),
+        );
         let output = drain_depop(protocol, &mut features, &mut world, queued);
         assert!(output.result.unwrap().is_none());
         assert!(output.sent.is_empty() && output.unreliable.is_empty());
@@ -434,11 +445,12 @@ fn unknown_target_arrival_is_ordered_but_a_replacement_cannot_reuse_its_identity
 fn local_refusal_keeps_authority_and_old_selection_sequences_cannot_replay() {
     let protocol = ServerProtocol::Project1999;
     let (mut features, mut world) = setup(protocol);
-    let select = |request_id, spawn_id| ClientCommand::SelectTarget {
-        session_id: 5,
-        request_id,
-        spawn_id,
-        expected_pet: None,
+    let select = |request_id, spawn_id| {
+        ClientCommand::Target(Stamp::now(5).on(TargetCommand::Select {
+            request_id,
+            spawn_id,
+            expected_pet: None,
+        }))
     };
     let sent = testing::run(|out| features.handle(&select(1, Some(42)), &mut world, out));
     assert!(sent.result.unwrap());
@@ -543,12 +555,13 @@ fn titanium_observer_sight_gates_the_normal_target_queue_and_revokes_on_fade() {
     let select = |request_id, id, features: &mut Features, world: &mut World| {
         testing::run_on(servers::server_type(protocol).wire(), |out| {
             apply_commands(
-                &[ClientCommand::SelectTarget {
-                    session_id: 5,
-                    request_id,
-                    spawn_id: Some(id),
-                    expected_pet: None,
-                }],
+                &[ClientCommand::Target(Stamp::now(5).on(
+                    TargetCommand::Select {
+                        request_id,
+                        spawn_id: Some(id),
+                        expected_pet: None,
+                    },
+                ))],
                 features,
                 world,
                 out,

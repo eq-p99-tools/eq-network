@@ -9,6 +9,7 @@ use eq_network_game::{
     world::{SpawnKind, WorldEvent},
     zoning::Death,
 };
+use eq_network_game::{stamp::Stamp, targets::TargetCommand};
 
 struct Session {
     features: Features,
@@ -302,11 +303,12 @@ fn pet_target_selection_refuses_an_owned_replacement_with_the_same_id() {
     let replacement = zone
         .hear(WorldEvent::Spawns(vec![npc(8, Some(7))]))
         .identity();
-    let select = |request_id, expected_pet| ClientCommand::SelectTarget {
-        session_id: 5,
-        request_id,
-        spawn_id: Some(8),
-        expected_pet,
+    let select = |request_id, expected_pet| {
+        ClientCommand::Target(Stamp::now(5).on(TargetCommand::Select {
+            request_id,
+            spawn_id: Some(8),
+            expected_pet,
+        }))
     };
     let stale = zone.send(select(1, old_pet));
     stale.result.unwrap();

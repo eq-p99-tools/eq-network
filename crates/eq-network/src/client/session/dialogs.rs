@@ -399,6 +399,7 @@ mod tests {
     use super::super::{feature::testing, targeting::Targeting};
     use super::*;
     use eq_network_game::popups::{Popup, PopupAction};
+    use eq_network_game::targets::TargetCommand;
 
     #[test]
     fn an_old_button_cannot_answer_a_replacement_or_expired_dialog() {
@@ -467,12 +468,11 @@ mod tests {
         let mut world = players();
         testing::run(|out| {
             Targeting.handle(
-                &ClientCommand::SelectTarget {
-                    session_id: 5,
+                &ClientCommand::Target(Stamp::now(5).on(TargetCommand::Select {
                     request_id: 1,
                     spawn_id: Some(12),
                     expected_pet: None,
-                },
+                })),
                 &mut world,
                 out,
             )
@@ -598,12 +598,11 @@ mod tests {
         let mut world = players();
         testing::run(|out| {
             Targeting.handle(
-                &ClientCommand::SelectTarget {
-                    session_id: 5,
+                &ClientCommand::Target(Stamp::now(5).on(TargetCommand::Select {
                     request_id: 1,
                     spawn_id: Some(7),
                     expected_pet: None,
-                },
+                })),
                 &mut world,
                 out,
             )

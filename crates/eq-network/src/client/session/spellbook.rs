@@ -726,6 +726,7 @@ impl Feature for Spellbook {
 mod tests {
     use super::super::{actions::Held, feature::testing};
     use super::*;
+    use eq_network_game::targets::TargetCommand;
     use eq_network_game::{inventory::InventorySlot, world::Position, zoning};
 
     fn native_memorizing(skill: u32) -> (Spellbook, World, Instant) {
@@ -1128,12 +1129,11 @@ mod tests {
         }
         // Commands that leave the player seated change nothing.
         let (mut spellbook, mut world) = memorizing();
-        let target = ClientCommand::SelectTarget {
+        let target = ClientCommand::Target(Stamp::now(5).on(TargetCommand::Select {
             request_id: 1,
-            session_id: 5,
             spawn_id: Some(9),
             expected_pet: None,
-        };
+        }));
         let outcome = testing::run(|out| spellbook.notice(&target, &mut world, out));
         assert!(
             statuses(&outcome.events).is_empty(),

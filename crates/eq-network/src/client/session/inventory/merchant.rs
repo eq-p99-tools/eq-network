@@ -613,6 +613,7 @@ mod tests {
     use super::*;
     use crate::client::session::feature::testing::item;
     use eq_network_game::stamp::Stamp;
+    use eq_network_game::targets::TargetCommand;
 
     fn sell(slot: i32) -> ClientCommand {
         ClientCommand::Merchant(
@@ -687,12 +688,11 @@ mod tests {
         let inventory = inventory();
         let mut trades = MerchantTrades::default();
         trades.sent(
-            &ClientCommand::SelectTarget {
+            &ClientCommand::Target(Stamp::now(1).on(TargetCommand::Select {
                 request_id: 1,
-                session_id: 1,
                 spawn_id: None,
                 expected_pet: None,
-            },
+            })),
             &inventory,
             start,
         );

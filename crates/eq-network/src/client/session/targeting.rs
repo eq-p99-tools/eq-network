@@ -9,6 +9,7 @@ use anyhow::Result;
 use eq_network_game::{
     appearance::AppearanceChange, message::Message, targets::TargetState, world::WorldEvent,
 };
+use eq_network_game::{stamp::Stamp, stamp::Stamped, targets::TargetCommand};
 
 /// What lets this feature, and no other, write its part of the shared world.
 pub(super) struct Owner(());
@@ -146,7 +147,13 @@ impl Feature for Targeting {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(command, ClientCommand::SelectTarget { .. })
+        matches!(
+            command,
+            ClientCommand::Target(Stamped {
+                command: TargetCommand::Select { .. },
+                ..
+            })
+        )
     }
 
     /// Targets the player or a spawn they can see, or clears the target; the
@@ -157,12 +164,15 @@ impl Feature for Targeting {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let ClientCommand::SelectTarget {
-            session_id,
-            request_id,
-            spawn_id,
-            expected_pet,
-        } = *command
+        let ClientCommand::Target(Stamped {
+            stamp: Stamp { session_id, .. },
+            command:
+                TargetCommand::Select {
+                    request_id,
+                    spawn_id,
+                    expected_pet,
+                },
+        }) = *command
         else {
             return Ok(());
         };
@@ -263,12 +273,13 @@ impl Feature for Targeting {
             // zone/client_packet.cpp at 4aceae18), and abilities act on the
             // server's stored target. It does not toggle auto-attack.
             if world.visible(*id) {
-                let select = ClientCommand::SelectTarget {
-                    session_id: world.session_id(),
-                    request_id: world.target.request_id,
-                    spawn_id: Some(*id),
-                    expected_pet: None,
-                };
+                let select = ClientCommand::Target(Stamp::now(world.session_id()).on(
+                    TargetCommand::Select {
+                        request_id: world.target.request_id,
+                        spawn_id: Some(*id),
+                        expected_pet: None,
+                    },
+                ));
                 if out.command(&select)? {
                     world.target.write(&OWNER).set(Some(*id), true, false);
                     world.happened(Message::Event(Self::target_event(world)));
@@ -311,12 +322,11 @@ mod tests {
     use eq_network_game::world::SpawnKind;
 
     fn target(request_id: u64, spawn_id: Option<u16>) -> ClientCommand {
-        ClientCommand::SelectTarget {
+        ClientCommand::Target(Stamp::now(5).on(TargetCommand::Select {
             request_id,
-            session_id: 5,
             spawn_id,
             expected_pet: None,
-        }
+        }))
     }
 
     #[test]

@@ -431,6 +431,7 @@ impl GameDialect {
 #[cfg(test)]
 mod tests {
     use super::GameDialect;
+    use crate::targets::TargetCommand;
     use crate::{combat::CombatCommand, stamp::Stamp};
 
     #[test]
@@ -465,12 +466,11 @@ mod tests {
         let now = std::time::Instant::now();
         for request in [
             GameCommand::SendChat(say),
-            GameCommand::SelectTarget {
-                session_id: 1,
+            GameCommand::Target(Stamp::now(1).on(TargetCommand::Select {
                 request_id: 1,
                 spawn_id: Some(7),
                 expected_pet: None,
-            },
+            })),
             GameCommand::Combat(
                 Stamp {
                     session_id: 1,

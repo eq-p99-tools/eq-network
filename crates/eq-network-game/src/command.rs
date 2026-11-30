@@ -16,6 +16,7 @@ use crate::settings::SettingCommand;
 use crate::socials::SocialCommand;
 use crate::spells::CastCommand;
 use crate::spells::SpellbookCommand;
+use crate::targets::TargetCommand;
 use crate::tradeskills::ContainerCommand;
 use crate::who::WhoCommand;
 use crate::{chat, chat::OutboundChat, GameDialect};
@@ -277,15 +278,8 @@ pub enum GameCommand {
         /// chosen).
         tongue: chat::Tongue,
     },
-    /// Remove the selected NPC in a network-constrained local `EQEmu` fixture.
-    DepopLocalNpc {
-        /// Current zone admission.
-        session_id: u64,
-        /// The available target and its reconciled selection revision.
-        target: crate::targets::TargetState,
-        /// When the host made the request.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Target(crate::stamp::Stamped<crate::targets::TargetCommand>),
     /// Inspect a preserved item link in the active zone session.
     InspectItem {
         /// Connection identifier from zone admission.
@@ -537,18 +531,6 @@ pub enum GameCommand {
     RangedAttack(crate::combat::ranged::RangedAttack),
     /// What the player asks of this feature, under one stamp.
     Task(crate::stamp::Stamped<crate::tasks::TaskCommand>),
-    /// Select or clear a target in the current zone session, without attacking.
-    SelectTarget {
-        /// Connection identifier supplied by zone admission.
-        session_id: u64,
-        /// Host selection sequence; correlates results with pending intent.
-        request_id: u64,
-        /// None clears the target; zero is not a valid selected spawn.
-        spawn_id: Option<u16>,
-        /// For `/pet target`, the owned pet this choice was made for.
-        /// Ordinary target choices leave this unset.
-        expected_pet: Option<crate::pets::PetIdentity>,
-    },
     /// Install independently measured motion values for this admission.
     /// Generations with a known speed rule reject this override and require
     /// [`Self::SpeedInputs`]. This is only for a generation whose rule is unread.
@@ -678,7 +660,7 @@ impl GameCommand {
             Self::DropItem(..) => "DropItem",
             Self::SendChat(..) => "SendChat",
             Self::SendChatInAdmission { .. } => "SendChatInAdmission",
-            Self::DepopLocalNpc { .. } => "DepopLocalNpc",
+            Self::Target(stamped) => stamped.command.name(),
             Self::InspectItem { .. } => "InspectItem",
             Self::Combat(stamped) => stamped.command.name(),
             Self::Camp { .. } => "Camp",
@@ -720,7 +702,6 @@ impl GameCommand {
             Self::Track { .. } => "Track",
             Self::Guild(stamped) => stamped.command.name(),
             Self::RangedAttack(_) => "RangedAttack",
-            Self::SelectTarget { .. } => "SelectTarget",
             Self::ConfigureMotion { .. } => "ConfigureMotion",
             Self::SpeedInputs { .. } => "SpeedInputs",
             Self::ClimbReach { .. } => "ClimbReach",
@@ -888,8 +869,10 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::SelectTarget { session_id, .. }
-            | Self::DepopLocalNpc { session_id, .. }
+            | Self::Target(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::ConfigureMotion { session_id, .. }
             | Self::SpeedInputs { session_id, .. }
             | Self::MovementPacketSnapshot { session_id, .. }
@@ -1013,7 +996,10 @@ impl GameCommand {
             Self::SendChat(_)
             | Self::SendChatInAdmission { .. }
             | Self::InspectItem { .. }
-            | Self::DepopLocalNpc { .. } => Capability::Talking,
+            | Self::Target(Stamped {
+                command: TargetCommand::DepopLocalNpc { .. },
+                ..
+            }) => Capability::Talking,
             Self::Combat(Stamped {
                 command: CombatCommand::Consider { .. } | CombatCommand::AutoAttack { .. },
                 ..
@@ -1040,7 +1026,10 @@ impl GameCommand {
                 command: CoinCommand::Destroy { .. },
                 ..
             }) => Capability::DestroyingCoins,
-            Self::SelectTarget { .. } => Capability::Targeting,
+            Self::Target(Stamped {
+                command: TargetCommand::Select { .. },
+                ..
+            }) => Capability::Targeting,
             Self::UseAbility { .. } => Capability::Abilities,
             Self::Casting(Stamped {
                 command: CastCommand::KnightAbility { .. },
@@ -1210,6 +1199,7 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Target(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Combat(stamped) => Some(stamped.stamp.created),
             Self::Poison(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Container(stamped) => Some(stamped.stamp.created),
@@ -1255,8 +1245,7 @@ impl GameCommand {
             | Self::Guild(_)
             | Self::Raid(_)
             | Self::PointPurchase { .. }
-            | Self::Corpse(_)
-            | Self::SelectTarget { .. } => None,
+            | Self::Corpse(_) => None,
             Self::CancelBuff(request) => Some(request.created),
             Self::RangedAttack(request) => Some(request.created),
             Self::UseItem(request) => Some(request.created),
@@ -1276,7 +1265,6 @@ impl GameCommand {
             | Self::SetPosture { created, .. }
             | Self::FeignLanded { created, .. }
             | Self::OwnHitPoints { created, .. }
-            | Self::DepopLocalNpc { created, .. }
             | Self::Camp { created, .. }
             | Self::ExitAtOnce { created, .. }
             | Self::BledOut { created, .. }
@@ -1448,7 +1436,10 @@ pub fn encode(
         GameCommand::RangedAttack(_) => {
             anyhow::bail!("a ranged attack requires the admitted target and loadout")
         }
-        GameCommand::DepopLocalNpc { .. } => {
+        GameCommand::Target(Stamped {
+            command: TargetCommand::DepopLocalNpc { .. },
+            ..
+        }) => {
             anyhow::bail!("local fixture cleanup requires the admitted target")
         }
         GameCommand::Casting(Stamped {
@@ -1475,7 +1466,10 @@ pub fn encode(
             },
             GameDialect::Rof2 => anyhow::bail!("not built for RoF2 yet"),
         }),
-        GameCommand::SelectTarget { spawn_id, .. } => encode_target(dialect, *spawn_id),
+        GameCommand::Target(Stamped {
+            command: TargetCommand::Select { spawn_id, .. },
+            ..
+        }) => encode_target(dialect, *spawn_id),
         GameCommand::Combat(Stamped {
             command: CombatCommand::Consider { .. } | CombatCommand::AutoAttack { .. },
             ..
@@ -1863,23 +1857,21 @@ mod tests {
 
     #[test]
     fn targeting_uses_each_generations_mouse_target_and_id_width() {
-        let command = GameCommand::SelectTarget {
+        let command = GameCommand::Target(Stamp::now(9).on(TargetCommand::Select {
             request_id: 1,
-            session_id: 9,
             spawn_id: Some(513),
             expected_pet: None,
-        };
+        }));
         let packet = encode(GameDialect::Titanium, &command, "Example").unwrap();
         assert_eq!(packet.opcode, 0x6c47);
         assert_eq!(packet.body, vec![1, 2, 0, 0]);
         let packet = encode(GameDialect::EqMac, &command, "Example").unwrap();
         assert_eq!((packet.opcode, packet.body), (0x6241, vec![1, 2]));
-        let clear = GameCommand::SelectTarget {
+        let clear = GameCommand::Target(Stamp::now(9).on(TargetCommand::Select {
             request_id: 1,
-            session_id: 9,
             spawn_id: None,
             expected_pet: None,
-        };
+        }));
         assert_eq!(
             encode(GameDialect::Titanium, &clear, "Example")
                 .unwrap()

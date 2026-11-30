@@ -1385,6 +1385,7 @@ mod hit_interrupt_tests;
 mod tests {
     use super::super::feature::testing;
     use super::*;
+    use eq_network_game::targets::TargetCommand;
     use eq_network_game::{spells::SpellbookCommand, stamp::Stamp};
 
     #[test]
@@ -1794,12 +1795,11 @@ mod tests {
             if reason == "Target unavailable"));
         assert!(guard.blocks(&request));
         assert!(rejected(
-            &ClientCommand::SelectTarget {
+            &ClientCommand::Target(Stamp::now(12).on(TargetCommand::Select {
                 request_id: 1,
-                session_id: 12,
                 spawn_id: Some(7),
-                expected_pet: None,
-            },
+                expected_pet: None
+            })),
             "Unavailable"
         )
         .is_none());
@@ -2058,12 +2058,13 @@ mod tests {
             posture: eq_network_game::command::Posture::Ducking,
             created,
         }));
-        assert!(!guard.blocks(&ClientCommand::SelectTarget {
-            request_id: 1,
-            session_id: 1,
-            spawn_id: Some(13),
-            expected_pet: None,
-        }));
+        assert!(!guard.blocks(&ClientCommand::Target(Stamp::now(1).on(
+            TargetCommand::Select {
+                request_id: 1,
+                spawn_id: Some(13),
+                expected_pet: None
+            }
+        ))));
         guard.observe(
             12,
             &SpellUpdate::Interrupted {

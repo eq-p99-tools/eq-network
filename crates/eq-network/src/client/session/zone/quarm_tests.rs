@@ -139,6 +139,7 @@ use eq_network_game::{
     world::{Capability, Position, WorldEvent},
     zoning::{BindPoint, Death},
 };
+use eq_network_game::{stamp::Stamp, targets::TargetCommand};
 
 fn admitted() -> (Features, World) {
     let server = servers::server_type(ServerProtocol::Quarm);
@@ -175,12 +176,11 @@ fn quarm_targets_visible_spawns_and_follows_server_changes_without_attacking() {
     for (request_id, spawn_id) in (1..).zip([Some(7), Some(8), None]) {
         let output = testing::run_on(server.wire(), |out| {
             features.handle(
-                &ClientCommand::SelectTarget {
+                &ClientCommand::Target(Stamp::now(5).on(TargetCommand::Select {
                     request_id,
-                    session_id: 5,
                     spawn_id,
                     expected_pet: None,
-                },
+                })),
                 &mut world,
                 out,
             )
@@ -194,12 +194,11 @@ fn quarm_targets_visible_spawns_and_follows_server_changes_without_attacking() {
     for (request_id, spawn_id) in (4..).zip([9, 10]) {
         let output = testing::run_on(server.wire(), |out| {
             features.handle(
-                &ClientCommand::SelectTarget {
+                &ClientCommand::Target(Stamp::now(5).on(TargetCommand::Select {
                     request_id,
-                    session_id: 5,
                     spawn_id: Some(spawn_id),
                     expected_pet: None,
-                },
+                })),
                 &mut world,
                 out,
             )
