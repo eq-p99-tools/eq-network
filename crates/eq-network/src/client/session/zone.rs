@@ -1073,6 +1073,7 @@ mod tests {
     use super::*;
     use eq_network_game::alternate_advancement::AdvancementCommand;
     use eq_network_game::bandolier::BandolierCommand;
+    use eq_network_game::bazaar::BazaarCommand;
     use eq_network_game::corpses::CorpseCommand;
     use eq_network_game::exchange::TradeCommand;
     use eq_network_game::group::GroupCommand;
@@ -1231,8 +1232,14 @@ mod tests {
             ClientCommand::Shield { .. } => 124,
             ClientCommand::RequestTitles { .. } => 125,
             ClientCommand::SetTitle { .. } => 126,
-            ClientCommand::BazaarSearch { .. } => 127,
-            ClientCommand::BazaarWelcome { .. } => 128,
+            ClientCommand::Bazaar(Stamped {
+                command: BazaarCommand::Search { .. },
+                ..
+            }) => 127,
+            ClientCommand::Bazaar(Stamped {
+                command: BazaarCommand::Welcome,
+                ..
+            }) => 128,
             ClientCommand::Task(Stamped {
                 command: TaskCommand::Accept { .. },
                 ..
@@ -1265,8 +1272,14 @@ mod tests {
                 command: AdvancementCommand::SetSplit { .. },
                 ..
             }) => 136,
-            ClientCommand::BrowseTrader { .. } => 137,
-            ClientCommand::EndBrowse { .. } => 138,
+            ClientCommand::Bazaar(Stamped {
+                command: BazaarCommand::Browse { .. },
+                ..
+            }) => 137,
+            ClientCommand::Bazaar(Stamped {
+                command: BazaarCommand::EndBrowse,
+                ..
+            }) => 138,
             ClientCommand::Bandolier(Stamped {
                 command: BandolierCommand::Save { .. },
                 ..
@@ -2208,16 +2221,12 @@ mod tests {
             ClientCommand::Advancement(
                 Stamp::now(session_id).on(AdvancementCommand::SetSplit { percentage: 50 }),
             ),
-            ClientCommand::BazaarSearch {
-                session_id,
+            ClientCommand::Bazaar(Stamp::now(session_id).on(BazaarCommand::Search {
                 criteria: eq_network_game::bazaar::BazaarCriteria::default(),
-            },
-            ClientCommand::BazaarWelcome { session_id },
-            ClientCommand::BrowseTrader {
-                session_id,
-                trader: 40,
-            },
-            ClientCommand::EndBrowse { session_id },
+            })),
+            ClientCommand::Bazaar(Stamp::now(session_id).on(BazaarCommand::Welcome)),
+            ClientCommand::Bazaar(Stamp::now(session_id).on(BazaarCommand::Browse { trader: 40 })),
+            ClientCommand::Bazaar(Stamp::now(session_id).on(BazaarCommand::EndBrowse)),
             ClientCommand::Bandolier(Stamp::now(session_id).on(BandolierCommand::Save {
                 set: 0,
                 name: "Tank".into(),

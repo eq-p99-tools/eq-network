@@ -713,12 +713,12 @@ pub enum Capability {
     /// [`crate::command::GameCommand::SetTitle`]).
     Titling,
     /// Searching the Bazaar for traders' items, and asking how many traders
-    /// and items there are ([`crate::command::GameCommand::BazaarSearch`],
-    /// [`crate::command::GameCommand::BazaarWelcome`]). No money moves.
+    /// and items there are ([`crate::bazaar::BazaarCommand::Search`],
+    /// [`crate::bazaar::BazaarCommand::Welcome`]). No money moves.
     BazaarSearching,
     /// Browsing a trader's wares in the Bazaar, read only
-    /// ([`crate::command::GameCommand::BrowseTrader`],
-    /// [`crate::command::GameCommand::EndBrowse`]). No money moves.
+    /// ([`crate::bazaar::BazaarCommand::Browse`],
+    /// [`crate::bazaar::BazaarCommand::EndBrowse`]). No money moves.
     BazaarBrowsing,
     /// Saving and clearing bandolier sets
     /// ([`crate::bandolier::BandolierCommand::Save`],
@@ -1511,9 +1511,9 @@ pub enum WorldEvent {
     /// (`names::title_list`).
     TitleList(Vec<crate::names::TitleChoice>),
     /// What the server says of the player's Bazaar search
-    /// ([`crate::command::GameCommand::BazaarSearch`],
-    /// [`crate::command::GameCommand::BazaarWelcome`]), of a browse of a
-    /// trader ([`crate::command::GameCommand::BrowseTrader`]), and of
+    /// ([`crate::bazaar::BazaarCommand::Search`],
+    /// [`crate::bazaar::BazaarCommand::Welcome`]), of a browse of a
+    /// trader ([`crate::bazaar::BazaarCommand::Browse`]), and of
     /// other players' trader signs.
     Bazaar(crate::bazaar::BazaarEvent),
     /// The player's four bandolier sets, as the profile at admission keeps

@@ -1,6 +1,7 @@
 //! Typed client actions and their dialect-specific packet encoding.
 
 use crate::bandolier::BandolierCommand;
+use crate::bazaar::BazaarCommand;
 use crate::corpses::CorpseCommand;
 use crate::loot::LootCommand;
 use crate::merchant::MerchantCommand;
@@ -731,42 +732,10 @@ pub enum GameCommand {
     },
     /// What the player asks of this feature, under one stamp.
     Advancement(crate::stamp::Stamped<crate::alternate_advancement::AdvancementCommand>),
-    /// Search the Bazaar for traders' items; the server answers with
-    /// [`crate::bazaar::BazaarEvent::Results`] when anything matched, then
-    /// [`crate::bazaar::BazaarEvent::SearchDone`]. Only in the Bazaar, and
-    /// one at a time.
-    BazaarSearch {
-        /// Current zone admission.
-        session_id: u64,
-        /// What to look for.
-        criteria: crate::bazaar::BazaarCriteria,
-    },
-    /// Ask how many traders and items the Bazaar has; the server answers
-    /// with [`crate::bazaar::BazaarEvent::Welcome`].
-    BazaarWelcome {
-        /// Current zone admission.
-        session_id: u64,
-    },
-    /// Browse a trader's wares in the Bazaar: the server answers with
-    /// [`crate::bazaar::BazaarEvent::Admitted`] and, when approved, their
-    /// list as [`crate::bazaar::BazaarEvent::Listed`]. Only a player whose
-    /// trader sign is on, within reach, with no merchant or browse open,
-    /// one click at a time.
-    BrowseTrader {
-        /// Current zone admission.
-        session_id: u64,
-        /// The trader's spawn.
-        trader: u16,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Bazaar(crate::stamp::Stamped<crate::bazaar::BazaarCommand>),
     /// What the player asks of this feature, under one stamp.
     Bandolier(crate::stamp::Stamped<crate::bandolier::BandolierCommand>),
-    /// End the browse of a trader; the session tells
-    /// [`crate::bazaar::BazaarEvent::BrowseEnded`] at once, as the server
-    /// answers nothing.
-    EndBrowse {
-        /// Current zone admission.
-        session_id: u64,
-    },
     /// A raid command: inviting, answering an invitation, leaving, and the
     /// raid leader's own; see [`RaidCommand`](crate::raid::RaidCommand).
     Raid(crate::stamp::Stamped<crate::raid::RaidCommand>),
@@ -1058,10 +1027,7 @@ impl GameCommand {
             Self::RequestTitles { .. } => "RequestTitles",
             Self::SetTitle { .. } => "SetTitle",
             Self::Advancement(stamped) => stamped.command.name(),
-            Self::BazaarSearch { .. } => "BazaarSearch",
-            Self::BazaarWelcome { .. } => "BazaarWelcome",
-            Self::BrowseTrader { .. } => "BrowseTrader",
-            Self::EndBrowse { .. } => "EndBrowse",
+            Self::Bazaar(stamped) => stamped.command.name(),
             Self::Bandolier(stamped) => stamped.command.name(),
             Self::Raid(stamped) => stamped.command.name(),
             Self::WhoAll { .. } => "WhoAll",
@@ -1208,10 +1174,10 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::BazaarSearch { session_id, .. }
-            | Self::BazaarWelcome { session_id }
-            | Self::BrowseTrader { session_id, .. }
-            | Self::EndBrowse { session_id }
+            | Self::Bazaar(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Bandolier(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -1419,8 +1385,14 @@ impl GameCommand {
             Self::Surname { .. } => Capability::Surnaming,
             Self::RequestTitles { .. } | Self::SetTitle { .. } => Capability::Titling,
             Self::Advancement(_) => Capability::AlternateAdvancement,
-            Self::BazaarSearch { .. } | Self::BazaarWelcome { .. } => Capability::BazaarSearching,
-            Self::BrowseTrader { .. } | Self::EndBrowse { .. } => Capability::BazaarBrowsing,
+            Self::Bazaar(Stamped {
+                command: BazaarCommand::Search { .. } | BazaarCommand::Welcome,
+                ..
+            }) => Capability::BazaarSearching,
+            Self::Bazaar(Stamped {
+                command: BazaarCommand::Browse { .. } | BazaarCommand::EndBrowse,
+                ..
+            }) => Capability::BazaarBrowsing,
             Self::Bandolier(Stamped {
                 command: BandolierCommand::Save { .. } | BandolierCommand::Clear { .. },
                 ..
@@ -1515,10 +1487,7 @@ impl GameCommand {
             | Self::RequestTitles { .. }
             | Self::SetTitle { .. }
             | Self::Advancement(_)
-            | Self::BazaarSearch { .. }
-            | Self::BazaarWelcome { .. }
-            | Self::BrowseTrader { .. }
-            | Self::EndBrowse { .. }
+            | Self::Bazaar(_)
             | Self::Bandolier(_)
             | Self::WhoFriends { .. }
             | Self::Track { .. }
@@ -1832,10 +1801,7 @@ pub fn encode(
         | GameCommand::RequestTitles { .. }
         | GameCommand::SetTitle { .. }
         | GameCommand::Advancement(_)
-        | GameCommand::BazaarSearch { .. }
-        | GameCommand::BazaarWelcome { .. }
-        | GameCommand::BrowseTrader { .. }
-        | GameCommand::EndBrowse { .. }
+        | GameCommand::Bazaar(_)
         | GameCommand::Bandolier(_)
         | GameCommand::WhoFriends { .. }
         | GameCommand::Track { .. }

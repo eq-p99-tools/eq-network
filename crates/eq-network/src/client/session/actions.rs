@@ -321,10 +321,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // The server judges an activation's cast in flight itself; the
         // program's own check is read R49-39b.
         | ClientCommand::Advancement(_)
-        | ClientCommand::BazaarSearch { .. }
-        | ClientCommand::BazaarWelcome { .. }
-        | ClientCommand::BrowseTrader { .. }
-        | ClientCommand::EndBrowse { .. }
+        | ClientCommand::Bazaar(_)
         | ClientCommand::Bandolier(Stamped { command: BandolierCommand::Clear { .. } | BandolierCommand::SetPotion { .. } | BandolierCommand::ClearPotion { .. }, .. })
         | ClientCommand::WhoFriends { .. }
         | ClientCommand::Track { .. }
@@ -510,10 +507,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::RequestTitles { session_id }
         | ClientCommand::SetTitle { session_id, .. }
         | ClientCommand::Advancement(Stamped { stamp: Stamp { session_id, .. }, .. })
-        | ClientCommand::BazaarSearch { session_id, .. }
-        | ClientCommand::BazaarWelcome { session_id }
-        | ClientCommand::BrowseTrader { session_id, .. }
-        | ClientCommand::EndBrowse { session_id }
+        | ClientCommand::Bazaar(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Bandolier(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Shield { session_id, .. }
         | ClientCommand::AskDisciplineReuse { session_id, .. }
@@ -755,10 +749,7 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             reason,
             refusal: None,
         },
-        ClientCommand::BazaarSearch { .. }
-        | ClientCommand::BazaarWelcome { .. }
-        | ClientCommand::BrowseTrader { .. }
-        | ClientCommand::EndBrowse { .. } => WorldEvent::BazaarRefused { session_id, reason },
+        ClientCommand::Bazaar(_) => WorldEvent::BazaarRefused { session_id, reason },
         ClientCommand::Bandolier(_) => WorldEvent::BandolierRefused { session_id, reason },
         ClientCommand::Task(_) => WorldEvent::TaskRefused { session_id, reason },
         ClientCommand::Combine { .. } => WorldEvent::CombineRefused {

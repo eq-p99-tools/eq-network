@@ -49,6 +49,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::bazaar::BazaarCommand;
 use eq_network_game::{
     bazaar::{self, BazaarEvent},
     merchant::MerchantUpdate,
@@ -163,7 +164,10 @@ impl Feature for Bazaar {
     fn owns(&self, command: &ClientCommand) -> bool {
         matches!(
             command,
-            ClientCommand::BazaarSearch { .. } | ClientCommand::BazaarWelcome { .. }
+            ClientCommand::Bazaar(Stamped {
+                command: BazaarCommand::Search { .. } | BazaarCommand::Welcome,
+                ..
+            })
         )
     }
 
@@ -232,10 +236,14 @@ impl Feature for Bazaar {
     ) -> Result<()> {
         let now = Instant::now();
         let (request, asked) = match command {
-            ClientCommand::BazaarSearch { criteria, .. } => {
-                (Request::BazaarSearch(criteria.clone()), Asked::Search)
-            }
-            ClientCommand::BazaarWelcome { .. } => (Request::BazaarWelcome, Asked::Welcome),
+            ClientCommand::Bazaar(Stamped {
+                command: BazaarCommand::Search { criteria, .. },
+                ..
+            }) => (Request::BazaarSearch(criteria.clone()), Asked::Search),
+            ClientCommand::Bazaar(Stamped {
+                command: BazaarCommand::Welcome,
+                ..
+            }) => (Request::BazaarWelcome, Asked::Welcome),
             _ => return Ok(()),
         };
         if world.zone.0 != bazaar::ZONE_ID {
@@ -586,7 +594,10 @@ impl Feature for Browsing {
     fn owns(&self, command: &ClientCommand) -> bool {
         matches!(
             command,
-            ClientCommand::BrowseTrader { .. } | ClientCommand::EndBrowse { .. }
+            ClientCommand::Bazaar(Stamped {
+                command: BazaarCommand::Browse { .. } | BazaarCommand::EndBrowse,
+                ..
+            })
         )
     }
 
@@ -776,7 +787,10 @@ impl Feature for Browsing {
         let now = Instant::now();
         self.lapse(now);
         match command {
-            ClientCommand::BrowseTrader { trader, .. } => {
+            ClientCommand::Bazaar(Stamped {
+                command: BazaarCommand::Browse { trader, .. },
+                ..
+            }) => {
                 if let Some(reason) = self.refusal(*trader, world, out, now) {
                     return actions::refuse(command, reason, out.log);
                 }
@@ -792,7 +806,10 @@ impl Feature for Browsing {
                 self.lapsed.retain(|lapsed| lapsed != trader);
                 Ok(())
             }
-            ClientCommand::EndBrowse { .. } => {
+            ClientCommand::Bazaar(Stamped {
+                command: BazaarCommand::EndBrowse,
+                ..
+            }) => {
                 let Some(trader) = self.browse.as_ref().map(|browse| browse.trader) else {
                     return actions::refuse(command, "No trader's window is open.", out.log);
                 };
@@ -809,6 +826,7 @@ mod tests {
     use super::super::{feature::testing, ClientEvent};
     use super::*;
     use eq_network_game::bazaar::{BazaarCriteria, BazaarListing};
+    use eq_network_game::stamp::Stamp;
 
     fn in_bazaar() -> World {
         let mut world = World::new(5);
@@ -818,13 +836,12 @@ mod tests {
     }
 
     fn search() -> ClientCommand {
-        ClientCommand::BazaarSearch {
-            session_id: 5,
+        ClientCommand::Bazaar(Stamp::now(5).on(BazaarCommand::Search {
             criteria: BazaarCriteria {
                 name: "Bone Chips".into(),
                 ..BazaarCriteria::default()
             },
-        }
+        }))
     }
 
     fn refused(outcome: &testing::Outcome<Result<()>>) -> Option<String> {
@@ -879,7 +896,11 @@ mod tests {
         let outcome = testing::run(|out| feature.handle(&search(), &mut world, out));
         assert_eq!(outcome.sent.len(), 1);
         assert_eq!(outcome.sent[0].opcode, bazaar::SEARCH_OPCODE);
-        let ClientCommand::BazaarSearch { criteria, .. } = search() else {
+        let ClientCommand::Bazaar(Stamped {
+            command: BazaarCommand::Search { criteria, .. },
+            ..
+        }) = search()
+        else {
             unreachable!()
         };
         assert_eq!(outcome.sent[0].body, bazaar::search(&criteria).unwrap());
@@ -925,7 +946,7 @@ mod tests {
             .as_deref(),
             Some("Wait a moment before searching again.")
         );
-        let welcome = ClientCommand::BazaarWelcome { session_id: 5 };
+        let welcome = ClientCommand::Bazaar(Stamp::now(5).on(BazaarCommand::Welcome));
         assert!(refused(&testing::run(
             |out| feature.handle(&welcome, &mut world, out)
         ))
@@ -962,13 +983,12 @@ mod tests {
     fn a_search_the_codec_refuses_is_refused_in_our_words() {
         let mut world = in_bazaar();
         let mut feature = Bazaar::titanium();
-        let long = ClientCommand::BazaarSearch {
-            session_id: 5,
+        let long = ClientCommand::Bazaar(Stamp::now(5).on(BazaarCommand::Search {
             criteria: BazaarCriteria {
                 name: "a".repeat(64),
                 ..BazaarCriteria::default()
             },
-        };
+        }));
         let outcome = testing::run(|out| feature.handle(&long, &mut world, out));
         assert!(refused(&outcome).is_some_and(|reason| reason.starts_with("Cannot search")));
         assert!(feature.asked.is_none() && feature.sent.is_none());
@@ -1025,6 +1045,7 @@ mod tests {
         use super::super::*;
         use super::{done, in_bazaar, refused, search};
         use eq_network_game::bazaar::{BazaarCriteria, BazaarListing};
+        use eq_network_game::stamp::Stamp;
 
         fn row(name: &str) -> Message {
             Message::Event(WorldEvent::Bazaar(BazaarEvent::Results(vec![
@@ -1068,7 +1089,11 @@ mod tests {
             let outcome = testing::run_on(&super::super::super::wire::EqMac, |out| {
                 feature.handle(&search(), &mut world, out)
             });
-            let ClientCommand::BazaarSearch { criteria, .. } = search() else {
+            let ClientCommand::Bazaar(Stamped {
+                command: BazaarCommand::Search { criteria, .. },
+                ..
+            }) = search()
+            else {
                 unreachable!()
             };
             assert_eq!(
@@ -1090,13 +1115,12 @@ mod tests {
         fn a_level_bound_is_refused_and_nothing_goes() {
             let mut world = in_bazaar();
             let mut feature = Bazaar::eqmac();
-            let bounded = ClientCommand::BazaarSearch {
-                session_id: 5,
+            let bounded = ClientCommand::Bazaar(Stamp::now(5).on(BazaarCommand::Search {
                 criteria: BazaarCriteria {
                     max_level: Some(50),
                     ..BazaarCriteria::default()
                 },
-            };
+            }));
             let outcome = testing::run_on(&super::super::super::wire::EqMac, |out| {
                 feature.handle(&bounded, &mut world, out)
             });
@@ -1199,10 +1223,7 @@ mod tests {
         }
 
         fn click() -> ClientCommand {
-            ClientCommand::BrowseTrader {
-                session_id: 5,
-                trader: TRADER,
-            }
+            ClientCommand::Bazaar(Stamp::now(5).on(BazaarCommand::Browse { trader: TRADER }))
         }
 
         fn refused(outcome: &testing::Outcome<Result<()>>) -> Option<String> {
@@ -1475,7 +1496,11 @@ mod tests {
             assert_eq!(feature.browse.as_ref().unwrap().list, BTreeMap::new());
             // Ended, a merchant's packets are the merchant's again.
             let outcome = testing::run(|out| {
-                feature.handle(&ClientCommand::EndBrowse { session_id: 5 }, &mut world, out)
+                feature.handle(
+                    &ClientCommand::Bazaar(Stamp::now(5).on(BazaarCommand::EndBrowse)),
+                    &mut world,
+                    out,
+                )
             });
             assert_eq!(
                 (outcome.sent[0].opcode, &outcome.sent[0].body[..]),
@@ -1497,7 +1522,7 @@ mod tests {
             assert!(matches!(removal, Message::MerchantScoped { .. }));
             assert_eq!(
                 refused(&testing::run(|out| feature.handle(
-                    &ClientCommand::EndBrowse { session_id: 5 },
+                    &ClientCommand::Bazaar(Stamp::now(5).on(BazaarCommand::EndBrowse)),
                     &mut world,
                     out
                 )))
