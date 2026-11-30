@@ -91,16 +91,20 @@ fn assert_abandoned(events: &[ClientEvent]) {
 }
 
 fn request(created: Instant, position: Position) -> ClientCommand {
-    ClientCommand::Move(MovementRequest {
-        session_id: 5,
-        mode: MovementMode::Forward,
-        heading: eq_network_game::movement::HeadingUpdate::Rate,
-        position,
-        created,
-        support: None,
-        vertical_speed: None,
-        history: None,
-    })
+    ClientCommand::Step(
+        Stamp {
+            session_id: 5,
+            created,
+        }
+        .on(StepCommand::Move(MovementRequest {
+            mode: MovementMode::Forward,
+            heading: eq_network_game::movement::HeadingUpdate::Rate,
+            position,
+            support: None,
+            vertical_speed: None,
+            history: None,
+        })),
+    )
 }
 
 /// Submit through the real movement owner and current generation/sink.
@@ -110,14 +114,18 @@ fn move_owner(
     now: Instant,
     out: &mut Out<'_, '_>,
 ) -> Result<()> {
-    let ClientCommand::Move(request) = command else {
+    let ClientCommand::Step(Stamped {
+        stamp,
+        command: StepCommand::Move(request),
+    }) = command
+    else {
         unreachable!()
     };
     world
         .body
         .motion_mut()
         .unwrap()
-        .send_move_sample(request, now, |sample| {
+        .send_move_sample(stamp.on(request), now, |sample| {
             out.request_unreliable(&Request::Position(*sample))
         })
 }
@@ -241,28 +249,39 @@ fn current_ground_glide_finishes_camping_without_a_special_endpoint_report() {
     .unwrap();
     assert!(matches!(camp.phase, Phase::WaitingForStop { .. }));
     for (ms, x, speed) in [(350, 0.52, 2.), (400, 0.53, 0.), (416, 0.53, 0.)] {
-        let request = eq_network_game::movement::MovementRequest::new(
+        let request = eq_network_game::stamp::Stamp {
+            session_id: 5,
+            created: at(start, ms),
+        }
+        .on(MovementRequest::new(
             MovementMode::Forward,
-            5,
             Position {
                 x,
                 ..Position::default()
             },
-            at(start, ms),
-        );
+        ));
         let state = GroundState::new([speed, 0.], false).unwrap();
-        let command = ClientCommand::GroundFrame {
-            request: request.clone(),
-            state,
-        };
+        let command = ClientCommand::Step(
+            request
+                .clone()
+                .map(|request| StepCommand::Ground { request, state }),
+        );
         with_out(&Titanium, &mut sink, |out| -> Result<()> {
             camp.notice(&command, &mut world, out)?;
             let owner = world.body.motion_mut().unwrap();
-            let admitted = owner.try_send_ground_sample(&request, state, request.created, |p| {
-                out.request_unreliable(&Request::Position(*p))
-            })?;
+            let admitted = owner.try_send_ground_sample(
+                request.as_ref(),
+                state,
+                request.stamp.created,
+                |p| out.request_unreliable(&Request::Position(*p)),
+            )?;
             if admitted == GroundSampleResult::WaitingForInterval {
-                owner.observe_ground_input(5, request.created, false, request.created)?;
+                owner.observe_ground_input(
+                    5,
+                    request.stamp.created,
+                    false,
+                    request.stamp.created,
+                )?;
             }
             Ok(())
         })

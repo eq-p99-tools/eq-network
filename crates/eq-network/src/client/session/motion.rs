@@ -7,7 +7,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
-use eq_network_game::movement::MotionCommand;
+use eq_network_game::movement::{MotionCommand, StepCommand};
 use eq_network_game::{
     appearance::AppearanceChange,
     command::{JumpPosture, Posture},
@@ -223,7 +223,7 @@ impl Body {
     }
 
     /// Classify only against the actual movement owner's committed state.
-    pub(super) fn is_trailing_stop(&self, request: &MovementRequest) -> bool {
+    pub(super) fn is_trailing_stop(&self, request: Stamped<&MovementRequest>) -> bool {
         self.motion
             .as_ref()
             .is_some_and(|motion| motion.is_trailing_stop(request))
@@ -955,13 +955,17 @@ impl Motion {
     /// Moves the player, standing them up first if they were sitting, or
     /// crouched where the generation stands a ducking player to move; a
     /// refused move undoes the host's prediction.
-    fn step(request: &MovementRequest, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
+    fn step(
+        request: Stamped<&MovementRequest>,
+        world: &mut World,
+        out: &mut Out<'_, '_>,
+    ) -> Result<()> {
         // The program runs no frames while it waits for the boat the
         // profile names, and stands the player on it before the next
         // (0x4a8afa, 0x4aba14; read R36 §3).
         if world.arrival.is_some() {
             return actions::refuse(
-                &ClientCommand::Move(request.clone()),
+                &ClientCommand::Step(request.map(|request| StepCommand::Move(request.clone()))),
                 "The player is arriving aboard a boat",
                 out.log,
             );
@@ -970,7 +974,7 @@ impl Motion {
     }
 
     fn step_at(
-        request: &MovementRequest,
+        request: Stamped<&MovementRequest>,
         now: Instant,
         world: &mut World,
         out: &mut Out<'_, '_>,
@@ -983,7 +987,7 @@ impl Motion {
         reason = "legacy and current-state samples share one control, support and send transaction"
     )]
     fn step_with_ground(
-        request: &MovementRequest,
+        request: Stamped<&MovementRequest>,
         ground: Option<GroundState>,
         now: Instant,
         world: &mut World,
@@ -997,24 +1001,24 @@ impl Motion {
         reason = "one shared control and counted send transaction"
     )]
     fn step_with_controls(
-        request: &MovementRequest,
+        stamped: Stamped<&MovementRequest>,
         ground: Option<GroundState>,
         swim: Option<&eq_network_game::movement::SwimControls>,
         now: Instant,
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let command = ClientCommand::Move(request.clone());
+        let Stamped {
+            stamp,
+            command: request,
+        } = stamped;
+        let command = ClientCommand::Step(stamp.on(StepCommand::Move(request.clone())));
         if let Some(reason) = world.posture.input_refusal(&command) {
             return actions::refuse(&command, reason, out.log);
         }
         let lying = lies_still(world, out);
         let Some(motion) = world.body.write(&OWNER).motion.as_mut() else {
-            return actions::refuse(
-                &ClientCommand::Move(request.clone()),
-                "The player cannot move yet",
-                out.log,
-            );
+            return actions::refuse(&command, "The player cannot move yet", out.log);
         };
         let (to, from) = (request.position, motion.position());
         // A lift the client stands the player on may carry them up as far as
@@ -1022,7 +1026,7 @@ impl Motion {
         // already; one that sinks closes that account.
         let lift = match request.support {
             Some(Support::Door(door))
-                if !world.lifts.sinks(door, motion.sampled(), request.created) =>
+                if !world.lifts.sinks(door, motion.sampled(), stamp.created) =>
             {
                 let since = motion.lift_since(door);
                 Some((
@@ -1032,7 +1036,7 @@ impl Motion {
                         world.zone.0,
                         (from, motion.sampled()),
                         since,
-                        request.created,
+                        stamp.created,
                     ),
                 ))
             }
@@ -1042,24 +1046,24 @@ impl Motion {
         let carrier = match request.support {
             Some(Support::Spawn(sample)) => world
                 .carriers
-                .pose(sample, request.created)
+                .pose(sample, stamp.created)
                 .map(|pose| (sample, pose)),
             _ => None,
         };
         motion.allow_carrier(carrier);
         let may_walk_while_stunned =
             !request.mode.is_water_motion() && motion.options().walk_while_stunned;
-        let passive = motion.is_passive(request)
+        let passive = motion.is_passive(stamped)
             && ground.is_none_or(|state| {
                 !state.forward() && state.velocity().iter().all(|value| *value == 0.0)
             });
         if let Some(reason) = world
             .control
-            .motion_refusal(request, passive, may_walk_while_stunned)
+            .motion_refusal(stamp, passive, may_walk_while_stunned)
         {
             return out.log.send(ClientEvent::World(WorldEvent::MotionSent {
                 session_id: world.session_id(),
-                created: request.created,
+                created: stamp.created,
                 position: from,
                 refused: Some(reason.into()),
             }));
@@ -1072,7 +1076,7 @@ impl Motion {
         if lying && !passive && (moves || ground.is_some()) {
             return out.log.send(ClientEvent::World(WorldEvent::MotionSent {
                 session_id: world.session_id(),
-                created: request.created,
+                created: stamp.created,
                 position: from,
                 refused: Some("The player lies on the ground".into()),
             }));
@@ -1084,7 +1088,7 @@ impl Motion {
         if let (true, Some(player)) = (
             (!world.control.stunned() || motion.options().walk_while_stunned)
                 && moves
-                && !motion.is_passive(request),
+                && !motion.is_passive(stamped),
             world.player.as_ref(),
         ) {
             world.posture.stand_to_move(player.spawn_id, out)?;
@@ -1116,14 +1120,14 @@ impl Motion {
         };
         let result = match ground {
             None => match swim {
-                Some(controls) => motion.send_swim_sample(request, Some(controls), now, send),
-                None => motion.send_move_sample(request, now, send),
+                Some(controls) => motion.send_swim_sample(stamped, Some(controls), now, send),
+                None => motion.send_move_sample(stamped, now, send),
             }
             .map(|()| true),
-            Some(state) => match motion.try_send_ground_sample(request, state, now, send) {
+            Some(state) => match motion.try_send_ground_sample(stamped, state, now, send) {
                 Ok(GroundSampleResult::Accepted) => Ok(true),
                 Ok(GroundSampleResult::WaitingForInterval) => motion
-                    .observe_ground_input(request.session_id, request.created, state.forward(), now)
+                    .observe_ground_input(stamp.session_id, stamp.created, state.forward(), now)
                     .map(|()| false),
                 Ok(_) => Err(anyhow::anyhow!("Unknown ground sample result")),
                 Err(error) => Err(error),
@@ -1158,7 +1162,7 @@ impl Motion {
         // Refused coordinates are never published.
         out.log.send(ClientEvent::World(WorldEvent::MotionSent {
             session_id: world.session_id(),
-            created: request.created,
+            created: stamp.created,
             position,
             refused,
         }))
@@ -1383,9 +1387,7 @@ impl Feature for Motion {
     fn owns(&self, command: &ClientCommand) -> bool {
         matches!(
             command,
-            ClientCommand::Move(_)
-                | ClientCommand::GroundFrame { .. }
-                | ClientCommand::SwimFrame { .. }
+            ClientCommand::Step(_)
                 | ClientCommand::Posture(Stamped {
                     command: PostureCommand::Jump { .. },
                     ..
@@ -1422,12 +1424,18 @@ impl Feature for Motion {
         }
         self.refresh_belongings(world, out)?;
         match command {
-            ClientCommand::Move(request) => {
-                Self::step(request, world, out)?;
-                self.publish_swim_state(world, Some(request.created));
+            ClientCommand::Step(Stamped {
+                stamp,
+                command: StepCommand::Move(request),
+            }) => {
+                Self::step(stamp.on(request), world, out)?;
+                self.publish_swim_state(world, Some(stamp.created));
                 Ok(())
             }
-            ClientCommand::SwimFrame { request, controls } => {
+            ClientCommand::Step(Stamped {
+                stamp,
+                command: StepCommand::Swim { request, controls },
+            }) => {
                 if world.arrival.is_some() {
                     return actions::refuse(
                         command,
@@ -1436,17 +1444,20 @@ impl Feature for Motion {
                     );
                 }
                 Self::step_with_controls(
-                    request,
+                    stamp.on(request),
                     None,
                     Some(controls),
                     Instant::now(),
                     world,
                     out,
                 )?;
-                self.publish_swim_state(world, Some(request.created));
+                self.publish_swim_state(world, Some(stamp.created));
                 Ok(())
             }
-            ClientCommand::GroundFrame { request, state } => {
+            ClientCommand::Step(Stamped {
+                stamp,
+                command: StepCommand::Ground { request, state },
+            }) => {
                 if world.arrival.is_some() {
                     return actions::refuse(
                         command,
@@ -1454,7 +1465,7 @@ impl Feature for Motion {
                         out.log,
                     );
                 }
-                Self::step_with_ground(request, Some(*state), Instant::now(), world, out)
+                Self::step_with_ground(stamp.on(request), Some(*state), Instant::now(), world, out)
             }
             ClientCommand::Posture(Stamped {
                 stamp: Stamp { created, .. },
@@ -1707,17 +1718,19 @@ mod tests {
             .unwrap();
 
         let sampled = start + Duration::from_millis(50);
-        let stroke = MovementRequest::new(
+        let stroke = Stamp {
+            session_id: 5,
+            created: sampled,
+        }
+        .on(MovementRequest::new(
             MovementMode::Swim,
-            5,
             Position {
                 z: -0.03,
                 ..Position::default()
             },
-            sampled,
-        );
+        ));
         let held = testing::run_on(server.wire(), |out| {
-            Motion::step_at(&stroke, sampled, &mut world, out)
+            Motion::step_at(stroke.as_ref(), sampled, &mut world, out)
         });
         held.result.unwrap();
         assert_eq!(held.unreliable, []);
@@ -1725,9 +1738,9 @@ mod tests {
         assert!(held.events.iter().any(|event| matches!(
             event,
             ClientEvent::World(WorldEvent::MotionSent { position, refused: None, .. })
-                if *position == stroke.position
+                if *position == stroke.command.position
         )));
-        assert_eq!(world.body.position(), Some(stroke.position));
+        assert_eq!(world.body.position(), Some(stroke.command.position));
 
         // The program sends more than 280 ms after the last update.
         let before_due = start + TITANIUM_POSITION_SPACING;
@@ -1742,7 +1755,7 @@ mod tests {
         let packet = &sent.unreliable[0];
         assert_eq!(packet.opcode, POSITION_OPCODE);
         assert_eq!(packet.body.len(), 36);
-        assert_eq!(packet.body[28..32], stroke.position.z.to_le_bytes());
+        assert_eq!(packet.body[28..32], stroke.command.position.z.to_le_bytes());
         assert!(f32::from_le_bytes(packet.body[8..12].try_into().unwrap()) < 0.0);
         assert!(sent.events.is_empty());
     }
@@ -2715,8 +2728,14 @@ mod tests {
             x: origin.x + dx,
             ..origin
         };
-        let first = MovementRequest::new(MovementMode::Forward, 5, along(0.5), start);
-        let output = testing::run_on(EQMAC, |out| Motion::step_at(&first, start, &mut world, out));
+        let first = Stamp {
+            session_id: 5,
+            created: start,
+        }
+        .on(MovementRequest::new(MovementMode::Forward, along(0.5)));
+        let output = testing::run_on(EQMAC, |out| {
+            Motion::step_at(first.as_ref(), start, &mut world, out)
+        });
         output.result.unwrap();
         assert!(!output.events.iter().any(|event| matches!(
             event,
@@ -2745,8 +2764,17 @@ mod tests {
         assert!(slowed < full);
         // Half a second at the full rate is beyond the snared grant.
         let later = start + Duration::from_millis(500);
-        let fast = MovementRequest::new(MovementMode::Forward, 5, along(0.5 + full * 0.5), later);
-        let output = testing::run_on(EQMAC, |out| Motion::step_at(&fast, later, &mut world, out));
+        let fast = Stamp {
+            session_id: 5,
+            created: later,
+        }
+        .on(MovementRequest::new(
+            MovementMode::Forward,
+            along(0.5 + full * 0.5),
+        ));
+        let output = testing::run_on(EQMAC, |out| {
+            Motion::step_at(fast.as_ref(), later, &mut world, out)
+        });
         output.result.unwrap();
         assert!(
             output.events.iter().any(|event| matches!(
@@ -2779,10 +2807,16 @@ mod tests {
             ..origin
         };
         let now = Instant::now() + Duration::from_millis(100);
-        let step = MovementRequest::new(MovementMode::Forward, 5, moved, now);
-        testing::run_on(EQMAC, |out| Motion::step_at(&step, now, &mut world, out))
-            .result
-            .unwrap();
+        let step = Stamp {
+            session_id: 5,
+            created: now,
+        }
+        .on(MovementRequest::new(MovementMode::Forward, moved));
+        testing::run_on(EQMAC, |out| {
+            Motion::step_at(step.as_ref(), now, &mut world, out)
+        })
+        .result
+        .unwrap();
         for pulse in 0_u64..5 {
             let revision = motion.revision;
             let refreshed = Message::Event(WorldEvent::Buff(BuffUpdate {
@@ -2884,8 +2918,14 @@ mod tests {
             heading: origin.heading + 32.0,
             ..origin
         };
-        let turn = MovementRequest::new(MovementMode::Forward, 5, turned, now);
-        let output = testing::run_on(EQMAC, |out| Motion::step_at(&turn, now, &mut world, out));
+        let turn = Stamp {
+            session_id: 5,
+            created: now,
+        }
+        .on(MovementRequest::new(MovementMode::Forward, turned));
+        let output = testing::run_on(EQMAC, |out| {
+            Motion::step_at(turn.as_ref(), now, &mut world, out)
+        });
         output.result.unwrap();
         assert_eq!(output.unreliable.len(), 1, "{:?}", output.events);
         assert_eq!(world.body.position().unwrap().heading, turned.heading);

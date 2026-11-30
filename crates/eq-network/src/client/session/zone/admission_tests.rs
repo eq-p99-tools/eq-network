@@ -10,7 +10,7 @@ use eq_network_game::zoning::ZoningCommand;
 use eq_network_game::{
     chat::OutboundChat,
     list_poll,
-    movement::{MovementMode, MovementRequest, POSITION_OPCODE},
+    movement::{MovementMode, MovementRequest, StepCommand, POSITION_OPCODE},
     world::WorldEvent,
     zoning::{DEPART_OPCODE, HANDOFF_OPCODE, MOVE_OPCODE},
 };
@@ -399,12 +399,16 @@ fn a_failed_due_list_reply_refuses_every_move_drained_by_the_zone_loop() {
                     ),
                 ] {
                     requested.push((session_id, created));
-                    sender.send(ClientCommand::Move(MovementRequest::new(
-                        MovementMode::Forward,
-                        session_id,
-                        position,
-                        created,
-                    )))?;
+                    sender.send(ClientCommand::Step(
+                        Stamp {
+                            session_id,
+                            created,
+                        }
+                        .on(StepCommand::Move(MovementRequest::new(
+                            MovementMode::Forward,
+                            position,
+                        ))),
+                    ))?;
                 }
                 clock.set(clock.get() + Duration::from_secs(61));
             }
@@ -540,12 +544,16 @@ fn the_connected_zone_delivers_one_result_for_each_queued_move() {
                 let created = Instant::now();
                 expected = Some([(other, created), (session_id, created)]);
                 for visit in [other, session_id] {
-                    sender.send(ClientCommand::Move(MovementRequest::new(
-                        MovementMode::Forward,
-                        visit,
-                        player.position,
-                        created,
-                    )))?;
+                    sender.send(ClientCommand::Step(
+                        Stamp {
+                            session_id: visit,
+                            created,
+                        }
+                        .on(StepCommand::Move(MovementRequest::new(
+                            MovementMode::Forward,
+                            player.position,
+                        ))),
+                    ))?;
                 }
             }
             ClientEvent::World(

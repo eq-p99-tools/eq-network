@@ -40,12 +40,14 @@ fn world(start: Instant, wire: &'static dyn Wire) -> World {
     world
 }
 
-fn request(start: Instant, ms: u64, x: f32) -> MovementRequest {
-    MovementRequest {
+fn request(start: Instant, ms: u64, x: f32) -> Stamped<MovementRequest> {
+    Stamp {
         session_id: 5,
+        created: start + Duration::from_millis(ms),
+    }
+    .on(MovementRequest {
         mode: MovementMode::Forward,
         heading: HeadingUpdate::Rate,
-        created: start + Duration::from_millis(ms),
         position: Position {
             x,
             ..Position::default()
@@ -53,7 +55,7 @@ fn request(start: Instant, ms: u64, x: f32) -> MovementRequest {
         support: None,
         vertical_speed: None,
         history: None,
-    }
+    })
 }
 
 fn received(events: &[ClientEvent]) -> Vec<(Instant, Position, bool)> {
@@ -83,9 +85,9 @@ fn ground_frame_waits_without_publishing_false_acceptance_and_coalesces_a_tap() 
         let request = request(start, ms, x);
         let output = testing::run(|out| {
             Motion::step_with_ground(
-                &request,
+                request.as_ref(),
                 Some(GroundState::new([speed, 0.], forward).unwrap()),
-                request.created,
+                request.stamp.created,
                 &mut world,
                 out,
             )
@@ -95,7 +97,7 @@ fn ground_frame_waits_without_publishing_false_acceptance_and_coalesces_a_tap() 
         if accepted {
             assert_eq!(
                 received(&output.events),
-                [(request.created, request.position, true)]
+                [(request.stamp.created, request.command.position, true)]
             );
         } else {
             assert!(
@@ -135,15 +137,15 @@ fn ground_frame_uses_identical_ordinary_reporting_when_the_observed_fields_match
             let x = f32::from(step.min(10)) * 0.5;
             let request = request(start, ms, x);
             let legacy = testing::run_on(wire, |out| {
-                Motion::step_at(&request, request.created, &mut old, out)
+                Motion::step_at(request.as_ref(), request.stamp.created, &mut old, out)
             });
             let framed = testing::run_on(wire, |out| {
                 Motion::step_with_ground(
-                    &request,
+                    request.as_ref(),
                     Some(
                         GroundState::new([if released { 0. } else { 5. }, 0.], !released).unwrap(),
                     ),
-                    request.created,
+                    request.stamp.created,
                     &mut current,
                     out,
                 )
@@ -190,9 +192,9 @@ fn ground_frame_controls_cannot_hide_velocity_behind_an_unmoved_position() {
         let request = request(start, 100, 0.);
         let output = testing::run(|out| {
             Motion::step_with_ground(
-                &request,
+                request.as_ref(),
                 Some(GroundState::new([1., 0.], false).unwrap()),
-                request.created,
+                request.stamp.created,
                 &mut world,
                 out,
             )
@@ -201,7 +203,7 @@ fn ground_frame_controls_cannot_hide_velocity_behind_an_unmoved_position() {
         assert!(output.sent.is_empty() && output.unreliable.is_empty());
         assert_eq!(
             received(&output.events),
-            [(request.created, Position::default(), false)]
+            [(request.stamp.created, Position::default(), false)]
         );
         assert_eq!(world.body.position(), Some(Position::default()));
     }
@@ -221,7 +223,7 @@ fn ground_frame_correction_rejects_queued_old_samples_before_any_publication() {
         .unwrap();
     let output = testing::run(|out| {
         Motion::step_with_ground(
-            &old,
+            old.as_ref(),
             Some(GroundState::new([1., 0.], true).unwrap()),
             start + Duration::from_millis(160),
             &mut world,
@@ -233,7 +235,10 @@ fn ground_frame_correction_rejects_queued_old_samples_before_any_publication() {
         output.unreliable,
         Vec::<eq_network_game::command::EncodedCommand>::new()
     );
-    assert_eq!(received(&output.events), [(old.created, corrected, false)]);
+    assert_eq!(
+        received(&output.events),
+        [(old.stamp.created, corrected, false)]
+    );
     assert_eq!(world.body.position(), Some(corrected));
 }
 
@@ -243,10 +248,13 @@ fn ground_frame_is_owned_by_the_normal_feature_entry_without_a_new_packet_type()
     let start = now.checked_sub(Duration::from_secs(1)).unwrap();
     let mut world = world(start, &Titanium);
     let motion = Motion::new(false, false, None);
-    let command = ClientCommand::GroundFrame {
-        request: request(start, 1000, 0.1),
-        state: GroundState::new([0.; 2], false).unwrap(),
-    };
+    let command =
+        ClientCommand::Step(
+            request(start, 1000, 0.1).map(|request| StepCommand::Ground {
+                request,
+                state: GroundState::new([0.; 2], false).unwrap(),
+            }),
+        );
     assert!(motion.owns(&command));
     let mut motion = motion;
     // The fixture has already applied this grant for these inventory inputs.
@@ -272,12 +280,10 @@ fn ground_frame_packet_counter_matches_transport_submissions_not_local_acceptanc
     let output = testing::run(|out| {
         for frame in 1_u32..=600 {
             let created = start + Duration::from_nanos(u64::from(frame) * 16_666_667);
-            let request = MovementRequest {
-                created,
-                ..request(start, 0, f32::from(u16::try_from(frame).unwrap()) * 0.1)
-            };
+            let mut request = request(start, 0, f32::from(u16::try_from(frame).unwrap()) * 0.1);
+            request.stamp.created = created;
             Motion::step_with_ground(
-                &request,
+                request.as_ref(),
                 Some(GroundState::new([6., 0.], true).unwrap()),
                 created,
                 &mut world,
@@ -322,12 +328,10 @@ fn counter_snapshot_boundaries_are_current_timestamped_and_do_not_change_movemen
             }
             for frame in 1_u16..=600 {
                 let created = start + Duration::from_nanos(u64::from(frame) * 16_666_667);
-                let request = MovementRequest {
-                    created,
-                    ..request(start, 0, f32::from(frame) * 0.1)
-                };
+                let mut request = request(start, 0, f32::from(frame) * 0.1);
+                request.stamp.created = created;
                 Motion::step_with_ground(
-                    &request,
+                    request.as_ref(),
                     Some(GroundState::new([6., 0.], true).unwrap()),
                     created,
                     &mut world,

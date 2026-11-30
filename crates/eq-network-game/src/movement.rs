@@ -44,7 +44,11 @@ mod swim_scene;
 pub use swim_scene::{SwimScene, SwimSceneFrame, SwimSceneHandle, SwimSceneMotion};
 pub use swim_state::{SwimBasis, SwimControl, SwimControls, SwimInput};
 
-use crate::{command::EncodedCommand, world::Position};
+use crate::{
+    command::EncodedCommand,
+    stamp::{Stamp, Stamped},
+    world::Position,
+};
 use anyhow::{ensure, Result};
 use std::time::{Duration, Instant};
 
@@ -283,19 +287,19 @@ pub enum HeadingUpdate {
     Snapshot,
 }
 
-/// A graphical client's proposed position, tied to its current zone admission.
+/// A graphical client's proposed position. It rides in a [`StepCommand`]
+/// under a [`Stamp`]: the stamp's admission ties it to the current zone
+/// session, and the stamp's time is the moment of the sample, which the
+/// guard measures the step over; queued input expires instead of replaying
+/// after a stall.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MovementRequest {
     /// Selects the calibrated movement limits and animation.
     pub mode: MovementMode,
-    /// Connection identifier from `WorldEvent::Entered`.
-    pub session_id: u64,
     /// Position after local collision resolution.
     pub position: Position,
     /// Whether the proposed heading includes a paced turn or a completed mouse turn.
     pub heading: HeadingUpdate,
-    /// Local creation time; queued input expires instead of replaying after a stall.
-    pub created: Instant,
     /// What the client's floor sweep stands the player on, if it moves: a
     /// rising lift may carry the player up with it
     /// ([`MovementGuard::allow_lift_rise`]).
@@ -327,18 +331,11 @@ pub enum Support {
 impl MovementRequest {
     /// Proposes a position with the ordinary checked turn-rate intent.
     #[must_use]
-    pub const fn new(
-        mode: MovementMode,
-        session_id: u64,
-        position: Position,
-        created: Instant,
-    ) -> Self {
+    pub const fn new(mode: MovementMode, position: Position) -> Self {
         Self {
             mode,
-            session_id,
             position,
             heading: HeadingUpdate::Rate,
-            created,
             support: None,
             vertical_speed: None,
             history: None,
@@ -767,17 +764,14 @@ impl MovementGuard {
     /// velocity on with no input (0x4bfe0f; read R33). A rising body counts
     /// as a fall in neither program's update, so any land mode takes it, as
     /// a jump's rise. Nothing without a calibrated gravity, or once spent.
-    fn surfacing_rise(&self, request: &MovementRequest, elapsed: f32) -> f32 {
+    fn surfacing_rise(&self, stamp: Stamp, request: &MovementRequest, elapsed: f32) -> f32 {
         let (Some((left, speed)), Some((_, gravity))) = (self.surfacing, self.jump) else {
             return 0.0;
         };
         if request.mode.is_water_motion() || gravity <= 0.0 {
             return 0.0;
         }
-        let to = request
-            .created
-            .saturating_duration_since(left)
-            .as_secs_f32();
+        let to = stamp.created.saturating_duration_since(left).as_secs_f32();
         let from = (to - elapsed).max(0.0);
         let height = |t: f32| {
             let t = t.min(speed / gravity);
@@ -1023,7 +1017,7 @@ impl MovementGuard {
 
     fn check_shoreline(
         &self,
-        request: &MovementRequest,
+        stamp: Stamp,
         trace: ShorelineTrace,
         granted: f32,
         displacement: [f32; 3],
@@ -1039,12 +1033,12 @@ impl MovementGuard {
                     && trace.frames[0].water()
                     && trace.frames[1] == ShorelineFrame::EMPTY
                     && self.last_shoreline.is_none_or(|last| {
-                        request.created.saturating_duration_since(last) >= SHORELINE_COOLDOWN
+                        stamp.created.saturating_duration_since(last) >= SHORELINE_COOLDOWN
                     }),
                 "shoreline impulse is not ready"
             );
             ShorelineArc {
-                start: request.created,
+                start: stamp.created,
                 spent: 0,
                 dry: false,
                 velocity: ShorelineVelocity::start(self.position.heading),
@@ -1054,7 +1048,7 @@ impl MovementGuard {
                 .ok_or_else(|| anyhow::anyhow!("shoreline continuation has no impulse"))?
         };
         ensure!(
-            request.created.saturating_duration_since(arc.start) < SHORELINE_COOLDOWN,
+            stamp.created.saturating_duration_since(arc.start) < SHORELINE_COOLDOWN,
             "shoreline input expired"
         );
         let mut millis = 0;
@@ -1083,7 +1077,7 @@ impl MovementGuard {
             frame.stop(&mut arc.velocity);
         }
         arc.spent += millis;
-        let available = request
+        let available = stamp
             .created
             .saturating_duration_since(self.sampled)
             .as_millis()
@@ -1114,9 +1108,10 @@ impl MovementGuard {
     ///
     /// # Errors
     /// Rejects disabled, stale, foreign-session, non-finite, or excessive motion.
-    pub fn accept(&mut self, request: &MovementRequest, now: Instant) -> Result<[f32; 3]> {
+    pub fn accept(&mut self, request: Stamped<&MovementRequest>, now: Instant) -> Result<[f32; 3]> {
         self.accept_with_modes(
-            request,
+            request.stamp,
+            request.command,
             now,
             RunSpeedMultiplier::NORMAL,
             None,
@@ -1131,13 +1126,14 @@ impl MovementGuard {
     /// water is read ([`MotionCalibration::swim`]).
     fn accept_with_modes(
         &mut self,
+        stamp: Stamp,
         request: &MovementRequest,
         now: Instant,
         run_speed_multiplier: RunSpeedMultiplier,
         lateral_rate: Option<f32>,
         (swimming, swim_backward, swim_caps): (bool, Option<f32>, Option<water::WetCaps>),
     ) -> Result<[f32; 3]> {
-        self.check_current(request, now)?;
+        self.check_current(stamp, request, now)?;
         if let Some(bounds) = self.bounds {
             ensure!(
                 bounds.contains(self.position) && bounds.contains(request.position),
@@ -1148,9 +1144,9 @@ impl MovementGuard {
             .speed
             .ok_or_else(|| anyhow::anyhow!("effective movement speed is not established"))?;
         let horizontal_speed = speed * run_speed_multiplier.factor();
-        let elapsed = self.interval(request.created);
+        let elapsed = self.interval(stamp.created);
         ensure!(
-            self.sample_interval_ready(request.created),
+            self.sample_interval_ready(stamp.created),
             "movement samples arrive too frequently"
         );
         self.check_carrier(request)?;
@@ -1166,7 +1162,7 @@ impl MovementGuard {
             }
         }
         if let MovementMode::Shoreline(trace) = request.mode {
-            return self.accept_shoreline(request, trace, speed, delta, swimming);
+            return self.accept_shoreline(stamp, request, trace, speed, delta, swimming);
         }
         let mut surfaced = None;
         if request.mode == MovementMode::Swim {
@@ -1183,7 +1179,7 @@ impl MovementGuard {
                     delta[2] <= caps.up * elapsed + 0.01 && -delta[2] <= caps.down * elapsed + 0.01,
                     "swimming exceeds its vertical time budget"
                 );
-                surfaced = Some((request.created, caps.up));
+                surfaced = Some((stamp.created, caps.up));
             } else {
                 ensure!(
                     delta[0].hypot(delta[1]).hypot(delta[2]) <= speed * elapsed + 0.01,
@@ -1234,19 +1230,20 @@ impl MovementGuard {
                 "movement exceeds elapsed-time budget"
             );
         }
-        let since_jump = self.check_vertical(request, delta, speed, elapsed)?;
+        let since_jump = self.check_vertical(stamp, request, delta, speed, elapsed)?;
         let delta = self.world_delta(request, delta);
-        self.record_move(request);
+        self.record_move(stamp, request);
         if surfaced.is_some() {
             self.surfacing = surfaced;
         }
-        self.update_jump_after_move(request.mode, request.created, since_jump);
+        self.update_jump_after_move(request.mode, stamp.created, since_jump);
         Ok(delta)
     }
 
     /// Checks vertical travel and returns the tracked jump's elapsed time.
     fn check_vertical(
         &self,
+        stamp: Stamp,
         request: &MovementRequest,
         delta: [f32; 3],
         speed: f32,
@@ -1260,13 +1257,13 @@ impl MovementGuard {
         let since_jump = self.jumped_at.map(|start| match start {
             JumpStart::Next => (0.0, elapsed),
             JumpStart::At(at) => {
-                let to = request.created.saturating_duration_since(at).as_secs_f32();
+                let to = stamp.created.saturating_duration_since(at).as_secs_f32();
                 ((to - elapsed).max(0.0), to)
             }
         });
         let rise = since_jump.map_or(0.0, |(from, to)| self.jump_rise(from, to))
             + self.lift_rise_for(request)
-            + self.surfacing_rise(request, elapsed);
+            + self.surfacing_rise(stamp, request, elapsed);
         let vertical = if request.mode.is_water_motion() {
             true // The single 3D budget already checks vertical movement.
         } else if self.flying {
@@ -1290,6 +1287,7 @@ impl MovementGuard {
 
     fn accept_shoreline(
         &mut self,
+        stamp: Stamp,
         request: &MovementRequest,
         trace: ShorelineTrace,
         speed: f32,
@@ -1300,8 +1298,8 @@ impl MovementGuard {
             swimming && !self.flying,
             "shoreline swimming is not available"
         );
-        let (arc, wire) = self.check_shoreline(request, trace, speed, delta)?;
-        self.record_move(request);
+        let (arc, wire) = self.check_shoreline(stamp, trace, speed, delta)?;
+        self.record_move(stamp, request);
         if trace.start {
             self.last_shoreline = Some(arc.start);
         }
@@ -1311,12 +1309,12 @@ impl MovementGuard {
         Ok(delta)
     }
 
-    fn record_move(&mut self, request: &MovementRequest) {
+    fn record_move(&mut self, stamp: Stamp, request: &MovementRequest) {
         let (from, to) = self.own_headings(request);
         let moved = (request.position.x - self.position.x)
             .hypot(request.position.y - self.position.y)
             > 0.001;
-        self.carry_swim_momentum(request, turn_share(from, to), moved);
+        self.carry_swim_momentum(stamp, request, turn_share(from, to), moved);
         // Any rise while a lift is named counts against its account.
         if let Some(credit) = self.lift.as_mut() {
             if request.support.is_some() {
@@ -1335,7 +1333,7 @@ impl MovementGuard {
         };
         self.carrier_pose = None;
         self.position = request.position;
-        self.sampled = request.created;
+        self.sampled = stamp.created;
         self.clear_shoreline();
         self.previous_swim = request.mode == MovementMode::Swim;
     }
@@ -1387,8 +1385,14 @@ impl MovementGuard {
     /// Carries [`Self::swim_momentum`] over an accepted sample that turned
     /// the heading by `share` ([`turn_share`]) and `moved` the player across
     /// the ground plane, as [`Self::carried_behind`] bounds it.
-    fn carry_swim_momentum(&mut self, request: &MovementRequest, share: f32, moved: bool) {
-        let seconds = request
+    fn carry_swim_momentum(
+        &mut self,
+        stamp: Stamp,
+        request: &MovementRequest,
+        share: f32,
+        moved: bool,
+    ) {
+        let seconds = stamp
             .created
             .saturating_duration_since(self.sampled)
             .as_secs_f32();
@@ -1424,15 +1428,15 @@ impl MovementGuard {
     }
 
     /// Shared unchanged admission/freshness prefix; waiting is never acceptance.
-    fn check_current(&self, request: &MovementRequest, now: Instant) -> Result<()> {
+    fn check_current(&self, stamp: Stamp, request: &MovementRequest, now: Instant) -> Result<()> {
         ensure!(
-            request.session_id == self.session_id,
+            stamp.session_id == self.session_id,
             "movement belongs to an old zone session"
         );
         ensure!(
-            request.created >= self.input_epoch
-                && request.created <= now
-                && now.duration_since(request.created) <= Duration::from_millis(250),
+            stamp.created >= self.input_epoch
+                && stamp.created <= now
+                && now.duration_since(stamp.created) <= Duration::from_millis(250),
             "stale movement request"
         );
         ensure!(
@@ -1452,9 +1456,50 @@ fn valid_position(p: Position) -> bool {
     [p.x, p.y, p.z, p.heading].iter().all(|v| v.is_finite())
 }
 
+/// One sample of the player's own motion, proposed for the current zone
+/// session. Each arrives under one [`Stamp`] in a
+/// [`Stamped`] envelope, and every one grows stale
+/// with age: the stamp's time is the moment of the sample.
+#[derive(Clone, Debug, PartialEq)]
+pub enum StepCommand {
+    /// Propose fresh motion for the current zone session.
+    Move(MovementRequest),
+    /// An ordinary water step with the actual ordered integrator calls from
+    /// an independently matched reset. Uncertain entry uses `Move` instead.
+    Swim {
+        /// The collision-resolved proposal, stamped at the physics end.
+        request: MovementRequest,
+        /// Complete applied controls, never a path fitted to the endpoint.
+        controls: Box<SwimControls>,
+    },
+    /// A host's completed ordinary Forward ground frame, before its next input.
+    /// Position, current velocity and observed Forward input are separate facts.
+    /// The ordinary guard, transaction, packing and report gate remain in force.
+    /// A frame inside the minimum interval waits for a fresh observation;
+    /// only admitted/refused frames publish `MotionSent`, never a false acceptance.
+    Ground {
+        /// The collision-resolved position, stamped when the frame was made.
+        request: MovementRequest,
+        /// Current owned velocity and actually observed input, not interval travel.
+        state: GroundState,
+    },
+}
+
+impl StepCommand {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Move(_) => "Move",
+            Self::Swim { .. } => "SwimFrame",
+            Self::Ground { .. } => "GroundFrame",
+        }
+    }
+}
+
 /// What the host tells the session about how the player moves. Each
-/// arrives under one [`Stamp`](crate::stamp::Stamp) in a
-/// [`Stamped`](crate::stamp::Stamped) envelope. A calibration and the
+/// arrives under one [`Stamp`] in a
+/// [`Stamped`] envelope. A calibration and the
 /// movement options grow stale with age; the reports the session keeps the
 /// latest of never do.
 #[derive(Clone, Debug, PartialEq)]
@@ -1563,23 +1608,25 @@ mod tests {
         let now = start + Duration::from_millis(100);
         let mut guard = MovementGuard::new(7, Position::default(), start);
         guard.set_speed(Some(30.0), start);
-        let mut request = MovementRequest {
+        let mut request = Stamp {
+            session_id: 7,
+            created: now,
+        }
+        .on(MovementRequest {
             mode: MovementMode::Forward,
             heading: HeadingUpdate::Rate,
-            session_id: 7,
             position: Position {
                 x: 1.0,
                 z: 2.01,
                 ..Position::default()
             },
-            created: now,
             support: None,
             vertical_speed: None,
             history: None,
-        };
-        assert!(guard.accept(&request, now).is_err());
-        request.position.z = 2.0;
-        assert!(guard.accept(&request, now).is_ok());
+        });
+        assert!(guard.accept(request.as_ref(), now).is_err());
+        request.command.position.z = 2.0;
+        assert!(guard.accept(request.as_ref(), now).is_ok());
     }
 
     #[test]
@@ -1588,36 +1635,38 @@ mod tests {
         let now = start + Duration::from_millis(250);
         let mut guard = MovementGuard::new(7, Position::default(), start);
         guard.set_speed(Some(30.0), start);
-        let mut request = MovementRequest {
+        let mut request = Stamp {
+            session_id: 7,
+            created: now,
+        }
+        .on(MovementRequest {
             mode: MovementMode::Forward,
             heading: HeadingUpdate::Rate,
-            session_id: 7,
             position: Position {
                 x: 1.0,
                 z: 2.1,
                 ..Position::default()
             },
-            created: now,
             support: None,
             vertical_speed: None,
             history: None,
-        };
+        });
         // Without the player's climb, one riser a sample however long.
-        assert!(guard.accept(&request, now).is_err());
+        assert!(guard.accept(request.as_ref(), now).is_err());
         // A human's Titanium reach, 3.15 a step: a quarter second is five
         // steps, so up to 15.75 units, and no more.
         guard.set_climb(3.15);
-        request.position.z = 15.8;
-        assert!(guard.accept(&request, now).is_err());
-        request.position.z = 15.75;
-        assert!(guard.accept(&request, now).is_ok());
+        request.command.position.z = 15.8;
+        assert!(guard.accept(request.as_ref(), now).is_err());
+        request.command.position.z = 15.75;
+        assert!(guard.accept(request.as_ref(), now).is_ok());
         // Coming down stays one riser; past it the client's walk falls.
         let later = now + Duration::from_millis(250);
-        request.created = later;
-        request.position.z = 13.7;
-        assert!(guard.accept(&request, later).is_err());
-        request.position.z = 13.75;
-        assert!(guard.accept(&request, later).is_ok());
+        request.stamp.created = later;
+        request.command.position.z = 13.7;
+        assert!(guard.accept(request.as_ref(), later).is_err());
+        request.command.position.z = 13.75;
+        assert!(guard.accept(request.as_ref(), later).is_ok());
         // A climb that is not a positive number is ignored.
         guard.set_climb(f32::NAN);
         guard.set_climb(0.0);
@@ -1643,47 +1692,51 @@ mod tests {
         let mut guard = MovementGuard::new(7, Position::default(), start);
         guard.set_speed(Some(30.0), start);
         let now = start + Duration::from_millis(100);
-        let mut request = MovementRequest {
+        let mut request = Stamp {
+            session_id: 7,
+            created: now,
+        }
+        .on(MovementRequest {
             mode: MovementMode::Forward,
             heading: HeadingUpdate::Rate,
-            session_id: 7,
             position: Position {
                 x: 1.0,
                 z: -5.0,
                 ..Position::default()
             },
-            created: now,
             support: None,
             vertical_speed: None,
             history: None,
-        };
+        });
         // Grounded modes still refuse the drop.
-        assert!(guard.accept(&request, now).is_err());
+        assert!(guard.accept(request.as_ref(), now).is_err());
         // 100 ms allows 4 units at terminal speed plus one grounded step.
-        request.mode = MovementMode::Fall;
-        request.position.z = -6.1;
-        assert!(guard.accept(&request, now).is_err());
-        request.position.z = -5.0;
-        assert!(guard.accept(&request, now).is_ok());
+        request.command.mode = MovementMode::Fall;
+        request.command.position.z = -6.1;
+        assert!(guard.accept(request.as_ref(), now).is_err());
+        request.command.position.z = -5.0;
+        assert!(guard.accept(request.as_ref(), now).is_ok());
         let later = now + Duration::from_millis(100);
-        request.created = later;
-        request.position.z = -2.9;
-        assert!(guard.accept(&request, later).is_err());
+        request.stamp.created = later;
+        request.command.position.z = -2.9;
+        assert!(guard.accept(request.as_ref(), later).is_err());
     }
-    fn rising(z: f32, created: Instant) -> MovementRequest {
-        MovementRequest {
+    fn rising(z: f32, created: Instant) -> Stamped<MovementRequest> {
+        Stamp {
+            session_id: 7,
+            created,
+        }
+        .on(MovementRequest {
             mode: MovementMode::Fall,
             heading: HeadingUpdate::Rate,
-            session_id: 7,
             position: Position {
                 z,
                 ..Position::default()
             },
-            created,
             support: None,
             vertical_speed: None,
             history: None,
-        }
+        })
     }
 
     fn jumping_guard(start: Instant) -> MovementGuard {
@@ -1699,21 +1752,35 @@ mod tests {
         let at = |ms| start + Duration::from_millis(ms);
         let mut guard = jumping_guard(start);
         // No jump announced: one step up only.
-        assert!(guard.accept(&rising(2.1, at(100)), at(100)).is_err());
+        assert!(guard
+            .accept(rising(2.1, at(100)).as_ref(), at(100))
+            .is_err());
         // 0.1 s of a 44.55 u/s jump against 160 u/s² rises 3.655 units, and
         // one step more is allowed.
         guard.jumped();
-        assert!(guard.accept(&rising(5.7, at(100)), at(100)).is_err());
-        assert!(guard.accept(&rising(5.6, at(100)), at(100)).is_ok());
+        assert!(guard
+            .accept(rising(5.7, at(100)).as_ref(), at(100))
+            .is_err());
+        assert!(guard.accept(rising(5.6, at(100)).as_ref(), at(100)).is_ok());
         // From 0.1 s to 0.2 s it rises 2.055 more.
-        assert!(guard.accept(&rising(9.7, at(200)), at(200)).is_err());
-        assert!(guard.accept(&rising(9.6, at(200)), at(200)).is_ok());
+        assert!(guard
+            .accept(rising(9.7, at(200)).as_ref(), at(200))
+            .is_err());
+        assert!(guard.accept(rising(9.6, at(200)).as_ref(), at(200)).is_ok());
         // The top comes at 0.278 s: 0.2 s to 0.3 s rises 0.495 more.
-        assert!(guard.accept(&rising(12.2, at(300)), at(300)).is_err());
-        assert!(guard.accept(&rising(12.0, at(300)), at(300)).is_ok());
+        assert!(guard
+            .accept(rising(12.2, at(300)).as_ref(), at(300))
+            .is_err());
+        assert!(guard
+            .accept(rising(12.0, at(300)).as_ref(), at(300))
+            .is_ok());
         // Past the top, one step only.
-        assert!(guard.accept(&rising(14.1, at(400)), at(400)).is_err());
-        assert!(guard.accept(&rising(14.0, at(400)), at(400)).is_ok());
+        assert!(guard
+            .accept(rising(14.1, at(400)).as_ref(), at(400))
+            .is_err());
+        assert!(guard
+            .accept(rising(14.0, at(400)).as_ref(), at(400))
+            .is_ok());
     }
 
     #[test]
@@ -1727,8 +1794,10 @@ mod tests {
         guard.jumped();
         // A factor that changes in the air leaves the jump as it started.
         guard.set_jump_factor(1.0);
-        assert!(guard.accept(&rising(3.5, at(100)), at(100)).is_err());
-        assert!(guard.accept(&rising(3.3, at(100)), at(100)).is_ok());
+        assert!(guard
+            .accept(rising(3.5, at(100)).as_ref(), at(100))
+            .is_err());
+        assert!(guard.accept(rising(3.3, at(100)).as_ref(), at(100)).is_ok());
         // Out of range, the factor is held to 0..1 or counts as 1.
         guard.set_jump_factor(f32::NAN);
         assert!((guard.jump_factor - 1.0).abs() < f32::EPSILON);
@@ -1746,8 +1815,10 @@ mod tests {
         guard.jumped();
         guard.correct(Position::default(), at(10));
         guard.set_speed(Some(30.0), at(10));
-        assert!(guard.accept(&rising(3.0, at(110)), at(110)).is_err());
-        assert!(guard.accept(&rising(2.0, at(110)), at(110)).is_ok());
+        assert!(guard
+            .accept(rising(3.0, at(110)).as_ref(), at(110))
+            .is_err());
+        assert!(guard.accept(rising(2.0, at(110)).as_ref(), at(110)).is_ok());
     }
 
     #[test]
@@ -1758,25 +1829,27 @@ mod tests {
         guard.set_speed(Some(30.0), start);
         guard.set_jump(f32::NAN, 160.0);
         guard.jumped();
-        assert!(guard.accept(&rising(2.1, now), now).is_err());
+        assert!(guard.accept(rising(2.1, now).as_ref(), now).is_err());
         assert!((gravity_per_second(None) - 160.0).abs() < 0.01);
         assert!((JUMP_SPEED - 44.55).abs() < 0.01);
     }
 
-    fn forward(x: f32, created: Instant) -> MovementRequest {
-        MovementRequest {
+    fn forward(x: f32, created: Instant) -> Stamped<MovementRequest> {
+        Stamp {
+            session_id: 7,
+            created,
+        }
+        .on(MovementRequest {
             mode: MovementMode::Forward,
             heading: HeadingUpdate::Rate,
-            session_id: 7,
             position: Position {
                 x,
                 ..Position::default()
             },
-            created,
             support: None,
             vertical_speed: None,
             history: None,
-        }
+        })
     }
 
     #[test]
@@ -1786,10 +1859,14 @@ mod tests {
         let mut guard = MovementGuard::new(7, Position::default(), start);
         guard.set_speed(Some(30.0), start);
         // Stamped 100 ms after the last, processed 30 ms late: 3 units fit.
-        assert!(guard.accept(&forward(3.0, at(100)), at(130)).is_ok());
+        assert!(guard
+            .accept(forward(3.0, at(100)).as_ref(), at(130))
+            .is_ok());
         // The next is stamped 100 ms later but processed only 75 ms after the
         // first; its stamps still cover the 3 units it moves.
-        assert!(guard.accept(&forward(6.0, at(200)), at(205)).is_ok());
+        assert!(guard
+            .accept(forward(6.0, at(200)).as_ref(), at(205))
+            .is_ok());
     }
 
     #[test]
@@ -1798,10 +1875,16 @@ mod tests {
         let at = |ms| start + Duration::from_millis(ms);
         let mut guard = MovementGuard::new(7, Position::default(), start);
         guard.set_speed(Some(30.0), start);
-        assert!(guard.accept(&forward(3.0, at(100)), at(100)).is_ok());
+        assert!(guard
+            .accept(forward(3.0, at(100)).as_ref(), at(100))
+            .is_ok());
         // Processed 100 ms later, but stamped only 60 ms after the last: 1.8 units.
-        assert!(guard.accept(&forward(6.0, at(160)), at(200)).is_err());
-        assert!(guard.accept(&forward(4.8, at(160)), at(200)).is_ok());
+        assert!(guard
+            .accept(forward(6.0, at(160)).as_ref(), at(200))
+            .is_err());
+        assert!(guard
+            .accept(forward(4.8, at(160)).as_ref(), at(200))
+            .is_ok());
     }
 
     #[test]
@@ -1810,12 +1893,18 @@ mod tests {
         let at = |ms| start + Duration::from_millis(ms);
         let mut guard = MovementGuard::new(7, Position::default(), start);
         guard.set_speed(Some(30.0), start);
-        assert!(guard.accept(&forward(1.5, at(50)), at(50)).is_ok());
+        assert!(guard.accept(forward(1.5, at(50)).as_ref(), at(50)).is_ok());
         // Stamped 40 ms after the last, though processed 100 ms after it.
-        assert!(guard.accept(&forward(2.0, at(90)), at(150)).is_err());
+        assert!(guard
+            .accept(forward(2.0, at(90)).as_ref(), at(150))
+            .is_err());
         // Stamped 400 ms after the last: the budget stops at 0.25 s, 7.5 units.
-        assert!(guard.accept(&forward(9.1, at(450)), at(450)).is_err());
-        assert!(guard.accept(&forward(9.0, at(450)), at(450)).is_ok());
+        assert!(guard
+            .accept(forward(9.1, at(450)).as_ref(), at(450))
+            .is_err());
+        assert!(guard
+            .accept(forward(9.0, at(450)).as_ref(), at(450))
+            .is_ok());
     }
 
     #[test]
@@ -1854,60 +1943,64 @@ mod tests {
         let mut guard = MovementGuard::new(3, Position::default(), start);
         guard.set_speed(Some(6.0), start);
         let now = start + Duration::from_millis(100);
-        let mut request = MovementRequest {
+        let mut request = Stamp {
+            session_id: 3,
+            created: now,
+        }
+        .on(MovementRequest {
             mode: MovementMode::Forward,
             heading: HeadingUpdate::Rate,
-            session_id: 3,
             position: Position {
                 x: 1.0,
                 ..Position::default()
             },
-            created: now,
             support: None,
             vertical_speed: None,
             history: None,
-        };
-        assert!(guard.accept(&request, now).is_err());
-        request.position.x = 0.5;
-        assert!(guard.accept(&request, now).is_ok());
+        });
+        assert!(guard.accept(request.as_ref(), now).is_err());
+        request.command.position.x = 0.5;
+        assert!(guard.accept(request.as_ref(), now).is_ok());
     }
 
     #[test]
     fn rejects_reconnect_replay_stalls_and_excessive_diagonal_distance() {
         let start = Instant::now();
         let mut guard = MovementGuard::new(3, Position::default(), start);
-        let mut request = MovementRequest {
+        let mut request = Stamp {
+            session_id: 3,
+            created: start,
+        }
+        .on(MovementRequest {
             mode: MovementMode::Forward,
             heading: HeadingUpdate::Rate,
-            session_id: 3,
             position: Position {
                 x: 1.0,
                 y: 1.0,
                 ..Position::default()
             },
-            created: start,
             support: None,
             vertical_speed: None,
             history: None,
-        };
-        assert!(guard.accept(&request, start).is_err());
+        });
+        assert!(guard.accept(request.as_ref(), start).is_err());
         guard
             .set_bounds(MovementBounds::new([-10.0; 3], [10.0; 3]).unwrap())
             .unwrap();
         guard.set_speed(Some(6.0), start);
         let now = start + Duration::from_millis(200);
-        request.created = now;
-        assert!(guard.accept(&request, now).is_err()); // diagonal exceeds 1.2 units
-        request.position.y = 0.0;
-        assert!(guard.accept(&request, now).is_ok());
-        request.session_id = 2;
-        assert!(guard.accept(&request, now).is_err());
-        request.session_id = 3;
+        request.stamp.created = now;
+        assert!(guard.accept(request.as_ref(), now).is_err()); // diagonal exceeds 1.2 units
+        request.command.position.y = 0.0;
+        assert!(guard.accept(request.as_ref(), now).is_ok());
+        request.stamp.session_id = 2;
+        assert!(guard.accept(request.as_ref(), now).is_err());
+        request.stamp.session_id = 3;
         assert!(guard
-            .accept(&request, now + Duration::from_secs(1))
+            .accept(request.as_ref(), now + Duration::from_secs(1))
             .is_err());
         guard.correct(Position::default(), now);
-        assert!(guard.accept(&request, now).is_err());
+        assert!(guard.accept(request.as_ref(), now).is_err());
     }
     #[test]
     fn safe_bounds_cannot_drift_and_server_corrections_do_not_reanchor_them() {
@@ -1918,23 +2011,25 @@ mod tests {
         assert!(guard.set_bounds(bounds).is_err());
         guard.set_speed(Some(6.0), start);
         let now = start + Duration::from_millis(200);
-        let mut request = MovementRequest {
+        let mut request = Stamp {
+            session_id: 1,
+            created: now,
+        }
+        .on(MovementRequest {
             mode: MovementMode::Forward,
             heading: HeadingUpdate::Rate,
-            session_id: 1,
             position: Position {
                 x: 0.51,
                 ..Position::default()
             },
-            created: now,
             support: None,
             vertical_speed: None,
             history: None,
-        };
-        assert!(guard.accept(&request, now).is_err());
-        request.position.x = 0.5;
-        assert!(guard.accept(&request, now).is_ok());
-        assert!(guard.accept(&request, now).is_err());
+        });
+        assert!(guard.accept(request.as_ref(), now).is_err());
+        request.command.position.x = 0.5;
+        assert!(guard.accept(request.as_ref(), now).is_ok());
+        assert!(guard.accept(request.as_ref(), now).is_err());
         guard.correct(
             Position {
                 x: 1.0,
@@ -1943,8 +2038,10 @@ mod tests {
             now,
         );
         guard.set_speed(Some(6.0), now);
-        request.created = now + Duration::from_millis(200);
-        assert!(guard.accept(&request, request.created).is_err());
+        request.stamp.created = now + Duration::from_millis(200);
+        assert!(guard
+            .accept(request.as_ref(), request.stamp.created)
+            .is_err());
         assert!(MovementBounds::new([f32::NAN; 3], [1.0; 3]).is_err());
         assert!(MovementBounds::new([2.0; 3], [1.0; 3]).is_err());
     }
@@ -1960,19 +2057,22 @@ mod tests {
         let now = start + Duration::from_secs(60);
         assert!(guard
             .accept(
-                &MovementRequest {
+                (Stamp {
+                    session_id: 1,
+                    created: now
+                }
+                .on(MovementRequest {
                     mode: MovementMode::Forward,
                     heading: HeadingUpdate::Rate,
-                    session_id: 1,
                     position: Position {
                         x: 10.0,
                         ..Position::default()
                     },
-                    created: now,
                     support: None,
                     vertical_speed: None,
                     history: None,
-                },
+                }))
+                .as_ref(),
                 now
             )
             .is_err());

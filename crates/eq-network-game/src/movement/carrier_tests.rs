@@ -42,9 +42,20 @@ fn setup(start: Instant) -> MotionSession {
     session
 }
 
-fn request(start: Instant, at: Instant, pose: Position, local: Position) -> MovementRequest {
-    MovementRequest::new(MovementMode::Forward, 11, carrier_world(pose, local), at)
-        .supported_by(Support::Spawn(sample(start, at)))
+fn request(
+    start: Instant,
+    at: Instant,
+    pose: Position,
+    local: Position,
+) -> Stamped<MovementRequest> {
+    Stamp {
+        session_id: 11,
+        created: at,
+    }
+    .on(
+        MovementRequest::new(MovementMode::Forward, carrier_world(pose, local))
+            .supported_by(Support::Spawn(sample(start, at))),
+    )
 }
 
 fn attach(session: &mut MotionSession, start: Instant) -> Position {
@@ -55,9 +66,11 @@ fn attach(session: &mut MotionSession, start: Instant) -> Position {
     };
     session.allow_carrier(Some((sample(start, at), Position::default())));
     session
-        .send_move_sample(&request(start, at, Position::default(), local), at, |_| {
-            Ok(())
-        })
+        .send_move_sample(
+            request(start, at, Position::default(), local).as_ref(),
+            at,
+            |_| Ok(()),
+        )
         .unwrap();
     local
 }
@@ -87,12 +100,12 @@ fn a_verified_carrier_keeps_passive_motion_without_granting_player_input() {
     // An unverified support name cannot bypass withdrawn input checks.
     session.allow_carrier(None);
     assert!(session
-        .send_move_sample(&still, at, |_| panic!("unverified carrier"))
+        .send_move_sample(still.as_ref(), at, |_| panic!("unverified carrier"))
         .is_err());
     session.allow_carrier(Some((sample(start, at), pose)));
     session
-        .send_move_sample(&still, at, |wire| {
-            assert_eq!(wire.position, still.position);
+        .send_move_sample(still.as_ref(), at, |wire| {
+            assert_eq!(wire.position, still.command.position);
             assert_eq!(wire.delta, [0.0; 3]);
             assert_eq!(wire.delta_heading, 0);
             assert_eq!(wire.animation, 0);
@@ -105,11 +118,11 @@ fn a_verified_carrier_keeps_passive_motion_without_granting_player_input() {
     walked.x += 0.1;
     session.allow_carrier(Some((sample(start, later), pose)));
     assert!(session
-        .send_move_sample(&request(start, later, pose, walked), later, |_| {
+        .send_move_sample(request(start, later, pose, walked).as_ref(), later, |_| {
             panic!("a carrier cannot grant the rider movement");
         })
         .is_err());
-    assert_eq!(session.position(), still.position);
+    assert_eq!(session.position(), still.command.position);
 }
 
 #[test]
@@ -126,10 +139,10 @@ fn translation_and_yaw_do_not_spend_the_riders_walk_or_own_turn_budget() {
     };
     session.allow_carrier(Some((sample(start, at), boat)));
     let still = request(start, at, boat, local);
-    assert!(session.is_passive(&still));
+    assert!(session.is_passive(still.as_ref()));
     session
-        .send_move_sample(&still, at, |wire| {
-            assert_eq!(wire.position, still.position);
+        .send_move_sample(still.as_ref(), at, |wire| {
+            assert_eq!(wire.position, still.command.position);
             assert_eq!(wire.delta, [0.0; 3]);
             assert_eq!(wire.delta_heading, 0);
             assert_eq!(wire.animation, 0);
@@ -141,7 +154,7 @@ fn translation_and_yaw_do_not_spend_the_riders_walk_or_own_turn_budget() {
     local.x += 0.6;
     session.allow_carrier(Some((sample(start, later), boat)));
     session
-        .send_move_sample(&request(start, later, boat, local), later, |wire| {
+        .send_move_sample(request(start, later, boat, local).as_ref(), later, |wire| {
             assert_eq!(wire.animation, 12);
             assert!(wire.delta[0].abs() < 0.001);
             assert!((wire.delta[1] + 0.3).abs() < 0.001);
@@ -154,7 +167,7 @@ fn translation_and_yaw_do_not_spend_the_riders_walk_or_own_turn_budget() {
     session.allow_carrier(Some((sample(start, too_fast), boat)));
     assert!(session
         .send_move_sample(
-            &request(start, too_fast, boat, local),
+            request(start, too_fast, boat, local).as_ref(),
             too_fast,
             |_| panic!("over budget")
         )
@@ -172,9 +185,11 @@ fn a_delayed_pose_catches_up_once_and_never_becomes_free_walking() {
     // precisely that verified pose, not its newer boat pose plus tolerance.
     session.allow_carrier(Some((sample(start, at), Position::default())));
     session
-        .send_move_sample(&request(start, at, Position::default(), local), at, |_| {
-            Ok(())
-        })
+        .send_move_sample(
+            request(start, at, Position::default(), local).as_ref(),
+            at,
+            |_| Ok(()),
+        )
         .unwrap();
     let later = at + Duration::from_millis(100);
     let boat = Position {
@@ -184,16 +199,20 @@ fn a_delayed_pose_catches_up_once_and_never_becomes_free_walking() {
     };
     session.allow_carrier(Some((sample(start, later), boat)));
     session
-        .send_move_sample(&request(start, later, boat, local), later, |_| Ok(()))
+        .send_move_sample(request(start, later, boat, local).as_ref(), later, |_| {
+            Ok(())
+        })
         .unwrap();
     let denied = later + Duration::from_millis(100);
     let mut invented = local;
     invented.x += 30.0;
     session.allow_carrier(Some((sample(start, denied), boat)));
     assert!(session
-        .send_move_sample(&request(start, denied, boat, invented), denied, |_| panic!(
-            "free walking"
-        ))
+        .send_move_sample(
+            request(start, denied, boat, invented).as_ref(),
+            denied,
+            |_| panic!("free walking")
+        )
         .is_err());
 }
 
@@ -216,7 +235,7 @@ fn a_still_turning_rider_uses_the_tick_without_flagging_the_boats_yaw() {
         };
         session.allow_carrier(Some((sample(start, at), pose)));
         session
-            .send_move_sample(&request(start, at, pose, local), at, |sample| {
+            .send_move_sample(request(start, at, pose, local).as_ref(), at, |sample| {
                 sent.push((step, *sample));
                 Ok(())
             })
@@ -255,7 +274,7 @@ fn own_turns_accumulate_across_carrier_wrap_and_failed_sends_do_not_spend_them()
         local.heading = own;
         session.allow_carrier(Some((sample(start, at(ms)), pose)));
         session
-            .send_move_sample(&request(start, at(ms), pose, local), at(ms), |_| {
+            .send_move_sample(request(start, at(ms), pose, local).as_ref(), at(ms), |_| {
                 panic!("carrier yaw and sub-threshold own turn must wait for the timer");
             })
             .unwrap();
@@ -273,7 +292,7 @@ fn own_turns_accumulate_across_carrier_wrap_and_failed_sends_do_not_spend_them()
     session.allow_carrier(Some((sample(start, at(600)), pose)));
     let mut failed = None;
     assert!(session
-        .send_move_sample(&turn, at(600), |wire| {
+        .send_move_sample(turn.as_ref(), at(600), |wire| {
             failed = Some(*wire);
             anyhow::bail!("synthetic transport failure");
         })
@@ -281,9 +300,9 @@ fn own_turns_accumulate_across_carrier_wrap_and_failed_sends_do_not_spend_them()
     assert_eq!(session.position(), before);
     assert_eq!(session.counter.entries(), 1);
     session
-        .send_move_sample(&turn, at(600), |wire| {
+        .send_move_sample(turn.as_ref(), at(600), |wire| {
             assert_eq!(Some(*wire), failed);
-            assert_eq!(wire.position, turn.position);
+            assert_eq!(wire.position, turn.command.position);
             assert_eq!(wire.delta, [0.0; 3]);
             assert_eq!(wire.animation, 0);
             assert_eq!(wire.delta_heading, 12);
@@ -311,23 +330,25 @@ fn a_fast_boat_walk_off_keeps_own_budget_and_the_next_step_is_unsupported() {
     session.allow_carrier(Some((sample(start, at(200)), pose)));
     // A generic host that drops support one sample early must still pay
     // world motion. No carrier allowance is inferred from its old link.
-    let unsupported = MovementRequest {
+    let unsupported = leaving.stamp.on(MovementRequest {
         support: None,
-        ..leaving.clone()
-    };
+        ..leaving.command.clone()
+    });
     assert!(session
-        .send_move_sample(&unsupported, at(200), |_| panic!("unnamed carrier motion"))
+        .send_move_sample(unsupported.as_ref(), at(200), |_| panic!(
+            "unnamed carrier motion"
+        ))
         .is_err());
     assert_eq!(session.position(), before);
     assert!(session
-        .send_move_sample(&leaving, at(200), |_| anyhow::bail!(
+        .send_move_sample(leaving.as_ref(), at(200), |_| anyhow::bail!(
             "synthetic send failure"
         ))
         .is_err());
     assert_eq!(session.position(), before);
     session
-        .send_move_sample(&leaving, at(200), |wire| {
-            assert_eq!(wire.position, leaving.position);
+        .send_move_sample(leaving.as_ref(), at(200), |wire| {
+            assert_eq!(wire.position, leaving.command.position);
             assert!(wire.delta[0].abs() < 0.001);
             assert!((wire.delta[1] + 0.25).abs() < 0.001);
             assert_eq!(wire.delta_heading, 0);
@@ -337,26 +358,32 @@ fn a_fast_boat_walk_off_keeps_own_budget_and_the_next_step_is_unsupported() {
         .unwrap();
     // The accepted endpoint is now on ordinary ground. Its next request
     // names no carrier and spends only the ordinary walking budget.
-    let next = MovementRequest::new(
+    let next = Stamp {
+        session_id: 11,
+        created: at(300),
+    }
+    .on(MovementRequest::new(
         MovementMode::Forward,
-        11,
         Position {
-            x: leaving.position.x + 0.5,
-            ..leaving.position
+            x: leaving.command.position.x + 0.5,
+            ..leaving.command.position
         },
-        at(300),
-    );
+    ));
     session.allow_carrier(None);
     session
-        .send_move_sample(&next, at(300), |_| Ok(()))
+        .send_move_sample(next.as_ref(), at(300), |_| Ok(()))
         .unwrap();
     let unsupported = session.position();
     let later_pose = Position { x: 2000.0, ..pose };
     session.allow_carrier(Some((sample(start, at(400)), later_pose)));
     assert!(session
-        .send_move_sample(&request(start, at(400), later_pose, local), at(400), |_| {
-            panic!("detached carrier allowance was reused");
-        })
+        .send_move_sample(
+            request(start, at(400), later_pose, local).as_ref(),
+            at(400),
+            |_| {
+                panic!("detached carrier allowance was reused");
+            }
+        )
         .is_err());
     assert_eq!(session.position(), unsupported);
 }
@@ -382,16 +409,18 @@ fn a_fast_walk_off_rejects_stale_replaced_missing_and_unreachable_support() {
             0 => checked += Duration::from_millis(251),
             1 => {
                 named.incarnation += 1;
-                leaving.support = Some(Support::Spawn(named));
+                leaving.command.support = Some(Support::Spawn(named));
             }
             2 => supplied = false,
-            3 => leaving.position = carrier_world(pose, Position { x: 1000.0, ..local }),
+            3 => leaving.command.position = carrier_world(pose, Position { x: 1000.0, ..local }),
             _ => unreachable!(),
         }
         session.allow_carrier(supplied.then_some((named, pose)));
         let before = session.position();
         assert!(session
-            .send_move_sample(&leaving, checked, |_| panic!("invalid carrier support"))
+            .send_move_sample(leaving.as_ref(), checked, |_| panic!(
+                "invalid carrier support"
+            ))
             .is_err());
         assert_eq!(session.position(), before);
         assert_eq!(session.counter.entries(), 1);
@@ -410,33 +439,37 @@ fn walking_off_or_a_missing_report_removes_carrier_allowance() {
     };
     session.allow_carrier(Some((sample(start, at), pose)));
     session
-        .send_move_sample(&request(start, at, pose, local), at, |_| Ok(()))
+        .send_move_sample(request(start, at, pose, local).as_ref(), at, |_| Ok(()))
         .unwrap();
     let later = at + Duration::from_millis(100);
-    let walked = MovementRequest::new(
+    let walked = Stamp {
+        session_id: 11,
+        created: later,
+    }
+    .on(MovementRequest::new(
         MovementMode::Forward,
-        11,
         Position {
             x: session.position().x + 0.5,
             ..session.position()
         },
-        later,
-    );
+    ));
     session.allow_carrier(None);
     session
-        .send_move_sample(&walked, later, |_| Ok(()))
+        .send_move_sample(walked.as_ref(), later, |_| Ok(()))
         .unwrap();
     let missing = later + Duration::from_millis(100);
     assert!(session
-        .send_move_sample(&request(start, missing, pose, local), missing, |_| panic!(
-            "missing report"
-        ))
+        .send_move_sample(
+            request(start, missing, pose, local).as_ref(),
+            missing,
+            |_| panic!("missing report")
+        )
         .is_err());
     let mut far = walked.clone();
-    far.created = missing;
-    far.position.x += 100.0;
+    far.stamp.created = missing;
+    far.command.position.x += 100.0;
     assert!(session
-        .send_move_sample(&far, missing, |_| panic!("walked off"))
+        .send_move_sample(far.as_ref(), missing, |_| panic!("walked off"))
         .is_err());
 }
 
@@ -454,14 +487,14 @@ fn a_replaced_id_or_point_outside_the_radius_cannot_carry() {
     replacement.incarnation += 1;
     session.allow_carrier(Some((replacement, pose)));
     let mut proposed = request(start, at, pose, local);
-    proposed.support = Some(Support::Spawn(replacement));
+    proposed.command.support = Some(Support::Spawn(replacement));
     assert!(session
-        .send_move_sample(&proposed, at, |_| panic!("new incarnation"))
+        .send_move_sample(proposed.as_ref(), at, |_| panic!("new incarnation"))
         .is_err());
     let near = Position { x: 1000.0, ..local };
     session.allow_carrier(Some((sample(start, at), pose)));
     assert!(session
-        .send_move_sample(&request(start, at, pose, near), at, |_| panic!(
+        .send_move_sample(request(start, at, pose, near).as_ref(), at, |_| panic!(
             "outside radius"
         ))
         .is_err());
@@ -496,12 +529,12 @@ fn a_jump_on_a_boat_sends_only_its_own_rise() {
     local.z += 2.03;
     session.jumped();
     // The host's own speed: 2.03 a tick, 40.6 a second.
-    let mut rise = request(start, at, boat, local).airborne_at(40.6);
-    rise.mode = MovementMode::Fall;
+    let mut rise = request(start, at, boat, local).map(|request| request.airborne_at(40.6));
+    rise.command.mode = MovementMode::Fall;
     session.allow_carrier(Some((sample(start, at), boat)));
     session
-        .send_move_sample(&rise, at, |wire| {
-            assert_eq!(wire.position, rise.position);
+        .send_move_sample(rise.as_ref(), at, |wire| {
+            assert_eq!(wire.position, rise.command.position);
             assert!(wire.delta[0].abs() < 0.001 && wire.delta[1].abs() < 0.001);
             // 2.03 in 50 ms, 2.03 a tick; none of the boat's 1.
             assert!((wire.delta[2] - 2.03).abs() < 0.001, "{:?}", wire.delta);

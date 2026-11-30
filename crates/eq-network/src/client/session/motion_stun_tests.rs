@@ -47,17 +47,19 @@ fn stun(world: &mut World, now: Instant) {
     .unwrap();
 }
 
-fn request(created: Instant, position: Position) -> MovementRequest {
-    MovementRequest {
+fn request(created: Instant, position: Position) -> Stamped<MovementRequest> {
+    Stamp {
         session_id: 12,
+        created,
+    }
+    .on(MovementRequest {
         mode: MovementMode::Fall,
         heading: eq_network_game::movement::HeadingUpdate::Rate,
-        created,
         position,
         support: None,
         vertical_speed: None,
         history: None,
-    }
+    })
 }
 
 #[test]
@@ -80,8 +82,9 @@ fn stun_refuses_horizontal_turn_new_jump_and_grounded_rise_before_any_send() {
             ..Position::default()
         },
     ] {
-        let output =
-            testing::run(|out| Motion::step_at(&request(now, position), now, &mut world, out));
+        let output = testing::run(|out| {
+            Motion::step_at(request(now, position).as_ref(), now, &mut world, out)
+        });
         output.result.unwrap();
         assert!(output.sent.is_empty() && output.unreliable.is_empty());
         assert!(matches!(
@@ -108,10 +111,10 @@ fn stun_refuses_horizontal_turn_new_jump_and_grounded_rise_before_any_send() {
             ..Position::default()
         },
     );
-    let output = testing::run(|out| Motion::step_at(&falling, now, &mut world, out));
+    let output = testing::run(|out| Motion::step_at(falling.as_ref(), now, &mut world, out));
     output.result.unwrap();
     assert_eq!(output.unreliable.len(), 1);
-    assert_eq!(world.body.position(), Some(falling.position));
+    assert_eq!(world.body.position(), Some(falling.command.position));
 }
 
 #[test]
@@ -130,9 +133,9 @@ fn prior_jump_and_corrections_survive_stun_but_transfer_and_death_still_suspend_
             ..Position::default()
         },
     );
-    let output = testing::run(|out| Motion::step_at(&rising, now, &mut world, out));
+    let output = testing::run(|out| Motion::step_at(rising.as_ref(), now, &mut world, out));
     output.result.unwrap();
-    assert_eq!(world.body.position(), Some(rising.position));
+    assert_eq!(world.body.position(), Some(rising.command.position));
     assert_eq!(output.unreliable.len(), 1);
 
     let corrected = Position {
@@ -164,8 +167,9 @@ fn prior_jump_and_corrections_survive_stun_but_transfer_and_death_still_suspend_
             ..corrected
         },
     );
-    let output =
-        testing::run(|out| Motion::step_at(&suspended, suspended.created, &mut world, out));
+    let output = testing::run(|out| {
+        Motion::step_at(suspended.as_ref(), suspended.stamp.created, &mut world, out)
+    });
     output.result.unwrap();
     assert_eq!(
         output.unreliable,
@@ -206,7 +210,7 @@ fn expiry_does_not_replay_queued_move_or_jump_and_fresh_motion_uses_existing_cal
             ..Position::default()
         },
     );
-    let output = testing::run(|out| Motion::step_at(&queued, end, &mut world, out));
+    let output = testing::run(|out| Motion::step_at(queued.as_ref(), end, &mut world, out));
     output.result.unwrap();
     assert_eq!(
         output.unreliable,
@@ -214,18 +218,24 @@ fn expiry_does_not_replay_queued_move_or_jump_and_fresh_motion_uses_existing_cal
     );
     let motion = Motion::new(true, true, None);
     let output = testing::run(|out| {
-        motion.jump(queued.created, JumpPosture::StandIfDucked, &mut world, out)
+        motion.jump(
+            queued.stamp.created,
+            JumpPosture::StandIfDucked,
+            &mut world,
+            out,
+        )
     });
     output.result.unwrap();
     assert_eq!(
         output.sent,
         Vec::<eq_network_game::command::EncodedCommand>::new()
     );
-    let fresh = request(end + Duration::from_millis(100), queued.position);
-    let output = testing::run(|out| Motion::step_at(&fresh, fresh.created, &mut world, out));
+    let fresh = request(end + Duration::from_millis(100), queued.command.position);
+    let output =
+        testing::run(|out| Motion::step_at(fresh.as_ref(), fresh.stamp.created, &mut world, out));
     output.result.unwrap();
     assert_eq!(output.unreliable.len(), 1);
-    assert_eq!(world.body.position(), Some(fresh.position));
+    assert_eq!(world.body.position(), Some(fresh.command.position));
 }
 
 #[test]
@@ -249,13 +259,14 @@ fn opted_in_stun_movement_keeps_transition_freshness_and_jump_restriction() {
     let now = start + Duration::from_millis(210);
     let output = testing::run(|out| {
         Motion::step_at(
-            &request(
+            request(
                 now,
                 Position {
                     x: 0.2,
                     ..Position::default()
                 },
-            ),
+            )
+            .as_ref(),
             now,
             &mut world,
             out,
@@ -265,13 +276,14 @@ fn opted_in_stun_movement_keeps_transition_freshness_and_jump_restriction() {
     assert_eq!(world.body.position().unwrap().x, 0.2);
     let output = testing::run(|out| {
         Motion::step_at(
-            &request(
+            request(
                 start + Duration::from_millis(90),
                 Position {
                     x: 0.3,
                     ..Position::default()
                 },
-            ),
+            )
+            .as_ref(),
             now,
             &mut world,
             out,
@@ -382,36 +394,39 @@ fn a_named_rising_lift_carries_the_player_even_stunned_and_nothing_else_does() {
             ..Position::default()
         },
     );
-    rising.mode = MovementMode::Forward;
-    let unnamed = testing::run(|out| Motion::step_at(&rising, now, &mut world, out));
+    rising.command.mode = MovementMode::Forward;
+    let unnamed = testing::run(|out| Motion::step_at(rising.as_ref(), now, &mut world, out));
     unnamed.result.unwrap();
     assert_eq!(world.body.position(), Some(Position::default()));
     let mut wrong = rising.clone();
-    wrong.support = Some(eq_network_game::movement::Support::Door(9));
-    testing::run(|out| Motion::step_at(&wrong, now, &mut world, out))
+    wrong.command.support = Some(eq_network_game::movement::Support::Door(9));
+    testing::run(|out| Motion::step_at(wrong.as_ref(), now, &mut world, out))
         .result
         .unwrap();
     assert_eq!(world.body.position(), Some(Position::default()));
     let named = rising
         .clone()
-        .supported_by(eq_network_game::movement::Support::Door(4));
-    let output = testing::run(|out| Motion::step_at(&named, now, &mut world, out));
+        .map(|request| request.supported_by(eq_network_game::movement::Support::Door(4)));
+    let output = testing::run(|out| Motion::step_at(named.as_ref(), now, &mut world, out));
     output.result.unwrap();
-    assert_eq!(world.body.position(), Some(named.position));
+    assert_eq!(world.body.position(), Some(named.command.position));
     // Stunned, a still rider is passive and the lift still carries them.
     stun(&mut world, now);
     let later = now + Duration::from_millis(200);
-    let carried = MovementRequest {
+    let carried = Stamp {
         created: later,
+        ..named.stamp
+    }
+    .on(MovementRequest {
         position: Position {
-            z: named.position.z + 1.8,
+            z: named.command.position.z + 1.8,
             ..Position::default()
         },
-        ..named
-    };
-    let output = testing::run(|out| Motion::step_at(&carried, later, &mut world, out));
+        ..named.command
+    });
+    let output = testing::run(|out| Motion::step_at(carried.as_ref(), later, &mut world, out));
     output.result.unwrap();
-    assert_eq!(world.body.position(), Some(carried.position));
+    assert_eq!(world.body.position(), Some(carried.command.position));
 }
 
 #[test]
@@ -449,9 +464,10 @@ fn a_stunned_rider_behind_the_lift_rides_to_the_top_and_no_higher() {
                 ..Position::default()
             },
         );
-        carried.mode = MovementMode::Forward;
-        let carried = carried.supported_by(Support::Door(4));
-        let output = testing::run(|out| Motion::step_at(&carried, created, &mut world, out));
+        carried.command.mode = MovementMode::Forward;
+        let carried = carried.map(|request| request.supported_by(Support::Door(4)));
+        let output =
+            testing::run(|out| Motion::step_at(carried.as_ref(), created, &mut world, out));
         output.result.unwrap();
         assert!(
             !output.events.iter().any(|event| matches!(
@@ -464,7 +480,7 @@ fn a_stunned_rider_behind_the_lift_rides_to_the_top_and_no_higher() {
             "refused at {at} ms: {:?}",
             output.events
         );
-        assert_eq!(world.body.position(), Some(carried.position));
+        assert_eq!(world.body.position(), Some(carried.command.position));
     }
     assert!((world.body.position().unwrap().z - 9.0).abs() < 1e-3);
     let later = start + Duration::from_millis(1700);
@@ -475,9 +491,9 @@ fn a_stunned_rider_behind_the_lift_rides_to_the_top_and_no_higher() {
             ..Position::default()
         },
     );
-    higher.mode = MovementMode::Forward;
-    let higher = higher.supported_by(Support::Door(4));
-    testing::run(|out| Motion::step_at(&higher, later, &mut world, out))
+    higher.command.mode = MovementMode::Forward;
+    let higher = higher.map(|request| request.supported_by(Support::Door(4)));
+    testing::run(|out| Motion::step_at(higher.as_ref(), later, &mut world, out))
         .result
         .unwrap();
     assert!((world.body.position().unwrap().z - 9.0).abs() < 1e-3);
@@ -518,9 +534,10 @@ fn a_stunned_rider_rides_a_lift_taller_than_the_rider_reach_to_its_top() {
                 ..Position::default()
             },
         );
-        carried.mode = MovementMode::Forward;
-        let carried = carried.supported_by(Support::Door(4));
-        let output = testing::run(|out| Motion::step_at(&carried, created, &mut world, out));
+        carried.command.mode = MovementMode::Forward;
+        let carried = carried.map(|request| request.supported_by(Support::Door(4)));
+        let output =
+            testing::run(|out| Motion::step_at(carried.as_ref(), created, &mut world, out));
         output.result.unwrap();
         assert!(
             !output.events.iter().any(|event| matches!(
@@ -533,7 +550,7 @@ fn a_stunned_rider_rides_a_lift_taller_than_the_rider_reach_to_its_top() {
             "refused at {at} ms: {:?}",
             output.events
         );
-        assert_eq!(world.body.position(), Some(carried.position));
+        assert_eq!(world.body.position(), Some(carried.command.position));
     }
     assert!((world.body.position().unwrap().z - 400.0).abs() < 1e-3);
     let later = start + Duration::from_millis(45_100);
@@ -544,9 +561,9 @@ fn a_stunned_rider_rides_a_lift_taller_than_the_rider_reach_to_its_top() {
             ..Position::default()
         },
     );
-    higher.mode = MovementMode::Forward;
-    let higher = higher.supported_by(Support::Door(4));
-    testing::run(|out| Motion::step_at(&higher, later, &mut world, out))
+    higher.command.mode = MovementMode::Forward;
+    let higher = higher.map(|request| request.supported_by(Support::Door(4)));
+    testing::run(|out| Motion::step_at(higher.as_ref(), later, &mut world, out))
         .result
         .unwrap();
     assert!((world.body.position().unwrap().z - 400.0).abs() < 1e-3);

@@ -27,14 +27,14 @@ fn run(
     motion: &mut MotionSession,
     start: Instant,
     ms: std::ops::Range<u64>,
-    mut make: impl FnMut(u64, Instant) -> Option<MovementRequest>,
+    mut make: impl FnMut(u64, Instant) -> Option<Stamped<MovementRequest>>,
 ) -> (Vec<u16>, Vec<(u64, Vec<Record>)>) {
     let (mut updates, mut reports) = (Vec::new(), Vec::new());
     for step in ms.step_by(50) {
         let now = start + Duration::from_millis(step);
         if let Some(request) = make(step, now) {
             motion
-                .send_move_sample(&request, now, |sample| {
+                .send_move_sample(request.as_ref(), now, |sample| {
                     updates.push(sample.sequence);
                     Ok(())
                 })
@@ -194,7 +194,7 @@ fn a_report_waits_a_second_unless_forced_and_is_never_empty() {
     // forced flush has nothing to send.
     assert!(!motion.report_history(at(1010), true, never).unwrap());
     motion
-        .send_move_sample(&request(at(1100), 0.5), at(1100), |_| Ok(()))
+        .send_move_sample(request(at(1100), 0.5).as_ref(), at(1100), |_| Ok(()))
         .unwrap();
     // The zone change's flush sends at once.
     let mut flushed = Vec::new();
@@ -213,7 +213,7 @@ fn ending_the_history_drops_it_for_the_admission() {
     let at = |ms| start + Duration::from_millis(ms);
     let mut motion = titanium(start);
     motion
-        .send_move_sample(&request(at(300), 0.5), at(300), |_| Ok(()))
+        .send_move_sample(request(at(300), 0.5).as_ref(), at(300), |_| Ok(()))
         .unwrap();
     let before = motion.counter.value(at(2000));
     motion.end_history();
@@ -258,7 +258,7 @@ fn a_pad_crossing_records_the_region_the_warp_the_entry_and_the_landing() {
     let at = |ms| start + Duration::from_millis(ms);
     let mut motion = titanium(start);
     motion
-        .send_move_sample(&request(at(300), 0.5), at(300), |_| Ok(()))
+        .send_move_sample(request(at(300), 0.5).as_ref(), at(300), |_| Ok(()))
         .unwrap();
     let entry = motion.position();
     let landing = Position {
@@ -351,8 +351,8 @@ fn a_jump_in_place_records_every_frame_of_its_rise_and_fall() {
             .get(index)
             .filter(|_| step % 100 == 0 && step > take_off)?;
         let mut request = request(now, 0.0);
-        request.mode = MovementMode::Fall;
-        request.position.z = z;
+        request.command.mode = MovementMode::Fall;
+        request.command.position.z = z;
         Some(request)
     });
     reports.extend(airborne_reports);
@@ -432,8 +432,8 @@ fn observed_jump_path_keeps_the_apex_without_changing_position_packets_or_gates(
             ),
         ] {
             let mut proposed = request(at(ms), 0.0);
-            proposed.mode = MovementMode::Fall;
-            proposed.position.z = heights.last().unwrap().1;
+            proposed.command.mode = MovementMode::Fall;
+            proposed.command.position.z = heights.last().unwrap().1;
             if observed {
                 let points = heights
                     .into_iter()
@@ -447,10 +447,10 @@ fn observed_jump_path_keeps_the_apex_without_changing_position_packets_or_gates(
                     .collect();
                 let path = MovementPath::new(points).unwrap();
                 assert_eq!(path.duration(), Duration::from_millis(span));
-                proposed.history = Some(path);
+                proposed.command.history = Some(path);
             }
             motion
-                .send_move(&proposed, at(ms), |packet| {
+                .send_move(proposed.as_ref(), at(ms), |packet| {
                     packets.push((ms, packet.opcode, packet.body.clone()));
                     Ok(())
                 })
@@ -509,8 +509,8 @@ fn invalid_observed_paths_keep_the_accepted_move_and_record_the_endpoint_chord()
             .with_history(true);
         motion.jumped();
         let mut proposed = request(now, 0.0);
-        proposed.position.z = 3.392_894;
-        proposed.history = invalid.map(|reason| {
+        proposed.command.position.z = 3.392_894;
+        proposed.command.history = invalid.map(|reason| {
             MovementPath::new(vec![
                 MovementPoint {
                     elapsed: Duration::ZERO,
@@ -528,19 +528,19 @@ fn invalid_observed_paths_keep_the_accepted_move_and_record_the_endpoint_chord()
                 },
                 MovementPoint {
                     elapsed: Duration::from_millis(100),
-                    position: proposed.position,
+                    position: proposed.command.position,
                 },
             ])
             .unwrap()
         });
         let mut packets = Vec::new();
         motion
-            .send_move(&proposed, now, |packet| {
+            .send_move(proposed.as_ref(), now, |packet| {
                 packets.push(packet.clone());
                 Ok(())
             })
             .unwrap();
-        assert_eq!(motion.position(), proposed.position);
+        assert_eq!(motion.position(), proposed.command.position);
         let (count, reason) = motion.discarded_history_paths();
         match invalid {
             None => assert_eq!((count, reason), (0, None)),
@@ -577,8 +577,8 @@ fn observed_path_rejection_and_failed_send_commit_no_frames_or_movement() {
         .with_history(true);
     motion.jumped();
     let mut proposed = request(now, 0.0);
-    proposed.position.z = 3.392_894;
-    let endpoint = proposed.position;
+    proposed.command.position.z = 3.392_894;
+    let endpoint = proposed.command.position;
     let path = |middle| {
         MovementPath::new(vec![
             MovementPoint {
@@ -599,19 +599,19 @@ fn observed_path_rejection_and_failed_send_commit_no_frames_or_movement() {
         ])
         .unwrap()
     };
-    proposed.history = Some(path(1.921_002));
-    proposed.position.z = 100.0;
+    proposed.command.history = Some(path(1.921_002));
+    proposed.command.position.z = 100.0;
     assert!(motion
-        .send_move(&proposed, now, |_| panic!("unbounded move sent"))
+        .send_move(proposed.as_ref(), now, |_| panic!("unbounded move sent"))
         .is_err());
     assert_eq!(motion.position(), Position::default());
     assert_eq!(motion.history.as_ref().unwrap().frames, 0);
     assert_eq!(motion.discarded_history_paths(), (0, None));
-    proposed.position = endpoint;
-    proposed.history = Some(path(100.0));
+    proposed.command.position = endpoint;
+    proposed.command.history = Some(path(100.0));
     let mut sent = false;
     assert!(motion
-        .send_move(&proposed, now, |_| {
+        .send_move(proposed.as_ref(), now, |_| {
             sent = true;
             anyhow::bail!("transport failed")
         })
@@ -620,9 +620,11 @@ fn observed_path_rejection_and_failed_send_commit_no_frames_or_movement() {
     assert_eq!(motion.position(), Position::default());
     assert_eq!(motion.history.as_ref().unwrap().frames, 0);
     assert_eq!(motion.discarded_history_paths(), (0, None));
-    proposed.history = Some(path(1.921_002));
-    motion.send_move(&proposed, now, |_| Ok(())).unwrap();
-    assert_eq!(motion.position(), proposed.position);
+    proposed.command.history = Some(path(1.921_002));
+    motion
+        .send_move(proposed.as_ref(), now, |_| Ok(()))
+        .unwrap();
+    assert_eq!(motion.position(), proposed.command.position);
     assert!(motion.history.as_ref().unwrap().frames > 0);
     assert_eq!(motion.discarded_history_paths(), (0, None));
 }

@@ -137,7 +137,7 @@ use eq_network_game::movement::MotionCommand;
 use eq_network_game::{
     food::AutoEat,
     inventory::InventoryUpdate,
-    movement::{MovementMode, MovementRequest},
+    movement::{MovementMode, MovementRequest, StepCommand},
     world::{Capability, Position, WorldEvent},
     zoning::{BindPoint, Death},
 };
@@ -266,16 +266,20 @@ fn quarm_moves_and_jumps_with_eqmac_packets_and_obeys_corrections() {
     position.heading = 2.0;
     let output = testing::run_on(server.wire(), |out| {
         features.handle(
-            &ClientCommand::Move(MovementRequest {
-                session_id: 5,
-                mode: MovementMode::Forward,
-                heading: eq_network_game::movement::HeadingUpdate::Rate,
-                position,
-                created: Instant::now(),
-                support: None,
-                vertical_speed: None,
-                history: None,
-            }),
+            &ClientCommand::Step(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(StepCommand::Move(MovementRequest {
+                    mode: MovementMode::Forward,
+                    heading: eq_network_game::movement::HeadingUpdate::Rate,
+                    position,
+                    support: None,
+                    vertical_speed: None,
+                    history: None,
+                })),
+            ),
             &mut world,
             out,
         )

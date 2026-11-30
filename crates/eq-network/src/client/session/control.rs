@@ -13,9 +13,7 @@ use super::{
     ClientEvent,
 };
 use anyhow::Result;
-use eq_network_game::{
-    control::StunState, message::Message, movement::MovementRequest, world::WorldEvent,
-};
+use eq_network_game::{control::StunState, message::Message, stamp::Stamp, world::WorldEvent};
 use std::time::{Duration, Instant};
 
 /// What lets this feature, and no other, write its part of the shared world.
@@ -99,13 +97,13 @@ impl OwnControl {
     /// Input queued before a stun transition remains stale in either mode.
     pub(super) fn motion_refusal(
         &self,
-        request: &MovementRequest,
+        stamp: Stamp,
         passive: bool,
         allow_stunned: bool,
     ) -> Option<&'static str> {
-        let refusal = self.input_refusal(request.created)?;
+        let refusal = self.input_refusal(stamp.created)?;
         if self.stunned()
-            && self.changed.is_none_or(|changed| request.created > changed)
+            && self.changed.is_none_or(|changed| stamp.created > changed)
             && (passive || allow_stunned)
         {
             None

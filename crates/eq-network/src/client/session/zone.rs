@@ -975,14 +975,7 @@ fn apply_commands(
         })?;
         // An unowned move cannot publish a position. Complete it before
         // settling notices, which can independently end the zone.
-        if !handled
-            && matches!(
-                command,
-                ClientCommand::Move(_)
-                    | ClientCommand::GroundFrame { .. }
-                    | ClientCommand::SwimFrame { .. }
-            )
-        {
+        if !handled && matches!(command, ClientCommand::Step(_)) {
             unoffered(command, out.log)?;
             handled = true;
         }
@@ -1123,7 +1116,7 @@ mod tests {
     use eq_network_game::{
         chat::OutboundChat,
         inventory::{InventoryMove, InventorySlot, ItemUse, MoveQuantity},
-        movement::{DiagonalRates, MotionCalibration, MovementMode, MovementRequest},
+        movement::{DiagonalRates, MotionCalibration, MovementMode, MovementRequest, StepCommand},
     };
     use eq_network_game::{guild::GuildCommand, stamp::Stamp, stamp::Stamped};
 
@@ -1334,9 +1327,18 @@ mod tests {
                 command: ZoningCommand::Arrival { .. },
                 ..
             }) => 107,
-            ClientCommand::Move(_) => 28,
-            ClientCommand::GroundFrame { .. } => 152,
-            ClientCommand::SwimFrame { .. } => 156,
+            ClientCommand::Step(Stamped {
+                command: StepCommand::Move(_),
+                ..
+            }) => 28,
+            ClientCommand::Step(Stamped {
+                command: StepCommand::Ground { .. },
+                ..
+            }) => 152,
+            ClientCommand::Step(Stamped {
+                command: StepCommand::Swim { .. },
+                ..
+            }) => 156,
             ClientCommand::Trade(Stamped {
                 command: TradeCommand::Offer { .. },
                 ..
@@ -1788,10 +1790,17 @@ mod tests {
         )
         .unwrap();
         vec![
-            ClientCommand::SwimFrame {
-                request: MovementRequest::new(MovementMode::Swim, session_id, position, created),
-                controls: Box::new(controls),
-            },
+            ClientCommand::Step(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(MovementRequest::new(MovementMode::Swim, position))
+                .map(|request| StepCommand::Swim {
+                    request,
+                    controls: Box::new(controls),
+                }),
+            ),
             ClientCommand::Casting(
                 Stamp {
                     session_id,
@@ -2278,20 +2287,31 @@ mod tests {
                     },
                 ),
             })),
-            ClientCommand::Move(MovementRequest {
-                mode: MovementMode::Forward,
-                heading: eq_network_game::movement::HeadingUpdate::Rate,
-                session_id,
-                position,
-                created,
-                support: None,
-                vertical_speed: None,
-                history: None,
-            }),
-            ClientCommand::GroundFrame {
-                request: MovementRequest::new(MovementMode::Forward, session_id, position, created),
-                state: eq_network_game::movement::GroundState::new([0.0; 2], false).unwrap(),
-            },
+            ClientCommand::Step(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(StepCommand::Move(MovementRequest {
+                    mode: MovementMode::Forward,
+                    heading: eq_network_game::movement::HeadingUpdate::Rate,
+                    position,
+                    support: None,
+                    vertical_speed: None,
+                    history: None,
+                })),
+            ),
+            ClientCommand::Step(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(MovementRequest::new(MovementMode::Forward, position))
+                .map(|request| StepCommand::Ground {
+                    request,
+                    state: eq_network_game::movement::GroundState::new([0.0; 2], false).unwrap(),
+                }),
+            ),
             ClientCommand::Trade(Stamp::now(session_id).on(TradeCommand::SetPolicy {
                 policy: eq_network_game::exchange::PlayerTrade::PartyOnly,
             })),
@@ -3035,12 +3055,16 @@ mod tests {
             (true, 5, "The player cannot move yet"),
         ] {
             *world.admitted.write(&OWNER) = ready.then_some(created);
-            let command = ClientCommand::Move(MovementRequest::new(
-                MovementMode::Forward,
-                session_id,
-                Position::default(),
-                created,
-            ));
+            let command = ClientCommand::Step(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(StepCommand::Move(MovementRequest::new(
+                    MovementMode::Forward,
+                    Position::default(),
+                ))),
+            );
             let outcome = testing::run_on(server.wire(), |out| {
                 apply_commands(&[command], &mut features, &mut world, out, true)
             });

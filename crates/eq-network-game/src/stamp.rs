@@ -37,12 +37,33 @@ impl Stamp {
 
 /// One of a feature's commands under the stamp every such command carries.
 /// The session judges the stamp once, before the feature sees the command.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stamped<C> {
     /// The admission the command was made in, and when.
     pub stamp: Stamp,
     /// What is asked.
     pub command: C,
+}
+
+impl<C> Stamped<C> {
+    /// The same stamp over a borrow of the command, for a reader that
+    /// needs both and keeps neither.
+    #[must_use]
+    pub const fn as_ref(&self) -> Stamped<&C> {
+        Stamped {
+            stamp: self.stamp,
+            command: &self.command,
+        }
+    }
+
+    /// The same stamp over what `change` makes of the command.
+    #[must_use]
+    pub fn map<D>(self, change: impl FnOnce(C) -> D) -> Stamped<D> {
+        Stamped {
+            stamp: self.stamp,
+            command: change(self.command),
+        }
+    }
 }
 
 /// The session's answer to something the host asked in one zone admission.
@@ -54,4 +75,20 @@ pub struct Admitted<E> {
     pub session_id: u64,
     /// The answer.
     pub event: E,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_borrowed_or_changed_command_keeps_its_stamp() {
+        let stamp = Stamp::now(7);
+        let stamped = stamp.on(String::from("step"));
+        let borrowed = stamped.as_ref();
+        assert_eq!(borrowed.stamp, stamp);
+        assert_eq!(borrowed.command, "step");
+        let changed = stamped.map(|command| command.len());
+        assert_eq!(changed, stamp.on(4));
+    }
 }

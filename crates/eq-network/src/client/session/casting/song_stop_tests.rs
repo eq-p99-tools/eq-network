@@ -588,20 +588,24 @@ fn with_no_own_start_a_gem_cast_stays_a_song() {
 fn a_singing_bards_movement_is_untouched() {
     // The song state decides only what a stop sends; singing never holds
     // or changes movement.
-    use eq_network_game::movement::{HeadingUpdate, MovementMode, MovementRequest};
+    use eq_network_game::movement::{HeadingUpdate, MovementMode, MovementRequest, StepCommand};
     let mut bard = Bard::new();
     sung(&mut bard, 0, 202);
     bard.cast(1, 203);
-    let step = ClientCommand::Move(MovementRequest {
-        session_id: 5,
-        mode: MovementMode::Forward,
-        heading: HeadingUpdate::Rate,
-        position: eq_network_game::world::Position::default(),
-        created: Instant::now(),
-        support: None,
-        vertical_speed: None,
-        history: None,
-    });
+    let step = ClientCommand::Step(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(StepCommand::Move(MovementRequest {
+            mode: MovementMode::Forward,
+            heading: HeadingUpdate::Rate,
+            position: eq_network_game::world::Position::default(),
+            support: None,
+            vertical_speed: None,
+            history: None,
+        })),
+    );
     assert_eq!(
         super::super::actions::needs(&step),
         &[] as &[super::super::actions::Resource]
