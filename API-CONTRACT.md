@@ -151,6 +151,33 @@ stamped request, and `Stamped::map` changes the command under the same stamp.
 The commands still outside a group are the world-stage choices (`SelectServer`
 to `GenerateName`) and `SendChat`, which have no admission.
 
+### Admitted answer groups
+
+The events that carried a `session_id` field of their own are moving the same
+way, a feature at a time: `WorldEvent::<Feature>Answer(Admitted<E>)`, where
+`E` is the feature's own enum. The admission is in the envelope and no longer
+a field of each event; every other field, and what each event means, is as it
+was.
+
+| Group | Answers | Were |
+| --- | --- | --- |
+| `TaskAnswer(Admitted<tasks::TaskAnswer>)` | `Described`, `StepUpdated`, `Concluded`, `Removed`, `Completed`, `Offered`, `History`, `Refused` | `TaskDescribed`, `TaskStepUpdated`, `TaskConcluded`, `TaskRemoved`, `CompletedTasks`, `TasksOffered`, `TaskHistory`, `TaskRefused` |
+| `TargetAnswer(Admitted<targets::TargetAnswer>)` | `Sent`, `Changed`, `Rejected` | `TargetSent`, `TargetChanged`, `TargetRejected` |
+| `ReportAnswer(Admitted<reports::ReportAnswer>)` | `Sent`, `Refused` | `ReportSent`, `ReportRefused` |
+| `MerchantAnswer(Admitted<merchant::MerchantAnswer>)` | `Refused`, `Unanswered` | `MerchantRefused`, `MerchantUnanswered` |
+| `CorpseAnswer(Admitted<corpses::CorpseAnswer>)` | `AutoConsentSent`, `Refused` | `CorpseAutoConsentSent`, `CorpseRefused` |
+| `ListingAnswer(Admitted<listing::ListingAnswer>)` | `Set`, `Requested`, `Refused` | `ListingSet`, `ListingRequested`, `ListingRefused` |
+| `CastAnswer(Admitted<spells::CastAnswer>)` | `Memorization`, `Pending`, `RequestUnconfirmed`, `LateBegin`, `Superseded`, `SongStopUnconfirmed`, `Singing`, `SongStopped`, `Rejected`, `Cleared` | `MemorizationProgress`, `CastPending`, `CastRequestUnconfirmed`, `CastLateBegin`, `CastSuperseded`, `SongStopUnconfirmed`, `Singing`, `SongStopped`, `CastRejected`, `CastCleared` |
+| `ZoningAnswer(Admitted<zoning::ZoningAnswer>)` | `LineZones`, `LineRejected`, `LocalPadRefused`, `DeathBind`, `TransferRejected` | `ZoneLineZones`, `ZoneLineRejected`, `LocalPadRefused`, `DeathBind`, `ZoneTransferRejected` |
+| `AdvancementAnswer(Admitted<alternate_advancement::AdvancementAnswer>)` | `Updated`, `Refused` | `AlternateAdvancement`, `AlternateAdvancementRefused` |
+| `AbilityAnswer(Admitted<abilities::AbilityAnswer>)` | `Used`, `Refused` | `AbilityUsed`, `AbilityRefused` |
+
+Elsewhere in this contract these are named by their enum, such as
+`spells::CastAnswer::Pending`. Not every one answers a request: some are what
+the session read from the server for that admission, such as the task journal
+and a zone's line table. The envelope says only which admission they belong
+to.
+
 ## Incoming player trade and automatic corpse consent
 
 The host includes a character's incoming trade setting in `SelectCharacter`.
@@ -163,12 +190,12 @@ NPC hand-ins retain their established custody rules.
 
 On Titanium EQEmu, `CorpseAutoConsent` allows three scoped
 `CorpseCommand::SetAutoConsent` requests. `WorldEvent::CorpseAutoConsent` is reported by
-the profile. `WorldEvent::CorpseAutoConsentSent` reports a sent request scoped
+the profile. `corpses::CorpseAnswer::AutoConsentSent` reports a sent request scoped
 to its zone visit. Hosts must treat the two observations separately.
 
 ## Authored exit destination zones (6.686)
 
-`WorldEvent::ZoneLineZones { session_id, zones }` projects only the received
+`zoning::ZoningAnswer::LineZones { zones }` projects only the received
 table's boundary reference and destination zone ID. It follows `Entered`,
 replaces the whole prior mapping, and is empty after an unreadable or empty
 table. A new zone session starts with an empty table. Hosts must discard old
@@ -271,7 +298,7 @@ a Bard sings, that is, while the session keeps a song of the class's spell
   item cast started alongside the song, holds as before.
 - **A gem cast (`CastCommand::Spell`) while singing stops the song** (the
   empty `0x4839`, as `CastCommand::StopSong` sends) **and casts nothing.** The host gets the
-  stop's `WorldEvent::SongStopped` (below) and no `CastRejected`. The gem
+  stop's `spells::CastAnswer::SongStopped` (below) and no `CastAnswer::Rejected`. The gem
   timers the program resets on a stop are the host's to reset (6.542).
 - **A forget's answer** (the server's gem clear, mode 2) **stops the song**
   the same way. A memorize's answer leaves it.
@@ -281,7 +308,7 @@ a Bard sings, that is, while the session keeps a song of the class's spell
   R49-21e).
 
 - **Each song stop says the program's line** (0x40f06d, read R49-21):
-  `WorldEvent::SongStopped` carries the song's spell and `string_id`
+  `spells::CastAnswer::SongStopped` carries the song's spell and `string_id`
   0x318f. That covers the player's stop (`CastCommand::StopSong`, a Bard's
   `CastCommand::Stop`, a gem click while singing, a forget's answer) and the
   server's cast update ending the song for the song's own spell, the
@@ -398,8 +425,8 @@ longer text is refused, never cut. RoF2 refuses every report.
 
 The session sends one report of a kind and refuses another of that kind for
 10 seconds (inferred). A sent report answers
-`WorldEvent::ReportSent { session_id, report }`; a refused one
-`WorldEvent::ReportRefused { session_id, report, reason }`, whose reason
+`reports::ReportAnswer::Sent { report }`; a refused one
+`reports::ReportAnswer::Refused { report, reason }`, whose reason
 never repeats the text. The servers' own answers arrive as chat: stock
 `EQEmu` says nothing to the player when a petition or bug report is taken,
 so a host may show its own line on `ReportSent`, and the server's refusals
@@ -778,8 +805,8 @@ line (0x1679 or 0x2375), which the program prints in colour 10.
 
 The roll's interrupt branch clears locally what the player casts or sings,
 sending nothing: a Bard's song of the class's spell ends with
-`WorldEvent::SongStopped` and line 0x318e, and a cast the session held ends
-with `WorldEvent::CastCleared` (no line). A song still in its cast window
+`spells::CastAnswer::SongStopped` and line 0x318e, and a cast the session held ends
+with `spells::CastAnswer::Cleared` (no line). A song still in its cast window
 is both, so it sends both events. Hosts should drop their cast bar on
 `CastCleared` and treat that `SongStopped` as any song stop. The server
 may still finish the cast or keep the song going.
@@ -925,7 +952,7 @@ and death. [Profile layout][titanium-profile] [EQEmu encoder][titanium-encoder]
 ## Local Titanium environmental AA observations
 
 The local-endpoint EQEmu policy publishes read-only
-`WorldEvent::AlternateAdvancement { session_id, updates }` ordered facts. The complete
+`alternate_advancement::AdvancementAnswer::Updated { updates }` ordered facts. The complete
 profile AA selection array and `OP_RespondAA` replace selected records;
 `OP_SendAATable` supplies individual definitions with required level, class
 mask and signed effects. Exact selected definition IDs determine membership.
@@ -1007,8 +1034,8 @@ EQEmu's answer (`OP_RespondAA`, then `OP_AAExpUpdate`) or 5 seconds. An
 activation goes for an owned rank with an ability (`spellid` not -1), at
 most one a second; a split change at most one a second, and above 100 is
 refused where EQEmu would quietly set 0. The waits and paces are ours,
-inferred. A refusal is `WorldEvent::AlternateAdvancementRefused
-{ session_id, reason, refusal }`: `refusal` is an
+inferred. A refusal is `alternate_advancement::AdvancementAnswer::Refused
+{ reason, refusal }`: `refusal` is an
 `alternate_advancement::Refusal` for the host to word, and None where the
 session refused the command as it refuses any (an earlier admission, not
 offered); `reason` says the same in this library's words. The server's own
@@ -1063,12 +1090,12 @@ separate and takes precedence in hosts.
 
 ## Casting, spellbook edits and Bard song stop
 
-The worker emits `WorldEvent::CastPending` with the submitted spell and
+The worker emits `spells::CastAnswer::Pending` with the submitted spell and
 admission. When a received spell update answers that request, the worker
 clears the pending notice before forwarding the update on the same ordered
 event stream. A cast may begin under a different spell ID and end under the
 requested ID. After five seconds without a matching update, the worker
-instead emits `WorldEvent::CastRequestUnconfirmed` for the unanswered
+instead emits `spells::CastAnswer::RequestUnconfirmed` for the unanswered
 request and allows a fresh manual attempt. That event reports only the end
 of the local wait. It precedes any later submission in that admission,
 including a manual retry of the same spell. The worker retains the last
@@ -1086,7 +1113,7 @@ an independent hold that can end on a result for 2935, own interruption,
 death, or departure. The late-port recording case captures the requested
 spell, own start, and spell-bearing result or interruption on each server.
 
-The worker emits `WorldEvent::CastLateBegin` with the request spell before
+The worker emits `spells::CastAnswer::LateBegin` with the request spell before
 forwarding the compatible own `SpellUpdate::Began`. Starts carry no
 request ID, so overlapping retries with the same spell or alias remain
 ambiguous. An already begun cast still awaits a matching result. Own
@@ -1154,7 +1181,7 @@ and [Titanium opcode table](https://github.com/EQEmu/EQEmu/blob/master/utils/pat
 After submitting a stop for a tracked gem cast, the worker allows one
 second for matching cast news. An own interrupt or matching mana or gem
 refresh follows the ordinary cast path. With no such update, the worker
-releases its local hold and emits `WorldEvent::SongStopUnconfirmed` with
+releases its local hold and emits `spells::CastAnswer::SongStopUnconfirmed` with
 the admission and released spell. When no cast is held, submission emits
 the same event without a spell. This event reports local state only. It
 leaves buffs and cooldowns to the existing server updates, and a retry
@@ -1164,7 +1191,7 @@ produces a diagnostic without another send. The P99 policy keeps song stop
 gated.
 
 An own start for a different spell during the stop wait supersedes the
-stopped hold. The worker emits `WorldEvent::CastSuperseded` with the
+stopped hold. The worker emits `spells::CastAnswer::Superseded` with the
 old spell before forwarding the new start. Consumers should discard the
 identified hold and its request alias while preserving a different pending
 spell. A late start for an abandoned
@@ -1730,7 +1757,7 @@ transfer refusal. No transfer packet layout or server policy changes.
 ## Quarm death-bind handoff
 
 Quarm's source-defined death-only bind offer produces admission-scoped
-`WorldEvent::DeathBind` before the transfer. It carries lifecycle knowledge,
+`zoning::ZoningAnswer::DeathBind` before the transfer. It carries lifecycle knowledge,
 not a death packet: no killer, corpse or kill credit is synthesized. Ordinary
 death packets retain their full details. Duplicate bind offers do not repeat
 death or departure; dead state survives an approved departure. This
@@ -2610,10 +2637,10 @@ the flag, or `None` to turn it over. The session sends Titanium's 80-byte
 tells every other client and never the sender, so the session keeps the
 player's flag itself: from the admission's spawn record, then each change it
 sent, or the server's own word for the player's spawn. A change is told with
-`WorldEvent::ListingSet { change: ListingChange::Looking(on) }`; asking for
+`listing::ListingAnswer::Set { change: ListingChange::Looking(on) }`; asking for
 the state the player is already in sends again but tells nothing. Two
 changes are at least 500 ms apart; a refusal is
-`WorldEvent::ListingRefused` and sends nothing (checklist 6.515).
+`listing::ListingAnswer::Refused` and sends nothing (checklist 6.515).
 
 ## Duel challenges
 
@@ -2749,7 +2776,7 @@ servers' own `Handle_OP_Discipline`, not yet checked live), send
 `CastCommand::Discipline` by spell as on Titanium. The session sends the
 servers' number for that spell and the player's class (`OP_Discipline`,
 the number and three zero bytes), and refuses only a spell with no number
-for the class (`WorldEvent::CastRejected`, nothing sent) and a second try
+for the class (`spells::CastAnswer::Rejected`, nothing sent) and a second try
 within one second. The server judges the level, its reuse timer, any
 discipline still active and the player's state, and answers each with a
 line of its own. `OP_DisciplineChange` reports the discipline begun and
@@ -3076,23 +3103,23 @@ not yet checked live). P99, TAKP, Quarm and RoF2 keep none; there is no
 capability and nothing is sent. The host hears, each with the admission's
 `session_id`:
 
-- `WorldEvent::TaskDescribed { description }`: an entry's `TaskDescription`
+- `tasks::TaskAnswer::Described { description }`: an entry's `TaskDescription`
   in its `TaskSlot` (the one `TaskKind::Task` slot 0, or a `TaskKind::Quest`
   slot 0 to 18), with its title, the server's open-journal flag, duration,
   duration code and start time as sent (the session does no clock
   arithmetic), description and `Rewards`. A description of another task in
   a slot forgets that slot's earlier steps.
-- `WorldEvent::TaskStepUpdated { activity }`: one step, `Step::Hidden` or
+- `tasks::TaskAnswer::StepUpdated { activity }`: one step, `Step::Hidden` or
   `Step::Shown(Objective)` with its goal and count, for an entry the
   session holds. `EQEmu` sends a description before its steps every time,
   so a step for a slot holding no entry of its task is stale: the host
   does not hear it, and it goes to the gap log by opcode and length.
-- `WorldEvent::TaskConcluded { completion }`: a step ended
+- `tasks::TaskAnswer::Concluded { completion }`: a step ended
   (`stage_completed`), or the whole task completed or failed. `EQEmu` then
   sends the entry again (a step) or takes it out (the task).
-- `WorldEvent::TaskRemoved { at }`: the server took the entry out
+- `tasks::TaskAnswer::Removed { at }`: the server took the entry out
   (`OP_CancelTask`), the only way an entry leaves the journal here.
-- `WorldEvent::CompletedTasks { list }`: the tasks finished, at most 50,
+- `tasks::TaskAnswer::Completed { list }`: the tasks finished, at most 50,
   replacing the earlier list.
 
 What the zone sends before it admits the player is told at the admission,
@@ -3113,17 +3140,17 @@ The same sessions read an NPC's offer and a finished task's steps
 (checklist 6.555, from `EQEmu`'s source and not yet checked live), each
 heard only after the admission, its words in the event alone:
 
-- `WorldEvent::TasksOffered { offers }`: `TaskOffers` from `OP_TaskSelectWindow`,
+- `tasks::TaskAnswer::Offered { offers }`: `TaskOffers` from `OP_TaskSelectWindow`,
   1 to 40 `OfferedTask`s from the giver's spawn, with the steps the window
   shows. It replaces any earlier offer, which stands until the player takes
   one or declines, the next offer, or the zone's end.
-- `WorldEvent::TaskHistory { history }`: a finished task's done steps, as
+- `tasks::TaskAnswer::History { history }`: a finished task's done steps, as
   asked for.
 
 `Capability::Tasks` covers five commands. It is offered only on a local
 stock `EQEmu` session until its live row passes, because a wrong
 acceptance can bring down a zone other players share. Each refusal is
-`WorldEvent::TaskRefused { reason }`, and nothing is sent:
+`tasks::TaskAnswer::Refused { reason }`, and nothing is sent:
 
 - `TaskCommand::Accept { task_id }` sends `OP_AcceptNewTask` (12 bytes:
   the kind as offered, the task and the giver) only for a task in the

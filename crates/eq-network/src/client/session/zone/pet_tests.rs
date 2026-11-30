@@ -10,6 +10,7 @@ use eq_network_game::{
     world::{SpawnKind, WorldEvent},
     zoning::Death,
 };
+use eq_network_game::{stamp::Admitted, targets::TargetAnswer};
 use eq_network_game::{stamp::Stamp, targets::TargetCommand};
 
 struct Session {
@@ -323,7 +324,7 @@ fn pet_target_selection_refuses_an_owned_replacement_with_the_same_id() {
     );
     assert!(stale.events.iter().any(|event| matches!(
         event,
-        ClientEvent::World(WorldEvent::TargetRejected { reason, .. }) if reason == "Your pet has changed"
+        ClientEvent::World(WorldEvent::TargetAnswer(Admitted { event: TargetAnswer::Rejected { reason, .. }, .. })) if reason == "Your pet has changed"
     )));
     assert!(zone.world.target.is_none());
 

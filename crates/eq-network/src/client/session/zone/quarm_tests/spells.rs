@@ -5,6 +5,7 @@ use eq_network_game::command::PostureCommand;
 use eq_network_game::inventory::InventoryCommand;
 use eq_network_game::spells::CastCommand;
 use eq_network_game::{command::Posture, inventory::InventorySlot, spells::SpellBook};
+use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 use eq_network_game::{spells::SpellbookCommand, stamp::Stamp};
 
 /// An admitted character with an eight-gem bar and a 256-slot `EQMac` book.
@@ -178,10 +179,13 @@ fn casting_refuses_a_changed_gem_or_unavailable_target_without_sending() {
         let output = testing::run_on(wire, |out| features.handle(&command, &mut world, out));
         assert!(output.result.unwrap());
         assert_eq!(output.sent.len(), 0);
-        assert!(output
-            .events
-            .iter()
-            .any(|event| matches!(event, ClientEvent::World(WorldEvent::CastRejected { .. }))));
+        assert!(output.events.iter().any(|event| matches!(
+            event,
+            ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                event: CastAnswer::Rejected { .. },
+                ..
+            }))
+        )));
         assert_eq!(features.holds(&world, Instant::now()).len(), 0);
     }
 }

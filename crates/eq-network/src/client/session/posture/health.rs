@@ -3,6 +3,7 @@
 use super::{ClientCommand, ClientEvent, OwnPosture, Posture, World, WorldEvent};
 use crate::client::session::feature::Out;
 use anyhow::Result;
+use eq_network_game::{alternate_advancement::AdvancementAnswer, stamp::Admitted};
 use eq_network_game::{
     control::HitPointBasis, message::Message, movement::StepCommand, stamp::Stamped,
 };
@@ -144,9 +145,10 @@ pub(super) fn invalidate_effect_floor(
     let affects = match message {
         Message::Event(WorldEvent::Buff(buff)) => world.is_player(buff.entity_id),
         Message::Event(WorldEvent::SpellEffect(effect)) => world.is_player(effect.target_id),
-        Message::Event(WorldEvent::AlternateAdvancement { session_id, .. }) => {
-            *session_id == world.session_id()
-        }
+        Message::Event(WorldEvent::AdvancementAnswer(Admitted {
+            session_id,
+            event: AdvancementAnswer::Updated { .. },
+        })) => *session_id == world.session_id(),
         Message::Event(
             WorldEvent::BuffSnapshot(_) | WorldEvent::Inventory(_) | WorldEvent::Level { .. },
         ) => true,

@@ -1119,6 +1119,7 @@ mod tests {
         movement::{DiagonalRates, MotionCalibration, MovementMode, MovementRequest, StepCommand},
     };
     use eq_network_game::{guild::GuildCommand, stamp::Stamp, stamp::Stamped};
+    use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 
     /// How many kinds of command there are.
     const KINDS: usize = 160;
@@ -3725,26 +3726,11 @@ mod tests {
         assert!(matches!(
             outcome.events.as_slice(),
             [
-                ClientEvent::World(WorldEvent::CastPending {
-                    gem: Some(0),
-                    session_id: 5,
-                    spell_id: Some(202)
-                }),
-                ClientEvent::World(WorldEvent::CastRequestUnconfirmed {
-                    session_id: 5,
-                    spell_id: 202
-                }),
+                ClientEvent::World(WorldEvent::CastAnswer(Admitted { session_id: 5, event: CastAnswer::Pending { gem: Some(0), spell_id: Some(202) } })),
+                ClientEvent::World(WorldEvent::CastAnswer(Admitted { session_id: 5, event: CastAnswer::RequestUnconfirmed { spell_id: 202 } })),
                 ClientEvent::Diagnostic(reason),
-                ClientEvent::World(WorldEvent::CastPending {
-                    gem: Some(0),
-                    session_id: 5,
-                    spell_id: Some(202)
-                }),
-                ClientEvent::World(WorldEvent::CastPending {
-                    gem: None,
-                    session_id: 5,
-                    spell_id: None
-                }),
+                ClientEvent::World(WorldEvent::CastAnswer(Admitted { session_id: 5, event: CastAnswer::Pending { gem: Some(0), spell_id: Some(202) } })),
+                ClientEvent::World(WorldEvent::CastAnswer(Admitted { session_id: 5, event: CastAnswer::Pending { gem: None, spell_id: None } })),
                 ClientEvent::World(update)
             ] if reason == "Cast acknowledgement timed out; a manual retry is available"
                 && update == &began
@@ -3848,25 +3834,29 @@ mod tests {
                 _ => None,
             })
             .collect();
-        let pending = WorldEvent::CastPending {
-            gem: Some(2),
+        let pending = WorldEvent::CastAnswer(Admitted {
             session_id: 5,
-            spell_id: Some(202),
-        };
+            event: CastAnswer::Pending {
+                gem: Some(2),
+                spell_id: Some(202),
+            },
+        });
         assert_eq!(
             updates,
             [
                 pending.clone(),
-                WorldEvent::CastRequestUnconfirmed {
+                WorldEvent::CastAnswer(Admitted {
                     session_id: 5,
-                    spell_id: 202
-                },
+                    event: CastAnswer::RequestUnconfirmed { spell_id: 202 }
+                }),
                 began(8),
                 refresh(1),
-                WorldEvent::CastLateBegin {
+                WorldEvent::CastAnswer(Admitted {
                     session_id: 5,
-                    requested_spell: 202
-                },
+                    event: CastAnswer::LateBegin {
+                        requested_spell: 202
+                    }
+                }),
                 began(7),
                 began(7),
                 refresh(1),

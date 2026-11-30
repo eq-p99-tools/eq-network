@@ -1,6 +1,7 @@
 //! Ordinary socials through the assembled Project 1999 zone policy.
 use super::super::feature::testing;
 use super::*;
+use eq_network_game::listing::ListingAnswer;
 use eq_network_game::socials::SocialCommand;
 use eq_network_game::targets::TargetCommand;
 use eq_network_game::{listing::ListingCommand, stamp::Stamp};
@@ -9,6 +10,7 @@ use eq_network_game::{
     socials::{self, ASSIST_OPCODE, EMOTE_OPCODE, ROLL_OPCODE},
     world::SpawnKind,
 };
+use eq_network_game::{stamp::Admitted, targets::TargetAnswer};
 
 struct Visit {
     features: Features,
@@ -87,7 +89,7 @@ fn p99_assist_requires_a_live_request_and_does_not_send_a_combat_action() {
     assert_eq!(reply.sent, [target_request(9)]);
     assert!(matches!(
         reply.events.as_slice(),
-        [ClientEvent::World(WorldEvent::TargetChanged { state, .. })]
+        [ClientEvent::World(WorldEvent::TargetAnswer(Admitted { event: TargetAnswer::Changed { state, .. }, .. }))]
             if state.spawn_id == Some(9) && state.available
     ));
 
@@ -121,9 +123,10 @@ fn p99_assist_selection_is_ordered_with_newer_target_and_spawn_updates() {
         .events
         .iter()
         .filter_map(|event| match event {
-            ClientEvent::World(WorldEvent::TargetChanged { state, .. }) => {
-                Some((state.spawn_id, state.available))
-            }
+            ClientEvent::World(WorldEvent::TargetAnswer(Admitted {
+                event: TargetAnswer::Changed { state, .. },
+                ..
+            })) => Some((state.spawn_id, state.available)),
             ClientEvent::World(WorldEvent::Assisted(_)) => {
                 panic!("P99 must not hand the host a deferred assist selection")
             }
@@ -202,10 +205,12 @@ fn p99_listing_submits_without_replacing_received_listing() {
     assert_eq!(requested.sent, [titanium_away(7, true).unwrap()]);
     assert!(matches!(
         requested.events.as_slice(),
-        [ClientEvent::World(WorldEvent::ListingRequested {
+        [ClientEvent::World(WorldEvent::ListingAnswer(Admitted {
             session_id: 5,
-            change: ListingChange::Away(true)
-        })]
+            event: ListingAnswer::Requested {
+                change: ListingChange::Away(true)
+            }
+        }))]
     ));
     assert!(!visit.world.player.as_ref().unwrap().listing.away);
     assert_eq!(visit.command(away).sent, []);

@@ -23,7 +23,10 @@ fn only_quarms_death_bind_path_classifies_death_and_stale_notices_do_not() {
         let output = testing::run_on(server.wire(), |out| {
             hear(
                 vec![
-                    Message::Event(WorldEvent::DeathBind { session_id: 999 }),
+                    Message::Event(WorldEvent::ZoningAnswer(Admitted {
+                        session_id: 999,
+                        event: ZoningAnswer::DeathBind,
+                    })),
                     Message::ZoneOffer(offer),
                 ],
                 &mut features,
@@ -36,7 +39,10 @@ fn only_quarms_death_bind_path_classifies_death_and_stale_notices_do_not() {
         assert!(!world.lifecycle.is_dead());
         assert!(output.events.iter().all(|event| !matches!(
             event,
-            ClientEvent::World(WorldEvent::DeathBind { session_id: 5 })
+            ClientEvent::World(WorldEvent::ZoningAnswer(Admitted {
+                session_id: 5,
+                event: ZoningAnswer::DeathBind
+            }))
         )));
     }
 }
@@ -82,7 +88,13 @@ fn quarm_death_bind_without_a_death_packet_notifies_before_transfer_and_follows_
             .filter_map(|(index, event)| {
                 matches!(
                     event,
-                    ClientEvent::World(WorldEvent::Death(_) | WorldEvent::DeathBind { .. })
+                    ClientEvent::World(
+                        WorldEvent::Death(_)
+                            | WorldEvent::ZoningAnswer(Admitted {
+                                event: ZoningAnswer::DeathBind,
+                                ..
+                            })
+                    )
                 )
                 .then_some(index)
             })
@@ -92,7 +104,13 @@ fn quarm_death_bind_without_a_death_packet_notifies_before_transfer_and_follows_
             output
                 .events
                 .iter()
-                .filter(|event| matches!(event, ClientEvent::World(WorldEvent::DeathBind { .. })))
+                .filter(|event| matches!(
+                    event,
+                    ClientEvent::World(WorldEvent::ZoningAnswer(Admitted {
+                        event: ZoningAnswer::DeathBind,
+                        ..
+                    }))
+                ))
                 .count(),
             usize::from(!packet_first)
         );
@@ -134,6 +152,7 @@ use super::*;
 use crate::client::ServerProtocol;
 use eq_network_game::command::PostureCommand;
 use eq_network_game::movement::MotionCommand;
+use eq_network_game::zoning::ZoningAnswer;
 use eq_network_game::{
     food::AutoEat,
     inventory::InventoryUpdate,
@@ -141,6 +160,7 @@ use eq_network_game::{
     world::{Capability, Position, WorldEvent},
     zoning::{BindPoint, Death},
 };
+use eq_network_game::{stamp::Admitted, targets::TargetAnswer};
 use eq_network_game::{stamp::Stamp, targets::TargetCommand};
 
 fn admitted() -> (Features, World) {
@@ -208,10 +228,13 @@ fn quarm_targets_visible_spawns_and_follows_server_changes_without_attacking() {
         assert!(output.result.unwrap());
         assert_eq!(output.sent.len(), 0);
         assert_eq!(**world.target, None);
-        assert!(output
-            .events
-            .iter()
-            .any(|event| matches!(event, ClientEvent::World(WorldEvent::TargetRejected { .. }))));
+        assert!(output.events.iter().any(|event| matches!(
+            event,
+            ClientEvent::World(WorldEvent::TargetAnswer(Admitted {
+                event: TargetAnswer::Rejected { .. },
+                ..
+            }))
+        )));
     }
     let output = testing::run_on(server.wire(), |out| {
         features.observe(

@@ -162,6 +162,39 @@ impl TargetCommand {
     }
 }
 
+/// What the session answers about the player's target, each for one admission
+/// in an [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub enum TargetAnswer {
+    /// Selection request was handed to transport; this is not a server acknowledgment.
+    Sent {
+        /// Host choice whose submission completed.
+        request_id: u64,
+        /// Session target after submission, not server acceptance.
+        state: TargetState,
+    },
+    /// Admission-scoped session projection of a server-directed target, a
+    /// correlated assist selection, or a change to the selected incarnation.
+    /// Never echo this as a request.
+    Changed {
+        /// Last local choice processed before this update.
+        request_id: u64,
+        /// Raw ID, availability and command-freshness revision.
+        state: TargetState,
+    },
+    /// Local validation rejected a target request before transmission.
+    Rejected {
+        /// Host choice rejected locally.
+        request_id: u64,
+        /// Requested selection, or clearing the current target.
+        spawn_id: Option<u16>,
+        /// Still-current session target, when the target owner supplied it.
+        state: Option<TargetState>,
+        /// Validation reason; this is not a server rejection packet.
+        reason: String,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

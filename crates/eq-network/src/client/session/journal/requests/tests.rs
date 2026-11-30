@@ -7,6 +7,7 @@ use eq_network_game::{
     tasks::{self, TaskKind},
     world::WorldEvent,
 };
+use eq_network_game::{stamp::Admitted, tasks::TaskAnswer};
 use eq_network_game::{stamp::Stamp, tasks::TaskCommand};
 
 const QUEST_3: TaskSlot = TaskSlot {
@@ -127,10 +128,10 @@ fn run(
     let told = testing::run(|out| journal.handle(command, world, out));
     told.result.unwrap();
     let refusal = told.events.iter().find_map(|event| match event {
-        ClientEvent::World(WorldEvent::TaskRefused {
+        ClientEvent::World(WorldEvent::TaskAnswer(Admitted {
             session_id: 5,
-            reason,
-        }) => Some(reason.clone()),
+            event: TaskAnswer::Refused { reason },
+        })) => Some(reason.clone()),
         _ => None,
     });
     let sent = told
@@ -160,7 +161,7 @@ fn an_accept_goes_only_for_an_offered_task_while_its_npc_giver_is_held() {
     let events = hear(&mut journal, &mut world, &offer(&[1000, 1001]));
     assert!(matches!(
         &events[..],
-        [ClientEvent::World(WorldEvent::TasksOffered { session_id: 5, offers })]
+        [ClientEvent::World(WorldEvent::TaskAnswer(Admitted { session_id: 5, event: TaskAnswer::Offered { offers } }))]
             if offers.giver == 77 && offers.tasks.len() == 2
     ));
     // Not offered, and task 0, are refused; the offer stands.
@@ -309,7 +310,7 @@ fn a_history_names_a_listed_task_and_is_paced() {
     );
     assert!(matches!(
         &events[..],
-        [ClientEvent::World(WorldEvent::TaskHistory { session_id: 5, history })]
+        [ClientEvent::World(WorldEvent::TaskAnswer(Admitted { session_id: 5, event: TaskAnswer::History { history } }))]
             if history.index == 1
     ));
 }
@@ -344,7 +345,10 @@ fn a_journal_without_requests_owns_none_and_still_tells_offers() {
     let events = hear(&mut journal, &mut world, &offer(&[1000]));
     assert!(matches!(
         &events[..],
-        [ClientEvent::World(WorldEvent::TasksOffered { .. })]
+        [ClientEvent::World(WorldEvent::TaskAnswer(Admitted {
+            event: TaskAnswer::Offered { .. },
+            ..
+        }))]
     ));
     assert_eq!(
         Journal::with_requests().capabilities(),

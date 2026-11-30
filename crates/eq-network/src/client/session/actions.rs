@@ -8,7 +8,9 @@
 //! too long ago, so these are decided in one place instead of by per-action guards.
 use super::{casting, ClientCommand, ClientEvent, Events};
 use anyhow::Result;
+use eq_network_game::abilities::AbilityAnswer;
 use eq_network_game::abilities::SkillCommand;
+use eq_network_game::alternate_advancement::AdvancementAnswer;
 use eq_network_game::bandolier::BandolierCommand;
 use eq_network_game::buffs::BuffCommand;
 use eq_network_game::chat::ChatCommand;
@@ -16,6 +18,7 @@ use eq_network_game::combat::CombatCommand;
 use eq_network_game::confirmations::AnswerCommand;
 use eq_network_game::confirmations::ConsentCommand;
 use eq_network_game::confirmations::DuelCommand;
+use eq_network_game::corpses::CorpseAnswer;
 use eq_network_game::doors::DoorCommand;
 use eq_network_game::exchange::TradeCommand;
 use eq_network_game::food::FoodCommand;
@@ -23,17 +26,23 @@ use eq_network_game::hazards::HazardCommand;
 use eq_network_game::inspection::InspectCommand;
 use eq_network_game::inventory::InventoryCommand;
 use eq_network_game::items::ItemCommand;
+use eq_network_game::listing::ListingAnswer;
 use eq_network_game::loot::LootCommand;
+use eq_network_game::merchant::MerchantAnswer;
 use eq_network_game::merchant::MerchantCommand;
 use eq_network_game::movement::MotionCommand;
 use eq_network_game::poisons::PoisonCommand;
 use eq_network_game::purchases::PurchaseCommand;
+use eq_network_game::reports::ReportAnswer;
 use eq_network_game::reports::ReportCommand;
 use eq_network_game::settings::SettingCommand;
 use eq_network_game::spells::CastCommand;
 use eq_network_game::spells::SpellbookCommand;
+use eq_network_game::targets::TargetAnswer;
 use eq_network_game::targets::TargetCommand;
+use eq_network_game::tasks::TaskAnswer;
 use eq_network_game::tradeskills::ContainerCommand;
+use eq_network_game::zoning::ZoningAnswer;
 use eq_network_game::zoning::ZoningCommand;
 use eq_network_game::{
     abilities::Ability,
@@ -397,19 +406,28 @@ pub(super) fn refuse_naming(
         }
         if let WorldEvent::ConsumeRefused { string_id, .. }
         | WorldEvent::ApplyPoisonRefused { string_id, .. }
-        | WorldEvent::CorpseRefused { string_id, .. }
+        | WorldEvent::CorpseAnswer(Admitted {
+            event: CorpseAnswer::Refused { string_id, .. },
+            ..
+        })
         | WorldEvent::PetRefused { string_id, .. }
         | WorldEvent::CombineRefused { string_id, .. }
         | WorldEvent::GroupRefused { string_id, .. }
         | WorldEvent::GuildRefused { string_id, .. }
         | WorldEvent::CoinsRefused { string_id, .. }
-        | WorldEvent::ListingRefused { string_id, .. }
+        | WorldEvent::ListingAnswer(Admitted {
+            event: ListingAnswer::Refused { string_id, .. },
+            ..
+        })
         | WorldEvent::SocialRefused { string_id, .. }
         | WorldEvent::RaidRefused(Admitted {
             event: RaidRefusal { string_id, .. },
             ..
         })
-        | WorldEvent::AbilityRefused { string_id, .. }
+        | WorldEvent::AbilityAnswer(Admitted {
+            event: AbilityAnswer::Refused { string_id, .. },
+            ..
+        })
         | WorldEvent::TrainingRefused { string_id, .. } = &mut event
         {
             *string_id = official;
@@ -429,9 +447,7 @@ pub(super) fn refuse_naming(
 fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
     let error = Some(reason.to_owned());
     Some(match command {
-        ClientCommand::Zoning(Stamped { stamp: Stamp { session_id, .. }, command: ZoningCommand::FinishLocalPad { revision, .. } }) => WorldEvent::LocalPadRefused {
-            session_id: *session_id, revision: *revision, reason: reason.into(),
-        },
+        ClientCommand::Zoning(Stamped { stamp: Stamp { session_id, .. }, command: ZoningCommand::FinishLocalPad { revision, .. } }) => WorldEvent::ZoningAnswer(Admitted { session_id: *session_id, event: ZoningAnswer::LocalPadRefused { revision: *revision, reason: reason.into() } }),
         ClientCommand::Step(stamped) => crate::client::motion_refused(stamped.stamp, reason),
         ClientCommand::DeleteCharacter(request) => WorldEvent::CharacterDeletion(eq_network_game::deletion::Update {
             request: request.clone(),
@@ -540,13 +556,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
             reason: reason.into(),
         },
         ClientCommand::Leave(_) => WorldEvent::Camp(CampStatus::Rejected(reason.into())),
-        ClientCommand::Target(Stamped { stamp: Stamp { session_id, .. }, command: TargetCommand::Select { request_id, spawn_id, .. } }) => WorldEvent::TargetRejected {
-            session_id: *session_id,
-            request_id: *request_id,
-            spawn_id: *spawn_id,
-            state: None,
-            reason: reason.into(),
-        },
+        ClientCommand::Target(Stamped { stamp: Stamp { session_id, .. }, command: TargetCommand::Select { request_id, spawn_id, .. } }) => WorldEvent::TargetAnswer(Admitted { session_id: *session_id, event: TargetAnswer::Rejected { request_id: *request_id, spawn_id: *spawn_id, state: None, reason: reason.into() } }),
         ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Scribe { .. } | SpellbookCommand::Memorize { .. } | SpellbookCommand::Forget { .. } | SpellbookCommand::Delete { .. } | SpellbookCommand::Swap { .. }, .. }) => {
             WorldEvent::BookAction(BookActionStatus::Rejected(reason.into()))
         }
@@ -593,7 +603,10 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
         ClientCommand::Merchant(Stamped {
             command: MerchantCommand::Buy { .. } | MerchantCommand::Sell { .. },
             ..
-        }) => WorldEvent::MerchantRefused { session_id, reason },
+        }) => WorldEvent::MerchantAnswer(Admitted {
+            session_id,
+            event: MerchantAnswer::Refused { reason },
+        }),
         ClientCommand::Trade(Stamped {
             command: TradeCommand::Offer { .. } | TradeCommand::Accept,
             ..
@@ -631,12 +644,14 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
         ClientCommand::Skill(Stamped {
             command: SkillCommand::Use { .. },
             ..
-        }) => WorldEvent::AbilityRefused {
+        }) => WorldEvent::AbilityAnswer(Admitted {
             session_id,
-            reason,
-            string_id: None,
-            arguments: Vec::new(),
-        },
+            event: AbilityAnswer::Refused {
+                reason,
+                string_id: None,
+                arguments: Vec::new(),
+            },
+        }),
         ClientCommand::Pet(_) => WorldEvent::PetRefused {
             session_id,
             reason,
@@ -692,35 +707,43 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
         | ClientCommand::Setting(Stamped {
             command: SettingCommand::LookForGroup { .. } | SettingCommand::ShowHelm { .. },
             ..
-        }) => WorldEvent::ListingRefused {
+        }) => WorldEvent::ListingAnswer(Admitted {
             session_id,
-            reason,
-            string_id: None,
-        },
+            event: ListingAnswer::Refused {
+                reason,
+                string_id: None,
+            },
+        }),
         ClientCommand::Report(Stamped {
             command: ReportCommand::Petition { .. },
             ..
-        }) => WorldEvent::ReportRefused {
+        }) => WorldEvent::ReportAnswer(Admitted {
             session_id,
-            report: eq_network_game::reports::ReportKind::Petition,
-            reason,
-        },
+            event: ReportAnswer::Refused {
+                report: eq_network_game::reports::ReportKind::Petition,
+                reason,
+            },
+        }),
         ClientCommand::Report(Stamped {
             command: ReportCommand::Bug { .. },
             ..
-        }) => WorldEvent::ReportRefused {
+        }) => WorldEvent::ReportAnswer(Admitted {
             session_id,
-            report: eq_network_game::reports::ReportKind::Bug,
-            reason,
-        },
+            event: ReportAnswer::Refused {
+                report: eq_network_game::reports::ReportKind::Bug,
+                reason,
+            },
+        }),
         ClientCommand::Report(Stamped {
             command: ReportCommand::Feedback { .. },
             ..
-        }) => WorldEvent::ReportRefused {
+        }) => WorldEvent::ReportAnswer(Admitted {
             session_id,
-            report: eq_network_game::reports::ReportKind::Feedback,
-            reason,
-        },
+            event: ReportAnswer::Refused {
+                report: eq_network_game::reports::ReportKind::Feedback,
+                reason,
+            },
+        }),
         ClientCommand::Social(_)
         | ClientCommand::Name(_)
         | ClientCommand::Combat(Stamped {
@@ -751,14 +774,19 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             command: ItemCommand::Read { .. },
             ..
         }) => WorldEvent::ReadRefused { session_id, reason },
-        ClientCommand::Advancement(_) => WorldEvent::AlternateAdvancementRefused {
+        ClientCommand::Advancement(_) => WorldEvent::AdvancementAnswer(Admitted {
             session_id,
-            reason,
-            refusal: None,
-        },
+            event: AdvancementAnswer::Refused {
+                reason,
+                refusal: None,
+            },
+        }),
         ClientCommand::Bazaar(_) => WorldEvent::BazaarRefused { session_id, reason },
         ClientCommand::Bandolier(_) => WorldEvent::BandolierRefused { session_id, reason },
-        ClientCommand::Task(_) => WorldEvent::TaskRefused { session_id, reason },
+        ClientCommand::Task(_) => WorldEvent::TaskAnswer(Admitted {
+            session_id,
+            event: TaskAnswer::Refused { reason },
+        }),
         ClientCommand::Container(Stamped {
             command: ContainerCommand::Combine { .. },
             ..
@@ -774,15 +802,20 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             session_id,
             update: eq_network_game::purchases::Update::Refused(*action, reason),
         },
-        ClientCommand::Corpse(_) => WorldEvent::CorpseRefused {
+        ClientCommand::Corpse(_) => WorldEvent::CorpseAnswer(Admitted {
             session_id,
-            reason,
-            string_id: None,
-        },
+            event: CorpseAnswer::Refused {
+                reason,
+                string_id: None,
+            },
+        }),
         ClientCommand::Zoning(Stamped {
             command: ZoningCommand::CrossLine { .. },
             ..
-        }) => WorldEvent::ZoneLineRejected { session_id, reason },
+        }) => WorldEvent::ZoningAnswer(Admitted {
+            session_id,
+            event: ZoningAnswer::LineRejected { reason },
+        }),
         _ => return None,
     })
 }

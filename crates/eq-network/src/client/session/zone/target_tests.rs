@@ -2,6 +2,7 @@
 use super::super::feature::testing;
 use super::*;
 use crate::client::{ClientConfig, ServerProtocol};
+use eq_network_game::abilities::AbilityAnswer;
 use eq_network_game::abilities::SkillCommand;
 use eq_network_game::chat::ChatCommand;
 use eq_network_game::{
@@ -12,6 +13,7 @@ use eq_network_game::{
     targets::TargetState,
     world::{SpawnKind, WorldEvent},
 };
+use eq_network_game::{stamp::Admitted, targets::TargetAnswer};
 use eq_network_game::{stamp::Stamp, targets::TargetCommand};
 
 const SERVERS: [ServerProtocol; 4] = [
@@ -307,13 +309,21 @@ fn refused(output: testing::Outcome<Result<bool>>) {
         "unexpected unreliable sends: {:?}",
         output.unreliable
     );
-    assert!(output
-        .events
-        .iter()
-        .any(|event| matches!(event, ClientEvent::World(WorldEvent::AbilityRefused { .. }))));
+    assert!(output.events.iter().any(|event| matches!(
+        event,
+        ClientEvent::World(WorldEvent::AbilityAnswer(Admitted {
+            event: AbilityAnswer::Refused { .. },
+            ..
+        }))
+    )));
     assert!(!output.events.iter().any(|event| matches!(
         event,
-        ClientEvent::World(WorldEvent::AbilityUsed { .. } | WorldEvent::Posture { .. })
+        ClientEvent::World(
+            WorldEvent::AbilityAnswer(Admitted {
+                event: AbilityAnswer::Used { .. },
+                ..
+            }) | WorldEvent::Posture { .. }
+        )
     )));
 }
 
@@ -336,7 +346,7 @@ fn server_changes_clear_and_same_id_return_refuse_old_ability_intent_without_ech
                 output.unreliable
             );
             assert!(output.events.iter().any(|event| matches!(event,
-                ClientEvent::World(WorldEvent::TargetChanged { session_id: 5, request_id: 0, state })
+                ClientEvent::World(WorldEvent::TargetAnswer(Admitted { session_id: 5, event: TargetAnswer::Changed { request_id: 0, state } }))
                 if state.spawn_id == id && state.revision > old.revision)));
             refused(ability(protocol, &mut features, &mut world, 5, Some(old)));
         }
@@ -408,7 +418,7 @@ fn unknown_target_arrival_is_ordered_but_a_replacement_cannot_reuse_its_identity
             .iter()
             .position(|event| {
                 matches!(event,
-            ClientEvent::World(WorldEvent::TargetChanged { state, .. }) if state.available)
+            ClientEvent::World(WorldEvent::TargetAnswer(Admitted { event: TargetAnswer::Changed { state, .. }, .. })) if state.available)
             })
             .unwrap();
         assert!(
@@ -469,7 +479,7 @@ fn local_refusal_keeps_authority_and_old_selection_sequences_cannot_replay() {
         rejected.sent
     );
     assert!(rejected.events.iter().any(|event| matches!(event,
-        ClientEvent::World(WorldEvent::TargetRejected { request_id: 2, state: Some(state), .. }) if *state == accepted)));
+        ClientEvent::World(WorldEvent::TargetAnswer(Admitted { event: TargetAnswer::Rejected { request_id: 2, state: Some(state), .. }, .. })) if *state == accepted)));
     assert_eq!(world.target.state(), accepted);
     let replay = testing::run(|out| features.handle(&select(1, Some(43)), &mut world, out));
     assert!(replay.result.unwrap());
@@ -510,7 +520,7 @@ fn target_before_admission_is_staged_and_an_old_admission_cannot_send_an_ability
     let announced = testing::run(|out| features.admitted(&mut world, out));
     announced.result.unwrap();
     assert!(announced.events.iter().any(|event| matches!(event,
-        ClientEvent::World(WorldEvent::TargetChanged { session_id: 5, state, .. })
+        ClientEvent::World(WorldEvent::TargetAnswer(Admitted { session_id: 5, event: TargetAnswer::Changed { state, .. } }))
         if state.spawn_id == Some(42))));
     let old = world.target.state();
     world.set_session_id(6);

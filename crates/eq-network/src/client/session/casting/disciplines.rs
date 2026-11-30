@@ -237,6 +237,7 @@ mod tests {
     use super::*;
     use crate::client::session::feature::{testing, Feature};
     use eq_network_game::disciplines::{Discipline, Reuse};
+    use eq_network_game::{spells::CastAnswer, stamp::Admitted};
     use eq_network_game::{spells::CastCommand, stamp::Stamp};
 
     fn use_spell(spell_id: u32, target_id: u16) -> ClientCommand {
@@ -266,7 +267,10 @@ mod tests {
         assert!(
             report.events.iter().any(|event| matches!(
                 event,
-                ClientEvent::World(WorldEvent::CastRejected { spell_id: 4585, .. })
+                ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                    event: CastAnswer::Rejected { spell_id: 4585, .. },
+                    ..
+                }))
             )),
             "{:?}",
             report.events
@@ -378,10 +382,13 @@ mod tests {
         assert_eq!(report.sent.len(), 1);
         assert!(matches!(
             report.events.as_slice(),
-            [ClientEvent::World(WorldEvent::CastPending {
-                spell_id: Some(4499),
+            [ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                event: CastAnswer::Pending {
+                    spell_id: Some(4499),
+                    ..
+                },
                 ..
-            })]
+            }))]
         ));
     }
 }

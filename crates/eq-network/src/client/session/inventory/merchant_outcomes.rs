@@ -4,6 +4,7 @@ use super::{
     *,
 };
 use crate::client::session::feature::testing::{self, item, Outcome};
+use eq_network_game::{merchant::MerchantAnswer, stamp::Admitted};
 use eq_network_game::{merchant::MerchantCommand, stamp::Stamp, stamp::Stamped};
 
 fn sell(slot: i32) -> ClientCommand {
@@ -91,7 +92,7 @@ fn timeout_drops_purse_knowledge_without_changing_items_or_resending() {
         output.result.unwrap();
         assert!(matches!(
             &output.events[..],
-            [ClientEvent::World(WorldEvent::PurseUncertain { session_id: 5 }), ClientEvent::World(WorldEvent::MerchantUnanswered { session_id: 5, reason }), ClientEvent::Diagnostic(_)]
+            [ClientEvent::World(WorldEvent::PurseUncertain { session_id: 5 }), ClientEvent::World(WorldEvent::MerchantAnswer(Admitted { session_id: 5, event: MerchantAnswer::Unanswered { reason } })), ClientEvent::Diagnostic(_)]
                 if reason.contains("unknown")
         ));
         assert!(
@@ -128,7 +129,7 @@ fn timeout_drops_purse_knowledge_without_changing_items_or_resending() {
         );
         assert!(matches!(
             &retry.events[..],
-            [ClientEvent::World(WorldEvent::MerchantRefused { reason, .. }), ClientEvent::Diagnostic(_)]
+            [ClientEvent::World(WorldEvent::MerchantAnswer(Admitted { event: MerchantAnswer::Refused { reason, .. }, .. })), ClientEvent::Diagnostic(_)]
                 if reason.contains("unanswered")
         ));
     }
@@ -221,7 +222,10 @@ fn distinct_unanswered_sales_survive_out_of_order_results_and_an_uncorrelated_re
     refused.result.unwrap();
     assert!(!refused.events.iter().any(|event| matches!(
         event,
-        ClientEvent::World(WorldEvent::MerchantRefused { .. })
+        ClientEvent::World(WorldEvent::MerchantAnswer(Admitted {
+            event: MerchantAnswer::Refused { .. },
+            ..
+        }))
     )));
     assert_eq!(world.coins.purse, None);
     assert!(
@@ -280,7 +284,10 @@ fn an_uncorrelated_refusal_cannot_reject_a_newer_same_kind_trade() {
         refusal.result.unwrap();
         assert!(refusal.events.iter().any(|event| matches!(
             event,
-            ClientEvent::World(WorldEvent::MerchantRefused { .. })
+            ClientEvent::World(WorldEvent::MerchantAnswer(Admitted {
+                event: MerchantAnswer::Refused { .. },
+                ..
+            }))
         )));
         assert!(!belongings.trades.active());
         assert_eq!(world.coins.purse, None);
@@ -331,7 +338,10 @@ fn explicit_refusals_leave_no_item_or_coin_authority_for_a_later_positive_echo()
         output.result.unwrap();
         assert!(output.events.iter().any(|event| matches!(
             event,
-            ClientEvent::World(WorldEvent::MerchantRefused { .. })
+            ClientEvent::World(WorldEvent::MerchantAnswer(Admitted {
+                event: MerchantAnswer::Refused { .. },
+                ..
+            }))
         )));
         assert_eq!(world.coins.purse, Some(Coins::from_copper(1000)));
         assert_eq!(world.inventory.items(), &before);
@@ -649,7 +659,10 @@ fn merchant_commands_require_the_current_shop_and_available_quantity() {
         );
         assert!(matches!(
             result.events.first(),
-            Some(ClientEvent::World(WorldEvent::MerchantRefused { .. }))
+            Some(ClientEvent::World(WorldEvent::MerchantAnswer(Admitted {
+                event: MerchantAnswer::Refused { .. },
+                ..
+            })))
         ));
         assert!(!belongings.trades.active());
     }
@@ -669,7 +682,10 @@ fn closing_a_shop_reports_unknown_and_preserves_the_late_sale() {
     );
     assert!(close.events.iter().any(|event| matches!(
         event,
-        ClientEvent::World(WorldEvent::MerchantUnanswered { .. })
+        ClientEvent::World(WorldEvent::MerchantAnswer(Admitted {
+            event: MerchantAnswer::Unanswered { .. },
+            ..
+        }))
     )));
     assert!(world.inventory.items().contains_key(&InventorySlot(22)));
     assert_eq!(world.coins.purse, None);
@@ -817,7 +833,10 @@ fn a_titanium_refusal_uses_the_wire_merchant_to_select_one_purchase() {
         assert_eq!(
             reply.events.iter().any(|event| matches!(
                 event,
-                ClientEvent::World(WorldEvent::MerchantRefused { .. })
+                ClientEvent::World(WorldEvent::MerchantAnswer(Admitted {
+                    event: MerchantAnswer::Refused { .. },
+                    ..
+                }))
             )),
             current_refused,
             "the host should only close the current action for its own refusal"
@@ -880,7 +899,10 @@ fn a_merchant_spawn_replacement_requires_a_fresh_window_and_stock() {
             &retired.events[..],
             [
                 ClientEvent::World(WorldEvent::PurseUncertain { .. }),
-                ClientEvent::World(WorldEvent::MerchantUnanswered { .. }),
+                ClientEvent::World(WorldEvent::MerchantAnswer(Admitted {
+                    event: MerchantAnswer::Unanswered { .. },
+                    ..
+                })),
                 ClientEvent::Diagnostic(_),
                 ClientEvent::World(WorldEvent::Merchant(MerchantUpdate::Closed))
             ]
@@ -903,7 +925,7 @@ fn a_merchant_spawn_replacement_requires_a_fresh_window_and_stock() {
             );
             assert!(matches!(
                 stale.events.first(),
-                Some(ClientEvent::World(WorldEvent::MerchantRefused { reason, .. }))
+                Some(ClientEvent::World(WorldEvent::MerchantAnswer(Admitted { event: MerchantAnswer::Refused { reason, .. }, .. })))
                     if reason.contains("window")
             ));
         }
@@ -964,7 +986,10 @@ fn a_late_buy_refusal_does_not_resolve_an_unanswered_sale_at_the_reopened_shop()
         timeout.result.unwrap();
         assert!(timeout.events.iter().any(|event| matches!(
             event,
-            ClientEvent::World(WorldEvent::MerchantUnanswered { .. })
+            ClientEvent::World(WorldEvent::MerchantAnswer(Admitted {
+                event: MerchantAnswer::Unanswered { .. },
+                ..
+            }))
         )));
         assert!(!belongings.trades.active());
         assert!(belongings.trades.check(&buy(3)).is_err());

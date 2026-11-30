@@ -38,6 +38,7 @@ use super::{
 };
 use anyhow::Result;
 use eq_network_game::reports::ReportCommand;
+use eq_network_game::{reports::ReportAnswer, stamp::Admitted};
 use eq_network_game::{
     reports::{self, ReportError, ReportKind},
     world::WorldEvent,
@@ -177,10 +178,11 @@ impl Feature for Reports {
         out.send(&packet)?;
         self.sent[slot] = Some(Instant::now());
         let session_id = stamped.stamp.session_id;
-        out.log.send(ClientEvent::World(WorldEvent::ReportSent {
-            session_id,
-            report: kind,
-        }))
+        out.log
+            .send(ClientEvent::World(WorldEvent::ReportAnswer(Admitted {
+                session_id,
+                event: ReportAnswer::Sent { report: kind },
+            })))
     }
 }
 
@@ -258,9 +260,10 @@ mod tests {
         events
             .iter()
             .filter_map(|event| match event {
-                ClientEvent::World(WorldEvent::ReportRefused { report, reason, .. }) => {
-                    Some((*report, reason.clone()))
-                }
+                ClientEvent::World(WorldEvent::ReportAnswer(Admitted {
+                    event: ReportAnswer::Refused { report, reason, .. },
+                    ..
+                })) => Some((*report, reason.clone())),
                 _ => None,
             })
             .collect()
@@ -270,7 +273,10 @@ mod tests {
         events
             .iter()
             .filter_map(|event| match event {
-                ClientEvent::World(WorldEvent::ReportSent { report, .. }) => Some(*report),
+                ClientEvent::World(WorldEvent::ReportAnswer(Admitted {
+                    event: ReportAnswer::Sent { report, .. },
+                    ..
+                })) => Some(*report),
                 _ => None,
             })
             .collect()

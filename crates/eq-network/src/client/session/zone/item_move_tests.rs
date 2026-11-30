@@ -7,6 +7,7 @@ use eq_network_game::hazards::HazardCommand;
 use eq_network_game::inventory::InventoryCommand;
 use eq_network_game::items::ItemCommand;
 use eq_network_game::tradeskills::ContainerCommand;
+use eq_network_game::{abilities::AbilityAnswer, stamp::Admitted};
 use eq_network_game::{exchange::TradeCommand, stamp::Stamp};
 use eq_network_game::{
     food::AutoEat,
@@ -383,7 +384,7 @@ fn p99_bandage_result_or_expiry_releases_unrelated_moves_but_keeps_stock_uncerta
                 && attempt.events.iter().any(|event| {
                     matches!(
                         event,
-                        ClientEvent::World(WorldEvent::AbilityRefused { reason, .. })
+                        ClientEvent::World(WorldEvent::AbilityAnswer(Admitted { event: AbilityAnswer::Refused { reason, .. }, .. }))
                             if reason == waiting
                     )
                 })
@@ -404,7 +405,7 @@ fn p99_bandage_result_or_expiry_releases_unrelated_moves_but_keeps_stock_uncerta
         assert_eq!(attempt.sent, []);
         assert!(attempt.events.iter().any(|event| matches!(
             event,
-            ClientEvent::World(WorldEvent::AbilityRefused { reason, .. })
+            ClientEvent::World(WorldEvent::AbilityAnswer(Admitted { event: AbilityAnswer::Refused { reason, .. }, .. }))
                 if reason == "Bandage stock is not current"
         )));
         for from in [22, 251] {

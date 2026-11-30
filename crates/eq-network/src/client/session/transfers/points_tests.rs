@@ -1,6 +1,7 @@
 //! Synthetic received tables, with no installed geometry or connection.
 use super::*;
 use crate::client::session::feature::testing;
+use eq_network_game::{stamp::Admitted, zoning::ZoningAnswer};
 use std::collections::BTreeMap;
 
 fn table(entries: &[(u32, u16)]) -> Message {
@@ -19,7 +20,11 @@ fn table(entries: &[(u32, u16)]) -> Message {
 }
 
 fn projected(events: &[ClientEvent], session: u64, entries: &[(u32, u16)]) {
-    let [ClientEvent::World(WorldEvent::ZoneLineZones { session_id, zones })] = events else {
+    let [ClientEvent::World(WorldEvent::ZoningAnswer(Admitted {
+        session_id,
+        event: ZoningAnswer::LineZones { zones },
+    }))] = events
+    else {
         panic!("expected one zone mapping event: {events:?}");
     };
     assert_eq!(*session_id, session);

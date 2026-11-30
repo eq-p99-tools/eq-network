@@ -16,6 +16,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::{abilities::AbilityAnswer, stamp::Admitted};
 use eq_network_game::{abilities::SkillCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{
     abilities::{eqmac, in_melee_range, player_size, Ability, Body, Recovery},
@@ -89,12 +90,14 @@ fn refuse(
         .map_or((None, Vec::new()), |(id, arguments)| (Some(id), arguments));
     let diagnostic = format!("{ability:?} refused: {}", refusal.reason);
     out.log
-        .send(ClientEvent::World(WorldEvent::AbilityRefused {
+        .send(ClientEvent::World(WorldEvent::AbilityAnswer(Admitted {
             session_id,
-            reason: refusal.reason,
-            string_id,
-            arguments,
-        }))?;
+            event: AbilityAnswer::Refused {
+                reason: refusal.reason,
+                string_id,
+                arguments,
+            },
+        })))?;
     out.log.diagnostic(diagnostic)
 }
 
@@ -478,12 +481,15 @@ impl Abilities {
         if let Some(recovery) = ability.recovery() {
             self.ready.insert(recovery, now + reuse);
         }
-        out.log.send(ClientEvent::World(WorldEvent::AbilityUsed {
-            session_id,
-            ability,
-            ready_in: reuse,
-            string_id,
-        }))
+        out.log
+            .send(ClientEvent::World(WorldEvent::AbilityAnswer(Admitted {
+                session_id,
+                event: AbilityAnswer::Used {
+                    ability,
+                    ready_in: reuse,
+                    string_id,
+                },
+            })))
     }
 }
 
@@ -699,11 +705,15 @@ mod tests {
         events
             .iter()
             .filter_map(|event| match event {
-                ClientEvent::World(WorldEvent::AbilityRefused {
-                    string_id,
-                    arguments,
+                ClientEvent::World(WorldEvent::AbilityAnswer(Admitted {
+                    event:
+                        AbilityAnswer::Refused {
+                            string_id,
+                            arguments,
+                            ..
+                        },
                     ..
-                }) => Some((*string_id, arguments.clone())),
+                })) => Some((*string_id, arguments.clone())),
                 _ => None,
             })
             .collect()
@@ -713,9 +723,10 @@ mod tests {
         events
             .iter()
             .filter_map(|event| match event {
-                ClientEvent::World(WorldEvent::AbilityRefused { reason, .. }) => {
-                    Some(reason.clone())
-                }
+                ClientEvent::World(WorldEvent::AbilityAnswer(Admitted {
+                    event: AbilityAnswer::Refused { reason, .. },
+                    ..
+                })) => Some(reason.clone()),
                 _ => None,
             })
             .collect()
@@ -773,10 +784,13 @@ mod tests {
                     posture: PostureState::Lying,
                     ..
                 }),
-                ClientEvent::World(WorldEvent::AbilityUsed {
-                    ability: Ability::FeignDeath,
+                ClientEvent::World(WorldEvent::AbilityAnswer(Admitted {
+                    event: AbilityAnswer::Used {
+                        ability: Ability::FeignDeath,
+                        ..
+                    },
                     ..
-                })
+                }))
             ]
         ));
         let later = now + Duration::from_secs(11);
@@ -829,10 +843,13 @@ mod tests {
             outcome.events[..],
             [
                 ClientEvent::World(WorldEvent::FeignHeld(true)),
-                ClientEvent::World(WorldEvent::AbilityUsed {
-                    ability: Ability::FeignDeath,
+                ClientEvent::World(WorldEvent::AbilityAnswer(Admitted {
+                    event: AbilityAnswer::Used {
+                        ability: Ability::FeignDeath,
+                        ..
+                    },
                     ..
-                })
+                }))
             ]
         ));
     }
@@ -859,10 +876,13 @@ mod tests {
         assert_eq!(outcome.sent, [Ability::Kick.encode(42).unwrap()]);
         assert!(matches!(
             outcome.events[..],
-            [ClientEvent::World(WorldEvent::AbilityUsed {
-                ability: Ability::Kick,
+            [ClientEvent::World(WorldEvent::AbilityAnswer(Admitted {
+                event: AbilityAnswer::Used {
+                    ability: Ability::Kick,
+                    ..
+                },
                 ..
-            })]
+            }))]
         ));
     }
 
@@ -928,10 +948,13 @@ mod tests {
         assert!(matches!(
             &outcome.events[..],
             [
-                ClientEvent::World(WorldEvent::AbilityUsed {
-                    ability: Ability::BindWound,
+                ClientEvent::World(WorldEvent::AbilityAnswer(Admitted {
+                    event: AbilityAnswer::Used {
+                        ability: Ability::BindWound,
+                        ..
+                    },
                     ..
-                }),
+                })),
                 ClientEvent::World(WorldEvent::BindWound(BindWoundUpdate::Started {
                     target: None
                 })),
@@ -1135,7 +1158,7 @@ mod tests {
             assert_eq!(official(&refused.events), [(None, vec![])]);
             assert!(refused.events.iter().any(|event| matches!(
                 event,
-                ClientEvent::World(WorldEvent::AbilityRefused { reason, .. })
+                ClientEvent::World(WorldEvent::AbilityAnswer(Admitted { event: AbilityAnswer::Refused { reason, .. }, .. }))
                     if reason == "Bandage stock is not current"
             )));
         }

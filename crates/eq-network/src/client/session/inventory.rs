@@ -47,6 +47,7 @@ use eq_network_game::{
     world::{SpawnKind, WorldEvent},
     zoning,
 };
+use eq_network_game::{merchant::MerchantAnswer, stamp::Admitted};
 use eq_network_game::{money::CoinCommand, stamp::Stamp};
 use merchant::{MerchantTrades, OpenMerchant, Refusal};
 use std::time::{Duration, Instant};
@@ -139,10 +140,12 @@ fn tell_coins(world: &World, purse: bool, out: &mut Out<'_, '_>) -> Result<()> {
 /// its behalf.
 fn merchant_refused(world: &World, reason: &str, out: &mut Out<'_, '_>) -> Result<()> {
     out.log
-        .send(ClientEvent::World(WorldEvent::MerchantRefused {
+        .send(ClientEvent::World(WorldEvent::MerchantAnswer(Admitted {
             session_id: world.session_id(),
-            reason: reason.into(),
-        }))?;
+            event: MerchantAnswer::Refused {
+                reason: reason.into(),
+            },
+        })))?;
     out.log
         .diagnostic(format!("Merchant trade refused: {reason}"))
 }
@@ -211,10 +214,12 @@ fn merchant_unanswered(world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
     purse_uncertain(world, out)?;
     let reason = "The merchant has not answered. The outcome is unknown; wait for the result before trying again.";
     out.log
-        .send(ClientEvent::World(WorldEvent::MerchantUnanswered {
+        .send(ClientEvent::World(WorldEvent::MerchantAnswer(Admitted {
             session_id: world.session_id(),
-            reason: reason.into(),
-        }))?;
+            event: MerchantAnswer::Unanswered {
+                reason: reason.into(),
+            },
+        })))?;
     out.log
         .diagnostic(format!("Merchant trade unanswered: {reason}"))
 }
@@ -3027,7 +3032,10 @@ mod tests {
             assert_eq!(world.coins.purse, Some(Coins::from_copper(1000)));
             assert!(outcome.events.iter().any(|event| matches!(
                 event,
-                ClientEvent::World(WorldEvent::MerchantRefused { .. })
+                ClientEvent::World(WorldEvent::MerchantAnswer(Admitted {
+                    event: MerchantAnswer::Refused { .. },
+                    ..
+                }))
             )));
         }
     }
@@ -3132,7 +3140,10 @@ mod tests {
         outcome.result.unwrap();
         assert!(outcome.events.iter().any(|event| matches!(
             event,
-            ClientEvent::World(WorldEvent::MerchantRefused { .. })
+            ClientEvent::World(WorldEvent::MerchantAnswer(Admitted {
+                event: MerchantAnswer::Refused { .. },
+                ..
+            }))
         )));
         assert_eq!(world.inventory.items(), &before);
         assert!(!world.inventory.stale());
@@ -3208,7 +3219,10 @@ mod tests {
         assert!(matches!(
             outcome.events[..],
             [
-                ClientEvent::World(WorldEvent::MerchantRefused { .. }),
+                ClientEvent::World(WorldEvent::MerchantAnswer(Admitted {
+                    event: MerchantAnswer::Refused { .. },
+                    ..
+                })),
                 ClientEvent::Diagnostic(_)
             ]
         ));
@@ -3232,7 +3246,10 @@ mod tests {
         assert!(matches!(
             outcome.events[..],
             [
-                ClientEvent::World(WorldEvent::MerchantRefused { .. }),
+                ClientEvent::World(WorldEvent::MerchantAnswer(Admitted {
+                    event: MerchantAnswer::Refused { .. },
+                    ..
+                })),
                 ClientEvent::Diagnostic(_)
             ]
         ));
@@ -3399,7 +3416,10 @@ mod tests {
         assert!(matches!(
             outcome.events[..],
             [
-                ClientEvent::World(WorldEvent::MerchantRefused { .. }),
+                ClientEvent::World(WorldEvent::MerchantAnswer(Admitted {
+                    event: MerchantAnswer::Refused { .. },
+                    ..
+                })),
                 ClientEvent::Diagnostic(_)
             ]
         ));
@@ -3748,7 +3768,10 @@ mod tests {
             outcome.events[..],
             [
                 ClientEvent::World(WorldEvent::PurseUncertain { session_id: 5 }),
-                ClientEvent::World(WorldEvent::MerchantUnanswered { session_id: 5, .. }),
+                ClientEvent::World(WorldEvent::MerchantAnswer(Admitted {
+                    session_id: 5,
+                    event: MerchantAnswer::Unanswered { .. }
+                })),
                 ClientEvent::Diagnostic(_)
             ]
         ));

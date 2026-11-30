@@ -481,6 +481,7 @@ mod tests {
     use super::super::super::feature::testing;
     use super::*;
     use crate::client::session::{feature::Feature, ClientEvent};
+    use eq_network_game::{abilities::AbilityAnswer, stamp::Admitted};
     use eq_network_game::{
         inventory::{Inventory, InventoryUpdate},
         message::Message,
@@ -543,8 +544,14 @@ mod tests {
     fn line(outcome: &testing::Outcome<Result<()>>) -> Option<u32> {
         outcome.result.as_ref().unwrap();
         match &outcome.events[..] {
-            [ClientEvent::World(WorldEvent::AbilityRefused { string_id, .. }), ..]
-            | [ClientEvent::World(WorldEvent::AbilityUsed { string_id, .. })] => *string_id,
+            [ClientEvent::World(WorldEvent::AbilityAnswer(Admitted {
+                event: AbilityAnswer::Refused { string_id, .. },
+                ..
+            })), ..]
+            | [ClientEvent::World(WorldEvent::AbilityAnswer(Admitted {
+                event: AbilityAnswer::Used { string_id, .. },
+                ..
+            }))] => *string_id,
             other => panic!("{other:?}"),
         }
     }

@@ -2,6 +2,7 @@
 use super::*;
 use crate::client::ConnectionStage;
 use eq_network_game::alternate_advancement::{self as aa, Action, Refusal, Update};
+use eq_network_game::{alternate_advancement::AdvancementAnswer, stamp::Admitted};
 use eq_network_game::{alternate_advancement::AdvancementCommand, stamp::Stamp};
 
 const FIRST: u32 = 900_100;
@@ -72,7 +73,10 @@ impl Witness {
                 self.order.push("ready");
                 ask = true;
             }
-            ClientEvent::World(WorldEvent::AlternateAdvancement { updates, .. }) => {
+            ClientEvent::World(WorldEvent::AdvancementAnswer(Admitted {
+                event: AdvancementAnswer::Updated { updates, .. },
+                ..
+            })) => {
                 self.timers += updates
                     .iter()
                     .filter(|update| matches!(update, Update::Timer(_)))
@@ -90,11 +94,10 @@ impl Witness {
                     ask = !exact_before_ready;
                 }
             }
-            ClientEvent::World(WorldEvent::AlternateAdvancementRefused {
+            ClientEvent::World(WorldEvent::AdvancementAnswer(Admitted {
                 session_id,
-                refusal,
-                reason,
-            }) => {
+                event: AdvancementAnswer::Refused { refusal, reason },
+            })) => {
                 assert_eq!(Some(session_id), self.admissions.last());
                 self.refusals.push((
                     refusal.expect("an ordinary AA ownership refusal"),

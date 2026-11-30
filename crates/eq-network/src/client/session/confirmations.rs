@@ -371,6 +371,7 @@ mod tests {
         titanium_translocate_answer,
     };
     use eq_network_game::stamp::Stamp;
+    use eq_network_game::{stamp::Admitted, zoning::ZoningAnswer};
 
     #[test]
     fn replay_history_saturation_never_evicts_an_issued_question() {
@@ -658,7 +659,10 @@ mod tests {
             solicited: false,
         };
         for interrupt in [
-            Message::Event(WorldEvent::DeathBind { session_id: 5 }),
+            Message::Event(WorldEvent::ZoningAnswer(Admitted {
+                session_id: 5,
+                event: ZoningAnswer::DeathBind,
+            })),
             Message::ZoneOffer(transfer),
         ] {
             let mut feature = Translocate::new(TITANIUM_TIMEOUT);

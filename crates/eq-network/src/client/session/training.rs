@@ -957,6 +957,7 @@ mod tests {
     use super::*;
     use eq_network_game::stamp::Stamp;
     use eq_network_game::world::{Coins, Position};
+    use eq_network_game::{stamp::Admitted, zoning::ZoningAnswer};
 
     /// An admitted level 10 warrior (class 1) with 3 practice points, kick
     /// at 12 and 10 gold, beside their guildmaster (42, class 20); a cleric
@@ -1224,7 +1225,10 @@ mod tests {
         hear(
             &mut training,
             &mut world,
-            Message::Event(WorldEvent::DeathBind { session_id }),
+            Message::Event(WorldEvent::ZoningAnswer(Admitted {
+                session_id,
+                event: ZoningAnswer::DeathBind,
+            })),
         );
         assert!(training.trainer.is_none());
         assert!(!training.retired_trainers.contains(&42));

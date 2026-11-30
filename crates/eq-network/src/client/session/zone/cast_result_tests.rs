@@ -2,12 +2,14 @@
 use super::{super::feature::testing, *};
 use crate::client::ServerProtocol;
 use eq_network_game::inventory::InventoryCommand;
+use eq_network_game::zoning::ZoningAnswer;
 use eq_network_game::{
     food::AutoEat,
     inventory::{ClickEffect, ClickKind, Inventory, InventorySlot, InventoryUpdate, ItemUse},
     spells::{SpellUpdate, EQMAC_BEGIN_OPCODE},
     GameDialect,
 };
+use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 use eq_network_game::{spells::CastCommand, stamp::Stamp};
 
 const REQUESTED: u16 = 2706;
@@ -170,7 +172,7 @@ fn only_takp_associates_the_stock_luclin_port_alias() {
             .iter()
             .filter(|event| {
                 matches!(event,
-                    ClientEvent::World(WorldEvent::CastLateBegin { session_id: 5, requested_spell })
+                    ClientEvent::World(WorldEvent::CastAnswer(Admitted { session_id: 5, event: CastAnswer::LateBegin { requested_spell } }))
                         if *requested_spell == u32::from(REQUESTED)
                 )
             })
@@ -225,7 +227,7 @@ fn a_late_item_start_keeps_its_takp_alias_until_spell_bearing_mana() {
         .iter()
         .position(|event| {
             matches!(event,
-                ClientEvent::World(WorldEvent::CastLateBegin { session_id: 5, requested_spell })
+                ClientEvent::World(WorldEvent::CastAnswer(Admitted { session_id: 5, event: CastAnswer::LateBegin { requested_spell } }))
                     if *requested_spell == u32::from(REQUESTED)
             )
         })
@@ -242,7 +244,13 @@ fn a_late_item_start_keeps_its_takp_alias_until_spell_bearing_mana() {
         outcome
             .events
             .iter()
-            .filter(|event| matches!(event, ClientEvent::World(WorldEvent::CastLateBegin { .. })))
+            .filter(|event| matches!(
+                event,
+                ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                    event: CastAnswer::LateBegin { .. },
+                    ..
+                }))
+            ))
             .count(),
         1
     );
@@ -277,7 +285,10 @@ fn a_late_item_cast_answers_only_to_the_item_slot_refresh() {
     output.result.unwrap();
     assert!(output.events.iter().any(|event| matches!(
         event,
-        ClientEvent::World(WorldEvent::CastLateBegin { session_id: 5, .. })
+        ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+            session_id: 5,
+            event: CastAnswer::LateBegin { .. }
+        }))
     )));
 }
 
@@ -302,7 +313,10 @@ fn an_old_result_or_lifecycle_change_retires_the_timed_out_context() {
                 }
                 End::Death => {
                     stream.hear(
-                        vec![Message::Event(WorldEvent::DeathBind { session_id: 5 })],
+                        vec![Message::Event(WorldEvent::ZoningAnswer(Admitted {
+                            session_id: 5,
+                            event: ZoningAnswer::DeathBind,
+                        }))],
                         out,
                     )?;
                 }
@@ -317,9 +331,12 @@ fn an_old_result_or_lifecycle_change_retires_the_timed_out_context() {
             Ok(())
         });
         outcome.result.unwrap();
-        assert!(!outcome
-            .events
-            .iter()
-            .any(|event| matches!(event, ClientEvent::World(WorldEvent::CastLateBegin { .. }))));
+        assert!(!outcome.events.iter().any(|event| matches!(
+            event,
+            ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                event: CastAnswer::LateBegin { .. },
+                ..
+            }))
+        )));
     }
 }

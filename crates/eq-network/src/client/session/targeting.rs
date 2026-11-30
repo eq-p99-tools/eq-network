@@ -9,6 +9,7 @@ use anyhow::Result;
 use eq_network_game::{
     appearance::AppearanceChange, message::Message, targets::TargetState, world::WorldEvent,
 };
+use eq_network_game::{stamp::Admitted, targets::TargetAnswer};
 use eq_network_game::{stamp::Stamp, stamp::Stamped, targets::TargetCommand};
 
 /// What lets this feature, and no other, write its part of the shared world.
@@ -128,11 +129,13 @@ impl Targeting {
     }
 
     fn target_event(world: &World) -> WorldEvent {
-        WorldEvent::TargetChanged {
+        WorldEvent::TargetAnswer(Admitted {
             session_id: world.session_id(),
-            request_id: world.target.request_id,
-            state: world.target.state(),
-        }
+            event: TargetAnswer::Changed {
+                request_id: world.target.request_id,
+                state: world.target.state(),
+            },
+        })
     }
 
     fn publish(world: &World, out: &mut Out<'_, '_>) -> Result<()> {
@@ -185,38 +188,45 @@ impl Feature for Targeting {
             .is_some_and(|pet| Some(pet) != *world.own_pet || Some(pet.spawn_id) != spawn_id);
         if !available || !fresh || pet_changed {
             out.log
-                .send(ClientEvent::World(WorldEvent::TargetRejected {
+                .send(ClientEvent::World(WorldEvent::TargetAnswer(Admitted {
                     session_id,
-                    request_id,
-                    spawn_id,
-                    state: Some(world.target.state()),
-                    reason: if !fresh {
-                        "Target choice is stale"
-                    } else if pet_changed {
-                        "Your pet has changed"
-                    } else {
-                        "Target is invisible or unavailable"
-                    }
-                    .into(),
-                }))?;
+                    event: TargetAnswer::Rejected {
+                        request_id,
+                        spawn_id,
+                        state: Some(world.target.state()),
+                        reason: if !fresh {
+                            "Target choice is stale"
+                        } else if pet_changed {
+                            "Your pet has changed"
+                        } else {
+                            "Target is invisible or unavailable"
+                        }
+                        .into(),
+                    },
+                })))?;
             return out.log.diagnostic("Rejected an unavailable target".into());
         }
         if out.command(command)? {
             world.target.write(&OWNER).set(spawn_id, true, false);
-            out.log.send(ClientEvent::World(WorldEvent::TargetSent {
-                session_id,
-                request_id,
-                state: world.target.state(),
-            }))?;
+            out.log
+                .send(ClientEvent::World(WorldEvent::TargetAnswer(Admitted {
+                    session_id,
+                    event: TargetAnswer::Sent {
+                        request_id,
+                        state: world.target.state(),
+                    },
+                })))?;
         } else {
             out.log
-                .send(ClientEvent::World(WorldEvent::TargetRejected {
+                .send(ClientEvent::World(WorldEvent::TargetAnswer(Admitted {
                     session_id,
-                    request_id,
-                    spawn_id,
-                    state: Some(world.target.state()),
-                    reason: "Target request could not be encoded".into(),
-                }))?;
+                    event: TargetAnswer::Rejected {
+                        request_id,
+                        spawn_id,
+                        state: Some(world.target.state()),
+                        reason: "Target request could not be encoded".into(),
+                    },
+                })))?;
         }
         Ok(())
     }
@@ -360,7 +370,7 @@ mod tests {
             assert_eq!(outcome.sent.len(), 1);
             assert!(matches!(
                 outcome.events[..],
-                [ClientEvent::World(WorldEvent::TargetSent { state, .. })] if state.spawn_id == spawn_id
+                [ClientEvent::World(WorldEvent::TargetAnswer(Admitted { event: TargetAnswer::Sent { state, .. }, .. }))] if state.spawn_id == spawn_id
             ));
         }
         for (request_id, spawn_id) in (4..).zip([9, 10]) {
@@ -376,7 +386,10 @@ mod tests {
             assert!(matches!(
                 outcome.events[..],
                 [
-                    ClientEvent::World(WorldEvent::TargetRejected { .. }),
+                    ClientEvent::World(WorldEvent::TargetAnswer(Admitted {
+                        event: TargetAnswer::Rejected { .. },
+                        ..
+                    })),
                     ClientEvent::Diagnostic(_)
                 ]
             ));

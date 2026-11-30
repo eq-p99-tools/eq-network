@@ -26,6 +26,7 @@ use eq_network_game::{
     request::Request,
     world::{Position, WorldEvent},
 };
+use eq_network_game::{stamp::Admitted, zoning::ZoningAnswer};
 use eq_network_game::{stamp::Stamp, stamp::Stamped, zoning::ZoningCommand};
 use std::time::{Duration, Instant};
 
@@ -191,10 +192,13 @@ impl Transfers {
     }
 
     fn publish_points(&self, world: &World, out: &mut Out<'_, '_>) -> Result<()> {
-        out.log.send(ClientEvent::World(WorldEvent::ZoneLineZones {
-            session_id: world.session_id(),
-            zones: self.points.zones(),
-        }))
+        out.log
+            .send(ClientEvent::World(WorldEvent::ZoningAnswer(Admitted {
+                session_id: world.session_id(),
+                event: ZoningAnswer::LineZones {
+                    zones: self.points.zones(),
+                },
+            })))
     }
 
     /// Takes the server's offer to move the player, within the zone or out
@@ -278,10 +282,10 @@ impl Transfers {
             }))?;
         }
         out.log
-            .send(ClientEvent::World(WorldEvent::ZoneTransferRejected {
+            .send(ClientEvent::World(WorldEvent::ZoningAnswer(Admitted {
                 session_id: world.session_id(),
-                reason,
-            }))?;
+                event: ZoningAnswer::TransferRejected { reason },
+            })))?;
         if alive {
             out.status(ConnectionState::Connected, world)?;
         }
@@ -452,10 +456,12 @@ impl Feature for Transfers {
             }
             Err(error) => out
                 .log
-                .send(ClientEvent::World(WorldEvent::ZoneLineRejected {
+                .send(ClientEvent::World(WorldEvent::ZoningAnswer(Admitted {
                     session_id: *session_id,
-                    reason: error.to_string(),
-                }))?,
+                    event: ZoningAnswer::LineRejected {
+                        reason: error.to_string(),
+                    },
+                })))?,
         }
         Ok(())
     }
@@ -507,9 +513,10 @@ impl Feature for Transfers {
                 // Only); forced non-death binds use RequestClientZoneChange.
                 // Let every owner and the host hear this knowledge before the
                 // transfer, without manufacturing a Death/corpse packet.
-                world.happened(Message::Event(WorldEvent::DeathBind {
+                world.happened(Message::Event(WorldEvent::ZoningAnswer(Admitted {
                     session_id: world.session_id(),
-                }));
+                    event: ZoningAnswer::DeathBind,
+                })));
                 world.happened(Message::ZoneOffer(offer.clone()));
                 Ok(())
             }
@@ -532,9 +539,10 @@ impl Feature for Transfers {
                 out.log
                     .diagnostic("Zoning: the zone answered the departure".into())
             }
-            Message::Event(WorldEvent::DeathBind { session_id })
-                if *session_id == world.session_id() =>
-            {
+            Message::Event(WorldEvent::ZoningAnswer(Admitted {
+                session_id,
+                event: ZoningAnswer::DeathBind,
+            })) if *session_id == world.session_id() => {
                 world.died();
                 // The queued bind offer owns the destination; do not also
                 // start a cached-profile bind request on the next tick.
@@ -716,10 +724,10 @@ mod tests {
             assert!(
                 matches!(
                     trigger.events.as_slice(),
-                    [ClientEvent::World(WorldEvent::ZoneLineRejected {
+                    [ClientEvent::World(WorldEvent::ZoningAnswer(Admitted {
                         session_id: 5,
-                        ..
-                    })]
+                        event: ZoningAnswer::LineRejected { .. }
+                    }))]
                 ),
                 "{protocol:?}"
             );
@@ -862,7 +870,10 @@ mod tests {
         assert_eq!(refused.sent, []);
         assert!(matches!(
             refused.events.as_slice(),
-            [ClientEvent::World(WorldEvent::ZoneLineRejected { .. })]
+            [ClientEvent::World(WorldEvent::ZoningAnswer(Admitted {
+                event: ZoningAnswer::LineRejected { .. },
+                ..
+            }))]
         ));
         *world.zone_name = "example".to_owned();
         let crossed = testing::run(|out| transfers.handle(&crossing, &mut world, out));
@@ -921,11 +932,10 @@ mod tests {
         assert!(refused.sent.is_empty() && refused.unreliable.is_empty());
         assert!(refused.events.iter().any(|event| matches!(
             event,
-            ClientEvent::World(WorldEvent::LocalPadRefused {
+            ClientEvent::World(WorldEvent::ZoningAnswer(Admitted {
                 session_id: 5,
-                revision: 1,
-                ..
-            })
+                event: ZoningAnswer::LocalPadRefused { revision: 1, .. }
+            }))
         )));
         assert_eq!(world.body.position(), Some(landing));
         let finished = testing::run(|out| transfers.handle(&finish, &mut world, out));
@@ -945,11 +955,10 @@ mod tests {
                 .events
                 .iter()
                 .find(|event| matches!(event, ClientEvent::World(_))),
-            Some(ClientEvent::World(WorldEvent::LocalPadRefused {
+            Some(ClientEvent::World(WorldEvent::ZoningAnswer(Admitted {
                 session_id: 5,
-                revision: 1,
-                ..
-            }))
+                event: ZoningAnswer::LocalPadRefused { revision: 1, .. }
+            })))
         ));
         assert_eq!(world.body.position(), Some(following));
         let due = testing::run(|out| {
@@ -1128,7 +1137,10 @@ mod tests {
             .find(|(event, _)| {
                 matches!(
                     event,
-                    ClientEvent::World(WorldEvent::ZoneTransferRejected { .. })
+                    ClientEvent::World(WorldEvent::ZoningAnswer(Admitted {
+                        event: ZoningAnswer::TransferRejected { .. },
+                        ..
+                    }))
                 )
             })
             .map(|(_, at)| *at)

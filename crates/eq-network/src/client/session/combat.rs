@@ -256,6 +256,7 @@ mod tests {
     use super::super::feature::testing;
     use super::*;
     use eq_network_game::world::SpawnKind;
+    use eq_network_game::{stamp::Admitted, zoning::ZoningAnswer};
     use std::time::Instant;
 
     #[test]
@@ -286,7 +287,10 @@ mod tests {
         let result = testing::run(|out| {
             // The lifecycle and target owners have their own reset tests.
             combat.observe(
-                &Message::Event(WorldEvent::DeathBind { session_id: 5 }),
+                &Message::Event(WorldEvent::ZoningAnswer(Admitted {
+                    session_id: 5,
+                    event: ZoningAnswer::DeathBind,
+                })),
                 &mut world,
                 out,
             )?;

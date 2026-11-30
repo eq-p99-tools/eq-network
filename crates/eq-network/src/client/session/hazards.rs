@@ -14,6 +14,8 @@ use super::{
     posture, ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::zoning::ZoningAnswer;
+use eq_network_game::{alternate_advancement::AdvancementAnswer, stamp::Admitted};
 use eq_network_game::{hazards::HazardCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{
     hazards::{self, Hazard, LiquidHazard},
@@ -69,16 +71,19 @@ impl Observations {
             WorldEvent::Buff(buff) => u32::from(*own) == buff.entity_id,
             WorldEvent::SpellEffect(effect) => *own == effect.target_id,
             WorldEvent::Death(death) => death.spawn_id == u32::from(*own),
-            WorldEvent::AlternateAdvancement {
+            WorldEvent::AdvancementAnswer(Admitted {
                 session_id: visit,
-                updates,
-            } => {
+                event: AdvancementAnswer::Updated { updates },
+            }) => {
                 *visit == *session_id
                     && updates
                         .iter()
                         .any(eq_network_game::alternate_advancement::Update::changes_effects)
             }
-            WorldEvent::DeathBind { session_id: visit }
+            WorldEvent::ZoningAnswer(Admitted {
+                session_id: visit,
+                event: ZoningAnswer::DeathBind,
+            })
             | WorldEvent::InventoryAction {
                 session_id: visit,
                 update: Some(_),
@@ -91,7 +96,10 @@ impl Observations {
             | WorldEvent::SpellTable(_)
             | WorldEvent::ZoneDescription(_)
             | WorldEvent::ZoneTransfer(_)
-            | WorldEvent::ZoneTransferRejected { .. } => true,
+            | WorldEvent::ZoningAnswer(Admitted {
+                event: ZoningAnswer::TransferRejected { .. },
+                ..
+            }) => true,
             _ => false,
         };
         if !changes_inputs {
@@ -434,13 +442,15 @@ mod tests {
             current: Some((5, 7, 10)),
         };
         let event = |session_id| {
-            ClientEvent::World(WorldEvent::AlternateAdvancement {
+            ClientEvent::World(WorldEvent::AdvancementAnswer(Admitted {
                 session_id,
-                updates: vec![
-                    eq_network_game::alternate_advancement::Update::Selections(None),
-                    eq_network_game::alternate_advancement::Update::DefinitionsUnknown,
-                ],
-            })
+                event: AdvancementAnswer::Updated {
+                    updates: vec![
+                        eq_network_game::alternate_advancement::Update::Selections(None),
+                        eq_network_game::alternate_advancement::Update::DefinitionsUnknown,
+                    ],
+                },
+            }))
         };
         assert!(observations.observe(&event(4)).is_none());
         assert_eq!(
@@ -451,18 +461,20 @@ mod tests {
             })
         );
         // Points, experience and timers change no effect, so no revision.
-        let unchanged = ClientEvent::World(WorldEvent::AlternateAdvancement {
+        let unchanged = ClientEvent::World(WorldEvent::AdvancementAnswer(Admitted {
             session_id: 5,
-            updates: vec![
-                Update::Points(None),
-                Update::Progress(None),
-                Update::Timer(Timer {
-                    begin: 0,
-                    ability: 9,
-                    end: 1,
-                }),
-            ],
-        });
+            event: AdvancementAnswer::Updated {
+                updates: vec![
+                    Update::Points(None),
+                    Update::Progress(None),
+                    Update::Timer(Timer {
+                        begin: 0,
+                        ability: 9,
+                        end: 1,
+                    }),
+                ],
+            },
+        }));
         assert!(observations.observe(&unchanged).is_none());
     }
 

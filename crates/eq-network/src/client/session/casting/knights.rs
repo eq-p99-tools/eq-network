@@ -10,6 +10,7 @@ use eq_network_game::{
     targets::TargetState,
     world::{SpawnKind, WorldEvent},
 };
+use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 use std::time::{Duration, Instant};
 
 /// Titanium `eqgame.exe` 0x411f3d writes the local clock plus 10,000 ms to
@@ -164,18 +165,20 @@ impl Casting {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         if let Some(string_id) = super::lying_refusal(world, out) {
-            if let Some(WorldEvent::CastRejected {
+            if let Some(WorldEvent::CastAnswer(Admitted {
                 session_id,
-                spell_id,
-                ..
-            }) = rejected(command, super::LYING)
+                event: CastAnswer::Rejected { spell_id, .. },
+            })) = rejected(command, super::LYING)
             {
-                out.log.send(ClientEvent::World(WorldEvent::CastRejected {
-                    session_id,
-                    spell_id,
-                    reason: super::LYING.into(),
-                    string_id: Some(string_id),
-                }))?;
+                out.log
+                    .send(ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                        session_id,
+                        event: CastAnswer::Rejected {
+                            spell_id,
+                            reason: super::LYING.into(),
+                            string_id: Some(string_id),
+                        },
+                    })))?;
             }
             return out
                 .log
@@ -189,18 +192,20 @@ impl Casting {
             .as_ref()
             .is_some_and(|reuse| reuse.waiting(now))
         {
-            if let Some(WorldEvent::CastRejected {
+            if let Some(WorldEvent::CastAnswer(Admitted {
                 session_id,
-                spell_id,
-                ..
-            }) = rejected(command, GEM_WAITING)
+                event: CastAnswer::Rejected { spell_id, .. },
+            })) = rejected(command, GEM_WAITING)
             {
-                out.log.send(ClientEvent::World(WorldEvent::CastRejected {
-                    session_id,
-                    spell_id,
-                    reason: GEM_WAITING.into(),
-                    string_id: Some(GEM_WAIT_LINE),
-                }))?;
+                out.log
+                    .send(ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                        session_id,
+                        event: CastAnswer::Rejected {
+                            spell_id,
+                            reason: GEM_WAITING.into(),
+                            string_id: Some(GEM_WAIT_LINE),
+                        },
+                    })))?;
             }
             return out.log.diagnostic(GEM_WAITING.into());
         }
@@ -276,7 +281,10 @@ mod tests {
             assert_eq!(output.sent, []);
             assert!(matches!(
                 output.events.first(),
-                Some(ClientEvent::World(WorldEvent::CastRejected { .. }))
+                Some(ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                    event: CastAnswer::Rejected { .. },
+                    ..
+                })))
             ));
         }
         let output = testing::run(|out| casting.handle(&heal, &mut world, out));
@@ -289,10 +297,13 @@ mod tests {
                     source: ReuseSource::LocalEstimate,
                     ..
                 }),
-                ClientEvent::World(WorldEvent::CastPending {
-                    spell_id: Some(87),
+                ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                    event: CastAnswer::Pending {
+                        spell_id: Some(87),
+                        ..
+                    },
                     ..
-                })
+                }))
             ]
         ));
 
@@ -335,11 +346,14 @@ mod tests {
         assert!(matches!(
             output.events.as_slice(),
             [
-                ClientEvent::World(WorldEvent::CastRejected {
-                    spell_id: 87,
-                    string_id: Some(0x3099),
+                ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                    event: CastAnswer::Rejected {
+                        spell_id: 87,
+                        string_id: Some(0x3099),
+                        ..
+                    },
                     ..
-                }),
+                })),
                 ClientEvent::Diagnostic(_)
             ]
         ));
@@ -496,11 +510,14 @@ mod tests {
         assert_eq!(early.sent, []);
         assert!(early.events.iter().any(|event| matches!(
             event,
-            ClientEvent::World(WorldEvent::CastRejected {
-                spell_id: 87,
-                string_id: Some(0x2efd),
+            ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                event: CastAnswer::Rejected {
+                    spell_id: 87,
+                    string_id: Some(0x2efd),
+                    ..
+                },
                 ..
-            })
+            }))
         )));
         // The server's refresh of gem 9 starts the 30 s recast.
         let refreshed = now + Duration::from_secs(3);

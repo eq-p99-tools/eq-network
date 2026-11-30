@@ -3,6 +3,7 @@ use super::super::{feature::testing, targeting::Target};
 use super::*;
 use crate::client::ServerProtocol;
 use eq_network_game::abilities::SkillCommand;
+use eq_network_game::{abilities::AbilityAnswer, stamp::Admitted};
 use eq_network_game::{
     abilities::{eqmac, Ability},
     appearance::AppearanceChange,
@@ -116,13 +117,21 @@ fn refused(output: testing::Outcome<Result<bool>>) {
         output.unreliable,
         Vec::<eq_network_game::command::EncodedCommand>::new()
     );
-    assert!(output
-        .events
-        .iter()
-        .any(|event| matches!(event, ClientEvent::World(WorldEvent::AbilityRefused { .. }))));
+    assert!(output.events.iter().any(|event| matches!(
+        event,
+        ClientEvent::World(WorldEvent::AbilityAnswer(Admitted {
+            event: AbilityAnswer::Refused { .. },
+            ..
+        }))
+    )));
     assert!(!output.events.iter().any(|event| matches!(
         event,
-        ClientEvent::World(WorldEvent::AbilityUsed { .. } | WorldEvent::Posture { .. })
+        ClientEvent::World(
+            WorldEvent::AbilityAnswer(Admitted {
+                event: AbilityAnswer::Used { .. },
+                ..
+            }) | WorldEvent::Posture { .. }
+        )
     )));
 }
 
@@ -196,7 +205,7 @@ fn eqmac_abilities_admit_and_send_every_supported_action_without_claiming_succes
                 output.unreliable,
                 Vec::<eq_network_game::command::EncodedCommand>::new()
             );
-            assert!(output.events.iter().any(|event| matches!(event, ClientEvent::World(WorldEvent::AbilityUsed { ability: used, .. }) if *used == ability)));
+            assert!(output.events.iter().any(|event| matches!(event, ClientEvent::World(WorldEvent::AbilityAnswer(Admitted { event: AbilityAnswer::Used { ability: used, .. }, .. })) if *used == ability)));
             assert!(!output.events.iter().any(|event| matches!(
                 event,
                 ClientEvent::World(
