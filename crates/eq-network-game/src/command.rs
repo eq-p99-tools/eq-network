@@ -1585,8 +1585,7 @@ fn encode_combat(dialect: GameDialect, command: &GameCommand) -> Result<EncodedC
 }
 
 /// What the player does with their body where they stand. Each arrives
-/// under one [`Stamp`](crate::stamp::Stamp) in a
-/// [`Stamped`](crate::stamp::Stamped) envelope, and each grows stale with
+/// under one [`Stamp`] in a [`Stamped`] envelope, and each grows stale with
 /// age.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PostureCommand {
