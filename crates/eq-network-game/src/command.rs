@@ -225,8 +225,6 @@ pub enum GameCommand {
     Who(crate::stamp::Stamped<crate::who::WhoCommand>),
     /// What the player asks of this feature, under one stamp.
     Guild(crate::stamp::Stamped<crate::guild::GuildCommand>),
-    /// Fire or throw once with the current ranged loadout.
-    RangedAttack(crate::combat::ranged::RangedAttack),
     /// What the player asks of this feature, under one stamp.
     Task(crate::stamp::Stamped<crate::tasks::TaskCommand>),
     /// Propose fresh motion for the current zone session.
@@ -327,7 +325,6 @@ impl GameCommand {
             Self::Raid(stamped) => stamped.command.name(),
             Self::Who(stamped) => stamped.command.name(),
             Self::Guild(stamped) => stamped.command.name(),
-            Self::RangedAttack(_) => "RangedAttack",
             Self::Move(..) => "Move",
             Self::GroundFrame { .. } => "GroundFrame",
             Self::SwimFrame { .. } => "SwimFrame",
@@ -351,7 +348,6 @@ impl GameCommand {
             | Self::SendChat(_) => None,
             Self::Raid(stamped) => Some(stamped.stamp.session_id),
             Self::CancelBuff(request) => Some(request.session_id),
-            Self::RangedAttack(request) => Some(request.session_id),
             Self::UseItem(request) => Some(request.session_id),
             Self::UseBeltItem(request) => Some(request.session_id),
             Self::MoveInventory(request) => Some(request.session_id),
@@ -567,7 +563,10 @@ impl GameCommand {
                 ..
             }) => Capability::GameplayDepartures,
             Self::CancelBuff(_) => Capability::CancellingBuffs,
-            Self::RangedAttack(_) => Capability::RangedCombat,
+            Self::Combat(Stamped {
+                command: CombatCommand::Ranged(_),
+                ..
+            }) => Capability::RangedCombat,
             Self::Casting(Stamped {
                 command: CastCommand::StopSong,
                 ..
@@ -966,7 +965,6 @@ impl GameCommand {
             | Self::Purchase(_)
             | Self::Corpse(_) => None,
             Self::CancelBuff(request) => Some(request.created),
-            Self::RangedAttack(request) => Some(request.created),
             Self::UseItem(request) => Some(request.created),
             Self::UseBeltItem(request) => Some(request.created),
             Self::MoveInventory(request) => Some(request.created),
@@ -1132,7 +1130,10 @@ pub fn encode(
         GameCommand::CancelBuff(_) => {
             anyhow::bail!("buff cancellation requires the admitted buff-slot owner")
         }
-        GameCommand::RangedAttack(_) => {
+        GameCommand::Combat(Stamped {
+            command: CombatCommand::Ranged(_),
+            ..
+        }) => {
             anyhow::bail!("a ranged attack requires the admitted target and loadout")
         }
         GameCommand::Target(Stamped {

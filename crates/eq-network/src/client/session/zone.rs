@@ -1201,7 +1201,10 @@ mod tests {
                 ..
             }) => 88,
             ClientCommand::CancelBuff(_) => 81,
-            ClientCommand::RangedAttack(_) => 82,
+            ClientCommand::Combat(Stamped {
+                command: CombatCommand::Ranged(_),
+                ..
+            }) => 82,
             ClientCommand::Casting(Stamped {
                 command: CastCommand::StopSong,
                 ..
@@ -1824,13 +1827,21 @@ mod tests {
                     place: None,
                 }),
             ),
-            ClientCommand::RangedAttack(eq_network_game::combat::ranged::RangedAttack {
-                session_id,
-                target: eq_network_game::targets::TargetState::default(),
-                loadout: eq_network_game::combat::ranged::RangedLoadout::current(&inventory)
-                    .unwrap(),
-                created,
-            }),
+            ClientCommand::Combat(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(CombatCommand::Ranged(
+                    eq_network_game::combat::ranged::RangedAttack {
+                        target: eq_network_game::targets::TargetState::default(),
+                        loadout: eq_network_game::combat::ranged::RangedLoadout::current(
+                            &inventory,
+                        )
+                        .unwrap(),
+                    },
+                )),
+            ),
             ClientCommand::CancelBuff(eq_network_game::buffs::cancel::Request {
                 session_id,
                 revision: 1,

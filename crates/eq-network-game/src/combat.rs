@@ -524,6 +524,8 @@ pub enum CombatCommand {
         /// The player to shield.
         spawn_id: u16,
     },
+    /// Fire or throw once with the current ranged loadout.
+    Ranged(ranged::RangedAttack),
 }
 
 impl CombatCommand {
@@ -534,6 +536,7 @@ impl CombatCommand {
             Self::Consider { .. } => "Consider",
             Self::AutoAttack { .. } => "AutoAttack",
             Self::Shield { .. } => "Shield",
+            Self::Ranged(_) => "RangedAttack",
         }
     }
 }

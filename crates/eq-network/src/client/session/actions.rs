@@ -170,7 +170,7 @@ fn goes_during_song(command: &ClientCommand) -> bool {
         // Left-click moves (0x519356); a cursor move needs no cast anyway.
         | ClientCommand::MoveInventory(_)
         // [I] A ranged attack is taken as a strike; its gate is unread.
-        | ClientCommand::RangedAttack(_)
+        | ClientCommand::Combat(Stamped { command: CombatCommand::Ranged(_), .. })
         // A gem click while singing stops the song and casts nothing
         // (0x4ecb56): the casting feature does that, so it must reach it.
         | ClientCommand::Casting(Stamped { command: CastCommand::Spell { .. }, .. })
@@ -252,7 +252,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // a move in flight, which would change what the session copies.
         ClientCommand::UseItem(_)
         | ClientCommand::UseBeltItem(_)
-        | ClientCommand::RangedAttack(_)
+        | ClientCommand::Combat(Stamped { command: CombatCommand::Ranged(_), .. })
         | ClientCommand::Bandolier(Stamped { command: BandolierCommand::Save { .. }, .. }) => &[Casting, Inventory],
         // A swap moves what the server never confirms: it waits for a
         // cast, a station and a trader's window as well (6.566, inferred
@@ -448,8 +448,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         ClientCommand::Casting(Stamped { command: CastCommand::Spell { .. } | CastCommand::KnightAbility { .. } | CastCommand::Discipline { .. }, .. }) => {
             return casting::rejected(command, reason);
         }
-        ClientCommand::Combat(Stamped { command: CombatCommand::Consider { .. } | CombatCommand::AutoAttack { .. }, .. })
-        | ClientCommand::RangedAttack(_) => {
+        ClientCommand::Combat(Stamped { command: CombatCommand::Consider { .. } | CombatCommand::AutoAttack { .. } | CombatCommand::Ranged(_), .. }) => {
             return super::combat::rejected(command, reason);
         }
         ClientCommand::Looting(_) => return super::looting::rejected(command, reason),

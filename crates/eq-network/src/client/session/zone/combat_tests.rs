@@ -31,11 +31,14 @@ fn ranged_setup(protocol: ServerProtocol, kind: RangedKind) -> (Features, World)
 
 fn ranged_attack(world: &World) -> RangedAttack {
     RangedAttack {
-        session_id: world.session_id(),
         target: world.target.state(),
         loadout: RangedLoadout::current(&world.inventory).unwrap(),
-        created: Instant::now(),
     }
+}
+
+/// The attack as the command a host sends now for the admission given.
+fn ranged(session_id: u64, attack: RangedAttack) -> ClientCommand {
+    ClientCommand::Combat(Stamp::now(session_id).on(CombatCommand::Ranged(attack)))
 }
 
 fn set_ranged_rank(world: &mut World, kind: RangedKind, rank: Option<u32>) {
@@ -62,7 +65,7 @@ fn eqemu_rank_zero_first_shots_leave_skill_eligibility_to_the_server() {
     ] {
         let (mut features, mut world) = ranged_setup(protocol, kind);
         set_ranged_rank(&mut world, kind, rank);
-        let request = ClientCommand::RangedAttack(ranged_attack(&world));
+        let request = ranged(world.session_id(), ranged_attack(&world));
         let output = testing::run_on(wire, |out| {
             command(&mut features, &mut world, &request, out)
         });
@@ -108,7 +111,7 @@ fn p99_zero_rank_and_unknown_rank_are_distinct_local_refusals() {
     ] {
         let (mut features, mut world) = ranged_setup(protocol, kind);
         set_ranged_rank(&mut world, kind, rank);
-        let request = ClientCommand::RangedAttack(ranged_attack(&world));
+        let request = ranged(world.session_id(), ranged_attack(&world));
         let output = testing::run_on(wire, |out| {
             command(&mut features, &mut world, &request, out)
         });
@@ -131,7 +134,7 @@ fn titanium_ranged_sends_one_request_and_only_received_inventory_changes_ammo() 
         let server = servers::server_type(protocol);
         let wire = server.wire();
         let (mut features, mut world) = ranged_setup(protocol, kind);
-        let request = ClientCommand::RangedAttack(ranged_attack(&world));
+        let request = ranged(world.session_id(), ranged_attack(&world));
         let output = testing::run_on(wire, |out| {
             command(&mut features, &mut world, &request, out)
         });
@@ -212,7 +215,8 @@ fn ranged_refuses_stale_target_loadout_and_admission_and_unavailable_actions() {
         "far",
     ] {
         let (mut features, mut world) = ranged_setup(protocol, RangedKind::Archery);
-        let mut attack = ranged_attack(&world);
+        let attack = ranged_attack(&world);
+        let mut admission = world.session_id();
         match case {
             "new target revision" => {
                 let output = testing::run_on(wire, |out| {
@@ -240,7 +244,7 @@ fn ranged_refuses_stale_target_loadout_and_admission_and_unavailable_actions() {
                 ));
                 *world.inventory = refreshed.into();
             }
-            "old admission" => attack.session_id -= 1,
+            "old admission" => admission -= 1,
             "dead" => world.lifecycle.mark_dead(),
             "sitting" => {
                 world
@@ -255,12 +259,7 @@ fn ranged_refuses_stale_target_loadout_and_admission_and_unavailable_actions() {
             _ => unreachable!(),
         }
         let output = testing::run_on(wire, |out| {
-            command(
-                &mut features,
-                &mut world,
-                &ClientCommand::RangedAttack(attack),
-                out,
-            )
+            command(&mut features, &mut world, &ranged(admission, attack), out)
         });
         output.result.unwrap();
         assert!(output.sent.is_empty(), "{case}");
@@ -278,7 +277,7 @@ fn ranged_refuses_stale_target_loadout_and_admission_and_unavailable_actions() {
 
     for &protocol in SERVERS {
         let (mut features, mut world) = ranged_setup(protocol, RangedKind::Throwing);
-        let request = ClientCommand::RangedAttack(ranged_attack(&world));
+        let request = ranged(world.session_id(), ranged_attack(&world));
         let output = testing::run_on(servers::server_type(protocol).wire(), |out| {
             command(&mut features, &mut world, &request, out)
         });

@@ -7,7 +7,7 @@ use crate::{
     targets::TargetState,
 };
 use serde::Serialize;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const BOW: u8 = 5;
 const LARGE_THROWING: u8 = 7;
@@ -179,14 +179,10 @@ fn property(item: &InventoryItem, name: &str) -> u8 {
 /// An explicit request for one ordinary ranged attack.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RangedAttack {
-    /// The active zone admission.
-    pub session_id: u64,
     /// The reconciled current selection, including its incarnation revision.
     pub target: TargetState,
     /// The loadout seen when the request was made.
     pub loadout: RangedLoadout,
-    /// When the host made the request.
-    pub created: Instant,
 }
 
 /// Titanium's 12-byte combat ability record for the ranged slot, matching
