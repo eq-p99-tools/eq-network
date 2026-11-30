@@ -5,6 +5,7 @@ use crate::client::{
 };
 use eq_network_game::command::PostureCommand;
 use eq_network_game::settings::SettingCommand;
+use eq_network_game::zoning::ZoningCommand;
 use eq_network_game::{
     chat::OutboundChat,
     list_poll,
@@ -289,15 +290,19 @@ fn guild_names_across_zones(camp: bool, destination: u16, host_crossing: bool) {
                 },
             )))?;
             if host_crossing && visits.len() == 1 {
-                sender.send(ClientCommand::CrossZoneLine {
-                    session_id: current.unwrap(),
-                    destination: eq_network_game::zoning::ZoneLineDestination::Absolute {
-                        zone_id: 2,
+                sender.send(ClientCommand::Zoning(
+                    Stamp {
+                        session_id: current.unwrap(),
+                        created: Instant::now(),
+                    }
+                    .on(ZoningCommand::CrossLine {
+                        destination: eq_network_game::zoning::ZoneLineDestination::Absolute {
+                            zone_id: 2,
+                            position: position.unwrap(),
+                        },
                         position: position.unwrap(),
-                    },
-                    position: position.unwrap(),
-                    created: Instant::now(),
-                })?;
+                    }),
+                ))?;
             }
         }
         Ok(())

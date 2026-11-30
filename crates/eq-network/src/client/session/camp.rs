@@ -17,6 +17,7 @@ use super::{
     ClientCommand, ClientEvent, ZoneExit,
 };
 use anyhow::Result;
+use eq_network_game::zoning::ZoningCommand;
 use eq_network_game::{
     command::Posture,
     message::Message,
@@ -300,7 +301,10 @@ impl Feature for Camp {
             ClientCommand::Move(_)
             | ClientCommand::GroundFrame { .. }
             | ClientCommand::SwimFrame { .. }
-            | ClientCommand::CrossZoneLine { .. } => CampEnd::Moving,
+            | ClientCommand::Zoning(Stamped {
+                command: ZoningCommand::CrossLine { .. },
+                ..
+            }) => CampEnd::Moving,
             ClientCommand::Posture(Stamped {
                 command: PostureCommand::Jump { .. },
                 ..

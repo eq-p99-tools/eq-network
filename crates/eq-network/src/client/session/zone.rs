@@ -1096,6 +1096,7 @@ mod tests {
     use eq_network_game::tasks::TaskCommand;
     use eq_network_game::tradeskills::ContainerCommand;
     use eq_network_game::who::WhoCommand;
+    use eq_network_game::zoning::ZoningCommand;
     use eq_network_game::{
         chat::OutboundChat,
         inventory::{InventoryMove, InventorySlot, ItemUse, MoveQuantity},
@@ -1131,8 +1132,14 @@ mod tests {
             ClientCommand::UseItem(_) => 3,
             ClientCommand::ClickDoor { .. } => 4,
             ClientCommand::PickUp { .. } => 5,
-            ClientCommand::CrossZoneLine { .. } => 6,
-            ClientCommand::FinishLocalPad { .. } => 151,
+            ClientCommand::Zoning(Stamped {
+                command: ZoningCommand::CrossLine { .. },
+                ..
+            }) => 6,
+            ClientCommand::Zoning(Stamped {
+                command: ZoningCommand::FinishLocalPad { .. },
+                ..
+            }) => 151,
             ClientCommand::Spellbook(Stamped {
                 command: SpellbookCommand::Scribe { .. },
                 ..
@@ -1258,7 +1265,10 @@ mod tests {
             }) => 26,
             ClientCommand::ConfigureMotion { .. } => 27,
             ClientCommand::BoatControl { .. } => 106,
-            ClientCommand::ArrivalPlacement { .. } => 107,
+            ClientCommand::Zoning(Stamped {
+                command: ZoningCommand::Arrival { .. },
+                ..
+            }) => 107,
             ClientCommand::Move(_) => 28,
             ClientCommand::GroundFrame { .. } => 152,
             ClientCommand::SwimFrame { .. } => 156,
@@ -1760,11 +1770,13 @@ mod tests {
                 created,
                 request: eq_network_game::boats::Request::Release,
             },
-            ClientCommand::ArrivalPlacement {
-                session_id,
-                position: None,
-                created,
-            },
+            ClientCommand::Zoning(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(ZoningCommand::Arrival { position: None }),
+            ),
             ClientCommand::ClickDoor {
                 session_id,
                 door_id: 1,
@@ -1776,22 +1788,30 @@ mod tests {
                 drop_id: 1,
                 created,
             },
-            ClientCommand::CrossZoneLine {
-                session_id,
-                destination: eq_network_game::zoning::ZoneLineDestination::Reference(1),
-                position,
-                created,
-            },
-            ClientCommand::FinishLocalPad {
-                session_id,
-                revision: 1,
-                step: eq_network_game::zoning::PadArrivalStep {
-                    floor: None,
-                    stand_height: 3.75,
-                    vertical_speed: 0.0,
-                },
-                created,
-            },
+            ClientCommand::Zoning(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(ZoningCommand::CrossLine {
+                    destination: eq_network_game::zoning::ZoneLineDestination::Reference(1),
+                    position,
+                }),
+            ),
+            ClientCommand::Zoning(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(ZoningCommand::FinishLocalPad {
+                    revision: 1,
+                    step: eq_network_game::zoning::PadArrivalStep {
+                        floor: None,
+                        stand_height: 3.75,
+                        vertical_speed: 0.0,
+                    },
+                }),
+            ),
             ClientCommand::Spellbook(
                 Stamp {
                     session_id,

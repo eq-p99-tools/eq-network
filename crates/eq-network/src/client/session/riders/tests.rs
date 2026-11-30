@@ -8,6 +8,7 @@ use eq_network_game::{
     zoning::{self, Death},
     GameDialect,
 };
+use eq_network_game::{stamp::Stamp, zoning::ZoningCommand};
 use std::sync::Arc;
 
 const BOAT: &str = "SirensBane00";
@@ -54,11 +55,13 @@ fn transfer(name: &str) -> Message {
 }
 
 fn placement(position: Option<Position>) -> ClientCommand {
-    ClientCommand::ArrivalPlacement {
-        session_id: 5,
-        position,
-        created: Instant::now(),
-    }
+    ClientCommand::Zoning(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(ZoningCommand::Arrival { position }),
+    )
 }
 
 fn arrivals(events: &[ClientEvent]) -> Vec<&Arrival> {

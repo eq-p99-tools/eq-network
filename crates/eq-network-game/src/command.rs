@@ -19,6 +19,7 @@ use crate::spells::SpellbookCommand;
 use crate::targets::TargetCommand;
 use crate::tradeskills::ContainerCommand;
 use crate::who::WhoCommand;
+use crate::zoning::ZoningCommand;
 use crate::{chat, chat::OutboundChat, GameDialect};
 use crate::{guild::GuildCommand, stamp::Stamp, stamp::Stamped};
 use anyhow::Result;
@@ -133,17 +134,8 @@ pub enum GameCommand {
         /// Queued input expires.
         created: std::time::Instant,
     },
-    /// Stand the arriving player where the host's floor sweep found the
-    /// vehicle the profile names ([`crate::boats::riders::Arrival::Aboard`]),
-    /// or say it found no floor there, which sends them to the safe point.
-    ArrivalPlacement {
-        /// Current zone admission.
-        session_id: u64,
-        /// The swept world position on the vehicle, or None.
-        position: Option<crate::world::Position>,
-        /// The time the sweep posed the vehicle at.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Zoning(crate::stamp::Stamped<crate::zoning::ZoningCommand>),
     /// Use an ordinary nearby door; no lockpicking or cursor-item action is implied.
     ClickDoor {
         /// Current zone admission.
@@ -170,40 +162,6 @@ pub enum GameCommand {
     },
     /// What the player asks of this feature, under one stamp.
     Container(crate::stamp::Stamped<crate::tradeskills::ContainerCommand>),
-    /// Request a transfer after entering a boundary in the local zone assets.
-    ///
-    /// A same-zone pad emits `WorldEvent::LocalPadCrossed`, not a new zone
-    /// admission. Its host must perform the single arrival probe and submit
-    /// `FinishLocalPad`, then observe `LocalPadCompleted` or `LocalPadRefused`.
-    /// Until completion the session holds ordinary movement updates. Hosts
-    /// without collision/body observations must not initiate local pads;
-    /// if observation fails after crossing, offer disconnect/re-entry.
-    CrossZoneLine {
-        /// Current zone admission.
-        session_id: u64,
-        /// Asset-derived route; a reference is resolved by the network session.
-        destination: crate::zoning::ZoneLineDestination,
-        /// Most recently accepted position at the detected boundary.
-        position: crate::world::Position,
-        /// Stale crossings must not survive pauses or reconnects.
-        created: std::time::Instant,
-    },
-    /// Complete only the pending local pad's first physics step. No update
-    /// is forced; the existing movement gate retains its ordinary deadline.
-    /// A refusal does not consume a still-current revision: correct the
-    /// rejected observation and resubmit, or disconnect/re-enter if the host
-    /// cannot supply it. A correction, death or rezone cancels the revision;
-    /// do not retry it after that cancellation.
-    FinishLocalPad {
-        /// Current zone admission.
-        session_id: u64,
-        /// Revision supplied by that admission's `LocalPadCrossed` event.
-        revision: u64,
-        /// The single actual arrival-floor observation and body state.
-        step: crate::zoning::PadArrivalStep,
-        /// Host observation time; stale completions cannot move a new owner.
-        created: std::time::Instant,
-    },
     /// Cancel an explicit beneficial buff, with current provider classification.
     CancelBuff(crate::buffs::cancel::Request),
     /// What the player asks of this feature, under one stamp.
@@ -601,11 +559,9 @@ impl GameCommand {
             Self::UseBeltItem(..) => "UseBeltItem",
             Self::ClickDoor { .. } => "ClickDoor",
             Self::BoatControl { .. } => "BoatControl",
-            Self::ArrivalPlacement { .. } => "ArrivalPlacement",
+            Self::Zoning(stamped) => stamped.command.name(),
             Self::PickUp { .. } => "PickUp",
             Self::Container(stamped) => stamped.command.name(),
-            Self::CrossZoneLine { .. } => "CrossZoneLine",
-            Self::FinishLocalPad { .. } => "FinishLocalPad",
             Self::CancelBuff(_) => "CancelBuff",
             Self::Casting(stamped) => stamped.command.name(),
             Self::Social(stamped) => stamped.command.name(),
@@ -701,15 +657,16 @@ impl GameCommand {
             })
             | Self::SendChatInAdmission { session_id, .. }
             | Self::BoatControl { session_id, .. }
-            | Self::ArrivalPlacement { session_id, .. }
+            | Self::Zoning(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::ClickDoor { session_id, .. }
             | Self::PickUp { session_id, .. }
             | Self::Container(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::CrossZoneLine { session_id, .. }
-            | Self::FinishLocalPad { session_id, .. }
             | Self::Casting(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -913,10 +870,16 @@ impl GameCommand {
             | Self::DropInvisibility { .. } => Capability::Casting,
             Self::UseBeltItem(_) => Capability::UsingPotionBelt,
             Self::BoatControl { .. } => Capability::BoatControl,
-            Self::ArrivalPlacement { .. } => Capability::BoatRiding,
+            Self::Zoning(Stamped {
+                command: ZoningCommand::Arrival { .. },
+                ..
+            }) => Capability::BoatRiding,
             Self::ClickDoor { .. } | Self::DoorRadii { .. } => Capability::Doors,
             Self::PickUp { .. } => Capability::GroundItems,
-            Self::CrossZoneLine { .. } | Self::FinishLocalPad { .. } => Capability::Zoning,
+            Self::Zoning(Stamped {
+                command: ZoningCommand::CrossLine { .. } | ZoningCommand::FinishLocalPad { .. },
+                ..
+            }) => Capability::Zoning,
             Self::Posture(Stamped {
                 command: PostureCommand::Set { .. } | PostureCommand::FeignLanded { .. },
                 ..
@@ -1161,6 +1124,7 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Zoning(stamped) => Some(stamped.stamp.created),
             Self::Posture(stamped) => Some(stamped.stamp.created),
             Self::Target(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Combat(stamped) => Some(stamped.stamp.created),
@@ -1220,11 +1184,8 @@ impl GameCommand {
             Self::Spellbook(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::RespondToPopup { created, .. }
             | Self::BoatControl { created, .. }
-            | Self::ArrivalPlacement { created, .. }
             | Self::ClickDoor { created, .. }
             | Self::PickUp { created, .. }
-            | Self::CrossZoneLine { created, .. }
-            | Self::FinishLocalPad { created, .. }
             | Self::OwnHitPoints { created, .. }
             | Self::Camp { created, .. }
             | Self::ExitAtOnce { created, .. }
@@ -1443,7 +1404,7 @@ pub fn encode(
         | GameCommand::DestroyItem(_)
         | GameCommand::DropItem(_)
         | GameCommand::BoatControl { .. }
-        | GameCommand::ArrivalPlacement { .. }
+        | GameCommand::Zoning(_)
         | GameCommand::ClickDoor { .. }
         | GameCommand::PickUp { .. }
         | GameCommand::Container(_)
@@ -1464,8 +1425,6 @@ pub fn encode(
         | GameCommand::ClimbReach { .. }
         | GameCommand::MovementPacketSnapshot { .. }
         | GameCommand::DoorRadii { .. }
-        | GameCommand::CrossZoneLine { .. }
-        | GameCommand::FinishLocalPad { .. }
         | GameCommand::Consume { .. }
         | GameCommand::Poison(_)
         | GameCommand::ChatChannel { .. }

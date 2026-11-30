@@ -23,6 +23,7 @@ use eq_network_game::spells::CastCommand;
 use eq_network_game::spells::SpellbookCommand;
 use eq_network_game::targets::TargetCommand;
 use eq_network_game::tradeskills::ContainerCommand;
+use eq_network_game::zoning::ZoningCommand;
 use eq_network_game::{
     abilities::Ability,
     inventory::InventorySlot,
@@ -39,7 +40,10 @@ fn freshness(command: &ClientCommand) -> Duration {
     match command {
         // A zone line is crossed where the player stands now, and a movement
         // calibration belongs to the movement that follows it.
-        ClientCommand::CrossZoneLine { .. }
+        ClientCommand::Zoning(Stamped {
+            command: ZoningCommand::CrossLine { .. },
+            ..
+        })
         | ClientCommand::ConfigureMotion { .. }
         | ClientCommand::LiquidDamage { .. } => Duration::from_millis(250),
         _ => Duration::from_secs(1),
@@ -67,7 +71,10 @@ pub(super) fn stale(
         ClientCommand::Move(_)
             | ClientCommand::GroundFrame { .. }
             | ClientCommand::SwimFrame { .. }
-            | ClientCommand::FinishLocalPad { .. }
+            | ClientCommand::Zoning(Stamped {
+                command: ZoningCommand::FinishLocalPad { .. },
+                ..
+            })
     ) {
         return None;
     }
@@ -266,8 +273,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::DeleteCharacter(_)
         | ClientCommand::CreateCharacter { .. }
         | ClientCommand::ClickDoor { .. }
-        | ClientCommand::CrossZoneLine { .. }
-        | ClientCommand::FinishLocalPad { .. }
+        | ClientCommand::Zoning(_)
         | ClientCommand::Posture(_)
         | ClientCommand::OwnHitPoints { .. }
         | ClientCommand::SendChat(_)
@@ -341,7 +347,6 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::SetMovementOptions { .. }
         | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::SetOptions { .. } | SpellbookCommand::Poll, .. })
         | ClientCommand::BoatControl { .. }
-        | ClientCommand::ArrivalPlacement { .. }
         | ClientCommand::Move(_) | ClientCommand::GroundFrame { .. } | ClientCommand::SwimFrame { .. } => &[],
     }
 }
@@ -414,7 +419,7 @@ pub(super) fn refuse_naming(
 fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
     let error = Some(reason.to_owned());
     Some(match command {
-        ClientCommand::FinishLocalPad { session_id, revision, .. } => WorldEvent::LocalPadRefused {
+        ClientCommand::Zoning(Stamped { stamp: Stamp { session_id, .. }, command: ZoningCommand::FinishLocalPad { revision, .. } }) => WorldEvent::LocalPadRefused {
             session_id: *session_id, revision: *revision, reason: reason.into(),
         },
         ClientCommand::Move(request) | ClientCommand::GroundFrame { request, .. } | ClientCommand::SwimFrame { request, .. } => crate::client::motion_refused(request, reason),
@@ -503,7 +508,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Container(Stamped { stamp: Stamp { session_id, .. }, command: ContainerCommand::Combine { .. } })
         | ClientCommand::PointPurchase { session_id, .. }
         | ClientCommand::Corpse(Stamped { stamp: Stamp { session_id, .. }, .. })
-        | ClientCommand::CrossZoneLine { session_id, .. }
+        | ClientCommand::Zoning(Stamped { stamp: Stamp { session_id, .. }, command: ZoningCommand::CrossLine { .. } })
         => {
             return reasoned(command, *session_id, reason.into());
         }
@@ -551,7 +556,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::GenerateName { .. }
         | ClientCommand::CreateCharacter { .. }
         | ClientCommand::BoatControl { .. }
-        | ClientCommand::ArrivalPlacement { .. }
+        | ClientCommand::Zoning(Stamped { command: ZoningCommand::Arrival { .. }, .. })
         | ClientCommand::Posture(_)
         | ClientCommand::OwnHitPoints { .. }
         | ClientCommand::SendChat(_)
@@ -758,7 +763,10 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             reason,
             string_id: None,
         },
-        ClientCommand::CrossZoneLine { .. } => WorldEvent::ZoneLineRejected { session_id, reason },
+        ClientCommand::Zoning(Stamped {
+            command: ZoningCommand::CrossLine { .. },
+            ..
+        }) => WorldEvent::ZoneLineRejected { session_id, reason },
         _ => return None,
     })
 }
@@ -843,11 +851,17 @@ mod tests {
             stale(&camp(2, now), 1, now),
             Some("That was meant for an earlier zone visit")
         );
-        let cross = |created| ClientCommand::CrossZoneLine {
-            session_id: 1,
-            destination: eq_network_game::zoning::ZoneLineDestination::Reference(1),
-            position: eq_network_game::world::Position::default(),
-            created,
+        let cross = |created| {
+            ClientCommand::Zoning(
+                Stamp {
+                    session_id: 1,
+                    created,
+                }
+                .on(ZoningCommand::CrossLine {
+                    destination: eq_network_game::zoning::ZoneLineDestination::Reference(1),
+                    position: eq_network_game::world::Position::default(),
+                }),
+            )
         };
         assert_eq!(stale(&cross(ago(249)), 1, now), None);
         assert!(stale(&cross(ago(250)), 1, now).is_some());

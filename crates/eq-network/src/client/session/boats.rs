@@ -10,6 +10,7 @@ use eq_network_game::{
     request::Request,
     world::{Capability, SpawnKind, WorldEvent},
 };
+use eq_network_game::{stamp::Stamped, zoning::ZoningCommand};
 use std::time::{Duration, Instant};
 
 /// Local unresolved-request deadline, not a measured server response time.
@@ -240,7 +241,10 @@ impl Feature for Boats {
             command,
             ClientCommand::Camp { .. }
                 | ClientCommand::ExitAtOnce { .. }
-                | ClientCommand::CrossZoneLine { .. }
+                | ClientCommand::Zoning(Stamped {
+                    command: ZoningCommand::CrossLine { .. },
+                    ..
+                })
         ) && self.control.as_ref().is_some_and(Control::needs_release)
         {
             self.release(world, out)?;
