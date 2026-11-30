@@ -136,21 +136,8 @@ pub enum GameCommand {
     },
     /// What the player asks of this feature, under one stamp.
     Zoning(crate::stamp::Stamped<crate::zoning::ZoningCommand>),
-    /// Use an ordinary nearby door; no lockpicking or cursor-item action is implied.
-    ClickDoor {
-        /// Current zone admission.
-        session_id: u64,
-        /// ID from this zone's server-provided door table.
-        door_id: u8,
-        /// Where the host's click ray hit the door's model as drawn, in
-        /// server axes; the session measures the reach from it, as the
-        /// Titanium program does (0x49812e, 0x4906c5; read R16b, R16e).
-        /// None where the host cast no ray (a key, a script): the reach then
-        /// runs to the door's origin, which is stricter.
-        point: Option<crate::world::Position>,
-        /// Requests expire rather than surviving stalls or reconnects.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Door(crate::stamp::Stamped<crate::doors::DoorCommand>),
     /// Pick up a nearby item lying on the ground; it arrives on the cursor.
     PickUp {
         /// Current zone admission.
@@ -464,17 +451,6 @@ pub enum GameCommand {
         /// number is ignored.
         per_step: f32,
     },
-    /// The radius of each door model the host draws, at the door's size,
-    /// which the session's lift carry measures its rider reach with
-    /// ([`crate::doors::titanium::Lifts::set_radii`]). Each list replaces the
-    /// last; a door it doesn't name, or one now drawing another model, keeps
-    /// the program's reach for a door without a model.
-    DoorRadii {
-        /// Current zone-admission identifier.
-        session_id: u64,
-        /// The radii, by door.
-        radii: Vec<crate::doors::DoorRadius>,
-    },
     /// Propose fresh motion for the current zone session.
     Move(crate::movement::MovementRequest),
     /// An ordinary water step with the actual ordered integrator calls from
@@ -527,7 +503,7 @@ impl GameCommand {
             Self::Spellbook(stamped) => stamped.command.name(),
             Self::UseItem(..) => "UseItem",
             Self::UseBeltItem(..) => "UseBeltItem",
-            Self::ClickDoor { .. } => "ClickDoor",
+            Self::Door(stamped) => stamped.command.name(),
             Self::BoatControl { .. } => "BoatControl",
             Self::Zoning(stamped) => stamped.command.name(),
             Self::PickUp { .. } => "PickUp",
@@ -586,7 +562,6 @@ impl GameCommand {
             Self::SpeedInputs { .. } => "SpeedInputs",
             Self::ClimbReach { .. } => "ClimbReach",
             Self::MovementPacketSnapshot { .. } => "MovementPacketSnapshot",
-            Self::DoorRadii { .. } => "DoorRadii",
             Self::Move(..) => "Move",
             Self::GroundFrame { .. } => "GroundFrame",
             Self::SwimFrame { .. } => "SwimFrame",
@@ -629,7 +604,10 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::ClickDoor { session_id, .. }
+            | Self::Door(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::PickUp { session_id, .. }
             | Self::Container(Stamped {
                 stamp: Stamp { session_id, .. },
@@ -762,8 +740,7 @@ impl GameCommand {
             | Self::ConfigureMotion { session_id, .. }
             | Self::SpeedInputs { session_id, .. }
             | Self::MovementPacketSnapshot { session_id, .. }
-            | Self::ClimbReach { session_id, .. }
-            | Self::DoorRadii { session_id, .. } => Some(*session_id),
+            | Self::ClimbReach { session_id, .. } => Some(*session_id),
         }
     }
 
@@ -846,7 +823,7 @@ impl GameCommand {
                 command: ZoningCommand::Arrival { .. },
                 ..
             }) => Capability::BoatRiding,
-            Self::ClickDoor { .. } | Self::DoorRadii { .. } => Capability::Doors,
+            Self::Door(_) => Capability::Doors,
             Self::PickUp { .. } => Capability::GroundItems,
             Self::Zoning(Stamped {
                 command: ZoningCommand::CrossLine { .. } | ZoningCommand::FinishLocalPad { .. },
@@ -1096,6 +1073,7 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Door(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Food(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Leave(stamped) => Some(stamped.stamp.created),
             Self::Zoning(stamped) => Some(stamped.stamp.created),
@@ -1130,7 +1108,6 @@ impl GameCommand {
             | Self::SpeedInputs { .. }
             | Self::ClimbReach { .. }
             | Self::MovementPacketSnapshot { .. }
-            | Self::DoorRadii { .. }
             | Self::Who(_)
             | Self::AnswerResurrection { .. }
             | Self::Consent(_)
@@ -1157,7 +1134,6 @@ impl GameCommand {
             Self::Spellbook(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::RespondToPopup { created, .. }
             | Self::BoatControl { created, .. }
-            | Self::ClickDoor { created, .. }
             | Self::PickUp { created, .. }
             | Self::OwnHitPoints { created, .. }
             | Self::BledOut { created, .. }
@@ -1375,7 +1351,7 @@ pub fn encode(
         | GameCommand::DropItem(_)
         | GameCommand::BoatControl { .. }
         | GameCommand::Zoning(_)
-        | GameCommand::ClickDoor { .. }
+        | GameCommand::Door(_)
         | GameCommand::PickUp { .. }
         | GameCommand::Container(_)
         | GameCommand::Trade(_)
@@ -1394,7 +1370,6 @@ pub fn encode(
         | GameCommand::OwnHitPoints { .. }
         | GameCommand::ClimbReach { .. }
         | GameCommand::MovementPacketSnapshot { .. }
-        | GameCommand::DoorRadii { .. }
         | GameCommand::Food(_)
         | GameCommand::Poison(_)
         | GameCommand::ChatChannel { .. }

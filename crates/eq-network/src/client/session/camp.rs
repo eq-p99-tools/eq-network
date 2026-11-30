@@ -17,6 +17,7 @@ use super::{
     ClientCommand, ClientEvent, ZoneExit,
 };
 use anyhow::Result;
+use eq_network_game::doors::DoorCommand;
 use eq_network_game::zoning::ZoningCommand;
 use eq_network_game::{
     command::Posture,
@@ -319,7 +320,10 @@ impl Feature for Camp {
                     },
                 ..
             })
-            | ClientCommand::ClickDoor { .. }
+            | ClientCommand::Door(Stamped {
+                command: DoorCommand::Click { .. },
+                ..
+            })
             | ClientCommand::PickUp { .. } => CampEnd::Other,
             _ => return Ok(()),
         };
@@ -528,12 +532,16 @@ mod tests {
         let mut world = World::new(5);
         world.player.admit(testing::player(7));
         camp.start(Instant::now());
-        let click = ClientCommand::ClickDoor {
-            session_id: 5,
-            door_id: 1,
-            point: None,
-            created: Instant::now(),
-        };
+        let click = ClientCommand::Door(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(DoorCommand::Click {
+                door_id: 1,
+                point: None,
+            }),
+        );
         let outcome = testing::run(|out| camp.notice(&click, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(
@@ -556,12 +564,16 @@ mod tests {
     /// even when the player already stands, as the player's own stand does.
     #[test]
     fn a_camp_ended_while_standing_still_sends_one_stand() {
-        let click = ClientCommand::ClickDoor {
-            session_id: 5,
-            door_id: 1,
-            point: None,
-            created: Instant::now(),
-        };
+        let click = ClientCommand::Door(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(DoorCommand::Click {
+                door_id: 1,
+                point: None,
+            }),
+        );
         let stand = ClientCommand::Posture(
             Stamp {
                 session_id: 5,

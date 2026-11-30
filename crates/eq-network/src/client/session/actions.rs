@@ -12,6 +12,7 @@ use eq_network_game::bandolier::BandolierCommand;
 use eq_network_game::combat::CombatCommand;
 use eq_network_game::confirmations::ConsentCommand;
 use eq_network_game::confirmations::DuelCommand;
+use eq_network_game::doors::DoorCommand;
 use eq_network_game::exchange::TradeCommand;
 use eq_network_game::food::FoodCommand;
 use eq_network_game::inspection::InspectCommand;
@@ -276,7 +277,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::GenerateName { .. }
         | ClientCommand::DeleteCharacter(_)
         | ClientCommand::CreateCharacter { .. }
-        | ClientCommand::ClickDoor { .. }
+        | ClientCommand::Door(_)
         | ClientCommand::Zoning(_)
         | ClientCommand::Posture(_)
         | ClientCommand::OwnHitPoints { .. }
@@ -343,7 +344,6 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::SpeedInputs { .. }
         | ClientCommand::ClimbReach { .. }
         | ClientCommand::MovementPacketSnapshot { .. }
-        | ClientCommand::DoorRadii { .. }
         | ClientCommand::Food(Stamped { command: FoodCommand::AutoEat { .. }, .. })
         | ClientCommand::Poison(Stamped { command: PoisonCommand::Wait { .. }, .. })
         | ClientCommand::ChooseServerFilters { .. }
@@ -528,11 +528,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
             drop_id: *drop_id,
             error,
         },
-        ClientCommand::ClickDoor {
-            session_id,
-            door_id,
-            ..
-        } => WorldEvent::DoorAction {
+        ClientCommand::Door(Stamped { stamp: Stamp { session_id, .. }, command: DoorCommand::Click { door_id, .. } }) => WorldEvent::DoorAction {
             session_id: *session_id,
             door_id: *door_id,
             error,
@@ -578,7 +574,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::SpeedInputs { .. }
         | ClientCommand::ClimbReach { .. }
         | ClientCommand::MovementPacketSnapshot { .. }
-        | ClientCommand::DoorRadii { .. }
+        | ClientCommand::Door(Stamped { command: DoorCommand::Radii { .. }, .. })
         | ClientCommand::Food(Stamped { command: FoodCommand::AutoEat { .. }, .. })
         | ClientCommand::Poison(Stamped { command: PoisonCommand::Wait { .. }, .. })
         | ClientCommand::Setting(Stamped { command: SettingCommand::ListPolls { .. }, .. })
@@ -821,12 +817,16 @@ mod tests {
                 assert!(!message.contains(payload));
             }
         }
-        let command = ClientCommand::ClickDoor {
-            session_id: 5,
-            door_id: 3,
-            point: None,
-            created: Instant::now(),
-        };
+        let command = ClientCommand::Door(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(DoorCommand::Click {
+                door_id: 3,
+                point: None,
+            }),
+        );
         let outcome = testing::run(|out| refuse(&command, "Not available on this server", out.log));
         outcome.result.unwrap();
         assert_eq!(outcome.sent, []);
@@ -888,12 +888,16 @@ mod tests {
     #[test]
     fn refusals_answer_through_the_event_each_command_waits_for() {
         let now = Instant::now();
-        let door = ClientCommand::ClickDoor {
-            session_id: 1,
-            door_id: 4,
-            point: None,
-            created: now,
-        };
+        let door = ClientCommand::Door(
+            Stamp {
+                session_id: 1,
+                created: now,
+            }
+            .on(DoorCommand::Click {
+                door_id: 4,
+                point: None,
+            }),
+        );
         assert!(matches!(
             refusal(&door, "No"),
             Some(WorldEvent::DoorAction { door_id: 4, error: Some(error), .. }) if error == "No"

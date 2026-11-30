@@ -1079,6 +1079,7 @@ mod tests {
     use eq_network_game::confirmations::ConsentCommand;
     use eq_network_game::confirmations::DuelCommand;
     use eq_network_game::corpses::CorpseCommand;
+    use eq_network_game::doors::DoorCommand;
     use eq_network_game::exchange::TradeCommand;
     use eq_network_game::food::FoodCommand;
     use eq_network_game::group::GroupCommand;
@@ -1132,7 +1133,10 @@ mod tests {
                 ..
             }) => 2,
             ClientCommand::UseItem(_) => 3,
-            ClientCommand::ClickDoor { .. } => 4,
+            ClientCommand::Door(Stamped {
+                command: DoorCommand::Click { .. },
+                ..
+            }) => 4,
             ClientCommand::PickUp { .. } => 5,
             ClientCommand::Zoning(Stamped {
                 command: ZoningCommand::CrossLine { .. },
@@ -1554,7 +1558,10 @@ mod tests {
             }) => 73,
             ClientCommand::ClimbReach { .. } => 74,
             ClientCommand::MovementPacketSnapshot { .. } => 153,
-            ClientCommand::DoorRadii { .. } => 150,
+            ClientCommand::Door(Stamped {
+                command: DoorCommand::Radii { .. },
+                ..
+            }) => 150,
             ClientCommand::LiquidDamage { .. } => 85,
             ClientCommand::RespondToPopup { .. } => 89,
             ClientCommand::Inspect(Stamped {
@@ -1791,12 +1798,16 @@ mod tests {
                 }
                 .on(ZoningCommand::Arrival { position: None }),
             ),
-            ClientCommand::ClickDoor {
-                session_id,
-                door_id: 1,
-                point: None,
-                created,
-            },
+            ClientCommand::Door(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(DoorCommand::Click {
+                    door_id: 1,
+                    point: None,
+                }),
+            ),
             ClientCommand::PickUp {
                 session_id,
                 drop_id: 1,
@@ -2399,10 +2410,9 @@ mod tests {
                 session_id,
                 request_id: 1,
             },
-            ClientCommand::DoorRadii {
-                session_id,
-                radii: Vec::new(),
-            },
+            ClientCommand::Door(
+                Stamp::now(session_id).on(DoorCommand::Radii { radii: Vec::new() }),
+            ),
             ClientCommand::Social(
                 Stamp::now(session_id).on(SocialCommand::Random { low: 1, high: 6 }),
             ),
@@ -3832,12 +3842,16 @@ mod tests {
                     "{protocol:?} {capability:?}"
                 );
             }
-            let click = ClientCommand::ClickDoor {
-                session_id: 5,
-                door_id: 3,
-                point: None,
-                created: Instant::now(),
-            };
+            let click = ClientCommand::Door(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(DoorCommand::Click {
+                    door_id: 3,
+                    point: None,
+                }),
+            );
             assert_eq!(
                 features
                     .provided
@@ -3862,12 +3876,16 @@ mod tests {
             server_filters_at_once: false,
             gameplay_departures: false,
         };
-        let click = ClientCommand::ClickDoor {
-            session_id: 5,
-            door_id: 3,
-            point: None,
-            created: Instant::now(),
-        };
+        let click = ClientCommand::Door(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(DoorCommand::Click {
+                door_id: 3,
+                point: None,
+            }),
+        );
         let mut world = World::new(5);
         let outcome = testing::run(|out| {
             let handled = features.handle(&click, &mut world, out)?;
