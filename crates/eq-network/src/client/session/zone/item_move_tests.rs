@@ -2,6 +2,7 @@
 use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
+use eq_network_game::abilities::SkillCommand;
 use eq_network_game::hazards::HazardCommand;
 use eq_network_game::items::ItemCommand;
 use eq_network_game::tradeskills::ContainerCommand;
@@ -301,12 +302,18 @@ fn p99_bandage_result_or_expiry_releases_unrelated_moves_but_keeps_stock_uncerta
         })
         .result
         .unwrap();
-        let bind = |world: &World| ClientCommand::UseAbility {
-            session_id: world.session_id(),
-            target: Some(world.target.state()),
-            ability: Ability::BindWound,
-            in_liquid: false,
-            created: Instant::now(),
+        let bind = |world: &World| {
+            ClientCommand::Skill(
+                Stamp {
+                    session_id: world.session_id(),
+                    created: Instant::now(),
+                }
+                .on(SkillCommand::Use {
+                    target: Some(world.target.state()),
+                    ability: Ability::BindWound,
+                    in_liquid: false,
+                }),
+            )
         };
         let attempt = bind(&world);
         let sent = testing::run_on(wire, |out| {
@@ -471,13 +478,17 @@ fn p99_one_bandage_decrease_settles_every_carried_stack() {
     })
     .result
     .unwrap();
-    let attempt = ClientCommand::UseAbility {
-        session_id: world.session_id(),
-        target: Some(world.target.state()),
-        ability: Ability::BindWound,
-        in_liquid: false,
-        created: Instant::now(),
-    };
+    let attempt = ClientCommand::Skill(
+        Stamp {
+            session_id: world.session_id(),
+            created: Instant::now(),
+        }
+        .on(SkillCommand::Use {
+            target: Some(world.target.state()),
+            ability: Ability::BindWound,
+            in_liquid: false,
+        }),
+    );
     let sent = testing::run_on(wire, |out| {
         apply_commands(&[attempt], &mut features, &mut world, out, true)
     });

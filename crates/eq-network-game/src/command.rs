@@ -1,5 +1,6 @@
 //! Typed client actions and their dialect-specific packet encoding.
 
+use crate::abilities::SkillCommand;
 use crate::bandolier::BandolierCommand;
 use crate::bazaar::BazaarCommand;
 use crate::chat::ChatCommand;
@@ -193,21 +194,8 @@ pub enum GameCommand {
     Motion(crate::stamp::Stamped<crate::movement::MotionCommand>),
     /// What the player asks of this feature, under one stamp.
     Setting(crate::stamp::Stamped<crate::settings::SettingCommand>),
-    /// Use an ability on the unchanged expected target, or on the player.
-    UseAbility {
-        /// Current zone admission.
-        session_id: u64,
-        /// The ability.
-        ability: crate::abilities::Ability,
-        /// Target state displayed when requested. Targeted actions require
-        /// an available, unchanged session projection.
-        target: Option<crate::targets::TargetState>,
-        /// Whether the player stands in liquid, as the host's world shows
-        /// it: the Titanium program refuses Fishing in water (read R15c).
-        in_liquid: bool,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Skill(crate::stamp::Stamped<crate::abilities::SkillCommand>),
     /// An adventure catalog or rank/item purchase request.
     PointPurchase {
         /// The current zone admission.
@@ -229,15 +217,6 @@ pub enum GameCommand {
         /// The authoritative target selection when the order is made.
         target: Option<crate::targets::TargetState>,
         /// When the host made the request.
-        created: std::time::Instant,
-    },
-    /// Open training with a guildmaster, practice a skill there, or leave.
-    Training {
-        /// Current zone admission.
-        session_id: u64,
-        /// What the player asks.
-        request: crate::training::TrainingRequest,
-        /// Reject delayed actions instead of replaying them after a stall.
         created: std::time::Instant,
     },
     /// Accept or decline the identified resurrection offer.
@@ -292,14 +271,6 @@ pub enum GameCommand {
     Raid(crate::stamp::Stamped<crate::raid::RaidCommand>),
     /// What the player asks of this feature, under one stamp.
     Who(crate::stamp::Stamped<crate::who::WhoCommand>),
-    /// Tracking's window: ask for the list again, follow a spawn from it,
-    /// or stop following (`/stoptracking`); see [`crate::tracking`].
-    Track {
-        /// Current zone admission.
-        session_id: u64,
-        /// What to do.
-        action: crate::tracking::TrackAction,
-    },
     /// What the player asks of this feature, under one stamp.
     Guild(crate::stamp::Stamped<crate::guild::GuildCommand>),
     /// Fire or throw once with the current ranged loadout.
@@ -385,12 +356,11 @@ impl GameCommand {
             Self::Food(stamped) => stamped.command.name(),
             Self::Poison(stamped) => stamped.command.name(),
             Self::Motion(stamped) => stamped.command.name(),
-            Self::UseAbility { .. } => "UseAbility",
+            Self::Skill(stamped) => stamped.command.name(),
             Self::Task(stamped) => stamped.command.name(),
             Self::PointPurchase { .. } => "PointPurchase",
             Self::Corpse(stamped) => stamped.command.name(),
             Self::Pet { .. } => "Pet",
-            Self::Training { .. } => "Training",
             Self::AnswerResurrection { .. } => "AnswerResurrection",
             Self::Consent(stamped) => stamped.command.name(),
             Self::Duel(stamped) => stamped.command.name(),
@@ -405,7 +375,6 @@ impl GameCommand {
             Self::Bandolier(stamped) => stamped.command.name(),
             Self::Raid(stamped) => stamped.command.name(),
             Self::Who(stamped) => stamped.command.name(),
-            Self::Track { .. } => "Track",
             Self::Guild(stamped) => stamped.command.name(),
             Self::RangedAttack(_) => "RangedAttack",
             Self::Move(..) => "Move",
@@ -521,7 +490,10 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::UseAbility { session_id, .. }
+            | Self::Skill(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Social(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -535,7 +507,6 @@ impl GameCommand {
                 ..
             })
             | Self::Pet { session_id, .. }
-            | Self::Training { session_id, .. }
             | Self::AnswerResurrection { session_id, .. }
             | Self::Consent(Stamped {
                 stamp: Stamp { session_id, .. },
@@ -579,7 +550,6 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::Track { session_id, .. }
             | Self::Guild(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -787,7 +757,10 @@ impl GameCommand {
                 command: TargetCommand::Select { .. },
                 ..
             }) => Capability::Targeting,
-            Self::UseAbility { .. } => Capability::Abilities,
+            Self::Skill(Stamped {
+                command: SkillCommand::Use { .. },
+                ..
+            }) => Capability::Abilities,
             Self::Casting(Stamped {
                 command: CastCommand::KnightAbility { .. },
                 ..
@@ -821,7 +794,10 @@ impl GameCommand {
                 command: CoinCommand::Change,
                 ..
             }) => Capability::BankerChange,
-            Self::Track { .. } => Capability::Tracking,
+            Self::Skill(Stamped {
+                command: SkillCommand::Track { .. },
+                ..
+            }) => Capability::Tracking,
             Self::Coins(Stamped {
                 command: CoinCommand::Split { .. } | CoinCommand::SetAutoSplit { .. },
                 ..
@@ -840,7 +816,10 @@ impl GameCommand {
                 ..
             }) => Capability::GuildManagement,
             Self::Pet { .. } => Capability::Pets,
-            Self::Training { .. } => Capability::Training,
+            Self::Skill(Stamped {
+                command: SkillCommand::Train { .. },
+                ..
+            }) => Capability::Training,
             Self::AnswerResurrection { .. } => Capability::Resurrection,
             Self::Consent(Stamped {
                 command: ConsentCommand::Sacrifice { .. },
@@ -959,6 +938,7 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Skill(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Vitals(stamped) => Some(stamped.stamp.created),
             Self::Item(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Chat(stamped) => stale(stamped.command.expires(), stamped.stamp),
@@ -1008,7 +988,6 @@ impl GameCommand {
             | Self::Advancement(_)
             | Self::Bazaar(_)
             | Self::Bandolier(_)
-            | Self::Track { .. }
             | Self::Guild(_)
             | Self::Raid(_)
             | Self::PointPurchase { .. }
@@ -1026,9 +1005,7 @@ impl GameCommand {
             Self::Spellbook(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::RespondToPopup { created, .. }
             | Self::BoatControl { created, .. }
-            | Self::UseAbility { created, .. }
-            | Self::Pet { created, .. }
-            | Self::Training { created, .. } => Some(*created),
+            | Self::Pet { created, .. } => Some(*created),
         }
     }
 }
@@ -1266,7 +1243,7 @@ pub fn encode(
         | GameCommand::Setting(_)
         | GameCommand::Spellbook(_)
         | GameCommand::Leave(_)
-        | GameCommand::UseAbility { .. }
+        | GameCommand::Skill(_)
         | GameCommand::Casting(Stamped {
             command:
                 CastCommand::KnightAbility { .. }
@@ -1284,7 +1261,6 @@ pub fn encode(
         | GameCommand::Task(_)
         | GameCommand::Who(_)
         | GameCommand::Pet { .. }
-        | GameCommand::Training { .. }
         | GameCommand::AnswerResurrection { .. }
         | GameCommand::Consent(_)
         | GameCommand::Duel(_)
@@ -1298,7 +1274,6 @@ pub fn encode(
         | GameCommand::Advancement(_)
         | GameCommand::Bazaar(_)
         | GameCommand::Bandolier(_)
-        | GameCommand::Track { .. }
         | GameCommand::Guild(_)
         | GameCommand::Raid(_)
         | GameCommand::PointPurchase { .. }

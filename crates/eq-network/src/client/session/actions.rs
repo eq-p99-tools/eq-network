@@ -8,6 +8,7 @@
 //! too long ago, so these are decided in one place instead of by per-action guards.
 use super::{casting, ClientCommand, ClientEvent, Events};
 use anyhow::Result;
+use eq_network_game::abilities::SkillCommand;
 use eq_network_game::bandolier::BandolierCommand;
 use eq_network_game::chat::ChatCommand;
 use eq_network_game::combat::CombatCommand;
@@ -158,7 +159,7 @@ impl Held {
 fn goes_during_song(command: &ClientCommand) -> bool {
     match command {
         // The strike gate 0x47c9c6 lets class 8 through.
-        ClientCommand::UseAbility { ability, .. } => ability.strikes(),
+        ClientCommand::Skill(Stamped { command: SkillCommand::Use { ability, .. }, .. }) => ability.strikes(),
         // Right-click use (0x519da6) and an item's click-cast (0x411f3d's
         // item path, which starts the item cast alongside the song). The
         // belt uses the same click path.
@@ -239,7 +240,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         ClientCommand::Casting(Stamped { command: CastCommand::Spell { .. } | CastCommand::KnightAbility { .. } | CastCommand::Discipline { .. }, .. }) => &[Casting],
         // `EQEmu` ignores a strike during a cast. A Bard's song holds
         // `Song` instead, which a strike passes (R49-21d).
-        ClientCommand::UseAbility { ability, .. } => match ability {
+        ClientCommand::Skill(Stamped { command: SkillCommand::Use { ability, .. }, .. }) => match ability {
             Ability::BindWound => &[Casting, Inventory],
             ability if ability.strikes() => &[Casting],
             _ => &[],
@@ -327,7 +328,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Report(_)
         | ClientCommand::Who(_)
         | ClientCommand::Pet { .. }
-        | ClientCommand::Training { .. }
+        | ClientCommand::Skill(_)
         | ClientCommand::AnswerResurrection { .. }
         | ClientCommand::Consent(_)
         | ClientCommand::RespondToPopup { .. }
@@ -341,7 +342,6 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Advancement(_)
         | ClientCommand::Bazaar(_)
         | ClientCommand::Bandolier(Stamped { command: BandolierCommand::Clear { .. } | BandolierCommand::SetPotion { .. } | BandolierCommand::ClearPotion { .. }, .. })
-        | ClientCommand::Track { .. }
         | ClientCommand::Guild(_)
         | ClientCommand::Raid(_)
         // Opening a container holds nothing, and closing one must always be
@@ -491,9 +491,8 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Food(Stamped { stamp: Stamp { session_id, .. }, command: FoodCommand::Consume { .. } })
         | ClientCommand::Poison(Stamped { stamp: Stamp { session_id, .. }, command: PoisonCommand::Apply { .. } })
         | ClientCommand::Chat(Stamped { stamp: Stamp { session_id, .. }, command: ChatCommand::Channel { .. } })
-        | ClientCommand::UseAbility { session_id, .. }
+        | ClientCommand::Skill(Stamped { stamp: Stamp { session_id, .. }, command: SkillCommand::Use { .. } | SkillCommand::Train { .. } })
         | ClientCommand::Pet { session_id, .. }
-        | ClientCommand::Training { session_id, .. }
         | ClientCommand::AnswerResurrection { session_id, .. }
         | ClientCommand::Consent(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Duel(Stamped { stamp: Stamp { session_id, .. }, .. })
@@ -571,7 +570,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::DropInvisibility { .. }
         | ClientCommand::Casting(Stamped { command: CastCommand::StopSong | CastCommand::Stop, .. })
         | ClientCommand::Who(_)
-        | ClientCommand::Track { .. }
+        | ClientCommand::Skill(Stamped { command: SkillCommand::Track { .. }, .. })
         | ClientCommand::Motion(Stamped { command: MotionCommand::Configure { .. } | MotionCommand::SpeedInputs { .. } | MotionCommand::ClimbReach { .. } | MotionCommand::PacketSnapshot { .. }, .. })
         | ClientCommand::Door(Stamped { command: DoorCommand::Radii { .. }, .. })
         | ClientCommand::Food(Stamped { command: FoodCommand::AutoEat { .. }, .. })
@@ -629,7 +628,10 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             command: ChatCommand::Channel { .. },
             ..
         }) => WorldEvent::ChatChannelRefused { session_id, reason },
-        ClientCommand::UseAbility { .. } => WorldEvent::AbilityRefused {
+        ClientCommand::Skill(Stamped {
+            command: SkillCommand::Use { .. },
+            ..
+        }) => WorldEvent::AbilityRefused {
             session_id,
             reason,
             string_id: None,
@@ -640,7 +642,10 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             reason,
             string_id: None,
         },
-        ClientCommand::Training { .. } => WorldEvent::TrainingRefused {
+        ClientCommand::Skill(Stamped {
+            command: SkillCommand::Train { .. },
+            ..
+        }) => WorldEvent::TrainingRefused {
             session_id,
             reason,
             string_id: None,

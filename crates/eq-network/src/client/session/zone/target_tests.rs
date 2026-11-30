@@ -2,6 +2,7 @@
 use super::super::feature::testing;
 use super::*;
 use crate::client::{ClientConfig, ServerProtocol};
+use eq_network_game::abilities::SkillCommand;
 use eq_network_game::chat::ChatCommand;
 use eq_network_game::{
     abilities::Ability,
@@ -277,13 +278,17 @@ fn ability(
 ) -> testing::Outcome<Result<bool>> {
     testing::run_on(servers::server_type(protocol).wire(), |out| {
         features.handle(
-            &ClientCommand::UseAbility {
-                in_liquid: false,
-                session_id,
-                target,
-                ability: Ability::Taunt,
-                created: Instant::now(),
-            },
+            &ClientCommand::Skill(
+                Stamp {
+                    session_id,
+                    created: Instant::now(),
+                }
+                .on(SkillCommand::Use {
+                    in_liquid: false,
+                    target,
+                    ability: Ability::Taunt,
+                }),
+            ),
             world,
             out,
         )

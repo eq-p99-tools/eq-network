@@ -16,6 +16,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::{abilities::SkillCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{
     abilities::{eqmac, in_melee_range, player_size, Ability, Body, Recovery},
     appearance::AppearanceChange,
@@ -500,7 +501,13 @@ impl Feature for Abilities {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(command, ClientCommand::UseAbility { .. })
+        matches!(
+            command,
+            ClientCommand::Skill(Stamped {
+                command: SkillCommand::Use { .. },
+                ..
+            })
+        )
     }
 
     fn holds(&self, _world: &World, _now: Instant) -> Vec<(Resource, &'static str)> {
@@ -577,13 +584,16 @@ impl Feature for Abilities {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let ClientCommand::UseAbility {
-            session_id,
-            ability,
-            target,
-            in_liquid,
-            ..
-        } = *command
+        let ClientCommand::Skill(Stamped {
+            stamp: Stamp { session_id, .. },
+            command:
+                SkillCommand::Use {
+                    ability,
+                    target,
+                    in_liquid,
+                    ..
+                },
+        }) = *command
         else {
             return Ok(());
         };

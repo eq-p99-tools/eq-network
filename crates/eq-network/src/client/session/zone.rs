@@ -1081,6 +1081,7 @@ fn admit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use eq_network_game::abilities::SkillCommand;
     use eq_network_game::alternate_advancement::AdvancementCommand;
     use eq_network_game::bandolier::BandolierCommand;
     use eq_network_game::bazaar::BazaarCommand;
@@ -1425,7 +1426,10 @@ mod tests {
                 command: SocialCommand::ToggleStance { .. },
                 ..
             }) => 146,
-            ClientCommand::UseAbility { .. } => 33,
+            ClientCommand::Skill(Stamped {
+                command: SkillCommand::Use { .. },
+                ..
+            }) => 33,
             ClientCommand::Food(Stamped {
                 command: FoodCommand::Consume { .. },
                 ..
@@ -1480,7 +1484,10 @@ mod tests {
                 command: LeaveCommand::AtOnce,
                 ..
             }) => 79,
-            ClientCommand::Training { .. } => 42,
+            ClientCommand::Skill(Stamped {
+                command: SkillCommand::Train { .. },
+                ..
+            }) => 42,
             ClientCommand::AnswerResurrection { .. } => 43,
             ClientCommand::Item(Stamped {
                 command: ItemCommand::Read { .. },
@@ -1631,7 +1638,10 @@ mod tests {
                 command: WhoCommand::Friends { .. },
                 ..
             }) => 92,
-            ClientCommand::Track { .. } => 103,
+            ClientCommand::Skill(Stamped {
+                command: SkillCommand::Track { .. },
+                ..
+            }) => 103,
             ClientCommand::Coins(Stamped {
                 command: CoinCommand::Change,
                 ..
@@ -2310,13 +2320,17 @@ mod tests {
                 }
                 .on(TaskCommand::ListTimers),
             ),
-            ClientCommand::UseAbility {
-                in_liquid: false,
-                target: None,
-                session_id,
-                ability: eq_network_game::abilities::Ability::Kick,
-                created,
-            },
+            ClientCommand::Skill(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(SkillCommand::Use {
+                    in_liquid: false,
+                    target: None,
+                    ability: eq_network_game::abilities::Ability::Kick,
+                }),
+            ),
             ClientCommand::Food(
                 Stamp {
                     session_id,
@@ -2403,11 +2417,15 @@ mod tests {
                 target: None,
                 created,
             },
-            ClientCommand::Training {
-                session_id,
-                request: eq_network_game::training::TrainingRequest::End,
-                created,
-            },
+            ClientCommand::Skill(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(SkillCommand::Train {
+                    request: eq_network_game::training::TrainingRequest::End,
+                }),
+            ),
             ClientCommand::AnswerResurrection {
                 session_id,
                 offer_id: eq_network_game::confirmations::ConsentId {
@@ -2633,10 +2651,9 @@ mod tests {
             ClientCommand::Who(Stamp::now(session_id).on(WhoCommand::Friends {
                 names: vec!["Friend".into()],
             })),
-            ClientCommand::Track {
-                session_id,
+            ClientCommand::Skill(Stamp::now(session_id).on(SkillCommand::Track {
                 action: eq_network_game::tracking::TrackAction::Stop,
-            },
+            })),
             ClientCommand::Coins(Stamp::now(session_id).on(CoinCommand::Change)),
             ClientCommand::Coins(Stamp::now(session_id).on(CoinCommand::Split {
                 coins: eq_network_game::world::Coins {

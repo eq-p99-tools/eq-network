@@ -755,6 +755,58 @@ pub struct Body {
     pub y: f32,
 }
 
+/// What the player does with a skill: using an ability, tracking and
+/// training. Each arrives under one [`Stamp`](crate::stamp::Stamp) in a
+/// [`Stamped`](crate::stamp::Stamped) envelope. An ability and a training
+/// request grow stale with age; a tracking action never does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SkillCommand {
+    /// Use an ability on the unchanged expected target, or on the player.
+    Use {
+        /// The ability.
+        ability: Ability,
+        /// Target state displayed when requested. Targeted actions require
+        /// an available, unchanged session projection.
+        target: Option<crate::targets::TargetState>,
+        /// Whether the player stands in liquid, as the host's world shows
+        /// it: the Titanium program refuses Fishing in water (read R15c).
+        in_liquid: bool,
+    },
+    /// Tracking's window: ask for the list again, follow a spawn from it,
+    /// or stop following (`/stoptracking`); see [`crate::tracking`].
+    Track {
+        /// What to do.
+        action: crate::tracking::TrackAction,
+    },
+    /// Open training with a guildmaster, practice a skill there, or leave.
+    Train {
+        /// What the player asks.
+        request: crate::training::TrainingRequest,
+    },
+}
+
+impl SkillCommand {
+    /// Whether the command grows stale with age. Every command is named, so
+    /// a new one must choose.
+    #[must_use]
+    pub const fn expires(&self) -> bool {
+        match self {
+            Self::Use { .. } | Self::Train { .. } => true,
+            Self::Track { .. } => false,
+        }
+    }
+
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Use { .. } => "UseAbility",
+            Self::Track { .. } => "Track",
+            Self::Train { .. } => "Training",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
