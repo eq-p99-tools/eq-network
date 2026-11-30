@@ -5,6 +5,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::{inspection::InspectCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{
     inspection::{self, Inspection, PlayerInspection},
     message::Message,
@@ -124,8 +125,10 @@ impl Dialogs {
                 out.log,
             );
         }
-        let (ClientCommand::InspectPlayer { created, .. }
-        | ClientCommand::InspectSpawn { created, .. }) = command
+        let ClientCommand::Inspect(Stamped {
+            stamp: Stamp { created, .. },
+            command: InspectCommand::Player { .. } | InspectCommand::Spawn { .. },
+        }) = command
         else {
             unreachable!("only inspection commands inspect");
         };
@@ -256,10 +259,7 @@ impl Feature for Dialogs {
     fn owns(&self, command: &ClientCommand) -> bool {
         matches!(
             command,
-            ClientCommand::RespondToPopup { .. }
-                | ClientCommand::InspectPlayer { .. }
-                | ClientCommand::InspectSpawn { .. }
-                | ClientCommand::SetInspectNote { .. }
+            ClientCommand::RespondToPopup { .. } | ClientCommand::Inspect(_)
         )
     }
 
@@ -293,16 +293,23 @@ impl Feature for Dialogs {
                 }
                 self.close_popup(out)
             }
-            ClientCommand::InspectPlayer { target, .. } => {
-                self.inspect(command, *target, world, out)
-            }
-            ClientCommand::InspectSpawn { spawn_id, .. } => {
+            ClientCommand::Inspect(Stamped {
+                command: InspectCommand::Player { target, .. },
+                ..
+            }) => self.inspect(command, *target, world, out),
+            ClientCommand::Inspect(Stamped {
+                command: InspectCommand::Spawn { spawn_id, .. },
+                ..
+            }) => {
                 let Some(at) = world.player_at() else {
                     return actions::refuse(command, "The player's spawn is unknown.", out.log);
                 };
                 self.inspect_spawn(command, *spawn_id, at, world, out)
             }
-            ClientCommand::SetInspectNote { note, .. } => {
+            ClientCommand::Inspect(Stamped {
+                command: InspectCommand::SetNote { note, .. },
+                ..
+            }) => {
                 if note
                     .as_ref()
                     .is_some_and(|note| note.len() >= 256 || note.as_bytes().contains(&0))
@@ -474,10 +481,14 @@ mod tests {
         .unwrap();
         let first = Instant::now();
         let target = world.target.state();
-        let inspect_at = |created| ClientCommand::InspectPlayer {
-            session_id: 5,
-            target,
-            created,
+        let inspect_at = |created| {
+            ClientCommand::Inspect(
+                Stamp {
+                    session_id: 5,
+                    created,
+                }
+                .on(InspectCommand::Player { target }),
+            )
         };
         let inspect = inspect_at(first);
         let request = testing::run(|out| feature.handle(&inspect, &mut world, out));
@@ -533,10 +544,14 @@ mod tests {
         far.position.x = 20.0;
         world.spawns.insert(far);
         world.spawns.insert(testing::spawn(14, SpawnKind::Npc));
-        let inspect = |spawn_id| ClientCommand::InspectSpawn {
-            session_id: 5,
-            spawn_id,
-            created: Instant::now(),
+        let inspect = |spawn_id| {
+            ClientCommand::Inspect(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(InspectCommand::Spawn { spawn_id }),
+            )
         };
         // The player themself and another player, with nothing selected:
         // the right-click never targets.
@@ -595,11 +610,15 @@ mod tests {
         })
         .result
         .unwrap();
-        let inspect = ClientCommand::InspectPlayer {
-            session_id: 5,
-            target: world.target.state(),
-            created: Instant::now(),
-        };
+        let inspect = ClientCommand::Inspect(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(InspectCommand::Player {
+                target: world.target.state(),
+            }),
+        );
         let first = testing::run(|out| feature.handle(&inspect, &mut world, out));
         first.result.unwrap();
         assert_eq!(first.sent, [inspection::titanium_request(7, 7).unwrap()]);
@@ -628,10 +647,9 @@ mod tests {
         let unknown = testing::run(|out| feature.observe(&request(7), &mut world, out));
         unknown.result.unwrap();
         assert_eq!(unknown.sent, []);
-        let config = ClientCommand::SetInspectNote {
-            session_id: 5,
+        let config = ClientCommand::Inspect(Stamp::now(5).on(InspectCommand::SetNote {
             note: Some("My note".into()),
-        };
+        }));
         testing::run(|out| feature.handle(&config, &mut world, out))
             .result
             .unwrap();

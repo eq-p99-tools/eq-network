@@ -4,6 +4,7 @@ use crate::bandolier::BandolierCommand;
 use crate::bazaar::BazaarCommand;
 use crate::confirmations::DuelCommand;
 use crate::corpses::CorpseCommand;
+use crate::inspection::InspectCommand;
 use crate::loot::LootCommand;
 use crate::merchant::MerchantCommand;
 use crate::money::CoinCommand;
@@ -615,35 +616,8 @@ pub enum GameCommand {
         /// When the choice was made.
         created: std::time::Instant,
     },
-    /// Inspect the currently selected player, if that selection still holds.
-    InspectPlayer {
-        /// Current zone admission.
-        session_id: u64,
-        /// The worker's confirmed selection, including its incarnation revision.
-        target: crate::targets::TargetState,
-        /// When inspection was requested.
-        created: std::time::Instant,
-    },
-    /// Inspect a player by their spawn, without selecting them: the
-    /// Titanium program's right-click on a player, or on the player
-    /// themself, sends its inspect request for the clicked spawn and never
-    /// targets (read R49-16, R49-16e). The caller says the program's
-    /// too-far line; the session still refuses a spawn out of reach.
-    InspectSpawn {
-        /// Current zone admission.
-        session_id: u64,
-        /// The clicked spawn: another visible player, or the player's own.
-        spawn_id: u16,
-        /// When inspection was requested.
-        created: std::time::Instant,
-    },
-    /// Configure the known native inspect note for this character and admission.
-    SetInspectNote {
-        /// Current zone admission.
-        session_id: u64,
-        /// User-authored note. None leaves the note unknown and sends no automatic replies.
-        note: Option<String>,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Inspect(crate::stamp::Stamped<crate::inspection::InspectCommand>),
     /// Drop the player's invisibility as the client generation's program
     /// does before a cast, a song or an item's click: the steps in order.
     /// It never expires, since the cast that follows needs it done.
@@ -983,9 +957,7 @@ impl GameCommand {
             Self::AnswerTranslocate { .. } => "AnswerTranslocate",
             Self::Duel(stamped) => stamped.command.name(),
             Self::RespondToPopup { .. } => "RespondToPopup",
-            Self::InspectPlayer { .. } => "InspectPlayer",
-            Self::InspectSpawn { .. } => "InspectSpawn",
-            Self::SetInspectNote { .. } => "SetInspectNote",
+            Self::Inspect(stamped) => stamped.command.name(),
             Self::DropInvisibility { .. } => "DropInvisibility",
             Self::Group(stamped) => stamped.command.name(),
             Self::Listing(stamped) => stamped.command.name(),
@@ -1116,9 +1088,10 @@ impl GameCommand {
                 ..
             })
             | Self::RespondToPopup { session_id, .. }
-            | Self::InspectPlayer { session_id, .. }
-            | Self::InspectSpawn { session_id, .. }
-            | Self::SetInspectNote { session_id, .. }
+            | Self::Inspect(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::DropInvisibility { session_id, .. }
             | Self::StopSong { session_id, .. }
             | Self::StopCasting { session_id, .. }
@@ -1347,8 +1320,14 @@ impl GameCommand {
                 ..
             }) => Capability::DecliningDuels,
             Self::RespondToPopup { .. } => Capability::ServerDialogs,
-            Self::InspectPlayer { .. } | Self::InspectSpawn { .. } => Capability::PlayerInspection,
-            Self::SetInspectNote { .. } => Capability::InspectAnswer,
+            Self::Inspect(Stamped {
+                command: InspectCommand::Player { .. } | InspectCommand::Spawn { .. },
+                ..
+            }) => Capability::PlayerInspection,
+            Self::Inspect(Stamped {
+                command: InspectCommand::SetNote { .. },
+                ..
+            }) => Capability::InspectAnswer,
             Self::Group(_) => Capability::Grouping,
             Self::Listing(_) => Capability::Listing,
             Self::LookForGroup { .. } => Capability::LookingForGroup,
@@ -1420,6 +1399,7 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Inspect(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Duel(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Coins(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Trade(stamped) => stale(stamped.command.expires(), stamped.stamp),
@@ -1452,7 +1432,6 @@ impl GameCommand {
             | Self::AnswerResurrection { .. }
             | Self::AnswerSacrifice { .. }
             | Self::AnswerTranslocate { .. }
-            | Self::SetInspectNote { .. }
             | Self::DropInvisibility { .. }
             | Self::Group(_)
             | Self::Listing(_)
@@ -1481,8 +1460,6 @@ impl GameCommand {
             Self::Move(request) | Self::GroundFrame { request, .. } | Self::SwimFrame { request, .. } => Some(request.created),
             Self::Spellbook(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::RespondToPopup { created, .. }
-            | Self::InspectPlayer { created, .. }
-            | Self::InspectSpawn { created, .. }
             | Self::BoatControl { created, .. }
             | Self::ArrivalPlacement { created, .. }
             | Self::ClickDoor { created, .. }
@@ -1757,9 +1734,7 @@ pub fn encode(
         | GameCommand::AnswerTranslocate { .. }
         | GameCommand::Duel(_)
         | GameCommand::RespondToPopup { .. }
-        | GameCommand::InspectPlayer { .. }
-        | GameCommand::InspectSpawn { .. }
-        | GameCommand::SetInspectNote { .. }
+        | GameCommand::Inspect(_)
         | GameCommand::DropInvisibility { .. }
         | GameCommand::StopSong { .. }
         | GameCommand::StopCasting { .. }

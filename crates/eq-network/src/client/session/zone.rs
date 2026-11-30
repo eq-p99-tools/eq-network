@@ -1078,6 +1078,7 @@ mod tests {
     use eq_network_game::corpses::CorpseCommand;
     use eq_network_game::exchange::TradeCommand;
     use eq_network_game::group::GroupCommand;
+    use eq_network_game::inspection::InspectCommand;
     use eq_network_game::listing::ListingCommand;
     use eq_network_game::loot::LootCommand;
     use eq_network_game::merchant::MerchantCommand;
@@ -1438,8 +1439,14 @@ mod tests {
             ClientCommand::DoorRadii { .. } => 150,
             ClientCommand::LiquidDamage { .. } => 85,
             ClientCommand::RespondToPopup { .. } => 89,
-            ClientCommand::InspectPlayer { .. } => 90,
-            ClientCommand::InspectSpawn { .. } => 149,
+            ClientCommand::Inspect(Stamped {
+                command: InspectCommand::Player { .. },
+                ..
+            }) => 90,
+            ClientCommand::Inspect(Stamped {
+                command: InspectCommand::Spawn { .. },
+                ..
+            }) => 149,
             ClientCommand::WhoFriends { .. } => 92,
             ClientCommand::Track { .. } => 103,
             ClientCommand::Coins(Stamped {
@@ -1482,7 +1489,10 @@ mod tests {
                 command: GuildCommand::Demote { .. },
                 ..
             }) => 102,
-            ClientCommand::SetInspectNote { .. } => 91,
+            ClientCommand::Inspect(Stamped {
+                command: InspectCommand::SetNote { .. },
+                ..
+            }) => 91,
             ClientCommand::Surname { .. } => 116,
         }
     }
@@ -2334,16 +2344,22 @@ mod tests {
                 action: eq_network_game::popups::PopupAction::Positive,
                 created,
             },
-            ClientCommand::InspectPlayer {
-                session_id,
-                target: eq_network_game::targets::TargetState::default(),
-                created,
-            },
-            ClientCommand::InspectSpawn {
-                session_id,
-                spawn_id: 1,
-                created,
-            },
+            ClientCommand::Inspect(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(InspectCommand::Player {
+                    target: eq_network_game::targets::TargetState::default(),
+                }),
+            ),
+            ClientCommand::Inspect(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(InspectCommand::Spawn { spawn_id: 1 }),
+            ),
             ClientCommand::WhoFriends {
                 session_id,
                 names: vec!["Friend".into()],
@@ -2381,10 +2397,9 @@ mod tests {
             ClientCommand::Guild(Stamp::now(session_id).on(GuildCommand::Demote {
                 name: "Friend".into(),
             })),
-            ClientCommand::SetInspectNote {
-                session_id,
-                note: None,
-            },
+            ClientCommand::Inspect(
+                Stamp::now(session_id).on(InspectCommand::SetNote { note: None }),
+            ),
         ]
     }
 

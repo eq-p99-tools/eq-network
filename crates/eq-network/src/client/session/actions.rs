@@ -11,6 +11,7 @@ use anyhow::Result;
 use eq_network_game::bandolier::BandolierCommand;
 use eq_network_game::confirmations::DuelCommand;
 use eq_network_game::exchange::TradeCommand;
+use eq_network_game::inspection::InspectCommand;
 use eq_network_game::loot::LootCommand;
 use eq_network_game::merchant::MerchantCommand;
 use eq_network_game::reports::ReportCommand;
@@ -307,9 +308,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::AnswerSacrifice { .. }
         | ClientCommand::AnswerTranslocate { .. }
         | ClientCommand::RespondToPopup { .. }
-        | ClientCommand::InspectPlayer { .. }
-        | ClientCommand::InspectSpawn { .. }
-        | ClientCommand::SetInspectNote { .. }
+        | ClientCommand::Inspect(_)
         | ClientCommand::Group(_)
         | ClientCommand::Listing(_)
         | ClientCommand::LookForGroup { .. }
@@ -494,9 +493,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::AnswerTranslocate { session_id, .. }
         | ClientCommand::Duel(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::RespondToPopup { session_id, .. }
-        | ClientCommand::InspectPlayer { session_id, .. }
-        | ClientCommand::InspectSpawn { session_id, .. }
-        | ClientCommand::SetInspectNote { session_id, .. }
+        | ClientCommand::Inspect(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Group(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Listing(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::LookForGroup { session_id, .. }
@@ -684,9 +681,10 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             session_id,
             reason,
         },
-        ClientCommand::InspectPlayer { .. } | ClientCommand::InspectSpawn { .. } => {
-            WorldEvent::PlayerInspectionRefused { session_id, reason }
-        }
+        ClientCommand::Inspect(Stamped {
+            command: InspectCommand::Player { .. } | InspectCommand::Spawn { .. },
+            ..
+        }) => WorldEvent::PlayerInspectionRefused { session_id, reason },
         ClientCommand::Group(_) => WorldEvent::GroupRefused {
             session_id,
             reason,

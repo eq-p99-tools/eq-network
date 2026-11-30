@@ -202,6 +202,55 @@ pub mod eqmac {
     }
 }
 
+/// What the player asks about inspecting. Each arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope. Inspecting someone grows stale with age; the player's own
+/// note never does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InspectCommand {
+    /// Inspect the currently selected player, if that selection still holds.
+    Player {
+        /// The worker's confirmed selection, including its incarnation revision.
+        target: crate::targets::TargetState,
+    },
+    /// Inspect a player by their spawn, without selecting them: the
+    /// Titanium program's right-click on a player, or on the player
+    /// themself, sends its inspect request for the clicked spawn and never
+    /// targets (read R49-16, R49-16e). The caller says the program's
+    /// too-far line; the session still refuses a spawn out of reach.
+    Spawn {
+        /// The clicked spawn: another visible player, or the player's own.
+        spawn_id: u16,
+    },
+    /// Configure the known native inspect note for this character and admission.
+    SetNote {
+        /// User-authored note. None leaves the note unknown and sends no automatic replies.
+        note: Option<String>,
+    },
+}
+
+impl InspectCommand {
+    /// Whether the command grows stale with age. Every command is named, so
+    /// a new one must choose.
+    #[must_use]
+    pub const fn expires(&self) -> bool {
+        match self {
+            Self::Player { .. } | Self::Spawn { .. } => true,
+            Self::SetNote { .. } => false,
+        }
+    }
+
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Player { .. } => "InspectPlayer",
+            Self::Spawn { .. } => "InspectSpawn",
+            Self::SetNote { .. } => "SetInspectNote",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
