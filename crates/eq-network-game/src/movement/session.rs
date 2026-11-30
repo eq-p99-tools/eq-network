@@ -1398,7 +1398,7 @@ impl MotionSession {
     /// Rejects stale, unsupported or excessive state, and failed transport.
     /// Known carrier, jump and water intervals retain the existing request
     /// path. An interval across a speed changed in place is measured as the
-    /// request path measures it ([`Self::over_interval`]): the host keeps
+    /// request path measures it, each grant over its own span: the host keeps
     /// sending its frames, which the change neither refuses nor speeds up.
     /// This method certifies no geometry.
     pub fn try_send_ground_sample(
