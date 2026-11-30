@@ -369,6 +369,33 @@ impl ListingCommand {
     }
 }
 
+/// What the session answers about the player's listing, each for one admission
+/// in an [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum ListingAnswer {
+    /// The session changed how `/who` lists the player, which the server
+    /// does not echo.
+    Set {
+        /// What changed.
+        change: ListingChange,
+    },
+    /// A listing update submitted on Project 1999. The received listing
+    /// changes only on a separate appearance or admission update.
+    Requested {
+        /// The requested value.
+        change: ListingChange,
+    },
+    /// A listing change was not sent, and why.
+    Refused {
+        /// Why not.
+        reason: String,
+        /// The official client's own words for this refusal, as an
+        /// `eqstr_us.txt` string ID, for a host with the installed strings;
+        /// `reason` says the same in this library's words.
+        string_id: Option<u32>,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     /// Quarm's `Handle_OP_SpawnAppearance` (fc75fcf) drops any update but

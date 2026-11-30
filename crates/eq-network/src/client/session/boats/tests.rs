@@ -4,6 +4,7 @@ use crate::client::session::{
     motion::Motion,
     servers::{server_type, Setup},
 };
+use eq_network_game::{boats::BoatAnswer, stamp::Admitted};
 use eq_network_game::{boats::BoatCommand, stamp::Stamp};
 use eq_network_game::{
     boats::{Action, ControlBoat},
@@ -323,10 +324,13 @@ fn one_echo_grants_a_repeated_take_and_later_echoes_change_nothing() {
         .filter(|event| {
             matches!(
                 event,
-                ClientEvent::World(WorldEvent::BoatControlState {
-                    state: ControlState::Acquired(_),
+                ClientEvent::World(WorldEvent::BoatAnswer(Admitted {
+                    event: BoatAnswer::ControlState {
+                        state: ControlState::Acquired(_),
+                        ..
+                    },
                     ..
-                })
+                }))
             )
         })
         .count();

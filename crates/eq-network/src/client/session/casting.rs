@@ -7,6 +7,7 @@ use super::{
 };
 use anyhow::{Context, Result};
 use eq_network_game::buffs::BuffCommand;
+use eq_network_game::inventory::InventoryAnswer;
 use eq_network_game::inventory::InventoryCommand;
 use eq_network_game::{
     bandolier::BeltUse,
@@ -16,6 +17,7 @@ use eq_network_game::{
     spells::{SpellUpdate, ITEM_CAST_SLOT},
     world::{PostureState, WorldEvent},
 };
+use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 use eq_network_game::{spells::CastCommand, stamp::Stamp, stamp::Stamped};
 use std::time::{Duration, Instant};
 
@@ -61,12 +63,14 @@ pub(super) fn rejected(command: &ClientCommand, reason: &str) -> Option<crate::w
         }) => (session_id, ability.spell()),
         _ => return None,
     };
-    Some(crate::world::WorldEvent::CastRejected {
+    Some(crate::world::WorldEvent::CastAnswer(Admitted {
         session_id,
-        spell_id,
-        reason: reason.into(),
-        string_id: None,
-    })
+        event: CastAnswer::Rejected {
+            spell_id,
+            reason: reason.into(),
+            string_id: None,
+        },
+    }))
 }
 
 enum Phase {
@@ -359,7 +363,7 @@ pub(super) struct Casting {
     /// end of it for a Bard's non-song ends the song here.
     item_cast: bool,
     song_rules: SongRules,
-    /// The song the host was last told a Bard sings (`WorldEvent::Singing`).
+    /// The song the host was last told a Bard sings (`eq_network_game::spells::CastAnswer::Singing`).
     told_singing: Option<u32>,
     song_stop: bool,
     cast_stop: bool,
@@ -488,6 +492,23 @@ enum BeltUses {
 }
 
 const BARD_CLASS: u32 = 8;
+
+/// What became of an item use, as the host is told.
+fn item_use_answer(
+    session_id: u64,
+    request_id: u64,
+    error: Option<String>,
+    string_id: Option<u32>,
+) -> ClientEvent {
+    ClientEvent::World(WorldEvent::InventoryAnswer(Admitted {
+        session_id,
+        event: InventoryAnswer::ItemUse {
+            request_id,
+            error,
+            string_id,
+        },
+    }))
+}
 
 impl Casting {
     pub(super) fn with_song_stop() -> Self {
@@ -643,10 +664,11 @@ impl Casting {
             return Ok(());
         }
         self.told_singing = singing;
-        out.log.send(ClientEvent::World(WorldEvent::Singing {
-            session_id: world.session_id(),
-            spell_id: singing,
-        }))
+        out.log
+            .send(ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                session_id: world.session_id(),
+                event: CastAnswer::Singing { spell_id: singing },
+            })))
     }
 
     /// Tells the host a song stopped under the Titanium program's rules, with
@@ -676,11 +698,14 @@ impl Casting {
         if self.song_rules != SongRules::Titanium || !bard {
             return Ok(());
         }
-        out.log.send(ClientEvent::World(WorldEvent::SongStopped {
-            session_id: world.session_id(),
-            spell_id: song.spell,
-            string_id,
-        }))
+        out.log
+            .send(ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                session_id: world.session_id(),
+                event: CastAnswer::SongStopped {
+                    spell_id: song.spell,
+                    string_id,
+                },
+            })))
     }
 
     /// The program's local clear on its own hit roll's interrupt (mode 1 of
@@ -689,7 +714,7 @@ impl Casting {
     /// song of the class's spell says 0x318e; anything else clears with no
     /// line. Nothing is sent, so the server keeps the cast or song going,
     /// as with the original. A cast the guard holds is released and the
-    /// host told (`CastCleared`), so the next gem press casts.
+    /// host told (`CastAnswer::Cleared`), so the next gem press casts.
     fn hit_interrupt(&mut self, world: &World, out: &mut Out<'_, '_>) -> Result<()> {
         let Some(spell) = self
             .song
@@ -711,16 +736,20 @@ impl Casting {
             let pending = self.guard.pending().is_some();
             self.guard.release();
             if pending {
-                out.log.send(ClientEvent::World(WorldEvent::CastPending {
-                    gem: None,
-                    session_id: world.session_id(),
-                    spell_id: None,
-                }))?;
+                out.log
+                    .send(ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                        session_id: world.session_id(),
+                        event: CastAnswer::Pending {
+                            gem: None,
+                            spell_id: None,
+                        },
+                    })))?;
             }
-            out.log.send(ClientEvent::World(WorldEvent::CastCleared {
-                session_id: world.session_id(),
-                spell_id: spell,
-            }))?;
+            out.log
+                .send(ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                    session_id: world.session_id(),
+                    event: CastAnswer::Cleared { spell_id: spell },
+                })))?;
         }
         Ok(())
     }
@@ -812,12 +841,15 @@ impl Casting {
         // The program refuses a cast while the player lies, and neither
         // stands them nor casts (read R19 d, 0x411f3d).
         if let Some(string_id) = lying_refusal(world, out) {
-            out.log.send(ClientEvent::World(WorldEvent::CastRejected {
-                session_id: *session_id,
-                spell_id: *spell_id,
-                reason: LYING.into(),
-                string_id: Some(string_id),
-            }))?;
+            out.log
+                .send(ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                    session_id: *session_id,
+                    event: CastAnswer::Rejected {
+                        spell_id: *spell_id,
+                        reason: LYING.into(),
+                        string_id: Some(string_id),
+                    },
+                })))?;
             return out.log.diagnostic("Refused a cast: the player lies".into());
         }
         let ready = world.visible(*target_id)
@@ -877,12 +909,12 @@ impl Casting {
                 };
                 self.use_item(session_id, &item, Source::Belt, world, out)
             }
-            Err(error) => out.log.send(ClientEvent::World(WorldEvent::ItemUseAction {
+            Err(error) => out.log.send(item_use_answer(
                 session_id,
-                request_id: request.request_id,
-                error: Some(error.into()),
-                string_id: None,
-            })),
+                request.request_id,
+                Some(error.into()),
+                None,
+            )),
         }
     }
 
@@ -896,12 +928,12 @@ impl Casting {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         if let Some(string_id) = lying_refusal(world, out) {
-            return out.log.send(ClientEvent::World(WorldEvent::ItemUseAction {
+            return out.log.send(item_use_answer(
                 session_id,
-                request_id: request.request_id,
-                error: Some(LYING.into()),
-                string_id: Some(string_id),
-            }));
+                request.request_id,
+                Some(LYING.into()),
+                Some(string_id),
+            ));
         }
         // Titanium's program reads its item recasts first (step 6); the
         // Mac-era and RoF2 programs' aren't read.
@@ -919,12 +951,12 @@ impl Casting {
                 && now < self.item_recasts.ready(request.slot, item)
         });
         if program_lines && recasting {
-            return out.log.send(ClientEvent::World(WorldEvent::ItemUseAction {
+            return out.log.send(item_use_answer(
                 session_id,
-                request_id: request.request_id,
-                error: Some("The item is not ready to use again yet".into()),
-                string_id: Some(ITEM_RECAST_LINE),
-            }));
+                request.request_id,
+                Some("The item is not ready to use again yet".into()),
+                Some(ITEM_RECAST_LINE),
+            ));
         }
         let target_available = world.player.is_some() && world.visible(request.target_id);
         let prepared = world
@@ -987,12 +1019,12 @@ impl Casting {
             .and_then(|error| error.downcast_ref::<eq_network_game::inventory::ItemRefusal>())
             .filter(|_| program_lines)
             .map(|refusal| refusal.string_id);
-        out.log.send(ClientEvent::World(WorldEvent::ItemUseAction {
+        out.log.send(item_use_answer(
             session_id,
-            request_id: request.request_id,
-            error: error.map(|error| error.to_string()),
+            request.request_id,
+            error.map(|error| error.to_string()),
             string_id,
-        }))
+        ))
     }
 
     /// Holds casting until the server answers the request.
@@ -1004,14 +1036,17 @@ impl Casting {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         self.guard.submitted(spell_id, Some(source), Instant::now());
-        out.log.send(ClientEvent::World(WorldEvent::CastPending {
-            session_id: world.session_id(),
-            spell_id: Some(spell_id),
-            gem: match source {
-                Source::Gem(gem) => Some(gem),
-                _ => None,
-            },
-        }))
+        out.log
+            .send(ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                session_id: world.session_id(),
+                event: CastAnswer::Pending {
+                    spell_id: Some(spell_id),
+                    gem: match source {
+                        Source::Gem(gem) => Some(gem),
+                        _ => None,
+                    },
+                },
+            })))
     }
 }
 
@@ -1232,10 +1267,10 @@ impl Feature for Casting {
             return Ok(());
         };
         out.log
-            .send(ClientEvent::World(WorldEvent::CastRequestUnconfirmed {
+            .send(ClientEvent::World(WorldEvent::CastAnswer(Admitted {
                 session_id: world.session_id(),
-                spell_id,
-            }))?;
+                event: CastAnswer::RequestUnconfirmed { spell_id },
+            })))?;
         out.log
             .diagnostic("Cast acknowledgement timed out; a manual retry is available".into())
     }
@@ -1301,20 +1336,26 @@ impl Feature for Casting {
                 };
                 let pending = self.guard.pending();
                 let event = match self.guard.observe(own, update) {
-                    Some(Followup::LateBegin(requested_spell)) => Some(WorldEvent::CastLateBegin {
-                        session_id: world.session_id(),
-                        requested_spell,
-                    }),
-                    Some(Followup::Superseded(spell_id)) => Some(WorldEvent::CastSuperseded {
-                        session_id: world.session_id(),
-                        spell_id,
-                    }),
-                    None if pending.is_some() && self.guard.pending().is_none() => {
-                        Some(WorldEvent::CastPending {
-                            gem: None,
+                    Some(Followup::LateBegin(requested_spell)) => {
+                        Some(WorldEvent::CastAnswer(Admitted {
                             session_id: world.session_id(),
-                            spell_id: None,
-                        })
+                            event: CastAnswer::LateBegin { requested_spell },
+                        }))
+                    }
+                    Some(Followup::Superseded(spell_id)) => {
+                        Some(WorldEvent::CastAnswer(Admitted {
+                            session_id: world.session_id(),
+                            event: CastAnswer::Superseded { spell_id },
+                        }))
+                    }
+                    None if pending.is_some() && self.guard.pending().is_none() => {
+                        Some(WorldEvent::CastAnswer(Admitted {
+                            session_id: world.session_id(),
+                            event: CastAnswer::Pending {
+                                gem: None,
+                                spell_id: None,
+                            },
+                        }))
                     }
                     None => None,
                 };
@@ -1347,7 +1388,7 @@ fn class_song(song: Song, world: &World) -> bool {
 }
 
 /// What the log says when a gem click stopped the song instead; the host
-/// is told by `WorldEvent::SongStopped`.
+/// is told by `eq_network_game::spells::CastAnswer::SongStopped`.
 const SONG_STOPPED: &str = "The song stopped; the gem did not cast";
 
 /// The program's line at a song stop of mode 0 or 3 (0x40f06d, read R49-21).
@@ -1367,10 +1408,10 @@ fn report_unconfirmed_stop(
     out: &mut Out<'_, '_>,
 ) -> Result<()> {
     out.log
-        .send(ClientEvent::World(WorldEvent::SongStopUnconfirmed {
+        .send(ClientEvent::World(WorldEvent::CastAnswer(Admitted {
             session_id,
-            spell_id,
-        }))
+            event: CastAnswer::SongStopUnconfirmed { spell_id },
+        })))
 }
 
 /// Sends the steps of an invisibility drop in the host's order, where the
@@ -1633,11 +1674,14 @@ mod tests {
         assert_eq!(outcome.sent.len(), 1);
         assert!(matches!(
             outcome.events[..],
-            [ClientEvent::World(WorldEvent::CastPending {
-                spell_id: Some(202),
-                gem: Some(0),
+            [ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                event: CastAnswer::Pending {
+                    spell_id: Some(202),
+                    gem: Some(0),
+                    ..
+                },
                 ..
-            })]
+            }))]
         ));
         // The cast, and the request the server hasn't acknowledged yet.
         assert_eq!(casting.holds(&world, Instant::now()).len(), 2);
@@ -1652,7 +1696,10 @@ mod tests {
         assert!(matches!(
             outcome.events[..],
             [
-                ClientEvent::World(WorldEvent::CastRejected { .. }),
+                ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                    event: CastAnswer::Rejected { .. },
+                    ..
+                })),
                 ClientEvent::Diagnostic(_)
             ]
         ));
@@ -1686,11 +1733,14 @@ mod tests {
         assert!(matches!(
             outcome.events[..],
             [
-                ClientEvent::World(WorldEvent::CastRejected {
-                    spell_id: 202,
-                    string_id: Some(0x3099),
+                ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                    event: CastAnswer::Rejected {
+                        spell_id: 202,
+                        string_id: Some(0x3099),
+                        ..
+                    },
                     ..
-                }),
+                })),
                 ClientEvent::Diagnostic(_)
             ]
         ));
@@ -1753,12 +1803,15 @@ mod tests {
         assert!(outcome.sent.is_empty(), "sent {:?}", outcome.sent);
         assert!(matches!(
             &outcome.events[..],
-            [ClientEvent::World(WorldEvent::ItemUseAction {
-                request_id: 3,
-                error: Some(_),
-                string_id: Some(0x3099),
+            [ClientEvent::World(WorldEvent::InventoryAnswer(Admitted {
+                event: InventoryAnswer::ItemUse {
+                    request_id: 3,
+                    error: Some(_),
+                    string_id: Some(0x3099),
+                    ..
+                },
                 ..
-            })]
+            }))]
         ));
         assert_eq!(casting.holds(&world, Instant::now()).len(), 0);
     }
@@ -1817,7 +1870,7 @@ mod tests {
         let mut guard = CastGuard::default();
         guard.submitted(42, None, Instant::now());
         assert!(matches!(rejected(&request, "Target unavailable"),
-            Some(crate::world::WorldEvent::CastRejected { session_id: 12, spell_id: 73, reason, .. })
+            Some(crate::world::WorldEvent::CastAnswer(Admitted { session_id: 12, event: CastAnswer::Rejected { spell_id: 73, reason, .. } }))
             if reason == "Target unavailable"));
         assert!(guard.blocks(&request));
         assert!(rejected(

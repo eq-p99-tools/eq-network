@@ -6,6 +6,7 @@ use eq_network_game::{
     inventory::{Inventory, InventoryUpdate},
     world::Position,
 };
+use eq_network_game::{doors::DoorAnswer, stamp::Admitted};
 use eq_network_game::{doors::DoorCommand, stamp::Stamp};
 use std::time::Duration;
 
@@ -58,11 +59,14 @@ fn an_ordinary_send_never_opens_the_door_without_a_received_action() {
         assert_eq!(outcome.sent, [eqmac::click(7, 7).unwrap()]);
         assert!(matches!(
             outcome.events.as_slice(),
-            [ClientEvent::World(DoorAction {
-                door_id: 7,
-                error: None,
+            [ClientEvent::World(WorldEvent::DoorAnswer(Admitted {
+                event: DoorAnswer::Action {
+                    door_id: 7,
+                    error: None,
+                    ..
+                },
                 ..
-            })]
+            }))]
         ));
         assert_eq!(owner.table.entries()[&7].action, None);
         // Public server DoorKeyCheck sends formatted string130 for a missing
@@ -112,7 +116,7 @@ fn received_motion_blocks_repeated_use_until_the_local_hinge_settles() {
         outcome.result.unwrap();
         assert_eq!(outcome.sent, []);
         assert!(
-            matches!(&outcome.events[..], [ClientEvent::World(DoorAction { error: Some(reason), .. })] if reason == "door is moving")
+            matches!(&outcome.events[..], [ClientEvent::World(WorldEvent::DoorAnswer(Admitted { event: DoorAnswer::Action { error: Some(reason), .. }, .. }))] if reason == "door is moving")
         );
         let outcome = testing::run_on(wire, |out| {
             owner.tick(started + Duration::from_millis(800), &mut world, out)
@@ -142,7 +146,7 @@ fn an_unloaded_or_invalidated_cursor_never_sends_an_ordinary_click() {
             outcome.result.unwrap();
             assert_eq!(outcome.sent, []);
             assert!(
-                matches!(&outcome.events[..], [ClientEvent::World(DoorAction { error: Some(reason), .. })] if reason == "the inventory is not loaded")
+                matches!(&outcome.events[..], [ClientEvent::World(WorldEvent::DoorAnswer(Admitted { event: DoorAnswer::Action { error: Some(reason), .. }, .. }))] if reason == "the inventory is not loaded")
             );
             assert_eq!(owner.table.entries()[&7].action, None);
         }
@@ -166,7 +170,7 @@ fn special_unknown_stale_and_held_item_requests_are_refused_without_a_packet() {
             outcome.result.unwrap();
             assert_eq!(outcome.sent, []);
             assert!(
-                matches!(&outcome.events[..], [ClientEvent::World(DoorAction { error: Some(reason), .. })] if reason == "this door mechanism is not supported")
+                matches!(&outcome.events[..], [ClientEvent::World(WorldEvent::DoorAnswer(Admitted { event: DoorAnswer::Action { error: Some(reason), .. }, .. }))] if reason == "this door mechanism is not supported")
             );
         }
         let old = click();
@@ -175,7 +179,7 @@ fn special_unknown_stale_and_held_item_requests_are_refused_without_a_packet() {
         outcome.result.unwrap();
         assert_eq!(outcome.sent, []);
         assert!(
-            matches!(&outcome.events[..], [ClientEvent::World(DoorAction { error: Some(reason), .. })] if reason == "stale door request")
+            matches!(&outcome.events[..], [ClientEvent::World(WorldEvent::DoorAnswer(Admitted { event: DoorAnswer::Action { error: Some(reason), .. }, .. }))] if reason == "stale door request")
         );
         owner.changed_at = Instant::now();
         owner.apply(&DoorUpdate::Spawn(vec![door()]), Instant::now(), &mut world);
@@ -186,7 +190,7 @@ fn special_unknown_stale_and_held_item_requests_are_refused_without_a_packet() {
         outcome.result.unwrap();
         assert_eq!(outcome.sent, []);
         assert!(
-            matches!(&outcome.events[..], [ClientEvent::World(DoorAction { error: Some(reason), .. })] if reason == "put down the item on your cursor first")
+            matches!(&outcome.events[..], [ClientEvent::World(WorldEvent::DoorAnswer(Admitted { event: DoorAnswer::Action { error: Some(reason), .. }, .. }))] if reason == "put down the item on your cursor first")
         );
     }
 }

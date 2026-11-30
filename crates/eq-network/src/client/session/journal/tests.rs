@@ -1,6 +1,7 @@
 use super::*;
 use crate::client::session::feature::testing;
 use eq_network_game::tasks::{Step, TaskKind};
+use eq_network_game::{stamp::Admitted, tasks::TaskAnswer};
 
 /// Builds records field by field, as `EQEmu`'s senders write them.
 #[derive(Default)]
@@ -146,20 +147,20 @@ fn the_journal_sent_before_admission_is_told_at_admission_task_first() {
     assert_eq!(events.len(), 2 * 20 + 1);
     assert!(matches!(
         events[0],
-        WorldEvent::TaskDescribed { session_id: 5, description } if description.task_id == 99
+        WorldEvent::TaskAnswer(Admitted { session_id: 5, event: TaskAnswer::Described { description } }) if description.task_id == 99
     ));
     assert!(matches!(
         events[1],
-        WorldEvent::TaskStepUpdated { activity, .. } if activity.task_id == 99
+        WorldEvent::TaskAnswer(Admitted { event: TaskAnswer::StepUpdated { activity, .. }, .. }) if activity.task_id == 99
     ));
     assert!(matches!(
         events[2],
-        WorldEvent::TaskDescribed { description, .. }
+        WorldEvent::TaskAnswer(Admitted { event: TaskAnswer::Described { description, .. }, .. })
             if description.at == TaskSlot { kind: TaskKind::Quest, slot: 0 }
     ));
     assert!(matches!(
         events[40],
-        WorldEvent::CompletedTasks { list, .. } if list.len() == 1
+        WorldEvent::TaskAnswer(Admitted { event: TaskAnswer::Completed { list, .. }, .. }) if list.len() == 1
     ));
     assert_eq!(gaps(&told.events).len(), 0);
 }
@@ -199,7 +200,10 @@ fn a_step_for_no_entry_of_its_task_is_a_gap_by_opcode_and_length_alone() {
     let told = testing::run(|out| journal.observe(&stepped(2, 3, 101, 0, 1), &mut world, out));
     assert!(matches!(
         world_events(&told.events)[..],
-        [WorldEvent::TaskStepUpdated { .. }]
+        [WorldEvent::TaskAnswer(Admitted {
+            event: TaskAnswer::StepUpdated { .. },
+            ..
+        })]
     ));
     assert_eq!(gaps(&told.events).len(), 0);
 }
@@ -288,7 +292,7 @@ fn the_removal_empties_its_slot_and_a_new_zone_starts_empty() {
     let told = testing::run(|out| journal.observe(&removed(2, 4), &mut world, out));
     assert!(matches!(
         world_events(&told.events)[..],
-        [WorldEvent::TaskRemoved { session_id: 5, at }]
+        [WorldEvent::TaskAnswer(Admitted { session_id: 5, event: TaskAnswer::Removed { at } })]
             if *at == TaskSlot { kind: TaskKind::Quest, slot: 4 }
     ));
     assert!(journal.entries.is_empty());
@@ -325,7 +329,7 @@ fn an_end_is_told_only_for_an_entry_of_its_task() {
     let told = testing::run(|out| journal.observe(&end(9), &mut world, out));
     assert!(matches!(
         world_events(&told.events)[..],
-        [WorldEvent::TaskConcluded { completion, .. }] if completion.stage_completed
+        [WorldEvent::TaskAnswer(Admitted { event: TaskAnswer::Concluded { completion, .. }, .. })] if completion.stage_completed
     ));
     // The end leaves the entry; EQEmu's removal takes it out.
     assert_eq!(journal.entries.len(), 1);

@@ -4,6 +4,7 @@ use crate::client::{
     session::login::Credentials, CancellationToken, ClientConfig, ClientIdentity, ServerProtocol,
 };
 use eq_network_game::command::PostureCommand;
+use eq_network_game::guild::GuildAnswer;
 use eq_network_game::settings::SettingCommand;
 use eq_network_game::zoning::LeaveCommand;
 use eq_network_game::zoning::ZoningCommand;
@@ -15,6 +16,7 @@ use eq_network_game::{
     zoning::{DEPART_OPCODE, HANDOFF_OPCODE, MOVE_OPCODE},
 };
 use eq_network_game::{guild::GuildCommand, stamp::Stamp};
+use eq_network_game::{movement::MotionAnswer, stamp::Admitted};
 use eq_network_transport::Application;
 use std::{
     cell::Cell,
@@ -278,7 +280,10 @@ fn guild_names_across_zones(camp: bool, destination: u16, host_crossing: bool) {
                 lists += 1;
                 true
             }
-            ClientEvent::World(WorldEvent::GuildRefused { reason, .. }) => {
+            ClientEvent::World(WorldEvent::GuildAnswer(Admitted {
+                event: GuildAnswer::Refused { reason, .. },
+                ..
+            })) => {
                 refused.push(reason);
                 false
             }
@@ -412,15 +417,17 @@ fn a_failed_due_list_reply_refuses_every_move_drained_by_the_zone_loop() {
                 }
                 clock.set(clock.get() + Duration::from_secs(61));
             }
-            ClientEvent::World(WorldEvent::MotionRefused {
+            ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
                 session_id,
-                created,
-                reason,
-            }) => {
+                event: MotionAnswer::Refused { created, reason },
+            })) => {
                 assert_eq!(reason, "The zone connection ended");
                 refused.push((session_id, created));
             }
-            ClientEvent::World(WorldEvent::MotionSent { .. }) => {
+            ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+                event: MotionAnswer::Sent { .. },
+                ..
+            })) => {
                 panic!("no command can reach the movement owner");
             }
             ClientEvent::Diagnostic(line) if line.starts_with("Sent a /list presence reply") => {
@@ -556,22 +563,22 @@ fn the_connected_zone_delivers_one_result_for_each_queued_move() {
                     ))?;
                 }
             }
-            ClientEvent::World(
-                WorldEvent::MotionRefused {
-                    session_id,
-                    created,
-                    ..
-                }
-                | WorldEvent::MotionSent {
-                    session_id,
-                    created,
-                    refused: Some(_),
-                    ..
-                },
-            ) => {
+            ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+                session_id,
+                event:
+                    MotionAnswer::Refused { created, .. }
+                    | MotionAnswer::Sent {
+                        created,
+                        refused: Some(_),
+                        ..
+                    },
+            })) => {
                 results.push((session_id, created));
             }
-            ClientEvent::World(WorldEvent::MotionSent { refused: None, .. }) => {
+            ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+                event: MotionAnswer::Sent { refused: None, .. },
+                ..
+            })) => {
                 panic!("the synthetic host provided no speed inputs");
             }
             _ => (),

@@ -1,5 +1,6 @@
 use super::super::feature::testing;
 use super::*;
+use eq_network_game::{movement::MotionAnswer, stamp::Admitted};
 use eq_network_game::{
     movement::{CarrierSample, MovementMode},
     world::SpawnKind,
@@ -57,10 +58,13 @@ fn accepted_boat_support_changes_only_on_an_accepted_proposal() {
     outcome.result.unwrap();
     assert!(outcome.events.iter().any(|event| matches!(
         event,
-        ClientEvent::World(WorldEvent::MotionSent {
-            refused: Some(_),
+        ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+            event: MotionAnswer::Sent {
+                refused: Some(_),
+                ..
+            },
             ..
-        })
+        }))
     )));
     assert_eq!(world.body.carrier_support(), Some(sample));
     world
@@ -95,7 +99,10 @@ fn accepted_boat_support_changes_only_on_an_accepted_proposal() {
     outcome.result.unwrap();
     assert!(outcome.events.iter().any(|event| matches!(
         event,
-        ClientEvent::World(WorldEvent::MotionSent { refused: None, .. })
+        ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+            event: MotionAnswer::Sent { refused: None, .. },
+            ..
+        }))
     )));
     assert_eq!(world.body.carrier_support(), None);
 }
@@ -146,8 +153,11 @@ fn no_move_is_sent_while_an_arrival_aboard_is_held() {
     outcome.result.unwrap();
     assert_eq!(outcome.sent, []);
     assert_eq!(outcome.unreliable, []);
-    assert!(outcome
-        .events
-        .iter()
-        .any(|event| matches!(event, ClientEvent::World(WorldEvent::MotionRefused { .. }))));
+    assert!(outcome.events.iter().any(|event| matches!(
+        event,
+        ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+            event: MotionAnswer::Refused { .. },
+            ..
+        }))
+    )));
 }

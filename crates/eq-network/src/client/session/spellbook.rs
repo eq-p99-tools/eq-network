@@ -32,6 +32,7 @@ use eq_network_game::{
     },
     world::{PostureState, WorldEvent},
 };
+use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 use eq_network_game::{spells::SpellbookCommand, stamp::Stamp, stamp::Stamped};
 use std::time::{Duration, Instant};
 
@@ -260,10 +261,12 @@ impl Spellbook {
         report(BookActionStatus::Preparing, out)?;
         if let Some(progress) = self.pending.as_ref().and_then(PendingBookAction::progress) {
             out.log
-                .send(ClientEvent::World(WorldEvent::MemorizationProgress {
+                .send(ClientEvent::World(WorldEvent::CastAnswer(Admitted {
                     session_id: world.session_id(),
-                    progress: Some(progress),
-                }))?;
+                    event: CastAnswer::Memorization {
+                        progress: Some(progress),
+                    },
+                })))?;
         }
         if fast {
             self.submit(Instant::now(), world, out)
@@ -295,10 +298,12 @@ impl Spellbook {
         if changed {
             if let Some(progress) = self.pending.as_ref().and_then(PendingBookAction::progress) {
                 out.log
-                    .send(ClientEvent::World(WorldEvent::MemorizationProgress {
+                    .send(ClientEvent::World(WorldEvent::CastAnswer(Admitted {
                         session_id: world.session_id(),
-                        progress: Some(progress),
-                    }))?;
+                        event: CastAnswer::Memorization {
+                            progress: Some(progress),
+                        },
+                    })))?;
             }
         }
         self.submit(now, world, out)
@@ -767,14 +772,17 @@ mod tests {
         assert_eq!(output.sent.len(), 1, "only the sitting packet is sent");
         assert!(output.events.iter().any(|event| matches!(
             event,
-            ClientEvent::World(WorldEvent::MemorizationProgress {
-                progress: Some(MemorizationProgress {
-                    remaining: 92,
-                    approximate: false,
+            ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                event: CastAnswer::Memorization {
+                    progress: Some(MemorizationProgress {
+                        remaining: 92,
+                        approximate: false,
+                        ..
+                    }),
                     ..
-                }),
+                },
                 ..
-            })
+            }))
         )));
         let start = book.pending.as_ref().unwrap().started;
         (book, world, start)
@@ -823,10 +831,14 @@ mod tests {
                 result.result.unwrap();
                 sent.extend(result.sent);
                 gauges.extend(result.events.into_iter().filter_map(|event| match event {
-                    ClientEvent::World(WorldEvent::MemorizationProgress {
-                        progress: Some(progress),
+                    ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                        event:
+                            CastAnswer::Memorization {
+                                progress: Some(progress),
+                                ..
+                            },
                         ..
-                    }) => Some(progress.remaining),
+                    })) => Some(progress.remaining),
                     _ => None,
                 }));
             }

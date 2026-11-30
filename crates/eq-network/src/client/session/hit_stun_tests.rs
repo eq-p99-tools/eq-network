@@ -15,6 +15,7 @@ use eq_network_game::{
     vision::SightCatalog,
     world::{SpawnKind, WorldEvent},
 };
+use eq_network_game::{control::ControlAnswer, stamp::Admitted};
 use std::{
     collections::VecDeque,
     sync::{Arc, Mutex},
@@ -235,11 +236,13 @@ fn the_stun_branch_stuns_for_2000_ms_unless_a_resist_saves() {
     assert_eq!(heard.result, Some(HitRoll::Stunned));
     assert!(matches!(
         heard.events[..],
-        [ClientEvent::World(WorldEvent::OwnStun {
+        [ClientEvent::World(WorldEvent::ControlAnswer(Admitted {
             session_id: 5,
-            revision: 1,
-            state: StunState::Stunned,
-        })]
+            event: ControlAnswer::Stun {
+                revision: 1,
+                state: StunState::Stunned
+            }
+        }))]
     ));
     assert_eq!(world.control.deadline(), now.checked_add(HIT_STUN));
     // The frontal stun resist (SPA 0x125) saves at or above random[1, 100];
@@ -265,7 +268,7 @@ fn the_stun_branch_stuns_for_2000_ms_unless_a_resist_saves() {
         assert_eq!(heard.result, Some(expected));
         assert!(matches!(
             heard.events[..],
-            [ClientEvent::World(WorldEvent::StunSaved { session_id: 5, string_id })]
+            [ClientEvent::World(WorldEvent::ControlAnswer(Admitted { session_id: 5, event: ControlAnswer::StunSaved { string_id } }))]
                 if string_id == line
         ));
         assert!(!world.control.stunned());

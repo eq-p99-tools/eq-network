@@ -427,6 +427,17 @@ impl TradeCommand {
     }
 }
 
+/// A trade request the session refused, for one admission in an
+/// [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum TradeAnswer {
+    /// A request to trade that was not sent, or that went unanswered.
+    Refused {
+        /// Why no window opened.
+        reason: String,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

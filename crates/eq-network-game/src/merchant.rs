@@ -396,6 +396,23 @@ impl MerchantCommand {
     }
 }
 
+/// A merchant request that came to nothing, for one admission in an
+/// [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum MerchantAnswer {
+    /// A purchase or sale that was not sent, or that the merchant explicitly refused.
+    Refused {
+        /// Why nothing was bought or sold.
+        reason: String,
+    },
+    /// A sent purchase or sale whose outcome is still unknown after waiting.
+    /// This does not establish an item or coin change, or authorize a retry.
+    Unanswered {
+        /// Why the outcome remains unknown.
+        reason: String,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

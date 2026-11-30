@@ -2,6 +2,7 @@
 use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
+use eq_network_game::exchange::TradeAnswer;
 use eq_network_game::food::FoodCommand;
 use eq_network_game::inventory::InventoryCommand;
 use eq_network_game::movement::MotionCommand;
@@ -14,6 +15,7 @@ use eq_network_game::{
     world::{Capability, Coins, SpawnKind, WorldEvent},
 };
 use eq_network_game::{money::CoinCommand, stamp::Stamped};
+use eq_network_game::{movement::MotionAnswer, stamp::Admitted};
 use std::num::NonZeroU32;
 
 fn setup(items: Vec<InventoryItem>) -> (Features, World) {
@@ -115,7 +117,10 @@ fn input_revision(world: &mut World) -> u64 {
         .take_news()
         .into_iter()
         .filter_map(|message| match message {
-            Message::Event(WorldEvent::SpeedInputsRequired { revision, .. }) => Some(revision),
+            Message::Event(WorldEvent::MotionAnswer(Admitted {
+                event: MotionAnswer::SpeedInputsRequired { revision, .. },
+                ..
+            })) => Some(revision),
             _ => None,
         })
         .next_back()
@@ -765,9 +770,10 @@ fn quarm_inventory_composes_with_meals_and_giving() {
         .events
         .iter()
         .filter_map(|event| match event {
-            ClientEvent::World(WorldEvent::ExchangeRefused { session_id, reason }) => {
-                Some((*session_id, reason.as_str()))
-            }
+            ClientEvent::World(WorldEvent::TradeAnswer(Admitted {
+                session_id,
+                event: TradeAnswer::Refused { reason },
+            })) => Some((*session_id, reason.as_str())),
             _ => None,
         })
         .collect();

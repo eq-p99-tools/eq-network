@@ -7,6 +7,7 @@ use eq_network_game::{
     message::Part,
     world::{SpawnKind, WorldEvent},
 };
+use eq_network_game::{movement::MotionAnswer, stamp::Admitted};
 
 fn receive(opcode: u16, body: &[u8]) -> Vec<ClientEvent> {
     let server = servers::server_type(ServerProtocol::Quarm);
@@ -35,10 +36,10 @@ fn receive(opcode: u16, body: &[u8]) -> Vec<ClientEvent> {
     assert!(
         matches!(
             readiness.events.as_slice(),
-            [ClientEvent::World(WorldEvent::SpeedInputsRequired {
+            [ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
                 session_id: 5,
-                revision: 1,
-            })]
+                event: MotionAnswer::SpeedInputsRequired { revision: 1 }
+            }))]
         ),
         "expected only the initial admission readiness request: {:?}",
         readiness.events

@@ -14,6 +14,7 @@ use super::{
 };
 use anyhow::Result;
 use eq_network_game::settings::SettingCommand;
+use eq_network_game::{listing::ListingAnswer, stamp::Admitted};
 use eq_network_game::{listing::ListingCommand, stamp::Stamped};
 use eq_network_game::{
     listing::{Anonymity, ListingChange},
@@ -182,15 +183,15 @@ impl Feature for Listing {
         })?;
         self.note(change, Some(now));
         out.log.send(ClientEvent::World(if self.project1999 {
-            WorldEvent::ListingRequested {
+            WorldEvent::ListingAnswer(Admitted {
                 session_id: world.session_id(),
-                change,
-            }
+                event: ListingAnswer::Requested { change },
+            })
         } else {
-            WorldEvent::ListingSet {
+            WorldEvent::ListingAnswer(Admitted {
                 session_id: world.session_id(),
-                change,
-            }
+                event: ListingAnswer::Set { change },
+            })
         }))?;
         // The Titanium program's `/roleplay` and `/anonymous` handlers save
         // (0x46a3fa, 0x4726f1; read R49-22g, 6.615). That the save follows
@@ -325,10 +326,13 @@ impl Feature for Looking {
         if looking == current {
             return Ok(());
         }
-        out.log.send(ClientEvent::World(WorldEvent::ListingSet {
-            session_id: world.session_id(),
-            change: ListingChange::Looking(looking),
-        }))
+        out.log
+            .send(ClientEvent::World(WorldEvent::ListingAnswer(Admitted {
+                session_id: world.session_id(),
+                event: ListingAnswer::Set {
+                    change: ListingChange::Looking(looking),
+                },
+            })))
     }
 
     fn observe(
@@ -381,9 +385,10 @@ mod tests {
             .events
             .iter()
             .find_map(|event| match event {
-                ClientEvent::World(WorldEvent::ListingRefused { string_id, .. }) => {
-                    Some(Outcome::Refused(*string_id))
-                }
+                ClientEvent::World(WorldEvent::ListingAnswer(Admitted {
+                    event: ListingAnswer::Refused { string_id, .. },
+                    ..
+                })) => Some(Outcome::Refused(*string_id)),
                 _ => None,
             })
             .unwrap_or(Outcome::Sent(outcome.sent))
@@ -412,8 +417,14 @@ mod tests {
             .events
             .iter()
             .filter_map(|event| match event {
-                ClientEvent::World(WorldEvent::ListingSet { change, .. }) => Some(*change),
-                ClientEvent::World(WorldEvent::ListingRefused { .. }) => {
+                ClientEvent::World(WorldEvent::ListingAnswer(Admitted {
+                    event: ListingAnswer::Set { change, .. },
+                    ..
+                })) => Some(*change),
+                ClientEvent::World(WorldEvent::ListingAnswer(Admitted {
+                    event: ListingAnswer::Refused { .. },
+                    ..
+                })) => {
                     refused = true;
                     None
                 }
@@ -508,10 +519,13 @@ mod tests {
         assert_eq!(outcome.sent, [listing::titanium_away(7, true).unwrap()]);
         assert!(outcome.events.iter().any(|event| matches!(
             event,
-            ClientEvent::World(WorldEvent::ListingSet {
-                change: ListingChange::Away(true),
+            ClientEvent::World(WorldEvent::ListingAnswer(Admitted {
+                event: ListingAnswer::Set {
+                    change: ListingChange::Away(true),
+                    ..
+                },
                 ..
-            })
+            }))
         )));
         // Too soon for the server to take another.
         assert_eq!(run(&mut feature, &mut world, &away), Outcome::Refused(None));

@@ -5,6 +5,7 @@ use crate::client::ServerProtocol;
 use eq_network_game::abilities::SkillCommand;
 use eq_network_game::confirmations::AnswerCommand;
 use eq_network_game::confirmations::ConsentCommand;
+use eq_network_game::training::TrainingAnswer;
 use eq_network_game::{confirmations::DuelCommand, stamp::Stamp};
 use eq_network_game::{
     confirmations::{ConsentClosure, ConsentId, ConsentKind, TRANSLOCATE_OPCODE},
@@ -13,6 +14,7 @@ use eq_network_game::{
     world::{Position, SpawnKind},
     zoning::{ZoneAnswer, ZoneOffer},
 };
+use eq_network_game::{money::CoinAnswer, stamp::Admitted};
 
 struct Visit {
     features: Features,
@@ -383,10 +385,13 @@ fn p99_paid_practice_projects_once_and_absolute_updates_replace_it() {
     assert_eq!(refused.sent, []);
     assert!(refused.events.iter().any(|event| matches!(
         event,
-        ClientEvent::World(WorldEvent::TrainingRefused {
-            string_id: Some(0x2f21),
+        ClientEvent::World(WorldEvent::TrainingAnswer(Admitted {
+            event: TrainingAnswer::Refused {
+                string_id: Some(0x2f21),
+                ..
+            },
             ..
-        })
+        }))
     )));
     assert_eq!(visit.world.coins.purse.unwrap().total_copper(), 4);
     assert_eq!(
@@ -455,7 +460,7 @@ fn language_eligibility_reaches_the_eqemu_and_p99_command_loops() {
                 assert_eq!(practiced.sent, []);
                 assert!(practiced.events.iter().any(|event| matches!(
                     event,
-                    ClientEvent::World(WorldEvent::TrainingRefused { .. })
+                    ClientEvent::World(WorldEvent::TrainingAnswer(_))
                 )));
                 assert_eq!(
                     visit.world.player.as_ref().unwrap().practice_points,
@@ -551,7 +556,10 @@ fn eqemu_unknown_language_outcomes_withdraw_only_potentially_spent_balances() {
                     .iter()
                     .filter(|event| matches!(
                         event,
-                        ClientEvent::World(WorldEvent::PurseUncertain { .. })
+                        ClientEvent::World(WorldEvent::CoinAnswer(Admitted {
+                            event: CoinAnswer::PurseUncertain,
+                            ..
+                        }))
                     ))
                     .count(),
                 usize::from(from != 0)

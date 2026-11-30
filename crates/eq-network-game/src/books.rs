@@ -300,6 +300,17 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<BookText>> {
     })
 }
 
+/// A request to read the session refused, for one admission in an
+/// [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum ReadAnswer {
+    /// A request to read was not sent, and why.
+    Refused {
+        /// Why not.
+        reason: String,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -427,6 +427,7 @@ mod tests {
     use super::*;
     use eq_network_game::guild::{self, InviteAnswer};
     use eq_network_game::stamp::Stamp;
+    use eq_network_game::{guild::GuildAnswer, stamp::Admitted};
 
     fn guild_world(guild_id: Option<u32>) -> World {
         let mut world = World::new(5);
@@ -466,9 +467,10 @@ mod tests {
 
     fn refusal(events: &[crate::client::ClientEvent]) -> Option<String> {
         events.iter().find_map(|event| match event {
-            crate::client::ClientEvent::World(WorldEvent::GuildRefused { reason, .. }) => {
-                Some(reason.clone())
-            }
+            crate::client::ClientEvent::World(WorldEvent::GuildAnswer(Admitted {
+                event: GuildAnswer::Refused { reason, .. },
+                ..
+            })) => Some(reason.clone()),
             _ => None,
         })
     }
@@ -872,10 +874,13 @@ mod tests {
         assert_eq!(outcome.sent, []);
         assert!(outcome.events.iter().any(|event| matches!(
             event,
-            crate::client::ClientEvent::World(WorldEvent::GuildRefused {
-                string_id: Some(NO_GUILD),
+            crate::client::ClientEvent::World(WorldEvent::GuildAnswer(Admitted {
+                event: GuildAnswer::Refused {
+                    string_id: Some(NO_GUILD),
+                    ..
+                },
                 ..
-            })
+            }))
         )));
         for command in [
             ClientCommand::Guild(Stamp::now(5).on(GuildCommand::Invite {

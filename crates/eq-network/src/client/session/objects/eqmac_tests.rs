@@ -6,6 +6,7 @@ use crate::client::{
 };
 use eq_network_game::{inventory::InventoryUpdate, objects::eqmac};
 use eq_network_game::{items::ItemCommand, stamp::Stamp};
+use eq_network_game::{objects::ObjectAnswer, stamp::Admitted};
 
 fn read(protocol: ServerProtocol, opcode: u16, body: &[u8]) -> Vec<Message> {
     let server = servers::server_type(protocol);
@@ -537,10 +538,10 @@ fn replaced_removed_distant_and_fixture_objects_never_send_a_pickup() {
         assert_eq!(outcome.sent, []);
         assert!(matches!(
             &outcome.events[..],
-            [ClientEvent::World(WorldEvent::ObjectAction {
-                error: Some(_),
+            [ClientEvent::World(WorldEvent::ObjectAnswer(Admitted {
+                event: ObjectAnswer::Action { error: Some(_), .. },
                 ..
-            })]
+            }))]
         ));
     };
     check(&before, &mut objects, &mut world);

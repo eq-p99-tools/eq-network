@@ -2,6 +2,7 @@
 use super::super::{feature::testing, inventory::Carried};
 use super::*;
 use crate::client::ServerProtocol;
+use eq_network_game::{books::ReadAnswer, stamp::Admitted};
 use eq_network_game::{
     books::{Book, ReadSelection, READ_OPCODE},
     food::AutoEat,
@@ -176,7 +177,7 @@ fn p99_reading_refuses_changed_or_invalid_inventory_instead_of_reading_a_replace
         assert!(output.result.unwrap());
         assert!(output.sent.is_empty(), "case {case}: {:?}", output.sent);
         assert!(matches!(output.events.first(), Some(ClientEvent::World(
-            WorldEvent::ReadRefused { session_id: 5, reason })) if !reason.is_empty()));
+            WorldEvent::ReadAnswer(Admitted { session_id: 5, event: ReadAnswer::Refused { reason } }))) if !reason.is_empty()));
         assert_eq!(world.inventory.items(), before.items());
     }
 }
@@ -205,7 +206,7 @@ fn p99_reading_uses_normal_admission_and_age_guards() {
         assert!(output.sent.is_empty(), "case {case}: {:?}", output.sent);
         assert!(matches!(
             output.events.first(),
-            Some(ClientEvent::World(WorldEvent::ReadRefused { .. }))
+            Some(ClientEvent::World(WorldEvent::ReadAnswer(_)))
         ));
     }
 }
@@ -266,7 +267,7 @@ fn p99_reading_requires_carried_slots_and_known_bag_contents() {
         assert!(output.sent.is_empty(), "slot {slot}: {:?}", output.sent);
         assert!(matches!(
             output.events.first(),
-            Some(ClientEvent::World(WorldEvent::ReadRefused { .. }))
+            Some(ClientEvent::World(WorldEvent::ReadAnswer(_)))
         ));
     }
     let (mut features, mut world) = setup(1);
@@ -326,7 +327,7 @@ fn queued_read_refuses_replaced_parent_or_intervening_pending_move() {
         assert_eq!(output.sent, []);
         assert!(matches!(
             output.events.first(),
-            Some(ClientEvent::World(WorldEvent::ReadRefused { .. }))
+            Some(ClientEvent::World(WorldEvent::ReadAnswer(_)))
         ));
     }
 }

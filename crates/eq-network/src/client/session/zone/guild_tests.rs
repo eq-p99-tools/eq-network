@@ -7,6 +7,7 @@ use eq_network_game::{
     listing::{GuildRank, Listing, ListingChange},
     world::SpawnKind,
 };
+use eq_network_game::{guild::GuildAnswer, stamp::Admitted};
 use eq_network_game::{guild::GuildCommand, stamp::Stamp};
 
 struct Visit {
@@ -74,7 +75,7 @@ impl Visit {
         assert_eq!(refused.sent, Vec::<EncodedCommand>::new());
         assert!(refused.events.iter().any(|event| matches!(
             event,
-            ClientEvent::World(WorldEvent::GuildRefused { reason, .. })
+            ClientEvent::World(WorldEvent::GuildAnswer(Admitted { event: GuildAnswer::Refused { reason, .. }, .. }))
                 if reason == "You are not in a guild."
         )));
     }
@@ -99,7 +100,7 @@ fn received_own_guild_join_reaches_normal_invite_serialization() {
     assert!(invited
         .events
         .iter()
-        .all(|event| !matches!(event, ClientEvent::World(WorldEvent::GuildRefused { .. }))));
+        .all(|event| !matches!(event, ClientEvent::World(WorldEvent::GuildAnswer(_)))));
 }
 
 #[test]

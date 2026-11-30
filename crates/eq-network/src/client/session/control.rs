@@ -13,6 +13,7 @@ use super::{
     ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::{control::ControlAnswer, stamp::Admitted};
 use eq_network_game::{control::StunState, message::Message, stamp::Stamp, world::WorldEvent};
 use std::time::{Duration, Instant};
 
@@ -113,11 +114,13 @@ impl OwnControl {
     }
 
     fn event(&self, session_id: u64) -> WorldEvent {
-        WorldEvent::OwnStun {
+        WorldEvent::ControlAnswer(Admitted {
             session_id,
-            revision: self.revision,
-            state: self.state(),
-        }
+            event: ControlAnswer::Stun {
+                revision: self.revision,
+                state: self.state(),
+            },
+        })
     }
 }
 
@@ -200,10 +203,11 @@ impl Stuns {
                 } else {
                     SHOOK_OFF_LINE
                 };
-                out.log.send(ClientEvent::World(WorldEvent::StunSaved {
-                    session_id: world.session_id(),
-                    string_id,
-                }))?;
+                out.log
+                    .send(ClientEvent::World(WorldEvent::ControlAnswer(Admitted {
+                        session_id: world.session_id(),
+                        event: ControlAnswer::StunSaved { string_id },
+                    })))?;
             }
             // The casting feature clears what is held (6.645 S2).
             Some(HitRoll::Interrupt) => world.happened(Message::HitInterrupt),
@@ -382,11 +386,13 @@ mod tests {
         output.result.unwrap();
         assert!(matches!(
             output.events[..],
-            [ClientEvent::World(WorldEvent::OwnStun {
+            [ClientEvent::World(WorldEvent::ControlAnswer(Admitted {
                 session_id: 9,
-                revision: 1,
-                state: StunState::Stunned,
-            })]
+                event: ControlAnswer::Stun {
+                    revision: 1,
+                    state: StunState::Stunned
+                }
+            }))]
         ));
         for event in [
             WorldEvent::Berserk(true),
@@ -414,11 +420,13 @@ mod tests {
         output.result.unwrap();
         assert!(matches!(
             output.events[..],
-            [ClientEvent::World(WorldEvent::OwnStun {
+            [ClientEvent::World(WorldEvent::ControlAnswer(Admitted {
                 session_id: 9,
-                revision: 2,
-                state: StunState::Clear,
-            })]
+                event: ControlAnswer::Stun {
+                    revision: 2,
+                    state: StunState::Clear
+                }
+            }))]
         ));
         assert!(world
             .control

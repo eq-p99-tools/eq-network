@@ -20,6 +20,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::{corpses::CorpseAnswer, stamp::Admitted};
 use eq_network_game::{corpses::CorpseCommand, stamp::Stamped};
 use eq_network_game::{
     request::Request,
@@ -190,11 +191,10 @@ impl Feature for Corpses {
             sent[audience.index()] = Some(enabled);
             return out
                 .log
-                .send(ClientEvent::World(WorldEvent::CorpseAutoConsentSent {
+                .send(ClientEvent::World(WorldEvent::CorpseAnswer(Admitted {
                     session_id,
-                    audience,
-                    enabled,
-                }));
+                    event: CorpseAnswer::AutoConsentSent { audience, enabled },
+                })));
         }
         if let Some(eqmac) = &mut self.eqmac {
             let refusal = match stamped.command {
@@ -284,9 +284,7 @@ mod tests {
                 repeated.result.unwrap();
                 assert_eq!(repeated.sent, []);
                 assert!(matches!(&outcome.events[..],
-                    [ClientEvent::World(WorldEvent::CorpseAutoConsentSent {
-                        session_id: 5, audience: scope, enabled: on,
-                    })] if *scope == audience && *on == enabled
+                    [ClientEvent::World(WorldEvent::CorpseAnswer(Admitted { session_id: 5, event: CorpseAnswer::AutoConsentSent { audience: scope, enabled: on } }))] if *scope == audience && *on == enabled
                 ));
             }
         }
@@ -307,9 +305,10 @@ mod tests {
         events
             .iter()
             .filter_map(|event| match event {
-                super::super::ClientEvent::World(WorldEvent::CorpseRefused { reason, .. }) => {
-                    Some(reason.clone())
-                }
+                super::super::ClientEvent::World(WorldEvent::CorpseAnswer(Admitted {
+                    event: CorpseAnswer::Refused { reason, .. },
+                    ..
+                })) => Some(reason.clone()),
                 _ => None,
             })
             .collect()
@@ -319,9 +318,10 @@ mod tests {
         events
             .iter()
             .filter_map(|event| match event {
-                super::super::ClientEvent::World(WorldEvent::CorpseRefused {
-                    string_id, ..
-                }) => Some(*string_id),
+                super::super::ClientEvent::World(WorldEvent::CorpseAnswer(Admitted {
+                    event: CorpseAnswer::Refused { string_id, .. },
+                    ..
+                })) => Some(*string_id),
                 _ => None,
             })
             .collect()

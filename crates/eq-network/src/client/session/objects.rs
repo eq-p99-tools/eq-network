@@ -15,6 +15,7 @@ use eq_network_game::{
     world::{Position, WorldEvent},
 };
 use eq_network_game::{items::ItemCommand, stamp::Stamp, stamp::Stamped};
+use eq_network_game::{objects::ObjectAnswer, stamp::Admitted};
 use std::{
     collections::BTreeMap,
     time::{Duration, Instant},
@@ -323,11 +324,14 @@ impl Feature for GroundObjects {
             }
             Err(error) => Some(error.to_string()),
         };
-        out.log.send(ClientEvent::World(WorldEvent::ObjectAction {
-            session_id: world.session_id(),
-            drop_id: *drop_id,
-            error,
-        }))
+        out.log
+            .send(ClientEvent::World(WorldEvent::ObjectAnswer(Admitted {
+                session_id: world.session_id(),
+                event: ObjectAnswer::Action {
+                    drop_id: *drop_id,
+                    error,
+                },
+            })))
     }
 
     /// Records a server update, and closes a container that opened for this

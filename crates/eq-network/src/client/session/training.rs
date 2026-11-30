@@ -22,6 +22,7 @@ use eq_network_game::{
     },
     world::{SpawnKind, WorldEvent},
 };
+use eq_network_game::{stamp::Admitted, training::TrainingAnswer};
 use std::{
     collections::{BTreeSet, VecDeque},
     time::{Duration, Instant},
@@ -341,12 +342,14 @@ impl Training {
                 };
                 return out
                     .log
-                    .send(ClientEvent::World(WorldEvent::TrainingRefused {
+                    .send(ClientEvent::World(WorldEvent::TrainingAnswer(Admitted {
                         session_id: world.session_id(),
-                        reason: reason.into(),
-                        string_id,
-                        arguments,
-                    }));
+                        event: TrainingAnswer::Refused {
+                            reason: reason.into(),
+                            string_id,
+                            arguments,
+                        },
+                    })));
             }
             Err(reason) => return actions::refuse(command, reason, out.log),
         };
@@ -506,12 +509,14 @@ impl Training {
             {
                 self.trainer = None;
                 out.log
-                    .send(ClientEvent::World(WorldEvent::TrainingRefused {
+                    .send(ClientEvent::World(WorldEvent::TrainingAnswer(Admitted {
                         session_id: world.session_id(),
-                        reason: "The guildmaster declined to open training.".into(),
-                        string_id: None,
-                        arguments: Vec::new(),
-                    }))?;
+                        event: TrainingAnswer::Refused {
+                            reason: "The guildmaster declined to open training.".into(),
+                            string_id: None,
+                            arguments: Vec::new(),
+                        },
+                    })))?;
             }
             Message::Event(WorldEvent::Level {
                 current, previous, ..
@@ -765,12 +770,7 @@ impl Feature for Training {
                     self.retired_trainers.insert(trainer.spawn_id);
                 }
                 self.trainer = None;
-                out.log.send(ClientEvent::World(WorldEvent::TrainingRefused {
-                    session_id: world.session_id(),
-                    reason: if self.p99 { "The guildmaster has not answered. The outcome is unknown." } else { "The guildmaster has not answered. The outcome is unknown; re-enter the zone before asking this guildmaster again." }.into(),
-                    string_id: None,
-                    arguments: Vec::new(),
-                }))?;
+                out.log.send(ClientEvent::World(WorldEvent::TrainingAnswer(Admitted { session_id: world.session_id(), event: TrainingAnswer::Refused { reason: if self.p99 { "The guildmaster has not answered. The outcome is unknown." } else { "The guildmaster has not answered. The outcome is unknown; re-enter the zone before asking this guildmaster again." }.into(), string_id: None, arguments: Vec::new() } })))?;
             } else if self.p99
                 && (world.lifecycle.blocks_motion()
                     || Self::eligible(trainer.spawn_id, world).is_err())
@@ -957,6 +957,7 @@ mod tests {
     use super::*;
     use eq_network_game::stamp::Stamp;
     use eq_network_game::world::{Coins, Position};
+    use eq_network_game::{stamp::Admitted, zoning::ZoningAnswer};
 
     /// An admitted level 10 warrior (class 1) with 3 practice points, kick
     /// at 12 and 10 gold, beside their guildmaster (42, class 20); a cleric
@@ -1018,9 +1019,10 @@ mod tests {
         events
             .iter()
             .filter_map(|event| match event {
-                ClientEvent::World(WorldEvent::TrainingRefused { reason, .. }) => {
-                    Some(reason.clone())
-                }
+                ClientEvent::World(WorldEvent::TrainingAnswer(Admitted {
+                    event: TrainingAnswer::Refused { reason, .. },
+                    ..
+                })) => Some(reason.clone()),
                 _ => None,
             })
             .collect()
@@ -1224,7 +1226,10 @@ mod tests {
         hear(
             &mut training,
             &mut world,
-            Message::Event(WorldEvent::DeathBind { session_id }),
+            Message::Event(WorldEvent::ZoningAnswer(Admitted {
+                session_id,
+                event: ZoningAnswer::DeathBind,
+            })),
         );
         assert!(training.trainer.is_none());
         assert!(!training.retired_trainers.contains(&42));
@@ -1856,7 +1861,7 @@ mod tests {
             );
             assert_eq!(refused.sent, []);
             assert!(refused.events.iter().any(|event| matches!(event,
-                ClientEvent::World(WorldEvent::TrainingRefused { string_id: Some(id), .. }) if *id == expected)));
+                ClientEvent::World(WorldEvent::TrainingAnswer(Admitted { event: TrainingAnswer::Refused { string_id: Some(id), .. }, .. })) if *id == expected)));
             assert_eq!(training.points, Some(points));
         }
     }
@@ -1956,10 +1961,13 @@ mod tests {
             assert_eq!(refused.sent, []);
             assert!(refused.events.iter().any(|event| matches!(
                 event,
-                ClientEvent::World(WorldEvent::TrainingRefused {
-                    string_id: Some(0x327d),
+                ClientEvent::World(WorldEvent::TrainingAnswer(Admitted {
+                    event: TrainingAnswer::Refused {
+                        string_id: Some(0x327d),
+                        ..
+                    },
                     ..
-                })
+                }))
             )));
             hear(
                 &mut training,
@@ -2120,11 +2128,15 @@ mod tests {
         events
             .iter()
             .filter_map(|event| match event {
-                ClientEvent::World(WorldEvent::TrainingRefused {
-                    string_id,
-                    arguments,
+                ClientEvent::World(WorldEvent::TrainingAnswer(Admitted {
+                    event:
+                        TrainingAnswer::Refused {
+                            string_id,
+                            arguments,
+                            ..
+                        },
                     ..
-                }) => Some((*string_id, arguments.clone())),
+                })) => Some((*string_id, arguments.clone())),
                 _ => None,
             })
             .collect()

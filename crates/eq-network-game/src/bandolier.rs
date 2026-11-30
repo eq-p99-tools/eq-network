@@ -170,7 +170,7 @@ fn check_set(set: u8) -> Result<()> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BeltUse {
     /// Caller-generated correlation ID, unique within an admission; its
-    /// answer is a [`crate::world::WorldEvent::ItemUseAction`].
+    /// answer is a [`crate::inventory::InventoryAnswer::ItemUse`].
     pub request_id: u64,
     /// The belt slot, 0 to 3.
     pub belt_slot: u8,
@@ -318,6 +318,17 @@ impl BandolierCommand {
             Self::ClearPotion { .. } => "ClearPotionBelt",
         }
     }
+}
+
+/// A bandolier or potion belt request the session refused, for one admission
+/// in an [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum BandolierAnswer {
+    /// A bandolier set or potion belt change was not sent, and why.
+    Refused {
+        /// Why not.
+        reason: String,
+    },
 }
 
 #[cfg(test)]

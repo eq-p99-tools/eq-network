@@ -49,6 +49,7 @@ use crate::{
 };
 use anyhow::{ensure, Context, Result};
 use eq_network_game::GameDialect;
+use eq_network_game::{movement::MotionAnswer, stamp::Admitted};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
@@ -1277,11 +1278,13 @@ fn motion_refused(
     stamp: eq_network_game::stamp::Stamp,
     reason: &str,
 ) -> eq_network_game::world::WorldEvent {
-    eq_network_game::world::WorldEvent::MotionRefused {
+    eq_network_game::world::WorldEvent::MotionAnswer(Admitted {
         session_id: stamp.session_id,
-        created: stamp.created,
-        reason: reason.into(),
-    }
+        event: MotionAnswer::Refused {
+            created: stamp.created,
+            reason: reason.into(),
+        },
+    })
 }
 
 /// Resolves a server to the IPv4 address both client generations use, refusing

@@ -1,7 +1,9 @@
 //! Wholly synthetic records through decoding, explanation, worker and host projection.
 use super::*;
 use eq_network_game::inventory::InventoryCommand;
+use eq_network_game::movement::MotionAnswer;
 use eq_network_game::movement::MotionCommand;
+use eq_network_game::{inventory::InventoryAnswer, stamp::Admitted};
 use eq_network_game::{
     inventory::{Inventory, InventoryMove, MoveQuantity, WeightUnavailable},
     movement::{SpeedInputState, SpeedInputs},
@@ -28,10 +30,14 @@ fn mirror(host: &mut Inventory, events: &[ClientEvent]) {
     for event in events {
         if let ClientEvent::World(
             WorldEvent::Inventory(update)
-            | WorldEvent::InventoryAction {
-                update: Some(update),
+            | WorldEvent::InventoryAnswer(Admitted {
+                event:
+                    InventoryAnswer::Action {
+                        update: Some(update),
+                        ..
+                    },
                 ..
-            },
+            }),
         ) = event
         {
             host.apply(update.clone());
@@ -176,9 +182,10 @@ fn two_scribes_consume_only_their_scrolls_and_recover_a_current_movement_grant()
             .events
             .iter()
             .filter_map(|event| match event {
-                ClientEvent::World(WorldEvent::SpeedInputsRequired { revision, .. }) => {
-                    Some(*revision)
-                }
+                ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+                    event: MotionAnswer::SpeedInputsRequired { revision, .. },
+                    ..
+                })) => Some(*revision),
                 _ => None,
             })
             .next_back()

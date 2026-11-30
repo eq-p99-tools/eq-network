@@ -290,6 +290,24 @@ impl LootCommand {
     }
 }
 
+/// What became of a loot request, for one admission in an
+/// [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum LootAnswer {
+    /// Local disposition of an original loot action. Server denials remain
+    /// loot updates, and only ordinary inventory/coin updates establish holdings.
+    Request {
+        /// Original local creation time for open/item requests; close has none.
+        /// This process-local correlation value is omitted from serialized logs.
+        #[serde(skip)]
+        created: Option<std::time::Instant>,
+        /// Original action and its corpse/player/place/placement parameters.
+        request: LootRequest,
+        /// Whether the action reached transport or was refused locally.
+        status: LootRequestStatus,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

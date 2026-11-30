@@ -139,8 +139,8 @@ pub enum PoisonCommand {
     /// Put the poison in a slot on the weapon, as a right-click on it does
     /// ([`crate::poisons`]; read R49-1, recording checklist 6.493): the
     /// session sits a standing player, waits 10 s seated, then sends it.
-    /// [`crate::world::WorldEvent::PoisonStarted`] says it began;
-    /// [`crate::world::WorldEvent::PoisonInterrupted`] that a posture change
+    /// [`PoisoningAnswer::Started`] says it began;
+    /// [`PoisoningAnswer::Interrupted`] that a posture change
     /// stopped it. A command while one is under way is ignored, as the
     /// program ignores it.
     Apply {
@@ -182,6 +182,38 @@ impl PoisonCommand {
             Self::Wait { .. } => "PoisonWait",
         }
     }
+}
+
+/// How applying a poison went, for one admission in an
+/// [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum PoisoningAnswer {
+    /// A poison started going on (read R49-1): the player sits for it, and
+    /// its request goes out when the program's wait ends. The host says
+    /// `string_id` (0x305e).
+    Started {
+        /// Where the poison sits.
+        slot: crate::inventory::InventorySlot,
+        /// The program's line for it, as an `eqstr_us.txt` string ID.
+        string_id: u32,
+    },
+    /// A poison waiting to go out was stopped by a posture change before
+    /// its request went (read R49-1 d); nothing was sent. The host says
+    /// `string_id` (0x30d1), in colour 0x111 (read R49-1f).
+    Interrupted {
+        /// The program's line for it, as an `eqstr_us.txt` string ID.
+        string_id: u32,
+    },
+    /// A poison was not put on: nothing was sent.
+    Refused {
+        /// Why not.
+        reason: String,
+        /// The official client's own words for this refusal, as an
+        /// `eqstr_us.txt` string ID (read R49-1 b): 0x305f without the
+        /// Apply Poison skill, 0x305d when the player is still not sitting.
+        /// None where the refusal is this library's own.
+        string_id: Option<u32>,
+    },
 }
 
 #[cfg(test)]

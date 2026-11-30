@@ -22,6 +22,7 @@ use eq_network_game::{
     world::{PlayerState, Position, PostureState, WorldEvent},
 };
 use eq_network_game::{command::PostureCommand, stamp::Stamp, stamp::Stamped};
+use eq_network_game::{movement::MotionAnswer, stamp::Admitted};
 use std::time::{Duration, Instant};
 
 /// What lets this feature, and no other, write its part of the shared world.
@@ -394,55 +395,63 @@ fn granted(
     falls: bool,
     jump_factor: f32,
 ) -> WorldEvent {
-    WorldEvent::MotionState {
+    WorldEvent::MotionAnswer(Admitted {
         session_id,
-        units_per_second: Some(speeds.units_per_second),
-        walk_units_per_second: speeds.walk.map(|value| value.units_per_second),
-        strafe_units_per_second: speeds.strafe.map(|value| value.units_per_second),
-        strafe_walk_units_per_second: speeds.strafe.and_then(|value| value.walk_units_per_second),
-        swim_backward_units_per_second: speeds.swim_backward_units_per_second,
-        swim: speeds.swim,
-        backward_units_per_second: speeds.backward.map(|value| value.units_per_second),
-        diagonal: speeds.diagonal,
-        falls,
-        jump_factor,
-    }
+        event: MotionAnswer::State {
+            units_per_second: Some(speeds.units_per_second),
+            walk_units_per_second: speeds.walk.map(|value| value.units_per_second),
+            strafe_units_per_second: speeds.strafe.map(|value| value.units_per_second),
+            strafe_walk_units_per_second: speeds
+                .strafe
+                .and_then(|value| value.walk_units_per_second),
+            swim_backward_units_per_second: speeds.swim_backward_units_per_second,
+            swim: speeds.swim,
+            backward_units_per_second: speeds.backward.map(|value| value.units_per_second),
+            diagonal: speeds.diagonal,
+            falls,
+            jump_factor,
+        },
+    })
 }
 
 /// The player rooted: granted, at no speed. Input goes on and nothing
 /// carries them anywhere ([`MotionSession::root`]).
 fn rooted(session_id: u64, falls: bool, jump_factor: f32) -> WorldEvent {
-    WorldEvent::MotionState {
+    WorldEvent::MotionAnswer(Admitted {
         session_id,
-        units_per_second: Some(0.0),
-        strafe_units_per_second: None,
-        strafe_walk_units_per_second: None,
-        swim_backward_units_per_second: None,
-        swim: None,
-        walk_units_per_second: None,
-        backward_units_per_second: None,
-        diagonal: DiagonalRates::default(),
-        falls,
-        jump_factor,
-    }
+        event: MotionAnswer::State {
+            units_per_second: Some(0.0),
+            strafe_units_per_second: None,
+            strafe_walk_units_per_second: None,
+            swim_backward_units_per_second: None,
+            swim: None,
+            walk_units_per_second: None,
+            backward_units_per_second: None,
+            diagonal: DiagonalRates::default(),
+            falls,
+            jump_factor,
+        },
+    })
 }
 
 /// Takes the player's movement away until it is granted again, after a
 /// correction, a death or a transfer.
 pub(super) fn withdrawn(session_id: u64) -> WorldEvent {
-    WorldEvent::MotionState {
+    WorldEvent::MotionAnswer(Admitted {
         session_id,
-        units_per_second: None,
-        strafe_units_per_second: None,
-        strafe_walk_units_per_second: None,
-        swim_backward_units_per_second: None,
-        swim: None,
-        walk_units_per_second: None,
-        backward_units_per_second: None,
-        diagonal: DiagonalRates::default(),
-        falls: false,
-        jump_factor: eq_network_game::movement::full_jump(),
-    }
+        event: MotionAnswer::State {
+            units_per_second: None,
+            strafe_units_per_second: None,
+            strafe_walk_units_per_second: None,
+            swim_backward_units_per_second: None,
+            swim: None,
+            walk_units_per_second: None,
+            backward_units_per_second: None,
+            diagonal: DiagonalRates::default(),
+            falls: false,
+            jump_factor: eq_network_game::movement::full_jump(),
+        },
+    })
 }
 
 /// How long a grant kept while the host works out new inputs runs before
@@ -585,13 +594,15 @@ impl Motion {
         if created.is_some() || basis != self.swim_basis {
             let position = motion.position();
             self.swim_basis = basis;
-            // Queued news follows the original Position/Entered or MotionSent.
-            world.happened(Message::Event(WorldEvent::SwimState {
+            // Queued news follows the original Position/Entered or `MotionAnswer::Sent`.
+            world.happened(Message::Event(WorldEvent::MotionAnswer(Admitted {
                 session_id: world.session_id(),
-                position,
-                created,
-                basis,
-            }));
+                event: MotionAnswer::Swim {
+                    position,
+                    created,
+                    basis,
+                },
+            })));
         }
     }
 
@@ -634,11 +645,14 @@ impl Motion {
             // it speaks for the state they zone in with is unread, so the
             // first grant of an admission only learns it.
             if self.encumbered.is_some_and(|was| was != encumbered) {
-                out.log.send(ClientEvent::World(WorldEvent::Encumbrance {
-                    session_id: world.session_id(),
-                    encumbered,
-                    string_id,
-                }))?;
+                out.log
+                    .send(ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+                        session_id: world.session_id(),
+                        event: MotionAnswer::Encumbrance {
+                            encumbered,
+                            string_id,
+                        },
+                    })))?;
             }
             self.encumbered = Some(encumbered);
         }
@@ -853,7 +867,11 @@ impl Motion {
             motion.withdraw();
         }
         let mut event = withdrawn(world.session_id());
-        if let WorldEvent::MotionState { falls, .. } = &mut event {
+        if let WorldEvent::MotionAnswer(Admitted {
+            event: MotionAnswer::State { falls, .. },
+            ..
+        }) = &mut event
+        {
             *falls = self.falls && !world.lifecycle.blocks_motion();
         }
         out.log.send(ClientEvent::World(event))
@@ -866,10 +884,12 @@ impl Motion {
         self.input_report_id = None;
         self.revision = self.revision.wrapping_add(1);
         self.withdraw_input(world, out)?;
-        world.happened(Message::Event(WorldEvent::SpeedInputsRequired {
+        world.happened(Message::Event(WorldEvent::MotionAnswer(Admitted {
             session_id: world.session_id(),
-            revision: self.revision,
-        }));
+            event: MotionAnswer::SpeedInputsRequired {
+                revision: self.revision,
+            },
+        })));
         Ok(())
     }
 
@@ -946,10 +966,12 @@ impl Motion {
         self.input_report_id = None;
         self.accepted_inputs = None;
         self.revision = self.revision.wrapping_add(1);
-        world.happened(Message::Event(WorldEvent::SpeedInputsRequired {
+        world.happened(Message::Event(WorldEvent::MotionAnswer(Admitted {
             session_id: world.session_id(),
-            revision: self.revision,
-        }));
+            event: MotionAnswer::SpeedInputsRequired {
+                revision: self.revision,
+            },
+        })));
     }
 
     /// Moves the player, standing them up first if they were sitting, or
@@ -1061,12 +1083,16 @@ impl Motion {
             .control
             .motion_refusal(stamp, passive, may_walk_while_stunned)
         {
-            return out.log.send(ClientEvent::World(WorldEvent::MotionSent {
-                session_id: world.session_id(),
-                created: stamp.created,
-                position: from,
-                refused: Some(reason.into()),
-            }));
+            return out
+                .log
+                .send(ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+                    session_id: world.session_id(),
+                    event: MotionAnswer::Sent {
+                        created: stamp.created,
+                        position: from,
+                        refused: Some(reason.into()),
+                    },
+                })));
         }
         // The program moves nothing while the player lies and stands no one
         // to move (read R19 c), so a step that goes anywhere is refused and
@@ -1074,12 +1100,16 @@ impl Motion {
         // mouse look turns a lying player in the chase views.
         let moves = (to.x, to.y, to.z) != (from.x, from.y, from.z);
         if lying && !passive && (moves || ground.is_some()) {
-            return out.log.send(ClientEvent::World(WorldEvent::MotionSent {
-                session_id: world.session_id(),
-                created: stamp.created,
-                position: from,
-                refused: Some("The player lies on the ground".into()),
-            }));
+            return out
+                .log
+                .send(ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+                    session_id: world.session_id(),
+                    event: MotionAnswer::Sent {
+                        created: stamp.created,
+                        position: from,
+                        refused: Some("The player lies on the ground".into()),
+                    },
+                })));
         }
         // Titanium's movement, vehicle and physics paths do not call its
         // posture setter (0x483556; read 6.475, including 0x4bfe0f and
@@ -1160,12 +1190,15 @@ impl Motion {
                 .report_history(now, allowed, false, out)?;
         }
         // Refused coordinates are never published.
-        out.log.send(ClientEvent::World(WorldEvent::MotionSent {
-            session_id: world.session_id(),
-            created: stamp.created,
-            position,
-            refused,
-        }))
+        out.log
+            .send(ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+                session_id: world.session_id(),
+                event: MotionAnswer::Sent {
+                    created: stamp.created,
+                    position,
+                    refused,
+                },
+            })))
     }
 
     /// Takes what the host tells the session about how the player moves.
@@ -1194,11 +1227,13 @@ impl Motion {
                 match result {
                     Ok(()) => {
                         out.log
-                            .send(ClientEvent::World(WorldEvent::MovementOptionsApplied {
+                            .send(ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
                                 session_id: world.session_id(),
-                                request_id: *request_id,
-                                options: *options,
-                            }))
+                                event: MotionAnswer::OptionsApplied {
+                                    request_id: *request_id,
+                                    options: *options,
+                                },
+                            })))
                     }
                     Err(error) => super::actions::refuse(command, &error.to_string(), out.log),
                 }
@@ -1737,7 +1772,7 @@ mod tests {
         assert_eq!(held.sent, []);
         assert!(held.events.iter().any(|event| matches!(
             event,
-            ClientEvent::World(WorldEvent::MotionSent { position, refused: None, .. })
+            ClientEvent::World(WorldEvent::MotionAnswer(Admitted { event: MotionAnswer::Sent { position, refused: None, .. }, .. }))
                 if *position == stroke.command.position
         )));
         assert_eq!(world.body.position(), Some(stroke.command.position));
@@ -1892,10 +1927,13 @@ mod tests {
         assert_eq!(world.player.as_ref().unwrap().position, at(3.0));
         assert!(matches!(
             outcome.events[..],
-            [ClientEvent::World(WorldEvent::MotionState {
-                units_per_second: None,
+            [ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+                event: MotionAnswer::State {
+                    units_per_second: None,
+                    ..
+                },
                 ..
-            })]
+            }))]
         ));
         // Another spawn's position is not the player's.
         let other = Message::Event(WorldEvent::Position {
@@ -1915,9 +1953,13 @@ mod tests {
         events
             .iter()
             .filter_map(|event| match event {
-                ClientEvent::World(WorldEvent::MotionState {
-                    units_per_second, ..
-                }) => Some(*units_per_second),
+                ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+                    event:
+                        MotionAnswer::State {
+                            units_per_second, ..
+                        },
+                    ..
+                })) => Some(*units_per_second),
                 _ => None,
             })
             .collect()
@@ -2374,11 +2416,14 @@ mod tests {
             events
                 .iter()
                 .filter_map(|event| match event {
-                    ClientEvent::World(WorldEvent::Encumbrance {
+                    ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
                         session_id: 5,
-                        encumbered,
-                        string_id,
-                    }) => Some((*encumbered, *string_id)),
+                        event:
+                            MotionAnswer::Encumbrance {
+                                encumbered,
+                                string_id,
+                            },
+                    })) => Some((*encumbered, *string_id)),
                     _ => None,
                 })
                 .collect()
@@ -2503,10 +2548,13 @@ mod tests {
         outcome.result.unwrap();
         assert!(matches!(
             outcome.events[..],
-            [ClientEvent::World(WorldEvent::MotionState {
-                units_per_second: None,
+            [ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+                event: MotionAnswer::State {
+                    units_per_second: None,
+                    ..
+                },
                 ..
-            })]
+            }))]
         ));
         // The transfers feature hears the death too and stops the body; a
         // suspended session sends no heartbeat.
@@ -2739,10 +2787,13 @@ mod tests {
         output.result.unwrap();
         assert!(!output.events.iter().any(|event| matches!(
             event,
-            ClientEvent::World(WorldEvent::MotionSent {
-                refused: Some(_),
+            ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+                event: MotionAnswer::Sent {
+                    refused: Some(_),
+                    ..
+                },
                 ..
-            })
+            }))
         )));
         let snared = ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
             revision: 1,
@@ -2779,10 +2830,13 @@ mod tests {
         assert!(
             output.events.iter().any(|event| matches!(
                 event,
-                ClientEvent::World(WorldEvent::MotionSent {
-                    refused: Some(_),
+                ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+                    event: MotionAnswer::Sent {
+                        refused: Some(_),
+                        ..
+                    },
                     ..
-                })
+                }))
             )),
             "{:?}",
             output.events
@@ -3015,10 +3069,7 @@ mod tests {
         events.iter().any(|event| {
             matches!(
                 event,
-                ClientEvent::World(WorldEvent::MotionState {
-                    units_per_second: Some(speed),
-                    ..
-                }) if *speed == 0.0
+                ClientEvent::World(WorldEvent::MotionAnswer(Admitted { event: MotionAnswer::State { units_per_second: Some(speed), .. }, .. })) if *speed == 0.0
             )
         })
     }
@@ -3028,11 +3079,14 @@ mod tests {
         events.iter().any(|event| {
             matches!(
                 event,
-                ClientEvent::World(WorldEvent::MotionState {
-                    units_per_second: None,
-                    falls: true,
+                ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+                    event: MotionAnswer::State {
+                        units_per_second: None,
+                        falls: true,
+                        ..
+                    },
                     ..
-                })
+                }))
             )
         })
     }
@@ -3353,9 +3407,13 @@ mod tests {
             events
                 .iter()
                 .filter_map(|event| match event {
-                    ClientEvent::World(WorldEvent::MotionState {
-                        units_per_second, ..
-                    }) => Some((false, units_per_second.is_some())),
+                    ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+                        event:
+                            MotionAnswer::State {
+                                units_per_second, ..
+                            },
+                        ..
+                    })) => Some((false, units_per_second.is_some())),
                     ClientEvent::World(WorldEvent::SpeedInputsAccepted(accepted)) => {
                         Some((true, accepted.granted))
                     }
@@ -3419,7 +3477,7 @@ mod tests {
         assert!(world.body.motion.as_ref().unwrap().calibration().is_some());
         assert!(world.take_news().iter().any(|message| matches!(
             message,
-            Message::Event(WorldEvent::SpeedInputsRequired { revision: asked, .. })
+            Message::Event(WorldEvent::MotionAnswer(Admitted { event: MotionAnswer::SpeedInputsRequired { revision: asked, .. }, .. }))
                 if *asked == revision + 1
         )));
         // Unchecked for the server type: no action is a landing.

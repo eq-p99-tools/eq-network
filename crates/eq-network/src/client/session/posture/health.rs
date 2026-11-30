@@ -3,6 +3,8 @@
 use super::{ClientCommand, ClientEvent, OwnPosture, Posture, World, WorldEvent};
 use crate::client::session::feature::Out;
 use anyhow::Result;
+use eq_network_game::control::ControlAnswer;
+use eq_network_game::{alternate_advancement::AdvancementAnswer, stamp::Admitted};
 use eq_network_game::{
     control::HitPointBasis, message::Message, movement::StepCommand, stamp::Stamped,
 };
@@ -95,12 +97,15 @@ pub(super) fn count(basis: HitPointBasis, world: &mut World, out: &mut Out<'_, '
         health.changed = Some(Instant::now());
     }
     world.posture.write(&super::OWNER).health.accepted = Some(basis);
-    out.log.send(ClientEvent::World(WorldEvent::OwnUnconscious {
-        session_id: world.session_id(),
-        revision: world.posture.health.revision,
-        unconscious,
-        basis,
-    }))
+    out.log
+        .send(ClientEvent::World(WorldEvent::ControlAnswer(Admitted {
+            session_id: world.session_id(),
+            event: ControlAnswer::Unconscious {
+                revision: world.posture.health.revision,
+                unconscious,
+                basis,
+            },
+        })))
 }
 
 /// Only a completed local environmental submission gets the program's local
@@ -144,9 +149,10 @@ pub(super) fn invalidate_effect_floor(
     let affects = match message {
         Message::Event(WorldEvent::Buff(buff)) => world.is_player(buff.entity_id),
         Message::Event(WorldEvent::SpellEffect(effect)) => world.is_player(effect.target_id),
-        Message::Event(WorldEvent::AlternateAdvancement { session_id, .. }) => {
-            *session_id == world.session_id()
-        }
+        Message::Event(WorldEvent::AdvancementAnswer(Admitted {
+            session_id,
+            event: AdvancementAnswer::Updated { .. },
+        })) => *session_id == world.session_id(),
         Message::Event(
             WorldEvent::BuffSnapshot(_) | WorldEvent::Inventory(_) | WorldEvent::Level { .. },
         ) => true,
@@ -162,12 +168,14 @@ pub(super) fn invalidate_effect_floor(
             basis.damage_floor = None;
             world.posture.write(&super::OWNER).health.accepted = Some(basis);
             out.log
-                .send(ClientEvent::World(WorldEvent::OwnUnconscious {
+                .send(ClientEvent::World(WorldEvent::ControlAnswer(Admitted {
                     session_id: world.session_id(),
-                    revision: world.posture.health.revision,
-                    unconscious: world.posture.health.unconscious,
-                    basis,
-                }))?;
+                    event: ControlAnswer::Unconscious {
+                        revision: world.posture.health.revision,
+                        unconscious: world.posture.health.unconscious,
+                        basis,
+                    },
+                })))?;
         }
     }
     Ok(())

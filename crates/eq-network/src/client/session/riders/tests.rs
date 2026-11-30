@@ -8,6 +8,7 @@ use eq_network_game::{
     zoning::{self, Death},
     GameDialect,
 };
+use eq_network_game::{boats::BoatAnswer, stamp::Admitted};
 use eq_network_game::{stamp::Stamp, zoning::ZoningCommand};
 use std::sync::Arc;
 
@@ -68,7 +69,10 @@ fn arrivals(events: &[ClientEvent]) -> Vec<&Arrival> {
     events
         .iter()
         .filter_map(|event| match event {
-            ClientEvent::World(WorldEvent::Arrival { arrival, .. }) => Some(arrival),
+            ClientEvent::World(WorldEvent::BoatAnswer(Admitted {
+                event: BoatAnswer::Arrival { arrival, .. },
+                ..
+            })) => Some(arrival),
             _ => None,
         })
         .collect()

@@ -10,6 +10,7 @@ use super::{
 };
 use anyhow::Result;
 use eq_network_game::control::VitalsCommand;
+use eq_network_game::{alternate_advancement::AdvancementAnswer, stamp::Admitted};
 use eq_network_game::{
     combat::{Damage, DamageOutcome},
     command::Posture,
@@ -156,7 +157,10 @@ impl Feature for Stances {
             Message::Event(
                 WorldEvent::Buff(_)
                 | WorldEvent::SpellEffect(_)
-                | WorldEvent::AlternateAdvancement { .. }
+                | WorldEvent::AdvancementAnswer(Admitted {
+                    event: AdvancementAnswer::Updated { .. },
+                    ..
+                })
                 | WorldEvent::BuffSnapshot(_)
                 | WorldEvent::Inventory(_)
                 | WorldEvent::Level { .. },

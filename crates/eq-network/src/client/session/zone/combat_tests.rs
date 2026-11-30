@@ -1,6 +1,7 @@
 //! Normal combat through the actual server feature assembly and wire codecs.
 use super::*;
 use crate::client::{session::feature::testing, ServerProtocol};
+use eq_network_game::{combat::CombatAnswer, stamp::Admitted};
 use eq_network_game::{combat::CombatCommand, stamp::Stamp};
 use eq_network_game::{
     combat::{
@@ -266,10 +267,13 @@ fn ranged_refuses_stale_target_loadout_and_admission_and_unavailable_actions() {
         assert!(
             output.events.iter().any(|event| matches!(
                 event,
-                ClientEvent::World(WorldEvent::CombatRequest {
-                    status: CombatRequestStatus::Refused(_),
+                ClientEvent::World(WorldEvent::CombatAnswer(Admitted {
+                    event: CombatAnswer::Request {
+                        status: CombatRequestStatus::Refused(_),
+                        ..
+                    },
                     ..
-                })
+                }))
             )),
             "{case}"
         );
@@ -348,11 +352,10 @@ fn command(
 
 fn status(events: &[ClientEvent]) -> (&CombatRequest, &CombatRequestStatus) {
     let mut requests = events.iter().filter_map(|event| match event {
-        ClientEvent::World(WorldEvent::CombatRequest {
+        ClientEvent::World(WorldEvent::CombatAnswer(Admitted {
             session_id: 5,
-            request,
-            status,
-        }) => Some((request, status)),
+            event: CombatAnswer::Request { request, status },
+        })) => Some((request, status)),
         _ => None,
     });
     let result = requests.next().expect("one request disposition");

@@ -6,6 +6,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::pets::PetAnswer;
 use eq_network_game::{
     message::Message,
     pets::{PetCommand, PetIdentity},
@@ -13,6 +14,7 @@ use eq_network_game::{
     world::{SpawnKind, WorldEvent},
 };
 use eq_network_game::{pets::PetRequest, stamp::Stamped};
+use eq_network_game::{stamp::Admitted, zoning::ZoningAnswer};
 
 /// What lets this feature, and no other, write its part of the shared world.
 pub(super) struct Owner(());
@@ -76,10 +78,12 @@ impl Pets {
                 revision: self.revision,
             }
         });
-        Some(WorldEvent::OwnPet {
+        Some(WorldEvent::PetAnswer(Admitted {
             session_id: world.session_id(),
-            pet: *world.own_pet,
-        })
+            event: PetAnswer::Own {
+                pet: *world.own_pet,
+            },
+        }))
     }
 }
 
@@ -111,7 +115,10 @@ impl Feature for Pets {
             event @ (WorldEvent::Spawns(_)
             | WorldEvent::Despawn(_)
             | WorldEvent::Death(_)
-            | WorldEvent::DeathBind { .. }
+            | WorldEvent::ZoningAnswer(Admitted {
+                event: ZoningAnswer::DeathBind,
+                ..
+            })
             | WorldEvent::PetOwner { .. }
             | WorldEvent::Charm(_)),
         ) = message

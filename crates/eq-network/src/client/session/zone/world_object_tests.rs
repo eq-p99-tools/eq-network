@@ -3,6 +3,7 @@ use super::*;
 use crate::client::{session::feature::testing, ServerProtocol};
 use eq_network_game::inventory::InventoryCommand;
 use eq_network_game::items::ItemCommand;
+use eq_network_game::{doors::DoorAnswer, stamp::Admitted};
 use eq_network_game::{doors::DoorCommand, stamp::Stamp};
 use eq_network_game::{
     objects::ObjectUpdate,
@@ -91,7 +92,7 @@ fn eqmac_admission_replays_state_and_offers_guarded_ordinary_door_use() {
         assert!(outcome.result.unwrap());
         assert_eq!(outcome.sent, []);
         assert!(
-            matches!(outcome.events.as_slice(), [ClientEvent::World(WorldEvent::DoorAction { error: Some(reason), .. })] if reason == "door is moving")
+            matches!(outcome.events.as_slice(), [ClientEvent::World(WorldEvent::DoorAnswer(Admitted { event: DoorAnswer::Action { error: Some(reason), .. }, .. }))] if reason == "door is moving")
         );
         // Ordinary use waits for the local hinge to settle.
         let outcome = testing::run_on(wire, |out| {

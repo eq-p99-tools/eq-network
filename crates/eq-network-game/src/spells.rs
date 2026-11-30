@@ -781,6 +781,91 @@ impl CastCommand {
     }
 }
 
+/// What the session tells of the player's own casting and songs, each for one
+/// admission in an [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum CastAnswer {
+    /// Local worker-owned memorization gauge, not a server result.
+    Memorization {
+        /// Actual countdown snapshot; None ends or cancels preparation.
+        progress: Option<MemorizationProgress>,
+    },
+    /// Local transport submission awaiting acknowledgement; never implies casting began.
+    Pending {
+        /// Pending spell, or None before the answering spell update.
+        /// Own death clears the hold as part of the death event.
+        spell_id: Option<u32>,
+        /// The submitted gem, when this is a gem cast. Item/ability casts
+        /// and clear notices carry None; consumers must not infer a gem
+        /// merely because its spell matches an item effect.
+        gem: Option<u8>,
+    },
+    /// A submitted cast received no matching update during the local acknowledgement wait.
+    RequestUnconfirmed {
+        /// Spell named by the unanswered request.
+        spell_id: u32,
+    },
+    /// Local request context for the following compatible own `SpellUpdate::Began`.
+    /// The received start may use the provider's known spell alias.
+    LateBegin {
+        /// Spell of the latest unanswered submission, before any retry.
+        requested_spell: u32,
+    },
+    /// A different own cast began while a song stop was pending.
+    /// Discard this hold before applying the new start.
+    Superseded {
+        /// Spell that was held before the new start.
+        spell_id: u32,
+    },
+    /// The local `EQEmu` song stop has no matching server confirmation.
+    SongStopUnconfirmed {
+        /// The cast released locally, or None if there was no cast to release.
+        spell_id: Option<u32>,
+    },
+    /// Whether the player, a Bard, is singing a song under the Titanium
+    /// program's rules (read R49-21), each time it changes: its spell, or
+    /// None once it ends. While one is sung, the session holds nothing
+    /// because of it and a gem cast stops it instead (see API-CONTRACT.md),
+    /// so a host's own gates can follow. Each admission starts with none;
+    /// the Mac-era server types never send it.
+    Singing {
+        /// The song's spell, or None when no song is sung.
+        spell_id: Option<u32>,
+    },
+    /// A Bard's song stopped under the Titanium program's rules (read
+    /// R49-21): the player's stop (`StopSong`, `/stopcast`, a gem click
+    /// while singing, a forget's answer) or the server's cast update ending
+    /// it. `string_id` is the line the program prints at the stop, 0x318f;
+    /// the host shows it under its Bard songs filter. A gem click that stops
+    /// the song gets this and no [`Self::Rejected`]. The Mac-era server types
+    /// never send it.
+    SongStopped {
+        /// The song's spell.
+        spell_id: u32,
+        /// The program's line for the stop.
+        string_id: u32,
+    },
+    /// A cast request failed local validation; existing cast state is unchanged.
+    Rejected {
+        /// Spell requested by the caller.
+        spell_id: u32,
+        /// Human-readable local rejection reason.
+        reason: String,
+        /// The installed client's own line for the refusal (`eqstr_us.txt`),
+        /// where the program says one.
+        string_id: Option<u32>,
+    },
+    /// The Titanium program's own roll on a hit cleared the player's cast
+    /// locally (mode 1 of 0x40f8a0, read R49-50), with no line: the server
+    /// was not told and may still finish it. A song's clear says
+    /// [`Self::SongStopped`]; a song still in its cast window, which
+    /// the session also holds as a cast, sends both.
+    Cleared {
+        /// The spell the player was casting.
+        spell_id: u32,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

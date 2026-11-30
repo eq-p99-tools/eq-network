@@ -1,6 +1,7 @@
 //! Local request results through the production action gate and loot owner.
 use super::*;
 use eq_network_game::loot::{LootRequest, LootRequestStatus};
+use eq_network_game::{loot::LootAnswer, stamp::Admitted};
 use eq_network_game::{loot::LootCommand, stamp::Stamp, stamp::Stamped};
 
 fn command(
@@ -25,12 +26,15 @@ fn result<'a>(
     let results: Vec<_> = events
         .iter()
         .filter_map(|event| match event {
-            ClientEvent::World(WorldEvent::LootRequest {
+            ClientEvent::World(WorldEvent::LootAnswer(Admitted {
                 session_id,
-                created,
-                request,
-                status,
-            }) => {
+                event:
+                    LootAnswer::Request {
+                        created,
+                        request,
+                        status,
+                    },
+            })) => {
                 assert_eq!(Some(*session_id), original.session_id());
                 assert_eq!(*created, original.created());
                 Some((request, status))
@@ -348,7 +352,7 @@ fn server_loot_denial_and_receipt_completion_are_not_local_refusals() {
         assert!(!output
             .events
             .iter()
-            .any(|event| matches!(event, ClientEvent::World(WorldEvent::LootRequest { .. }))));
+            .any(|event| matches!(event, ClientEvent::World(WorldEvent::LootAnswer(_)))));
     }
     let (mut features, mut world) = setup(SpawnKind::NpcCorpse);
     testing::run_on(&EqMac, |out| -> Result<()> {
@@ -372,7 +376,7 @@ fn server_loot_denial_and_receipt_completion_are_not_local_refusals() {
     assert!(!output
         .events
         .iter()
-        .any(|event| matches!(event, ClientEvent::World(WorldEvent::LootRequest { .. }))));
+        .any(|event| matches!(event, ClientEvent::World(WorldEvent::LootAnswer(_)))));
     assert!(output.events.iter().any(|event| matches!(
         event,
         ClientEvent::World(WorldEvent::Loot(LootUpdate::Acknowledged { place: 0 }))

@@ -258,6 +258,7 @@ fn next_identity() -> Result<u64> {
 mod tests {
     use super::*;
     use crate::client::ClientConfig;
+    use eq_network_game::{movement::MotionAnswer, stamp::Admitted};
     use eq_network_game::{
         movement::{MovementMode, MovementRequest, StepCommand},
         servers::ServerStatus,
@@ -347,7 +348,7 @@ mod tests {
         drop(log);
         assert!(matches!(
             events.as_slice(),
-            [ClientEvent::World(WorldEvent::MotionRefused { session_id: 3, created: stamp, .. })]
+            [ClientEvent::World(WorldEvent::MotionAnswer(Admitted { session_id: 3, event: MotionAnswer::Refused { created: stamp, .. } }))]
                 if *stamp == created
         ));
         assert_eq!(worlds.name(0), "Example Up");
@@ -419,7 +420,7 @@ mod tests {
         drop(log);
         assert!(matches!(
             events.as_slice(),
-            [ClientEvent::World(WorldEvent::MotionRefused { session_id: 3, created: stamp, .. })]
+            [ClientEvent::World(WorldEvent::MotionAnswer(Admitted { session_id: 3, event: MotionAnswer::Refused { created: stamp, .. } }))]
                 if *stamp == created
         ));
     }

@@ -35,6 +35,7 @@ use eq_network_game::{
     tasks::{self, News, TaskActivity, TaskDescription, TaskSlot},
     world::WorldEvent,
 };
+use eq_network_game::{stamp::Admitted, tasks::TaskAnswer};
 use std::collections::{BTreeMap, HashMap};
 
 mod requests;
@@ -98,15 +99,19 @@ impl Journal {
                 if let Some(requests) = &mut self.requests {
                     requests.offer = Some(offers.clone());
                 }
-                Ok(WorldEvent::TasksOffered {
+                Ok(WorldEvent::TaskAnswer(Admitted {
                     session_id,
-                    offers: offers.clone(),
-                })
+                    event: TaskAnswer::Offered {
+                        offers: offers.clone(),
+                    },
+                }))
             }
-            News::History(history) => Ok(WorldEvent::TaskHistory {
+            News::History(history) => Ok(WorldEvent::TaskAnswer(Admitted {
                 session_id,
-                history: history.clone(),
-            }),
+                event: TaskAnswer::History {
+                    history: history.clone(),
+                },
+            })),
             News::Described(description) => {
                 let entry = self.entries.entry(description.at).or_insert_with(|| Entry {
                     description: description.clone(),
@@ -116,10 +121,12 @@ impl Journal {
                     entry.steps.clear();
                 }
                 entry.description = description.clone();
-                Ok(WorldEvent::TaskDescribed {
+                Ok(WorldEvent::TaskAnswer(Admitted {
                     session_id,
-                    description: description.clone(),
-                })
+                    event: TaskAnswer::Described {
+                        description: description.clone(),
+                    },
+                }))
             }
             News::Step(activity) => {
                 let entry = self
@@ -128,37 +135,41 @@ impl Journal {
                     .filter(|entry| entry.description.task_id == activity.task_id)
                     .ok_or("a task step for no journal entry of its task")?;
                 entry.steps.insert(activity.activity_id, activity.clone());
-                Ok(WorldEvent::TaskStepUpdated {
+                Ok(WorldEvent::TaskAnswer(Admitted {
                     session_id,
-                    activity: activity.clone(),
-                })
+                    event: TaskAnswer::StepUpdated {
+                        activity: activity.clone(),
+                    },
+                }))
             }
             News::Concluded(completion) => {
                 self.entries
                     .get(&completion.at)
                     .filter(|entry| entry.description.task_id == completion.task_id)
                     .ok_or("a task's end for no journal entry of its task")?;
-                Ok(WorldEvent::TaskConcluded {
+                Ok(WorldEvent::TaskAnswer(Admitted {
                     session_id,
-                    completion: *completion,
-                })
+                    event: TaskAnswer::Concluded {
+                        completion: *completion,
+                    },
+                }))
             }
             News::Completed(list) => {
                 self.completed = Some(list.clone());
-                Ok(WorldEvent::CompletedTasks {
+                Ok(WorldEvent::TaskAnswer(Admitted {
                     session_id,
-                    list: list.clone(),
-                })
+                    event: TaskAnswer::Completed { list: list.clone() },
+                }))
             }
             News::Removed(at) => {
                 self.entries.remove(at);
                 if let Some(requests) = &mut self.requests {
                     requests.cancelling.remove(at);
                 }
-                Ok(WorldEvent::TaskRemoved {
+                Ok(WorldEvent::TaskAnswer(Admitted {
                     session_id,
-                    at: *at,
-                })
+                    event: TaskAnswer::Removed { at: *at },
+                }))
             }
         }
     }
@@ -253,24 +264,29 @@ impl Feature for Journal {
         slots.sort_by_key(|at| (at.kind == tasks::TaskKind::Quest, at.slot));
         for at in slots {
             let entry = &self.entries[&at];
-            out.log.send(ClientEvent::World(WorldEvent::TaskDescribed {
-                session_id: world.session_id(),
-                description: entry.description.clone(),
-            }))?;
+            out.log
+                .send(ClientEvent::World(WorldEvent::TaskAnswer(Admitted {
+                    session_id: world.session_id(),
+                    event: TaskAnswer::Described {
+                        description: entry.description.clone(),
+                    },
+                })))?;
             for activity in entry.steps.values() {
                 out.log
-                    .send(ClientEvent::World(WorldEvent::TaskStepUpdated {
+                    .send(ClientEvent::World(WorldEvent::TaskAnswer(Admitted {
                         session_id: world.session_id(),
-                        activity: activity.clone(),
-                    }))?;
+                        event: TaskAnswer::StepUpdated {
+                            activity: activity.clone(),
+                        },
+                    })))?;
             }
         }
         if let Some(list) = &self.completed {
             out.log
-                .send(ClientEvent::World(WorldEvent::CompletedTasks {
+                .send(ClientEvent::World(WorldEvent::TaskAnswer(Admitted {
                     session_id: world.session_id(),
-                    list: list.clone(),
-                }))?;
+                    event: TaskAnswer::Completed { list: list.clone() },
+                })))?;
         }
         Ok(())
     }

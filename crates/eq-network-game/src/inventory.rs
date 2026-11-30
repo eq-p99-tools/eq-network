@@ -1252,3 +1252,31 @@ mod stack_weight;
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+/// What became of an item request, for one admission in an
+/// [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum InventoryAnswer {
+    /// Local item-use validation/submission result, not proof that its effect landed.
+    ItemUse {
+        /// Caller-generated correlation ID.
+        request_id: u64,
+        /// None means transport submission succeeded; otherwise a local rejection.
+        error: Option<String>,
+        /// The installed client's own line for a rejection (`eqstr_us.txt`),
+        /// where the program says one.
+        string_id: Option<u32>,
+    },
+    /// Result of local validation and transport submission, not a server acknowledgment.
+    Action {
+        /// Inventory revision the request referenced.
+        revision: u64,
+        /// Local projection identity echoed from the request, never a wire ACK.
+        sequence: Option<MoveSequence>,
+        /// The worker's post-send prediction, applied exactly once by the host.
+        /// None on refusal. This replaces a separate Inventory prediction event.
+        update: Option<InventoryUpdate>,
+        /// Validation failure; None means the request was handed to transport.
+        error: Option<String>,
+    },
+}

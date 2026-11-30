@@ -631,5 +631,59 @@ impl TaskCommand {
     }
 }
 
+/// What the session tells of the task journal, each for one admission in an
+/// [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum TaskAnswer {
+    /// A task journal entry's description, as stock `EQEmu` sends it as
+    /// the entry is taken, at each zone-in and after each step's end
+    /// (gap list section 5, recording checklist 6.546). Its steps follow
+    /// as [`Self::StepUpdated`].
+    Described {
+        /// The entry.
+        description: TaskDescription,
+    },
+    /// One step of a journal entry the session holds, hidden or with its
+    /// objective and count.
+    StepUpdated {
+        /// The step.
+        activity: TaskActivity,
+    },
+    /// A step or a whole journal entry ended. `EQEmu` takes a whole
+    /// entry out with a [`Self::Removed`] right after.
+    Concluded {
+        /// How and where.
+        completion: TaskCompletion,
+    },
+    /// The server took a journal entry out.
+    Removed {
+        /// The emptied slot.
+        at: TaskSlot,
+    },
+    /// The tasks the player has finished, the 50 most recent, replacing
+    /// any earlier list.
+    Completed {
+        /// The list, oldest first, as sent.
+        list: Vec<CompletedTask>,
+    },
+    /// An NPC offers the player tasks, replacing any earlier offer. The
+    /// offer stands until the player takes one or declines, the next offer,
+    /// or the zone's end.
+    Offered {
+        /// The offer, as sent.
+        offers: offers::TaskOffers,
+    },
+    /// A finished task's done steps, as asked for.
+    History {
+        /// The steps.
+        history: offers::TaskHistory,
+    },
+    /// A task request was not sent, and why.
+    Refused {
+        /// Why not.
+        reason: String,
+    },
+}
+
 #[cfg(test)]
 mod tests;

@@ -6,6 +6,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::{loot::LootAnswer, stamp::Admitted};
 use eq_network_game::{loot::LootCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{
     loot::{LootRequest, LootRequestStatus, LootResponse, LootUpdate},
@@ -57,12 +58,14 @@ fn disposition(command: &ClientCommand, status: LootRequestStatus) -> Option<Wor
         }) => (session_id, LootRequest::Close { corpse_id }),
         _ => return None,
     };
-    Some(WorldEvent::LootRequest {
+    Some(WorldEvent::LootAnswer(Admitted {
         session_id,
-        created: command.created(),
-        request,
-        status,
-    })
+        event: LootAnswer::Request {
+            created: command.created(),
+            request,
+            status,
+        },
+    }))
 }
 
 /// Shared and feature-local refusals use one typed event plus the existing diagnostic.

@@ -2,6 +2,7 @@
 use super::*;
 use crate::client::session::{control::Stuns, feature::testing};
 use eq_network_game::movement::{DiagonalRates, MovementMode};
+use eq_network_game::{movement::MotionAnswer, stamp::Admitted};
 use eq_network_game::{movement::MotionCommand, stamp::Stamp};
 use std::time::Duration;
 
@@ -89,10 +90,13 @@ fn stun_refuses_horizontal_turn_new_jump_and_grounded_rise_before_any_send() {
         assert!(output.sent.is_empty() && output.unreliable.is_empty());
         assert!(matches!(
             output.events[..],
-            [ClientEvent::World(WorldEvent::MotionSent {
-                refused: Some(_),
+            [ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+                event: MotionAnswer::Sent {
+                    refused: Some(_),
+                    ..
+                },
                 ..
-            })]
+            }))]
         ));
         assert_eq!(world.body.position(), Some(Position::default()));
     }
@@ -331,9 +335,7 @@ fn movement_policy_feedback_is_local_and_refusals_keep_prior_policy() {
     output.result.unwrap();
     assert_eq!(output.sent, []);
     assert!(
-        matches!(output.events[..], [ClientEvent::World(WorldEvent::MovementOptionsApplied {
-        session_id: 12, request_id: 42, options: applied,
-    })] if applied == options)
+        matches!(output.events[..], [ClientEvent::World(WorldEvent::MotionAnswer(Admitted { session_id: 12, event: MotionAnswer::OptionsApplied { request_id: 42, options: applied } }))] if applied == options)
     );
     assert_eq!(world.body.motion.as_ref().unwrap().options(), options);
     // A stale local option result is a refusal, not a reset or server packet.
@@ -353,11 +355,10 @@ fn movement_policy_feedback_is_local_and_refusals_keep_prior_policy() {
     assert!(matches!(
         output.events[..],
         [
-            ClientEvent::World(WorldEvent::MovementOptionsRefused {
+            ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
                 session_id: 12,
-                request_id: 43,
-                ..
-            }),
+                event: MotionAnswer::OptionsRefused { request_id: 43, .. }
+            })),
             ClientEvent::Diagnostic(_)
         ]
     ));
@@ -472,10 +473,13 @@ fn a_stunned_rider_behind_the_lift_rides_to_the_top_and_no_higher() {
         assert!(
             !output.events.iter().any(|event| matches!(
                 event,
-                ClientEvent::World(WorldEvent::MotionSent {
-                    refused: Some(_),
+                ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+                    event: MotionAnswer::Sent {
+                        refused: Some(_),
+                        ..
+                    },
                     ..
-                })
+                }))
             )),
             "refused at {at} ms: {:?}",
             output.events
@@ -542,10 +546,13 @@ fn a_stunned_rider_rides_a_lift_taller_than_the_rider_reach_to_its_top() {
         assert!(
             !output.events.iter().any(|event| matches!(
                 event,
-                ClientEvent::World(WorldEvent::MotionSent {
-                    refused: Some(_),
+                ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+                    event: MotionAnswer::Sent {
+                        refused: Some(_),
+                        ..
+                    },
                     ..
-                })
+                }))
             )),
             "refused at {at} ms: {:?}",
             output.events

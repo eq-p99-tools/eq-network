@@ -2,6 +2,7 @@
 //! (mode 1 of 0x40f8a0, reads R49-50 and R49-21d; checklist 6.645 S2).
 use super::super::feature::testing;
 use super::*;
+use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 use eq_network_game::{spells::CastCommand, stamp::Stamp};
 
 const SONG: u32 = 202;
@@ -93,14 +94,19 @@ fn heard(output: &testing::Outcome<Result<()>>) -> Vec<(&'static str, u32, Optio
         .events
         .iter()
         .filter_map(|event| match event {
-            ClientEvent::World(WorldEvent::SongStopped {
-                spell_id,
-                string_id,
+            ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                event:
+                    CastAnswer::SongStopped {
+                        spell_id,
+                        string_id,
+                        ..
+                    },
                 ..
-            }) => Some(("stopped", *spell_id, Some(*string_id))),
-            ClientEvent::World(WorldEvent::CastCleared { spell_id, .. }) => {
-                Some(("cleared", *spell_id, None))
-            }
+            })) => Some(("stopped", *spell_id, Some(*string_id))),
+            ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                event: CastAnswer::Cleared { spell_id, .. },
+                ..
+            })) => Some(("cleared", *spell_id, None)),
             _ => None,
         })
         .collect()
@@ -120,7 +126,10 @@ fn a_pulsing_bard_song_ends_abruptly_and_the_next_gem_press_casts() {
     // The host hears it no longer sings.
     assert!(output.events.iter().any(|event| matches!(
         event,
-        ClientEvent::World(WorldEvent::Singing { spell_id: None, .. })
+        ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+            event: CastAnswer::Singing { spell_id: None, .. },
+            ..
+        }))
     )));
     // Not singing now, a gem press casts rather than stops.
     let output = run(&mut casting, &mut world, |casting, world, out| {
@@ -190,8 +199,14 @@ fn a_request_awaiting_its_answer_clears_its_pending_hold_too() {
     assert!(matches!(
         output.events[..],
         [
-            ClientEvent::World(WorldEvent::CastPending { spell_id: None, .. }),
-            ClientEvent::World(WorldEvent::CastCleared { spell_id: SONG, .. }),
+            ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                event: CastAnswer::Pending { spell_id: None, .. },
+                ..
+            })),
+            ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                event: CastAnswer::Cleared { spell_id: SONG, .. },
+                ..
+            })),
         ]
     ));
     assert_eq!(casting.guard.pending(), None);

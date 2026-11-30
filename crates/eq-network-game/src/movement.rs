@@ -737,7 +737,7 @@ impl MovementGuard {
     /// Held to 0..1; anything else counts as 1.
     ///
     /// When health or weight changes, a frontend may launch one more jump at
-    /// the old factor before the new `MotionState` reaches it. A jump
+    /// the old factor before the new `MotionAnswer::State` reaches it. A jump
     /// announced after this call is bounded by the new factor, so at most
     /// that one sample is refused and sent again; nothing desyncs.
     pub fn set_jump_factor(&mut self, factor: f32) {
@@ -1476,7 +1476,7 @@ pub enum StepCommand {
     /// Position, current velocity and observed Forward input are separate facts.
     /// The ordinary guard, transaction, packing and report gate remain in force.
     /// A frame inside the minimum interval waits for a fresh observation;
-    /// only admitted/refused frames publish `MotionSent`, never a false acceptance.
+    /// only admitted/refused frames publish `MotionAnswer::Sent`, never a false acceptance.
     Ground {
         /// The collision-resolved position, stamped when the frame was made.
         request: MovementRequest,
@@ -1523,7 +1523,7 @@ pub enum MotionCommand {
     /// report the player cannot move on a server whose speeds the session
     /// works out itself.
     SpeedInputs {
-        /// Echo the latest `WorldEvent::SpeedInputsRequired` revision.
+        /// Echo the latest `crate::movement::MotionAnswer::SpeedInputsRequired` revision.
         revision: u64,
         /// Opaque host identity for this logical report. Retries reuse it;
         /// changing the state or revision requires a fresh identity, including
@@ -1574,6 +1574,112 @@ impl MotionCommand {
             Self::ClimbReach { .. } => "ClimbReach",
         }
     }
+}
+
+/// What the session tells of the player's own movement, each for one admission
+/// in an [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub enum MotionAnswer {
+    /// Recalculate host-owned inputs after admission or an authoritative change.
+    /// Reports for any older revision are refused, even in the same admission.
+    SpeedInputsRequired {
+        /// Opaque revision to echo in `MotionCommand::SpeedInputs`.
+        revision: u64,
+    },
+    /// Local session movement gate; None clears pending input and disables walking.
+    State {
+        /// Calibrated forward world units per second, if movement is enabled.
+        units_per_second: Option<f32>,
+        /// Independently calibrated backward speed; None disables backing up.
+        backward_units_per_second: Option<f32>,
+        /// Optional separately calibrated walking speed.
+        walk_units_per_second: Option<f32>,
+        /// Optional separately calibrated sideways speed; with
+        /// `strafe_walk_units_per_second`, the rate running.
+        strafe_units_per_second: Option<f32>,
+        /// The sideways speed with walking selected, where it is slower
+        /// (`movement::StrafeCalibration::walk_units_per_second`); None
+        /// strafes at `strafe_units_per_second` either way.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        strafe_walk_units_per_second: Option<f32>,
+        /// Backing up in water, in the land's units per second before the
+        /// water's share applies
+        /// (`movement::MotionCalibration::swim_backward_units_per_second`):
+        /// 0 backs up not at all. None backs up in water as any swim stroke.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        swim_backward_units_per_second: Option<f32>,
+        /// Swimming as the generation's program moves it
+        /// (`movement::MotionCalibration::swim`): the swimmer's inputs and
+        /// the zone's water set. None swims at the conservative 3-axis rate.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        swim: Option<SwimCalibration>,
+        /// Lateral rates while longitudinal input is active.
+        #[serde(skip_serializing_if = "DiagonalRates::is_unavailable")]
+        diagonal: DiagonalRates,
+        /// Whether this server's session accepts `MovementMode::Fall` samples.
+        falls: bool,
+        /// The share of the generation's jump speed a jump starts with now:
+        /// the health and weight factor that also slows running
+        /// (`movement::Speeds::jump_factor`); 1 where the session does not
+        /// work speeds out itself.
+        #[serde(default = "full_jump")]
+        jump_factor: f32,
+    },
+    /// The worker's local result for a movement sample. Accepted samples may
+    /// be held for pacing or left unchanged by the update gate.
+    Sent {
+        /// Original process-local request stamp, omitted from serialized logs.
+        #[serde(skip)]
+        created: std::time::Instant,
+        /// Position accepted by local motion validation; after a refusal, the last
+        /// accepted one.
+        position: Position,
+        /// Why the worker refused the sample. None means locally accepted.
+        refused: Option<String>,
+    },
+    /// Process-local owned swim continuity, queued after its correction or
+    /// local movement result. It is not a server acknowledgment.
+    Swim {
+        /// Exact accepted position associated with this receipt.
+        position: Position,
+        /// Matching local proposal, absent for a real reset/grant observation.
+        #[serde(skip)]
+        created: Option<std::time::Instant>,
+        /// Opaque state receipt, absent when continuity was withdrawn.
+        #[serde(skip)]
+        basis: Option<SwimBasis>,
+    },
+    /// The worker discarded a movement request without publishing a position.
+    Refused {
+        /// Process-local request stamp, omitted from serialized logs.
+        #[serde(skip)]
+        created: std::time::Instant,
+        /// Why the request was refused.
+        reason: String,
+    },
+    /// The local session installed explicit movement policy. This is not a
+    /// server acknowledgment or a new speed grant.
+    OptionsApplied {
+        /// Identity of the caller's option request.
+        request_id: u64,
+        /// Policy now installed in the movement owner.
+        options: MovementOptions,
+    },
+    /// The local session refused an option request; prior policy remains.
+    OptionsRefused {
+        /// Identity of the caller's option request.
+        request_id: u64,
+        /// Why it was not installed.
+        reason: String,
+    },
+    /// The player started or stopped carrying more than they can, as the
+    /// generation's client counts it; once each way.
+    Encumbrance {
+        /// Whether they now carry too much.
+        encumbered: bool,
+        /// The official client's line for it, an `eqstr_us.txt` string ID.
+        string_id: u32,
+    },
 }
 
 #[cfg(test)]

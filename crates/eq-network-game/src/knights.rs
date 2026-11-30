@@ -113,6 +113,19 @@ pub fn titanium_cast(ability: KnightAbility, target: u16) -> Result<EncodedComma
     ))
 }
 
+/// What the session tells of a knight's ability, for one admission in an
+/// [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum KnightAnswer {
+    /// Ability-slot recovery from the server profile or a local estimate.
+    Reuse {
+        /// Remaining time, including an explicit zero.
+        remaining: std::time::Duration,
+        /// Profile observation or local estimate.
+        source: ReuseSource,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

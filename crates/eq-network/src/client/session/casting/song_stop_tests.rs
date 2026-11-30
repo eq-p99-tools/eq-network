@@ -1,6 +1,7 @@
 use super::super::feature::{testing, Sink};
 use super::*;
 use eq_network_game::command::EncodedCommand;
+use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 use eq_network_game::{spells::CastCommand, stamp::Stamp};
 
 struct Bard {
@@ -113,10 +114,12 @@ fn a_silent_stop_of_a_begun_song_releases_casting_once_for_a_manual_recast() {
     assert!(bard.casting.guard.active());
     assert!(matches!(
         bard.tick(deadline).as_slice(),
-        [ClientEvent::World(WorldEvent::SongStopUnconfirmed {
+        [ClientEvent::World(WorldEvent::CastAnswer(Admitted {
             session_id: 5,
-            spell_id: Some(202)
-        })]
+            event: CastAnswer::SongStopUnconfirmed {
+                spell_id: Some(202)
+            }
+        }))]
     ));
     assert!(bard.tick(deadline).is_empty());
     bard.cast(1, 203);
@@ -144,10 +147,13 @@ fn stop_before_begin_preserves_order_and_withholds_an_abandoned_late_start() {
     let deadline = bard.stop();
     assert!(matches!(
         bard.tick(deadline).as_slice(),
-        [ClientEvent::World(WorldEvent::SongStopUnconfirmed {
-            spell_id: Some(202),
+        [ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+            event: CastAnswer::SongStopUnconfirmed {
+                spell_id: Some(202),
+                ..
+            },
             ..
-        })]
+        }))]
     ));
     assert!(matches!(bard.hear(began(8, 202)).0, Message::Event(_)));
     assert!(matches!(bard.hear(began(7, 202)).0, Message::Withheld));
@@ -215,10 +221,10 @@ fn a_different_start_discards_the_stopped_hold_before_forwarding_the_start() {
         assert!(matches!(new_start, Message::Event(_)));
         assert!(matches!(
             events.as_slice(),
-            [ClientEvent::World(WorldEvent::CastSuperseded {
+            [ClientEvent::World(WorldEvent::CastAnswer(Admitted {
                 session_id: 5,
-                spell_id: 202,
-            })]
+                event: CastAnswer::Superseded { spell_id: 202 }
+            }))]
         ));
         assert_eq!(bard.casting.guard.pending(), None);
         assert!(bard.tick(deadline).is_empty());
@@ -349,10 +355,10 @@ fn stopped_with_no_cast_held(bard: &mut Bard) {
     assert_eq!(output.sent, [eq_network_game::spells::titanium_stop_song()]);
     assert!(matches!(
         output.events.as_slice(),
-        [ClientEvent::World(WorldEvent::SongStopUnconfirmed {
-            spell_id: None,
+        [ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+            event: CastAnswer::SongStopUnconfirmed { spell_id: None, .. },
             ..
-        })]
+        }))]
     ));
 }
 
@@ -789,10 +795,13 @@ fn under_the_titanium_rules_only_a_class_song_says_the_stop_line() {
     assert_eq!(output.sent, [eq_network_game::spells::titanium_stop_song()]);
     assert!(output.events.iter().any(|event| matches!(
         event,
-        ClientEvent::World(WorldEvent::SongStopped {
-            spell_id: 999,
-            string_id: 0x318f,
+        ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+            event: CastAnswer::SongStopped {
+                spell_id: 999,
+                string_id: 0x318f,
+                ..
+            },
             ..
-        })
+        }))
     )));
 }

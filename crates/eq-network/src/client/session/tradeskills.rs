@@ -18,6 +18,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::{anyhow, ensure, Result};
+use eq_network_game::tradeskills::CombineAnswer;
 use eq_network_game::{
     inventory::{InventoryMove, InventorySlot, InventoryUpdate, MoveQuantity},
     message::Message,
@@ -26,6 +27,7 @@ use eq_network_game::{
     tradeskills::{self, CombineUpdate, HANDS_FULL, WORLD_CONTAINER},
     world::WorldEvent,
 };
+use eq_network_game::{objects::ObjectAnswer, stamp::Admitted};
 use eq_network_game::{stamp::Stamp, stamp::Stamped, tradeskills::ContainerCommand};
 use std::time::{Duration, Instant};
 
@@ -426,11 +428,16 @@ impl Tradeskills {
                 drop_id: view.drop_id,
             })));
             if !retired {
-                out.log.send(ClientEvent::World(WorldEvent::ObjectAction {
-                    session_id: world.session_id(),
-                    drop_id: view.drop_id,
-                    error: Some("The server reply did not open the requested station".into()),
-                }))?;
+                out.log
+                    .send(ClientEvent::World(WorldEvent::ObjectAnswer(Admitted {
+                        session_id: world.session_id(),
+                        event: ObjectAnswer::Action {
+                            drop_id: view.drop_id,
+                            error: Some(
+                                "The server reply did not open the requested station".into(),
+                            ),
+                        },
+                    })))?;
             }
         }
         Ok(())
@@ -535,11 +542,15 @@ impl Feature for Tradeskills {
         }
         if self.scope == Scope::Forge && container != WORLD_CONTAINER {
             if let Some(refusal) = self.carried_refusal(container, created, world) {
-                return out.log.send(ClientEvent::World(WorldEvent::CombineRefused {
-                    session_id,
-                    reason: refusal.reason.into(),
-                    string_id: refusal.string_id,
-                }));
+                return out
+                    .log
+                    .send(ClientEvent::World(WorldEvent::CombineAnswer(Admitted {
+                        session_id,
+                        event: CombineAnswer::Refused {
+                            reason: refusal.reason.into(),
+                            string_id: refusal.string_id,
+                        },
+                    })));
             }
         }
         if container == WORLD_CONTAINER {
@@ -561,11 +572,13 @@ impl Feature for Tradeskills {
         {
             let reason = "Your cursor must be empty to combine.";
             out.log
-                .send(ClientEvent::World(WorldEvent::CombineRefused {
+                .send(ClientEvent::World(WorldEvent::CombineAnswer(Admitted {
                     session_id,
-                    reason: reason.into(),
-                    string_id: Some(HANDS_FULL),
-                }))?;
+                    event: CombineAnswer::Refused {
+                        reason: reason.into(),
+                        string_id: Some(HANDS_FULL),
+                    },
+                })))?;
             return out.log.diagnostic(reason.into());
         }
         out.request(&Request::Combine(container))?;
@@ -594,13 +607,17 @@ impl Feature for Tradeskills {
                 world.happened(Message::Event(WorldEvent::Objects(ObjectUpdate::Closed {
                     drop_id,
                 })));
-                out.log.send(ClientEvent::World(WorldEvent::ObjectAction {
-                    session_id: world.session_id(),
-                    drop_id,
-                    error: Some(
-                        "No station open received. Re-enter the zone if the wait persists".into(),
-                    ),
-                }))?;
+                out.log
+                    .send(ClientEvent::World(WorldEvent::ObjectAnswer(Admitted {
+                        session_id: world.session_id(),
+                        event: ObjectAnswer::Action {
+                            drop_id,
+                            error: Some(
+                                "No station open received. Re-enter the zone if the wait persists"
+                                    .into(),
+                            ),
+                        },
+                    })))?;
             }
         }
         if self.eqmac
@@ -826,11 +843,11 @@ fn open(
         }
         Err(error) => Some(error.to_string()),
     };
-    out.log.send(ClientEvent::World(WorldEvent::ObjectAction {
-        session_id: world.session_id(),
-        drop_id,
-        error,
-    }))
+    out.log
+        .send(ClientEvent::World(WorldEvent::ObjectAnswer(Admitted {
+            session_id: world.session_id(),
+            event: ObjectAnswer::Action { drop_id, error },
+        })))
 }
 
 fn station_ingredients(
@@ -944,7 +961,7 @@ mod tests {
         outcome
             .events
             .iter()
-            .any(|event| matches!(event, ClientEvent::World(WorldEvent::CombineRefused { .. })))
+            .any(|event| matches!(event, ClientEvent::World(WorldEvent::CombineAnswer(_))))
     }
 
     /// The two features a world container involves, in the session's order.
@@ -1283,10 +1300,13 @@ mod tests {
             assert!(outcome.sent.is_empty(), "sent {:?}", outcome.sent);
             assert!(outcome.events.iter().any(|event| matches!(
                 event,
-                ClientEvent::World(WorldEvent::CombineRefused {
-                    string_id: Some(HANDS_FULL),
+                ClientEvent::World(WorldEvent::CombineAnswer(Admitted {
+                    event: CombineAnswer::Refused {
+                        string_id: Some(HANDS_FULL),
+                        ..
+                    },
                     ..
-                })
+                }))
             )));
         }
     }

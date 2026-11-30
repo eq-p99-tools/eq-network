@@ -807,6 +807,35 @@ impl SkillCommand {
     }
 }
 
+/// What became of an ability the player used, for one admission in an
+/// [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum AbilityAnswer {
+    /// The player used an ability; its timer runs this long before the
+    /// server takes the next use.
+    Used {
+        /// The ability.
+        ability: Ability,
+        /// How long its recovery takes, at most.
+        ready_in: std::time::Duration,
+        /// The line the official client prints as it uses it, as an
+        /// `eqstr_us.txt` string ID: Titanium's cast of a fishing pole.
+        string_id: Option<u32>,
+    },
+    /// An ability was not used, and why: the server would have ignored it.
+    Refused {
+        /// Why not.
+        reason: String,
+        /// The official client's own words for this refusal, as an
+        /// `eqstr_us.txt` string ID, for a host with the installed strings;
+        /// `reason` says the same in this library's words.
+        string_id: Option<u32>,
+        /// What the official words name, in order, such as the player too
+        /// far away to bandage.
+        arguments: Vec<String>,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

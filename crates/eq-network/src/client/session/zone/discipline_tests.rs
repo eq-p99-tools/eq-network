@@ -2,12 +2,28 @@
 use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
+use eq_network_game::disciplines::DisciplineAnswer;
 use eq_network_game::{
     buffs::{cancel::Request, Buff, BuffCommand, BuffUpdate},
     disciplines::{Active, TITANIUM_BUFF_SLOT},
     food::AutoEat,
 };
+use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 use eq_network_game::{spells::CastCommand, stamp::Stamp};
+
+/// Why each cast in these events was rejected, in order.
+fn rejections(events: &[ClientEvent]) -> Vec<&str> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                event: CastAnswer::Rejected { reason, .. },
+                ..
+            })) => Some(reason.as_str()),
+            _ => None,
+        })
+        .collect()
+}
 
 fn staged_discipline_input(faded: bool) -> Vec<Message> {
     let ordinary = Buff {
@@ -88,7 +104,7 @@ fn staged_discipline_presence_or_fade_keeps_cancellation_revision_aligned() {
             .position(|event| {
                 matches!(
                     event,
-                    ClientEvent::World(WorldEvent::DisciplineAdmission { session_id: 5, state })
+                    ClientEvent::World(WorldEvent::DisciplineAnswer(Admitted { session_id: 5, event: DisciplineAnswer::Admission { state } }))
                         if *state == expected
                 )
             })
@@ -215,16 +231,8 @@ fn an_exact_empty_discipline_record_releases_the_slot_but_preserves_received_reu
         output.sent,
         [disciplines::titanium_cast(Discipline::Evasive.spell(), 7).unwrap()]
     );
-    let reasons: Vec<_> = output
-        .events
-        .iter()
-        .filter_map(|event| match event {
-            ClientEvent::World(WorldEvent::CastRejected { reason, .. }) => Some(reason.as_str()),
-            _ => None,
-        })
-        .collect();
     assert_eq!(
-        reasons,
+        rejections(&output.events),
         [
             "A discipline is already active",
             "The shared discipline timer is still running"

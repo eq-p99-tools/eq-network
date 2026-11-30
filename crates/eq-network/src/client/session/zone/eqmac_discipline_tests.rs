@@ -4,6 +4,7 @@ use super::*;
 use crate::client::{session::feature::testing, ServerProtocol};
 use eq_network_game::combat::CombatCommand;
 use eq_network_game::{food::AutoEat, world::WorldEvent};
+use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 use eq_network_game::{spells::CastCommand, stamp::Stamp};
 
 const MAC: [ServerProtocol; 2] = [ServerProtocol::Takp, ServerProtocol::Quarm];
@@ -77,7 +78,7 @@ fn cast_refused(outcome: &testing::Outcome<Result<bool>>, spell: u32) -> bool {
     outcome.events.iter().any(|event| {
         matches!(
             event,
-            ClientEvent::World(WorldEvent::CastRejected { spell_id, .. }) if *spell_id == spell
+            ClientEvent::World(WorldEvent::CastAnswer(Admitted { event: CastAnswer::Rejected { spell_id, .. }, .. })) if *spell_id == spell
         )
     })
 }
@@ -136,7 +137,7 @@ fn a_bare_mac_disc_asks_the_server_and_its_ready_answer_is_a_line() {
         assert!(
             outcome.events.iter().any(|event| matches!(
                 event,
-                ClientEvent::World(WorldEvent::SocialRefused { session_id: 5, .. })
+                ClientEvent::World(WorldEvent::SocialAnswer(Admitted { session_id: 5, .. }))
             )),
             "{protocol:?}"
         );

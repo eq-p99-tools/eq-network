@@ -206,6 +206,7 @@ impl Admission for EqMacAdmission {
 mod tests {
     use super::*;
     use crate::client::{session::Events, ClientConfig};
+    use eq_network_game::{stamp::Admitted, zoning::ZoningAnswer};
     use eq_network_game::{stamp::Stamp, zoning::ZoningCommand};
     use eq_network_transport::Transport;
     use std::time::Instant;
@@ -330,7 +331,7 @@ mod tests {
                 assert!(world.lifecycle.pending().is_none());
                 assert!(matches!(
                     outcome.events.as_slice(),
-                    [ClientEvent::World(WorldEvent::ZoneLineRejected { reason, .. })]
+                    [ClientEvent::World(WorldEvent::ZoningAnswer(Admitted { event: ZoningAnswer::LineRejected { reason, .. }, .. }))]
                         if reason == "zone identity is unavailable"
                 ));
             } else {

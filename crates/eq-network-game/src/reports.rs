@@ -543,6 +543,27 @@ impl ReportCommand {
     }
 }
 
+/// What became of a report the player sent, for one admission in an
+/// [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum ReportAnswer {
+    /// A petition, bug report or feedback went to the server. The servers
+    /// answer some of these themselves and not others; a host shows its own
+    /// line only where the server sends none (recording checklist 6.511b).
+    Sent {
+        /// Which report.
+        report: ReportKind,
+    },
+    /// A petition, bug report or feedback was not sent, and why. The reason
+    /// never repeats the report's text.
+    Refused {
+        /// Which report.
+        report: ReportKind,
+        /// Why not.
+        reason: String,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -4,6 +4,7 @@ use crate::client::{
     session::{feature::testing, wire},
     ServerProtocol,
 };
+use eq_network_game::{alternate_advancement::AdvancementAnswer, stamp::Admitted};
 use eq_network_game::{alternate_advancement::AdvancementCommand, stamp::Stamp};
 use eq_network_game::{food::AutoEat, listing::ListingChange, world::WorldEvent};
 
@@ -86,10 +87,13 @@ fn eqmac_level_rise_unlocks_the_ordinary_aa_split_without_reentry() {
     outcome.result.unwrap();
     assert!(outcome.events.iter().any(|e| matches!(
         e,
-        ClientEvent::World(WorldEvent::AlternateAdvancementRefused {
-            refusal: Some(eq_network_game::alternate_advancement::Refusal::LevelTooLow),
+        ClientEvent::World(WorldEvent::AdvancementAnswer(Admitted {
+            event: AdvancementAnswer::Refused {
+                refusal: Some(eq_network_game::alternate_advancement::Refusal::LevelTooLow),
+                ..
+            },
             ..
-        })
+        }))
     )));
     assert!(outcome
         .events

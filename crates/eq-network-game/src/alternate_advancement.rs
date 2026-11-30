@@ -714,6 +714,25 @@ impl AdvancementCommand {
     }
 }
 
+/// What the session answers about alternate advancement, each for one admission
+/// in an [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub enum AdvancementAnswer {
+    /// Received AA environmental inputs belonging only to this admission.
+    Updated {
+        /// Ordered read-only facts or withdrawals, not a complete-table assertion.
+        updates: Vec<Update>,
+    },
+    /// An AA train, activation or split was not sent, and why.
+    Refused {
+        /// Why not, in this library's words.
+        reason: String,
+        /// Why not, for a host to word; None where the session refused it
+        /// as it refuses any command (an earlier admission, not offered).
+        refusal: Option<Refusal>,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

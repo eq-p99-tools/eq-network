@@ -7,6 +7,7 @@ use super::{
 };
 use anyhow::Result;
 use eq_network_game::GameDialect;
+use eq_network_game::{combat::CombatAnswer, stamp::Admitted};
 use eq_network_game::{combat::CombatCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{
     combat::{CombatRequest, CombatRequestStatus},
@@ -51,11 +52,13 @@ fn request(command: &ClientCommand) -> Option<(u64, CombatRequest)> {
 /// as the combat owner's own guards, without claiming a server response.
 pub(super) fn rejected(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
     let (session_id, request) = request(command)?;
-    Some(WorldEvent::CombatRequest {
+    Some(WorldEvent::CombatAnswer(Admitted {
         session_id,
-        request,
-        status: CombatRequestStatus::Refused(reason.into()),
-    })
+        event: CombatAnswer::Request {
+            request,
+            status: CombatRequestStatus::Refused(reason.into()),
+        },
+    }))
 }
 
 /// Considers spawns, toggles melee auto attack and handles manual ranged shots.
@@ -180,11 +183,14 @@ impl Feature for Combat {
             {
                 *world.attacking.write(&OWNER) = enabled;
             }
-            out.log.send(ClientEvent::World(WorldEvent::CombatRequest {
-                session_id,
-                request,
-                status: CombatRequestStatus::Sent,
-            }))?;
+            out.log
+                .send(ClientEvent::World(WorldEvent::CombatAnswer(Admitted {
+                    session_id,
+                    event: CombatAnswer::Request {
+                        request,
+                        status: CombatRequestStatus::Sent,
+                    },
+                })))?;
         }
         Ok(())
     }
@@ -256,6 +262,7 @@ mod tests {
     use super::super::feature::testing;
     use super::*;
     use eq_network_game::world::SpawnKind;
+    use eq_network_game::{stamp::Admitted, zoning::ZoningAnswer};
     use std::time::Instant;
 
     #[test]
@@ -286,7 +293,10 @@ mod tests {
         let result = testing::run(|out| {
             // The lifecycle and target owners have their own reset tests.
             combat.observe(
-                &Message::Event(WorldEvent::DeathBind { session_id: 5 }),
+                &Message::Event(WorldEvent::ZoningAnswer(Admitted {
+                    session_id: 5,
+                    event: ZoningAnswer::DeathBind,
+                })),
                 &mut world,
                 out,
             )?;

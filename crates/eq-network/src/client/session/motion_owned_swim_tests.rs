@@ -6,6 +6,7 @@ use eq_network_game::movement::{
     water::{WetInput, WetKind, WetVelocity},
     HeadingUpdate, MovementMode, Pace, SwimControl, SwimControls, SwimInput,
 };
+use eq_network_game::{movement::MotionAnswer, stamp::Admitted};
 
 fn calibrated() -> MotionCalibration {
     titanium_speeds(&SpeedState {
@@ -47,9 +48,13 @@ fn regrant_republishes_an_untouched_real_reset_receipt() {
         .take_news()
         .into_iter()
         .filter_map(|message| match message {
-            Message::Event(WorldEvent::SwimState {
-                basis: Some(basis), ..
-            }) => Some(basis),
+            Message::Event(WorldEvent::MotionAnswer(Admitted {
+                event:
+                    MotionAnswer::Swim {
+                        basis: Some(basis), ..
+                    },
+                ..
+            })) => Some(basis),
             _ => None,
         })
         .collect();
@@ -150,13 +155,13 @@ fn typed_swim_uses_normal_owner_sender_and_queues_receipt_after_local_result() {
     assert_eq!(output.unreliable.len(), 1);
     assert!(matches!(
         output.events.last(),
-        Some(ClientEvent::World(WorldEvent::MotionSent {
-            refused: None,
+        Some(ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+            event: MotionAnswer::Sent { refused: None, .. },
             ..
-        }))
+        })))
     ));
     assert!(world.take_news().iter().any(|message| matches!(message,
-        Message::Event(WorldEvent::SwimState { position, created: Some(_), basis: Some(_), .. }) if *position == output.result)));
+        Message::Event(WorldEvent::MotionAnswer(Admitted { event: MotionAnswer::Swim { position, created: Some(_), basis: Some(_), .. }, .. })) if *position == output.result)));
 }
 
 #[test]
@@ -181,9 +186,13 @@ fn repeated_same_position_corrections_queue_distinct_real_reset_receipts() {
         .take_news()
         .into_iter()
         .filter_map(|message| match message {
-            Message::Event(WorldEvent::SwimState {
-                basis: Some(basis), ..
-            }) => Some(basis),
+            Message::Event(WorldEvent::MotionAnswer(Admitted {
+                event:
+                    MotionAnswer::Swim {
+                        basis: Some(basis), ..
+                    },
+                ..
+            })) => Some(basis),
             _ => None,
         })
         .collect();

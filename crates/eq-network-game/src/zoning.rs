@@ -665,6 +665,40 @@ impl LeaveCommand {
     }
 }
 
+/// What the session tells of leaving a zone, each for one admission in an
+/// [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum ZoningAnswer {
+    /// Received destination zones by authored boundary reference. Replaces the
+    /// previous mapping; an unreadable or empty table supplies an empty map.
+    LineZones {
+        /// Boundary reference to destination zone ID, never local source geometry.
+        zones: std::collections::BTreeMap<u32, u16>,
+    },
+    /// A boundary request failed local admission or destination validation.
+    LineRejected {
+        /// Credential-free reason for the rejection.
+        reason: String,
+    },
+    /// A local pad first-step completion was refused; it cannot settle
+    /// another crossing or completion in the same admission.
+    LocalPadRefused {
+        /// The completion revision that was refused.
+        revision: u64,
+        /// Local validation reason, not a server reply.
+        reason: String,
+    },
+    /// The server's death-only bind path identifies the player's death,
+    /// without a death packet or any killer/corpse details. Never creates a
+    /// corpse or a kill record; only the named admission's lifecycle changes.
+    DeathBind,
+    /// The server rejected the pending transfer.
+    TransferRejected {
+        /// Server response code or explicit position-restoring cancellation.
+        reason: ZoneRejection,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -541,6 +541,21 @@ impl CombatCommand {
     }
 }
 
+/// What became of a combat request, for one admission in an
+/// [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum CombatAnswer {
+    /// Local submission or refusal of a normal combat request. A sent toggle
+    /// does not establish authoritative attack state or predict any result;
+    /// only the server's consideration, damage and animation records report those.
+    Request {
+        /// What the host requested.
+        request: CombatRequest,
+        /// Whether it was submitted or refused locally.
+        status: CombatRequestStatus,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

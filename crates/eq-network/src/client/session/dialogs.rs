@@ -13,6 +13,7 @@ use eq_network_game::{
     popups::{self, PopupOffer},
     world::{Capability, Position, SpawnKind, WorldEvent},
 };
+use eq_network_game::{popups::PopupAnswer, stamp::Admitted};
 use std::{
     collections::{BTreeMap, BTreeSet},
     time::{Duration, Instant},
@@ -63,10 +64,12 @@ impl Dialogs {
         if let Some(offer) = self.popup.take() {
             event(
                 out,
-                WorldEvent::PopupClosed {
+                WorldEvent::PopupAnswer(Admitted {
                     session_id: offer.session_id,
-                    serial: offer.serial,
-                },
+                    event: PopupAnswer::Closed {
+                        serial: offer.serial,
+                    },
+                }),
             )?;
         }
         Ok(())
@@ -400,6 +403,7 @@ impl Feature for Dialogs {
 mod tests {
     use super::super::{feature::testing, targeting::Targeting};
     use super::*;
+    use eq_network_game::inspection::InspectionAnswer;
     use eq_network_game::popups::{Popup, PopupAction};
     use eq_network_game::targets::TargetCommand;
 
@@ -443,10 +447,10 @@ mod tests {
         assert_eq!(sent.sent[0].body, [0, 0, 0, 0, 42, 0, 0, 0]);
         assert!(matches!(
             sent.events.as_slice(),
-            [ClientEvent::World(WorldEvent::PopupClosed {
+            [ClientEvent::World(WorldEvent::PopupAnswer(Admitted {
                 session_id: 5,
-                serial: 2
-            })]
+                event: PopupAnswer::Closed { serial: 2 }
+            }))]
         ));
         let repeat = testing::run(|out| feature.handle(&choose(5, 2), &mut world, out));
         repeat.result.unwrap();
@@ -577,10 +581,10 @@ mod tests {
             assert!(
                 matches!(
                     refused.events.first(),
-                    Some(ClientEvent::World(WorldEvent::PlayerInspectionRefused {
+                    Some(ClientEvent::World(WorldEvent::InspectionAnswer(Admitted {
                         session_id: 5,
-                        ..
-                    }))
+                        event: InspectionAnswer::Refused { .. }
+                    })))
                 ),
                 "{id}: {:?}",
                 refused.events

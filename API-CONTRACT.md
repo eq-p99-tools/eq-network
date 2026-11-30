@@ -151,6 +151,74 @@ stamped request, and `Stamped::map` changes the command under the same stamp.
 The commands still outside a group are the world-stage choices (`SelectServer`
 to `GenerateName`) and `SendChat`, which have no admission.
 
+### Admitted answer groups
+
+The events that carried a `session_id` field of their own are moving the same
+way, a feature at a time: `WorldEvent::<Feature>Answer(Admitted<E>)`, where
+`E` is the feature's own enum. The admission is in the envelope and no longer
+a field of each event; every other field, and what each event means, is as it
+was.
+
+| Group | Answers | Were |
+| --- | --- | --- |
+| `TaskAnswer(Admitted<tasks::TaskAnswer>)` | `Described`, `StepUpdated`, `Concluded`, `Removed`, `Completed`, `Offered`, `History`, `Refused` | `TaskDescribed`, `TaskStepUpdated`, `TaskConcluded`, `TaskRemoved`, `CompletedTasks`, `TasksOffered`, `TaskHistory`, `TaskRefused` |
+| `TargetAnswer(Admitted<targets::TargetAnswer>)` | `Sent`, `Changed`, `Rejected` | `TargetSent`, `TargetChanged`, `TargetRejected` |
+| `ReportAnswer(Admitted<reports::ReportAnswer>)` | `Sent`, `Refused` | `ReportSent`, `ReportRefused` |
+| `MerchantAnswer(Admitted<merchant::MerchantAnswer>)` | `Refused`, `Unanswered` | `MerchantRefused`, `MerchantUnanswered` |
+| `CorpseAnswer(Admitted<corpses::CorpseAnswer>)` | `AutoConsentSent`, `Refused` | `CorpseAutoConsentSent`, `CorpseRefused` |
+| `ListingAnswer(Admitted<listing::ListingAnswer>)` | `Set`, `Requested`, `Refused` | `ListingSet`, `ListingRequested`, `ListingRefused` |
+| `CastAnswer(Admitted<spells::CastAnswer>)` | `Memorization`, `Pending`, `RequestUnconfirmed`, `LateBegin`, `Superseded`, `SongStopUnconfirmed`, `Singing`, `SongStopped`, `Rejected`, `Cleared` | `MemorizationProgress`, `CastPending`, `CastRequestUnconfirmed`, `CastLateBegin`, `CastSuperseded`, `SongStopUnconfirmed`, `Singing`, `SongStopped`, `CastRejected`, `CastCleared` |
+| `ZoningAnswer(Admitted<zoning::ZoningAnswer>)` | `LineZones`, `LineRejected`, `LocalPadRefused`, `DeathBind`, `TransferRejected` | `ZoneLineZones`, `ZoneLineRejected`, `LocalPadRefused`, `DeathBind`, `ZoneTransferRejected` |
+| `AdvancementAnswer(Admitted<alternate_advancement::AdvancementAnswer>)` | `Updated`, `Refused` | `AlternateAdvancement`, `AlternateAdvancementRefused` |
+| `AbilityAnswer(Admitted<abilities::AbilityAnswer>)` | `Used`, `Refused` | `AbilityUsed`, `AbilityRefused` |
+
+Thirty-one more groups hold the rest, many of them one refusal so far:
+
+| Group | Answers | Were |
+| --- | --- | --- |
+| `BoatAnswer(Admitted<boats::BoatAnswer>)` | `Arrival`, `ControlState` | `Arrival`, `BoatControlState` |
+| `HazardAnswer(Admitted<hazards::HazardAnswer>)` | `LiquidRevision`, `Reported` | `LiquidHazardRevision`, `HazardReported` |
+| `SightAnswer(Admitted<vision::SightAnswer>)` | `Observer` | `ObserverSight` |
+| `InventoryAnswer(Admitted<inventory::InventoryAnswer>)` | `ItemUse`, `Action` | `ItemUseAction`, `InventoryAction` |
+| `DoorAnswer(Admitted<doors::DoorAnswer>)` | `Action` | `DoorAction` |
+| `ObjectAnswer(Admitted<objects::ObjectAnswer>)` | `Action` | `ObjectAction` |
+| `MotionAnswer(Admitted<movement::MotionAnswer>)` | `SpeedInputsRequired`, `State`, `Sent`, `Swim`, `Refused`, `OptionsApplied`, `OptionsRefused`, `Encumbrance` | `SpeedInputsRequired`, `MotionState`, `MotionSent`, `SwimState`, `MotionRefused`, `MovementOptionsApplied`, `MovementOptionsRefused`, `Encumbrance` |
+| `PopupAnswer(Admitted<popups::PopupAnswer>)` | `Closed` | `PopupClosed` |
+| `BandolierAnswer(Admitted<bandolier::BandolierAnswer>)` | `Refused` | `BandolierRefused` |
+| `BazaarAnswer(Admitted<bazaar::BazaarAnswer>)` | `Refused` | `BazaarRefused` |
+| `CombatAnswer(Admitted<combat::CombatAnswer>)` | `Request` | `CombatRequest` |
+| `CoinAnswer(Admitted<money::CoinAnswer>)` | `PurseUncertain`, `AutoSplitSet`, `Refused` | `PurseUncertain`, `AutoSplitSet`, `CoinsRefused` |
+| `PurchaseAnswer(Admitted<purchases::PurchaseAnswer>)` | `Points` | `PointPurchases` |
+| `GuildAnswer(Admitted<guild::GuildAnswer>)` | `Refused` | `GuildRefused` |
+| `LootAnswer(Admitted<loot::LootAnswer>)` | `Request` | `LootRequest` |
+| `TradeAnswer(Admitted<exchange::TradeAnswer>)` | `Refused` | `ExchangeRefused` |
+| `FoodAnswer(Admitted<food::FoodAnswer>)` | `Refused` | `ConsumeRefused` |
+| `PoisoningAnswer(Admitted<poisons::PoisoningAnswer>)` | `Started`, `Interrupted`, `Refused` | `PoisonStarted`, `PoisonInterrupted`, `ApplyPoisonRefused` |
+| `BindAnswer(Admitted<binding::BindAnswer>)` | `Refused` | `BindRefused` |
+| `ChatAnswer(Admitted<chat::ChatAnswer>)` | `Refused`, `ChannelRefused` | `ChatRefused`, `ChatChannelRefused` |
+| `PetAnswer(Admitted<pets::PetAnswer>)` | `Own`, `Refused` | `OwnPet`, `PetRefused` |
+| `TrainingAnswer(Admitted<training::TrainingAnswer>)` | `Refused` | `TrainingRefused` |
+| `OfferAnswer(Admitted<confirmations::OfferAnswer>)` | `ResurrectionRefused`, `SacrificeRefused`, `TranslocateRefused`, `DuelRefused` | `ResurrectionRefused`, `SacrificeRefused`, `TranslocateRefused`, `DuelRefused` |
+| `GroupAnswer(Admitted<group::GroupAnswer>)` | `Refused` | `GroupRefused` |
+| `InspectionAnswer(Admitted<inspection::InspectionAnswer>)` | `InspectedBy`, `Refused` | `InspectedBy`, `PlayerInspectionRefused` |
+| `SocialAnswer(Admitted<socials::SocialAnswer>)` | `Refused` | `SocialRefused` |
+| `ReadAnswer(Admitted<books::ReadAnswer>)` | `Refused` | `ReadRefused` |
+| `CombineAnswer(Admitted<tradeskills::CombineAnswer>)` | `Refused` | `CombineRefused` |
+| `ControlAnswer(Admitted<control::ControlAnswer>)` | `Stun`, `Unconscious`, `StunSaved` | `OwnStun`, `OwnUnconscious`, `StunSaved` |
+| `KnightAnswer(Admitted<knights::KnightAnswer>)` | `Reuse` | `KnightReuse` |
+| `DisciplineAnswer(Admitted<disciplines::DisciplineAnswer>)` | `Admission` | `DisciplineAdmission` |
+
+Three events keep their own admission field. `Entered` is the admission
+itself, not an answer within one, and `ServerFiltersKept` and
+`ServerFiltersRefused` carry an optional admission because the filters can be
+chosen before a zone is entered. `RaidRefused` already used the envelope.
+
+Elsewhere in this contract these are named by their enum, such as
+`spells::CastAnswer::Pending`. Not every one answers a request: some are what
+the session read from the server for that admission, such as the task journal
+and a zone's line table. The envelope says only which admission they belong
+to.
+
 ## Incoming player trade and automatic corpse consent
 
 The host includes a character's incoming trade setting in `SelectCharacter`.
@@ -163,12 +231,12 @@ NPC hand-ins retain their established custody rules.
 
 On Titanium EQEmu, `CorpseAutoConsent` allows three scoped
 `CorpseCommand::SetAutoConsent` requests. `WorldEvent::CorpseAutoConsent` is reported by
-the profile. `WorldEvent::CorpseAutoConsentSent` reports a sent request scoped
+the profile. `corpses::CorpseAnswer::AutoConsentSent` reports a sent request scoped
 to its zone visit. Hosts must treat the two observations separately.
 
 ## Authored exit destination zones (6.686)
 
-`WorldEvent::ZoneLineZones { session_id, zones }` projects only the received
+`zoning::ZoningAnswer::LineZones { zones }` projects only the received
 table's boundary reference and destination zone ID. It follows `Entered`,
 replaces the whole prior mapping, and is empty after an unreadable or empty
 table. A new zone session starts with an empty table. Hosts must discard old
@@ -224,7 +292,7 @@ On Titanium the session also refuses any report in the freeze stance
 (posture 102) and for a carrier race (0x8d, 0x48, 0x49, 0x72, 0x194), as
 the program's shared report function does (R49-3 d, R49-3a).
 
-`WorldEvent::HazardReported { session_id, hazard, amount, record }` follows
+`hazards::HazardAnswer::Reported { hazard, amount, record }` follows
 every report the session sent, falls included, so a front end can print the
 program's own line (R49-3 e). `record` says whether the damage record
 followed, so a front end can expect its echo.
@@ -239,7 +307,7 @@ don't offer it until a Mac read. **Breaking:** `LiquidHazard::Cold` and
 `Capability::ColdWater` on exhaustive enums; `Capability::ALL` grows to 91.
 
 **Breaking:**
-- `WorldEvent::HazardReported`;
+- `hazards::HazardAnswer::Reported`;
 - `LiquidHazard::ZoneHeat` and `Hazard::ZoneHeat` on exhaustive enums;
 - `Hazard` is now `Serialize`.
 
@@ -271,7 +339,7 @@ a Bard sings, that is, while the session keeps a song of the class's spell
   item cast started alongside the song, holds as before.
 - **A gem cast (`CastCommand::Spell`) while singing stops the song** (the
   empty `0x4839`, as `CastCommand::StopSong` sends) **and casts nothing.** The host gets the
-  stop's `WorldEvent::SongStopped` (below) and no `CastRejected`. The gem
+  stop's `spells::CastAnswer::SongStopped` (below) and no `CastAnswer::Rejected`. The gem
   timers the program resets on a stop are the host's to reset (6.542).
 - **A forget's answer** (the server's gem clear, mode 2) **stops the song**
   the same way. A memorize's answer leaves it.
@@ -281,7 +349,7 @@ a Bard sings, that is, while the session keeps a song of the class's spell
   R49-21e).
 
 - **Each song stop says the program's line** (0x40f06d, read R49-21):
-  `WorldEvent::SongStopped` carries the song's spell and `string_id`
+  `spells::CastAnswer::SongStopped` carries the song's spell and `string_id`
   0x318f. That covers the player's stop (`CastCommand::StopSong`, a Bard's
   `CastCommand::Stop`, a gem click while singing, a forget's answer) and the
   server's cast update ending the song for the song's own spell, the
@@ -398,8 +466,8 @@ longer text is refused, never cut. RoF2 refuses every report.
 
 The session sends one report of a kind and refuses another of that kind for
 10 seconds (inferred). A sent report answers
-`WorldEvent::ReportSent { session_id, report }`; a refused one
-`WorldEvent::ReportRefused { session_id, report, reason }`, whose reason
+`reports::ReportAnswer::Sent { report }`; a refused one
+`reports::ReportAnswer::Refused { report, reason }`, whose reason
 never repeats the text. The servers' own answers arrive as chat: stock
 `EQEmu` says nothing to the player when a petition or bug report is taken,
 so a host may show its own line on `ReportSent`, and the server's refusals
@@ -486,7 +554,7 @@ is told once, in the zone that hears it, and not again at the next zone's
 character list. `ChatCommand::Channel { text }` carries the chat server's own command text (`join a, b`,
 `leave a`, `leaveall`, `list`, `announce on`, `2 hello`, and the owner and
 moderator words, passed through unchecked); it is refused with
-`WorldEvent::ChatChannelRefused { session_id, reason }` before the login is
+`chat::ChatAnswer::ChannelRefused { reason }` before the login is
 taken, after the link is lost, for another admission, empty or over the
 zone chat's length, or when 16 commands already wait, and is never queued
 for later. `WorldEvent::Channel` carries `ChannelEvent::Message { channel,
@@ -526,7 +594,7 @@ read (recording checklist 6.523, R49-17); the official client has no known limit
 this is a departure that only makes the client slower, on every server type.
 
 A paced line is refused, never kept for later, and a refused line is not counted.
-Zone chat is told by `WorldEvent::ChatRefused { session_id, reason }`, a channel
+Zone chat is told by `chat::ChatAnswer::Refused { reason }`, a channel
 command by `ChatChannelRefused`; the reason says how many whole seconds to wait (never
 0) and never repeats the line. Only what a host asked for is counted: the chat link's
 own login and the local fixture's depop are not.
@@ -641,7 +709,7 @@ Titanium program sends, and the server decides what it allows.
   reports `WorldEvent::Coins`. If no money update follows within the wait,
   the purse becomes uncertain (`PurseUncertain`).
 - `CoinCommand::SetAutoSplit` sends the appearance update and reports
-  `WorldEvent::AutoSplitSet`, as the server answers nothing. The Titanium
+  `money::CoinAnswer::AutoSplitSet`, as the server answers nothing. The Titanium
   profile's setting arrives at admission as `WorldEvent::AutoSplit`, so a
   host can toggle it as the official client does.
 - `WorldEvent::BoundIn { zone_id }` tells the zone of the player's primary
@@ -748,7 +816,7 @@ source-derived, not live). The player's program answers each relayed
 request itself, at most once a second, with the worn places' item names
 and icons and the note from `SetInspectNote`; an absent note answers with an
 empty message, as the program always answers. Each answer emits
-`WorldEvent::InspectedBy` with line 0x57c and the asker's name when the
+`inspection::InspectionAnswer::InspectedBy` with line 0x57c and the asker's name when the
 asker is a known spawn other than the player. `InspectPlayer`, `InspectSpawn`
 and received answers are not offered on `EQMac`.
 
@@ -758,7 +826,7 @@ and received answers are not offered on `EQMac`.
 Titanium spawn appearance carries optional raw invisibility and GM fields.
 Hosts can install a `vision::SightCatalog` with `Client::with_sight_catalog`
 to evaluate observed own buffs using their effective spell definitions.
-`WorldEvent::ObserverSight` reports a change within one admission. Reset
+`vision::SightAnswer::Observer` reports a change within one admission. Reset
 this projection on entry or loss of the world. A known ordinary invisible
 player or NPC with a known non-GM flag can be visible to an observer with
 See Invisible. Other values and incomplete metadata stay conservative.
@@ -772,14 +840,14 @@ or from a kick (kind 30) by a class 1 spawn above level 54, unless the
 player's race is 10 or 93. The session sends nothing for it, as the program
 sends nothing. Its stun branch puts a 2000 ms stun into the one own-player
 stun slot, with the same rules as a server stun: the first stun stands, and
-the result reaches the host as `WorldEvent::OwnStun`. When one of the
-player's stun resists saves them instead, `WorldEvent::StunSaved` names the
+the result reaches the host as `control::ControlAnswer::Stun`. When one of the
+player's stun resists saves them instead, `control::ControlAnswer::StunSaved` names the
 line (0x1679 or 0x2375), which the program prints in colour 10.
 
 The roll's interrupt branch clears locally what the player casts or sings,
 sending nothing: a Bard's song of the class's spell ends with
-`WorldEvent::SongStopped` and line 0x318e, and a cast the session held ends
-with `WorldEvent::CastCleared` (no line). A song still in its cast window
+`spells::CastAnswer::SongStopped` and line 0x318e, and a cast the session held ends
+with `spells::CastAnswer::Cleared` (no line). A song still in its cast window
 is both, so it sends both events. Hosts should drop their cast bar on
 `CastCleared` and treat that `SongStopped` as any song stop. The server
 may still finish the cast or keep the song going.
@@ -828,7 +896,7 @@ a projectile. Hosts should issue a fresh intent for each explicit input.
 
 ## Pet orders
 
-`WorldEvent::OwnPet` reports the current pet's `PetIdentity` (spawn ID and
+`pets::PetAnswer::Own` reports the current pet's `PetIdentity` (spawn ID and
 an admission-scoped revision) whenever the session resolves exactly one
 living spawn the server marks as owned by the player. The revision changes
 on every owned re-spawn, death, charm or ownership change, including a
@@ -867,7 +935,7 @@ TAKP reject `MovementMode::Swim` samples. A swim sample is refused while
 flying or stunned, and takes no run boost.
 
 On Titanium the grant carries `MotionCalibration::swim` (and
-`WorldEvent::MotionState::swim`): the swimmer's forward, walking, strafe and
+`movement::MotionAnswer::State::swim`): the swimmer's forward, walking, strafe and
 backing inputs in the program's speed units, and the water set of the
 zone's `WT` regions (`movement::water`, from `GameDialect::water`). A
 standing swimmer's forward inputs add the Swimming skill (skill 50) x 0.01,
@@ -925,7 +993,7 @@ and death. [Profile layout][titanium-profile] [EQEmu encoder][titanium-encoder]
 ## Local Titanium environmental AA observations
 
 The local-endpoint EQEmu policy publishes read-only
-`WorldEvent::AlternateAdvancement { session_id, updates }` ordered facts. The complete
+`alternate_advancement::AdvancementAnswer::Updated { updates }` ordered facts. The complete
 profile AA selection array and `OP_RespondAA` replace selected records;
 `OP_SendAATable` supplies individual definitions with required level, class
 mask and signed effects. Exact selected definition IDs determine membership.
@@ -1007,8 +1075,8 @@ EQEmu's answer (`OP_RespondAA`, then `OP_AAExpUpdate`) or 5 seconds. An
 activation goes for an owned rank with an ability (`spellid` not -1), at
 most one a second; a split change at most one a second, and above 100 is
 refused where EQEmu would quietly set 0. The waits and paces are ours,
-inferred. A refusal is `WorldEvent::AlternateAdvancementRefused
-{ session_id, reason, refusal }`: `refusal` is an
+inferred. A refusal is `alternate_advancement::AdvancementAnswer::Refused
+{ reason, refusal }`: `refusal` is an
 `alternate_advancement::Refusal` for the host to word, and None where the
 session refused the command as it refuses any (an earlier admission, not
 offered); `reason` says the same in this library's words. The server's own
@@ -1063,12 +1131,12 @@ separate and takes precedence in hosts.
 
 ## Casting, spellbook edits and Bard song stop
 
-The worker emits `WorldEvent::CastPending` with the submitted spell and
+The worker emits `spells::CastAnswer::Pending` with the submitted spell and
 admission. When a received spell update answers that request, the worker
 clears the pending notice before forwarding the update on the same ordered
 event stream. A cast may begin under a different spell ID and end under the
 requested ID. After five seconds without a matching update, the worker
-instead emits `WorldEvent::CastRequestUnconfirmed` for the unanswered
+instead emits `spells::CastAnswer::RequestUnconfirmed` for the unanswered
 request and allows a fresh manual attempt. That event reports only the end
 of the local wait. It precedes any later submission in that admission,
 including a manual retry of the same spell. The worker retains the last
@@ -1086,7 +1154,7 @@ an independent hold that can end on a result for 2935, own interruption,
 death, or departure. The late-port recording case captures the requested
 spell, own start, and spell-bearing result or interruption on each server.
 
-The worker emits `WorldEvent::CastLateBegin` with the request spell before
+The worker emits `spells::CastAnswer::LateBegin` with the request spell before
 forwarding the compatible own `SpellUpdate::Began`. Starts carry no
 request ID, so overlapping retries with the same spell or alias remain
 ambiguous. An already begun cast still awaits a matching result. Own
@@ -1154,7 +1222,7 @@ and [Titanium opcode table](https://github.com/EQEmu/EQEmu/blob/master/utils/pat
 After submitting a stop for a tracked gem cast, the worker allows one
 second for matching cast news. An own interrupt or matching mana or gem
 refresh follows the ordinary cast path. With no such update, the worker
-releases its local hold and emits `WorldEvent::SongStopUnconfirmed` with
+releases its local hold and emits `spells::CastAnswer::SongStopUnconfirmed` with
 the admission and released spell. When no cast is held, submission emits
 the same event without a spell. This event reports local state only. It
 leaves buffs and cooldowns to the existing server updates, and a retry
@@ -1164,7 +1232,7 @@ produces a diagnostic without another send. The P99 policy keeps song stop
 gated.
 
 An own start for a different spell during the stop wait supersedes the
-stopped hold. The worker emits `WorldEvent::CastSuperseded` with the
+stopped hold. The worker emits `spells::CastAnswer::Superseded` with the
 old spell before forwarding the new start. Consumers should discard the
 identified hold and its request alias while preserving a different pending
 spell. A late start for an abandoned
@@ -1244,7 +1312,7 @@ or a GM caster's, sends `OP_Save` with reason 0x0e (`save_reason::BIND_LANDED`)
 where the zone permits it, and otherwise says line 0x103; anyone else's bind
 sends nothing and says 0x103 unless the zone's time type is 2-4 or the player
 stands in one of the program's bind areas. A line reaches the host as
-`WorldEvent::BindRefused { session_id, string_id }`, to show in colour 0x121
+`binding::BindAnswer::Refused { string_id }`, to show in colour 0x121
 with no arguments, on every Titanium server type; the save follows the event
 saves' server types and gates above. The catalog's default (`None`) keeps
 this off, and the `EQMac` and RoF2 generations get no catalog here. The
@@ -1333,7 +1401,7 @@ admissions; RoF2 offers no features. The session follows the Titanium
 program's flow (read R49-1, recording checklist 6.493); `EQMac` takes the
 same flow, inferred, as its program is not read.
 
-- It refuses, with `WorldEvent::ApplyPoisonRefused` and nothing sent, in this
+- It refuses, with `poisons::PoisoningAnswer::Refused` and nothing sent, in this
   library's words with no `string_id`: while the inventory is not current,
   while the slot has moves unconfirmed, when the slot holds no item of type
   42, when the slot is inside a bag (the program's item use passes only
@@ -1347,7 +1415,7 @@ same flow, inferred, as its program is not read.
   program ignores it: a diagnostic, and no world event. It is ignored only
   after the sit and the 0x305d refusal, in the program's order, so a
   standing player's click while one is in flight still sits them.
-- Otherwise the wait starts, with `WorldEvent::PoisonStarted { slot,
+- Otherwise the wait starts, with `poisons::PoisoningAnswer::Started { slot,
   string_id: 0x305e }`. The request goes out once the seated wait passes
   the delay, read each tick as the program reads it (read R49-1f): effect
   234's total in ms where that is not 0, else 10 s. A negative total never
@@ -1362,7 +1430,7 @@ same flow, inferred, as its program is not read.
   departs where a total is not 0: slower below 10 s, faster above it or when
   negative.
 - Any posture change before the send, a stand and re-sit between two ticks
-  included, cancels it with `WorldEvent::PoisonInterrupted { string_id:
+  included, cancels it with `poisons::PoisoningAnswer::Interrupted { string_id:
   0x30d1 }` and nothing sent. A click checks this first, so a stand and a
   click before the next tick cancel and start anew. Leaving the zone drops
   it silently, as the program's zoning does.
@@ -1550,7 +1618,7 @@ retain exact revision checks, and submit commands in order. A failed predecessor
 cannot authorize a descendant whose revision happens to match a later update.
 These identities are admission-local host metadata and add no wire fields.
 
-`WorldEvent::InventoryAction` now carries the echoed sequence and an optional
+`inventory::InventoryAnswer::Action` now carries the echoed sequence and an optional
 post-send prediction. Apply that prediction once on successful local submission;
 the worker no longer emits it as a separate `WorldEvent::Inventory` event.
 Refusals have no prediction. Neither a local result nor the ordering identity
@@ -1614,7 +1682,7 @@ and inventory-update matches and `ItemPlacement` literals need migration.
 
 ## Local loot request disposition
 
-`WorldEvent::LootRequest` adds an exhaustive event variant. Its `LootRequest`
+`loot::LootAnswer::Request` adds an exhaustive event variant. Its `LootRequest`
 describes the original open, item or close action, retaining corpse ID and every
 item-request parameter; `session_id` is the requested admission, even for a stale
 command. `created` echoes the original open/item creation `Instant` for local host
@@ -1730,7 +1798,7 @@ transfer refusal. No transfer packet layout or server policy changes.
 ## Quarm death-bind handoff
 
 Quarm's source-defined death-only bind offer produces admission-scoped
-`WorldEvent::DeathBind` before the transfer. It carries lifecycle knowledge,
+`zoning::ZoningAnswer::DeathBind` before the transfer. It carries lifecycle knowledge,
 not a death packet: no killer, corpse or kill credit is synthesized. Ordinary
 death packets retain their full details. Duplicate bind offers do not repeat
 death or departure; dead state survives an approved departure. This
@@ -1743,10 +1811,10 @@ destination validation. The stand-in is not stored as the real destination.
 
 ## Movement proposal results
 
-`WorldEvent::MotionSent` reports the worker's current accepted position and
+`movement::MotionAnswer::Sent` reports the worker's current accepted position and
 the local outcome of the proposal. A locally accepted sample can be submitted
 immediately, held for pacing, or left unchanged by the update gate. The event
-describes worker state only. `WorldEvent::MotionRefused` reports a discard
+describes worker state only. `movement::MotionAnswer::Refused` reports a discard
 without an accepted position to publish. Both events carry the original
 admission and process-local `created` stamp. The stamp is omitted from
 serialized logs. Match both fields to complete a pending proposal. A Move
@@ -1922,7 +1990,7 @@ timeout never authorizes resending a non-idempotent action.
 
 ## Validation and release integration
 
-Normal combat requests emit `WorldEvent::CombatRequest { session_id, request,
+Normal combat requests emit `combat::CombatAnswer::Request { request,
 status }`. `combat::CombatRequest` distinguishes `Consider { target_id }` from
 `AutoAttack { enabled }`; `CombatRequestStatus::Sent` means transport submission
 only. `Refused(reason)` means nothing was sent, including an expired request,
@@ -2275,7 +2343,7 @@ program is unread: its own posture stays unknown until set.
 ## Movement inputs are the host's, by revision
 
 The session grants no walking, turning or jumping until the host answers the
-latest `WorldEvent::SpeedInputsRequired` revision with `MotionCommand::SpeedInputs`.
+latest `movement::MotionAnswer::SpeedInputsRequired` revision with `MotionCommand::SpeedInputs`.
 A host answers every request, with `SpeedInputState::Unavailable` and its
 reason when it cannot yet calculate; an unanswered or older revision keeps the
 player still, which is the slow side, never zero load. Hosts should surface the
@@ -2302,7 +2370,7 @@ or reconciliation. Existing move rules remain responsible for validation.
 ## Movement-input acceptance
 
 `MotionCommand::SpeedInputs` carries the current admission, the opaque revision
-from `WorldEvent::SpeedInputsRequired`, an opaque host `report_id`, and a typed
+from `movement::MotionAnswer::SpeedInputsRequired`, an opaque host `report_id`, and a typed
 ready/unavailable state. Give each new logical report a fresh report identity;
 retain that identity when retrying a full local queue. Recovery to identical
 ready values after an unavailable report is a new report. Neither identity is
@@ -2610,10 +2678,10 @@ the flag, or `None` to turn it over. The session sends Titanium's 80-byte
 tells every other client and never the sender, so the session keeps the
 player's flag itself: from the admission's spawn record, then each change it
 sent, or the server's own word for the player's spawn. A change is told with
-`WorldEvent::ListingSet { change: ListingChange::Looking(on) }`; asking for
+`listing::ListingAnswer::Set { change: ListingChange::Looking(on) }`; asking for
 the state the player is already in sends again but tells nothing. Two
 changes are at least 500 ms apart; a refusal is
-`WorldEvent::ListingRefused` and sends nothing (checklist 6.515).
+`listing::ListingAnswer::Refused` and sends nothing (checklist 6.515).
 
 ## Duel challenges
 
@@ -2737,7 +2805,7 @@ checks the level (30), the class (Warrior), its rule, the 3-minute recast,
 the target (no NPC, not oneself) and the distance (15), and answers each
 refusal, the start and the end with a line of its own; nothing answers on
 `OP_Shielding`. The session refuses only spawn id 0 and a shield within
-500 ms of the last one (`WorldEvent::SocialRefused`, nothing sent). Checks
+500 ms of the last one (`socials::SocialAnswer::Refused`, nothing sent). Checks
 the original makes before it sends (oneself, the class, the level) are the
 host's: they may only be stricter than the server's.
 
@@ -2749,7 +2817,7 @@ servers' own `Handle_OP_Discipline`, not yet checked live), send
 `CastCommand::Discipline` by spell as on Titanium. The session sends the
 servers' number for that spell and the player's class (`OP_Discipline`,
 the number and three zero bytes), and refuses only a spell with no number
-for the class (`WorldEvent::CastRejected`, nothing sent) and a second try
+for the class (`spells::CastAnswer::Rejected`, nothing sent) and a second try
 within one second. The server judges the level, its reuse timer, any
 discipline still active and the player's state, and answers each with a
 line of its own. `OP_DisciplineChange` reports the discipline begun and
@@ -2769,7 +2837,7 @@ send
 Titanium program's is the first word, quotes taken whole, cut to 19 bytes:
 read R49-10). It goes as given, a quoted word's spaces included, its case
 left for the server to set. Only what the record cannot carry is refused
-(`WorldEvent::SocialRefused`): an empty word, a control character, anything
+(`socials::SocialAnswer::Refused`): an empty word, a control character, anything
 outside ASCII, or 32 bytes and more. Nothing holds a second request: the
 program paces it by its own question. The server answers with
 `WorldEvent::SurnameAnswer` (`accepted`, any word but 0 as the program reads
@@ -2802,7 +2870,7 @@ opcode and length; a list no request asked for is withheld and goes there
 too. `NameCommand::SetTitle { title_id, suffix }` chooses from the latest
 list of this admission: the id must be on it and have text of the kind
 asked (`suffix` true for the suffix, false for the title), or it is refused
-with `WorldEvent::SocialRefused` and nothing is sent. `title_id` 0 clears
+with `socials::SocialAnswer::Refused` and nothing is sent. `title_id` 0 clears
 either kind and needs no list. Each choice the server takes it tells the
 whole zone, so two choices, clears included, go at least 500 ms apart; one
 sooner is refused and nothing is sent. A new admission forgets the list and any
@@ -2846,7 +2914,7 @@ flag (`ItemPlacement::potion_belt`). The server answers none of them, so
 after each send the session tells the whole new `WorldEvent::Bandoliers`
 or `WorldEvent::PotionBelt`. **That event is the session's own mirror of
 what it sent; the next admission's profile is the server's word.** A
-refusal is `WorldEvent::BandolierRefused` in the session's words, with
+refusal is `bandolier::BandolierAnswer::Refused` in the session's words, with
 nothing sent: sets unknown, a set, slot or name out of bounds, a save
 while the inventory is not known or while casting (inferred until read
 R49-45 b), a clear of a set or slot already empty, a belt item not carried
@@ -2894,7 +2962,7 @@ since an item click is never sent from a bag either. Past the choice of
 slot it is the whole item-use path of `InventoryCommand::Use`: the same
 holds (`Casting`, `Inventory`), the same checks of charges, click effect,
 level, song class and target, and the same answers
-(`WorldEvent::ItemUseAction`, then the cast's own events). A refresh on
+(`inventory::InventoryAnswer::ItemUse`, then the cast's own events). A refresh on
 slot 11 answers the cast; one on the item slot (10) does not. It is refused
 in the session's words, with nothing sent, when the belt is unknown or not
 yet read, the belt slot is out of bounds or empty, the inventory is not
@@ -2964,7 +3032,7 @@ read R49-42a). The trader is a spawn id, 0 for all. The name is at most 63
 bytes of printable ASCII; prices are whole platinum from 1 (the server
 counts them in thousands of copper); levels are 1 to 100; each least must
 not pass its most. `BazaarCommand::Welcome` sends action 9, padded to
-20 bytes (inferred). Each is refused with `WorldEvent::BazaarRefused` and
+20 bytes (inferred). Each is refused with `bazaar::BazaarAnswer::Refused` and
 nothing is sent outside the Bazaar (zone 151; `EQEmu` searches only the
 player's own zone and instance, so elsewhere it finds nothing, and where
 the original lets a player search is owed to R49-42), while another is in
@@ -3025,7 +3093,7 @@ source and offered by no server type until its local live row passes
 
 `BazaarCommand::Browse { trader }` sends `OP_TraderShop` (0x35e8) as
 Titanium's `TraderClick_Struct` `{trader, 0, 0, 0}`, 16 bytes. It is
-refused with `WorldEvent::BazaarRefused`, nothing sent, outside the Bazaar;
+refused with `bazaar::BazaarAnswer::Refused`, nothing sent, outside the Bazaar;
 for a spawn that is not a player the session saw turn their trader sign on
 (`OP_BecomeTrader`) or a search answer named as a trader since the zone-in,
 and has not seen leave; beyond the generation's merchant reach, or 20 in
@@ -3076,23 +3144,23 @@ not yet checked live). P99, TAKP, Quarm and RoF2 keep none; there is no
 capability and nothing is sent. The host hears, each with the admission's
 `session_id`:
 
-- `WorldEvent::TaskDescribed { description }`: an entry's `TaskDescription`
+- `tasks::TaskAnswer::Described { description }`: an entry's `TaskDescription`
   in its `TaskSlot` (the one `TaskKind::Task` slot 0, or a `TaskKind::Quest`
   slot 0 to 18), with its title, the server's open-journal flag, duration,
   duration code and start time as sent (the session does no clock
   arithmetic), description and `Rewards`. A description of another task in
   a slot forgets that slot's earlier steps.
-- `WorldEvent::TaskStepUpdated { activity }`: one step, `Step::Hidden` or
+- `tasks::TaskAnswer::StepUpdated { activity }`: one step, `Step::Hidden` or
   `Step::Shown(Objective)` with its goal and count, for an entry the
   session holds. `EQEmu` sends a description before its steps every time,
   so a step for a slot holding no entry of its task is stale: the host
   does not hear it, and it goes to the gap log by opcode and length.
-- `WorldEvent::TaskConcluded { completion }`: a step ended
+- `tasks::TaskAnswer::Concluded { completion }`: a step ended
   (`stage_completed`), or the whole task completed or failed. `EQEmu` then
   sends the entry again (a step) or takes it out (the task).
-- `WorldEvent::TaskRemoved { at }`: the server took the entry out
+- `tasks::TaskAnswer::Removed { at }`: the server took the entry out
   (`OP_CancelTask`), the only way an entry leaves the journal here.
-- `WorldEvent::CompletedTasks { list }`: the tasks finished, at most 50,
+- `tasks::TaskAnswer::Completed { list }`: the tasks finished, at most 50,
   replacing the earlier list.
 
 What the zone sends before it admits the player is told at the admission,
@@ -3113,17 +3181,17 @@ The same sessions read an NPC's offer and a finished task's steps
 (checklist 6.555, from `EQEmu`'s source and not yet checked live), each
 heard only after the admission, its words in the event alone:
 
-- `WorldEvent::TasksOffered { offers }`: `TaskOffers` from `OP_TaskSelectWindow`,
+- `tasks::TaskAnswer::Offered { offers }`: `TaskOffers` from `OP_TaskSelectWindow`,
   1 to 40 `OfferedTask`s from the giver's spawn, with the steps the window
   shows. It replaces any earlier offer, which stands until the player takes
   one or declines, the next offer, or the zone's end.
-- `WorldEvent::TaskHistory { history }`: a finished task's done steps, as
+- `tasks::TaskAnswer::History { history }`: a finished task's done steps, as
   asked for.
 
 `Capability::Tasks` covers five commands. It is offered only on a local
 stock `EQEmu` session until its live row passes, because a wrong
 acceptance can bring down a zone other players share. Each refusal is
-`WorldEvent::TaskRefused { reason }`, and nothing is sent:
+`tasks::TaskAnswer::Refused { reason }`, and nothing is sent:
 
 - `TaskCommand::Accept { task_id }` sends `OP_AcceptNewTask` (12 bytes:
   the kind as offered, the task and the giver) only for a task in the
@@ -3203,7 +3271,7 @@ and [translocate processing](https://github.com/EQEmu/EQEmu/blob/master/zone/cli
 `boats::Request::Acquire` binds the current floor report and accepted rider
 position; `Release` withdraws local control; `Support` refreshes or withdraws
 the floor link. `WorldEvent::BoatControl` is only a decoded packet.
-`WorldEvent::BoatControlState` carries the admission-scoped correlated state.
+`boats::BoatAnswer::ControlState` carries the admission-scoped correlated state.
 No state enables vessel position requests. An `Acquire` for the incarnation
 already being taken sends the same take again and changes nothing else: the
 pending request, its deadline and its fence stay the first one's, one echo
@@ -3218,7 +3286,7 @@ source/validation limits.
 boat underfoot to the server on its own, and zones with a boat when the
 server's vehicle transfer names the saved one; hosts send nothing for either.
 When a received profile names a vehicle, the session publishes
-`WorldEvent::Arrival` and holds movement:
+`boats::BoatAnswer::Arrival` and holds movement:
 
 - `Arrival::Aboard` names the boat, the received report of the spawn found,
   the profile's position fields as received (`profile`) and the restore

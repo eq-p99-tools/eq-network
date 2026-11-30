@@ -656,6 +656,7 @@ mod tests {
     use super::super::feature::testing;
     use super::*;
     use crate::transport::Application;
+    use eq_network_game::{chat::ChatAnswer, stamp::Admitted};
 
     /// A key no test should find outside the login body.
     const KEY: &str = "0123ABCD";
@@ -1181,7 +1182,10 @@ mod tests {
             let outcome = testing::run(|out| channels.handle(&command, &mut world, out));
             outcome.result.unwrap();
             outcome.events.into_iter().find_map(|event| match event {
-                ClientEvent::World(WorldEvent::ChatChannelRefused { reason, .. }) => Some(reason),
+                ClientEvent::World(WorldEvent::ChatAnswer(Admitted {
+                    event: ChatAnswer::ChannelRefused { reason, .. },
+                    ..
+                })) => Some(reason),
                 _ => None,
             })
         };
@@ -1332,7 +1336,7 @@ mod tests {
             outcome.result.unwrap();
             assert!(outcome.events.iter().any(|event| matches!(
                 event,
-                ClientEvent::World(WorldEvent::ChatChannelRefused { reason: told, .. }) if told == reason
+                ClientEvent::World(WorldEvent::ChatAnswer(Admitted { event: ChatAnswer::ChannelRefused { reason: told, .. }, .. })) if told == reason
             )));
         }
         link.open(login(), false);
@@ -1362,7 +1366,10 @@ mod tests {
         outcome.result.unwrap();
         assert!(outcome.events.iter().all(|event| !matches!(
             event,
-            ClientEvent::World(WorldEvent::ChatChannelRefused { .. })
+            ClientEvent::World(WorldEvent::ChatAnswer(Admitted {
+                event: ChatAnswer::ChannelRefused { .. },
+                ..
+            }))
         )));
         link.close();
         // A lost or closed link refuses again, and keeps nothing for later.
@@ -1370,7 +1377,10 @@ mod tests {
         outcome.result.unwrap();
         assert!(outcome.events.iter().any(|event| matches!(
             event,
-            ClientEvent::World(WorldEvent::ChatChannelRefused { .. })
+            ClientEvent::World(WorldEvent::ChatAnswer(Admitted {
+                event: ChatAnswer::ChannelRefused { .. },
+                ..
+            }))
         )));
     }
 }

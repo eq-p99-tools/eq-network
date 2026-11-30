@@ -1,5 +1,6 @@
 use super::super::feature::testing;
 use super::*;
+use eq_network_game::{bandolier::BandolierAnswer, stamp::Admitted};
 use eq_network_game::{bandolier::BandolierCommand, stamp::Stamp};
 use eq_network_game::{
     inventory::{Inventory, InventoryUpdate},
@@ -118,11 +119,10 @@ fn refusal(outcome: &testing::Outcome<Result<()>>) -> Option<String> {
         return None;
     }
     outcome.events.iter().find_map(|event| match event {
-        ClientEvent::World(WorldEvent::BandolierRefused { session_id, reason })
-            if *session_id == SESSION =>
-        {
-            Some(reason.clone())
-        }
+        ClientEvent::World(WorldEvent::BandolierAnswer(Admitted {
+            session_id,
+            event: BandolierAnswer::Refused { reason },
+        })) if *session_id == SESSION => Some(reason.clone()),
         _ => None,
     })
 }

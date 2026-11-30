@@ -10,6 +10,7 @@ use eq_network_game::inventory::{
     ClickEffect, ClickKind, Inventory, InventoryMove, InventorySlot, InventoryUpdate, MoveQuantity,
 };
 use eq_network_game::spells::CastCommand;
+use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 use eq_network_game::{spells::SpellbookCommand, stamp::Stamp, stamp::Stamped};
 
 const SONG: u32 = 202;
@@ -122,11 +123,15 @@ fn stops(output: &testing::Outcome<Result<()>>) -> Vec<u32> {
         .events
         .iter()
         .filter_map(|event| match event {
-            ClientEvent::World(WorldEvent::SongStopped {
-                spell_id,
-                string_id,
+            ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                event:
+                    CastAnswer::SongStopped {
+                        spell_id,
+                        string_id,
+                        ..
+                    },
                 ..
-            }) => {
+            })) => {
                 assert_eq!(*string_id, 0x318f);
                 Some(*spell_id)
             }
@@ -244,10 +249,10 @@ fn singing(events: &[ClientEvent]) -> Vec<Option<u32>> {
     events
         .iter()
         .filter_map(|event| match event {
-            ClientEvent::World(WorldEvent::Singing {
+            ClientEvent::World(WorldEvent::CastAnswer(Admitted {
                 session_id: 5,
-                spell_id,
-            }) => Some(*spell_id),
+                event: CastAnswer::Singing { spell_id },
+            })) => Some(*spell_id),
             _ => None,
         })
         .collect()
@@ -351,10 +356,13 @@ fn a_gem_click_while_singing_stops_the_song_and_casts_nothing() {
     assert_eq!(output.sent[0].body, [] as [u8; 0]);
     // The host hears the stop with the program's line, and no refusal.
     assert_eq!(stops(&output), [SONG]);
-    assert!(!output
-        .events
-        .iter()
-        .any(|event| matches!(event, ClientEvent::World(WorldEvent::CastRejected { .. }))));
+    assert!(!output.events.iter().any(|event| matches!(
+        event,
+        ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+            event: CastAnswer::Rejected { .. },
+            ..
+        }))
+    )));
     assert!(output.events.iter().any(|event| matches!(
         event,
         ClientEvent::Diagnostic(text) if text == SONG_STOPPED
@@ -433,17 +441,20 @@ fn an_item_cast_goes_alongside_the_song_and_its_end_follows_the_item_flag() {
         .filter(|event| {
             matches!(
                 event,
-                ClientEvent::World(WorldEvent::Singing { .. } | WorldEvent::SongStopped { .. })
+                ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                    event: CastAnswer::Singing { .. } | CastAnswer::SongStopped { .. },
+                    ..
+                }))
             )
         })
         .collect();
     assert!(
         matches!(
             told[..],
-            [ClientEvent::World(WorldEvent::Singing {
-                spell_id: None,
+            [ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                event: CastAnswer::Singing { spell_id: None, .. },
                 ..
-            })]
+            }))]
         ),
         "{told:?}"
     );

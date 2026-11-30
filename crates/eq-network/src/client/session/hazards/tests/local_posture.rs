@@ -1,5 +1,6 @@
 use super::*;
 use crate::client::{ClientConfig, ServerProtocol};
+use eq_network_game::hazards::HazardAnswer;
 use eq_network_game::{
     command::{self, EncodedCommand, Posture},
     hazards::LiquidObservation,
@@ -8,6 +9,7 @@ use eq_network_game::{
 };
 use eq_network_game::{control::VitalsCommand, stamp::Stamp};
 use eq_network_game::{hazards::HazardCommand, stamp::Stamped};
+use eq_network_game::{stamp::Admitted, zoning::ZoningAnswer};
 
 fn seated_world(posture: PostureState, stay_seated: bool) -> World {
     let mut config = ClientConfig::new("Example", "Fixture", "Local", "Tester");
@@ -173,7 +175,13 @@ fn submitted_drowning_at_one_hp_lies_holds_reports_and_wakes_without_inventing_d
     assert_no_damage_authority(&output.events);
     assert!(!output.events.iter().any(|event| matches!(
         event,
-        ClientEvent::World(WorldEvent::Death(_) | WorldEvent::DeathBind { .. })
+        ClientEvent::World(
+            WorldEvent::Death(_)
+                | WorldEvent::ZoningAnswer(Admitted {
+                    event: ZoningAnswer::DeathBind,
+                    ..
+                })
+        )
     )));
 }
 
@@ -501,7 +509,7 @@ fn a_report_that_would_leave_the_player_dead_sends_no_damage_record() {
         assert!(
             outcome.events.iter().any(|event| matches!(
                 event,
-                ClientEvent::World(WorldEvent::HazardReported { record, .. }) if *record == recorded
+                ClientEvent::World(WorldEvent::HazardAnswer(Admitted { event: HazardAnswer::Reported { record, .. }, .. })) if *record == recorded
             )),
             "hp {hp}, amount {amount}"
         );

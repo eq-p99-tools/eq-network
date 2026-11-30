@@ -830,6 +830,20 @@ impl GuildCommand {
     }
 }
 
+/// A guild request the session refused, for one admission in an
+/// [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum GuildAnswer {
+    /// A guild request that was not sent, and why.
+    Refused {
+        /// Why it was not sent.
+        reason: String,
+        /// The official client's line for it, an `eqstr_us.txt` string ID,
+        /// where it says one.
+        string_id: Option<u32>,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

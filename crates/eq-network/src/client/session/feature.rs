@@ -34,6 +34,7 @@ use eq_network_game::{
     request::{Request, Sender},
     world::{PlayerState, Position},
 };
+use eq_network_game::{stamp::Admitted, zoning::ZoningAnswer};
 use eq_network_transport::Transport;
 use std::time::Instant;
 
@@ -582,7 +583,10 @@ impl World {
         use eq_network_game::world::WorldEvent;
         match event {
             WorldEvent::Death(death) => self.is_player(death.spawn_id),
-            WorldEvent::DeathBind { session_id } => *session_id == self.session_id,
+            WorldEvent::ZoningAnswer(Admitted {
+                session_id,
+                event: ZoningAnswer::DeathBind,
+            }) => *session_id == self.session_id,
             _ => false,
         }
     }

@@ -636,6 +636,21 @@ impl GroupCommand {
     }
 }
 
+/// A group request the session refused, for one admission in an
+/// [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum GroupAnswer {
+    /// A group request was not sent, and why.
+    Refused {
+        /// Why not.
+        reason: String,
+        /// The official client's own words for this refusal, as an
+        /// `eqstr_us.txt` string ID, for a host with the installed strings;
+        /// `reason` says the same in this library's words.
+        string_id: Option<u32>,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     /// Quarm's handlers (SecretsOTheP/EQMacEmu fc75fcf, `zone/client_packet.cpp`)

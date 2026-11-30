@@ -14,6 +14,10 @@ use super::{
     posture, ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::hazards::HazardAnswer;
+use eq_network_game::inventory::InventoryAnswer;
+use eq_network_game::zoning::ZoningAnswer;
+use eq_network_game::{alternate_advancement::AdvancementAnswer, stamp::Admitted};
 use eq_network_game::{hazards::HazardCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{
     hazards::{self, Hazard, LiquidHazard},
@@ -53,10 +57,10 @@ impl Observations {
                 })
                 .then_some((*session_id, player.spawn_id, 0));
             return self.current.map(|(session_id, _, revision)| {
-                WorldEvent::LiquidHazardRevision {
+                WorldEvent::HazardAnswer(Admitted {
                     session_id,
-                    revision,
-                }
+                    event: HazardAnswer::LiquidRevision { revision },
+                })
             });
         }
         let (session_id, own, revision) = self.current.as_mut()?;
@@ -69,39 +73,50 @@ impl Observations {
             WorldEvent::Buff(buff) => u32::from(*own) == buff.entity_id,
             WorldEvent::SpellEffect(effect) => *own == effect.target_id,
             WorldEvent::Death(death) => death.spawn_id == u32::from(*own),
-            WorldEvent::AlternateAdvancement {
+            WorldEvent::AdvancementAnswer(Admitted {
                 session_id: visit,
-                updates,
-            } => {
+                event: AdvancementAnswer::Updated { updates },
+            }) => {
                 *visit == *session_id
                     && updates
                         .iter()
                         .any(eq_network_game::alternate_advancement::Update::changes_effects)
             }
-            WorldEvent::DeathBind { session_id: visit }
-            | WorldEvent::InventoryAction {
+            WorldEvent::ZoningAnswer(Admitted {
                 session_id: visit,
-                update: Some(_),
-                error: None,
-                ..
-            } => *visit == *session_id,
+                event: ZoningAnswer::DeathBind,
+            })
+            | WorldEvent::InventoryAnswer(Admitted {
+                session_id: visit,
+                event:
+                    InventoryAnswer::Action {
+                        update: Some(_),
+                        error: None,
+                        ..
+                    },
+            }) => *visit == *session_id,
             WorldEvent::BuffSnapshot(_)
             | WorldEvent::Inventory(_)
             | WorldEvent::Level { .. }
             | WorldEvent::SpellTable(_)
             | WorldEvent::ZoneDescription(_)
             | WorldEvent::ZoneTransfer(_)
-            | WorldEvent::ZoneTransferRejected { .. } => true,
+            | WorldEvent::ZoningAnswer(Admitted {
+                event: ZoningAnswer::TransferRejected { .. },
+                ..
+            }) => true,
             _ => false,
         };
         if !changes_inputs {
             return None;
         }
         *revision = revision.wrapping_add(1);
-        Some(WorldEvent::LiquidHazardRevision {
+        Some(WorldEvent::HazardAnswer(Admitted {
             session_id: *session_id,
-            revision: *revision,
-        })
+            event: HazardAnswer::LiquidRevision {
+                revision: *revision,
+            },
+        }))
     }
 
     fn matches(&self, session_id: u64, spawn_id: u16, revision: u64) -> bool {
@@ -273,12 +288,14 @@ impl Hazards {
                 posture::stand_for_own_damage(amount, world, out)?;
                 posture::local_damage(amount, world, out)?;
                 out.log
-                    .send(ClientEvent::World(WorldEvent::HazardReported {
+                    .send(ClientEvent::World(WorldEvent::HazardAnswer(Admitted {
                         session_id: world.session_id(),
-                        hazard,
-                        amount,
-                        record: record.is_some(),
-                    }))?;
+                        event: HazardAnswer::Reported {
+                            hazard,
+                            amount,
+                            record: record.is_some(),
+                        },
+                    })))?;
                 out.log
                     .diagnostic(format!("Reported {amount} points of {hazard:?} damage"))
             }
@@ -434,35 +451,39 @@ mod tests {
             current: Some((5, 7, 10)),
         };
         let event = |session_id| {
-            ClientEvent::World(WorldEvent::AlternateAdvancement {
+            ClientEvent::World(WorldEvent::AdvancementAnswer(Admitted {
                 session_id,
-                updates: vec![
-                    eq_network_game::alternate_advancement::Update::Selections(None),
-                    eq_network_game::alternate_advancement::Update::DefinitionsUnknown,
-                ],
-            })
+                event: AdvancementAnswer::Updated {
+                    updates: vec![
+                        eq_network_game::alternate_advancement::Update::Selections(None),
+                        eq_network_game::alternate_advancement::Update::DefinitionsUnknown,
+                    ],
+                },
+            }))
         };
         assert!(observations.observe(&event(4)).is_none());
         assert_eq!(
             observations.observe(&event(5)),
-            Some(WorldEvent::LiquidHazardRevision {
+            Some(WorldEvent::HazardAnswer(Admitted {
                 session_id: 5,
-                revision: 11
-            })
+                event: HazardAnswer::LiquidRevision { revision: 11 }
+            }))
         );
         // Points, experience and timers change no effect, so no revision.
-        let unchanged = ClientEvent::World(WorldEvent::AlternateAdvancement {
+        let unchanged = ClientEvent::World(WorldEvent::AdvancementAnswer(Admitted {
             session_id: 5,
-            updates: vec![
-                Update::Points(None),
-                Update::Progress(None),
-                Update::Timer(Timer {
-                    begin: 0,
-                    ability: 9,
-                    end: 1,
-                }),
-            ],
-        });
+            event: AdvancementAnswer::Updated {
+                updates: vec![
+                    Update::Points(None),
+                    Update::Progress(None),
+                    Update::Timer(Timer {
+                        begin: 0,
+                        ability: 9,
+                        end: 1,
+                    }),
+                ],
+            },
+        }));
         assert!(observations.observe(&unchanged).is_none());
     }
 
@@ -529,12 +550,7 @@ mod tests {
         assert!(matches!(
             &outcome.events[..],
             [
-                ClientEvent::World(WorldEvent::HazardReported {
-                    session_id: 5,
-                    hazard: Hazard::Falling,
-                    amount: 160,
-                    record: true,
-                }),
+                ClientEvent::World(WorldEvent::HazardAnswer(Admitted { session_id: 5, event: HazardAnswer::Reported { hazard: Hazard::Falling, amount: 160, record: true } })),
                 ClientEvent::Diagnostic(line),
             ] if line.contains("160")
         ));

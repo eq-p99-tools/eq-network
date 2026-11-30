@@ -1087,10 +1087,13 @@ mod tests {
     use eq_network_game::confirmations::DuelCommand;
     use eq_network_game::control::VitalsCommand;
     use eq_network_game::corpses::CorpseCommand;
+    use eq_network_game::doors::DoorAnswer;
     use eq_network_game::doors::DoorCommand;
     use eq_network_game::exchange::TradeCommand;
     use eq_network_game::food::FoodCommand;
+    use eq_network_game::group::GroupAnswer;
     use eq_network_game::group::GroupCommand;
+    use eq_network_game::hazards::HazardAnswer;
     use eq_network_game::hazards::HazardCommand;
     use eq_network_game::inspection::InspectCommand;
     use eq_network_game::inventory::InventoryCommand;
@@ -1099,6 +1102,7 @@ mod tests {
     use eq_network_game::loot::LootCommand;
     use eq_network_game::merchant::MerchantCommand;
     use eq_network_game::money::CoinCommand;
+    use eq_network_game::movement::MotionAnswer;
     use eq_network_game::names::NameCommand;
     use eq_network_game::pets::PetRequest;
     use eq_network_game::poisons::PoisonCommand;
@@ -1119,6 +1123,7 @@ mod tests {
         movement::{DiagonalRates, MotionCalibration, MovementMode, MovementRequest, StepCommand},
     };
     use eq_network_game::{guild::GuildCommand, stamp::Stamp, stamp::Stamped};
+    use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 
     /// How many kinds of command there are.
     const KINDS: usize = 160;
@@ -3031,10 +3036,10 @@ mod tests {
             .unwrap();
         assert!(matches!(
             outcome.events.get(buffs + 1),
-            Some(ClientEvent::World(WorldEvent::LiquidHazardRevision {
+            Some(ClientEvent::World(WorldEvent::HazardAnswer(Admitted {
                 session_id: 5,
-                revision: 2
-            }))
+                event: HazardAnswer::LiquidRevision { revision: 2 }
+            })))
         ));
     }
 
@@ -3074,9 +3079,7 @@ mod tests {
             assert!(matches!(
                 &outcome.events[..],
                 [
-                    ClientEvent::World(WorldEvent::MotionRefused {
-                        session_id: requested, created: stamp, reason: refusal,
-                    }),
+                    ClientEvent::World(WorldEvent::MotionAnswer(Admitted { session_id: requested, event: MotionAnswer::Refused { created: stamp, reason: refusal } })),
                     ClientEvent::Diagnostic(diagnostic),
                 ] if *requested == session_id && *stamp == created
                     && refusal == reason && diagnostic.contains(reason)
@@ -3263,13 +3266,12 @@ mod tests {
         assert_eq!(output.sent, []);
         assert!(matches!(
             output.events.first(),
-            Some(ClientEvent::World(
-                crate::world::WorldEvent::MovementOptionsRefused {
+            Some(ClientEvent::World(crate::world::WorldEvent::MotionAnswer(
+                Admitted {
                     session_id: 5,
-                    request_id: 7,
-                    ..
+                    event: MotionAnswer::OptionsRefused { request_id: 7, .. }
                 }
-            ))
+            )))
         ));
     }
 
@@ -3725,26 +3727,11 @@ mod tests {
         assert!(matches!(
             outcome.events.as_slice(),
             [
-                ClientEvent::World(WorldEvent::CastPending {
-                    gem: Some(0),
-                    session_id: 5,
-                    spell_id: Some(202)
-                }),
-                ClientEvent::World(WorldEvent::CastRequestUnconfirmed {
-                    session_id: 5,
-                    spell_id: 202
-                }),
+                ClientEvent::World(WorldEvent::CastAnswer(Admitted { session_id: 5, event: CastAnswer::Pending { gem: Some(0), spell_id: Some(202) } })),
+                ClientEvent::World(WorldEvent::CastAnswer(Admitted { session_id: 5, event: CastAnswer::RequestUnconfirmed { spell_id: 202 } })),
                 ClientEvent::Diagnostic(reason),
-                ClientEvent::World(WorldEvent::CastPending {
-                    gem: Some(0),
-                    session_id: 5,
-                    spell_id: Some(202)
-                }),
-                ClientEvent::World(WorldEvent::CastPending {
-                    gem: None,
-                    session_id: 5,
-                    spell_id: None
-                }),
+                ClientEvent::World(WorldEvent::CastAnswer(Admitted { session_id: 5, event: CastAnswer::Pending { gem: Some(0), spell_id: Some(202) } })),
+                ClientEvent::World(WorldEvent::CastAnswer(Admitted { session_id: 5, event: CastAnswer::Pending { gem: None, spell_id: None } })),
                 ClientEvent::World(update)
             ] if reason == "Cast acknowledgement timed out; a manual retry is available"
                 && update == &began
@@ -3848,25 +3835,29 @@ mod tests {
                 _ => None,
             })
             .collect();
-        let pending = WorldEvent::CastPending {
-            gem: Some(2),
+        let pending = WorldEvent::CastAnswer(Admitted {
             session_id: 5,
-            spell_id: Some(202),
-        };
+            event: CastAnswer::Pending {
+                gem: Some(2),
+                spell_id: Some(202),
+            },
+        });
         assert_eq!(
             updates,
             [
                 pending.clone(),
-                WorldEvent::CastRequestUnconfirmed {
+                WorldEvent::CastAnswer(Admitted {
                     session_id: 5,
-                    spell_id: 202
-                },
+                    event: CastAnswer::RequestUnconfirmed { spell_id: 202 }
+                }),
                 began(8),
                 refresh(1),
-                WorldEvent::CastLateBegin {
+                WorldEvent::CastAnswer(Admitted {
                     session_id: 5,
-                    requested_spell: 202
-                },
+                    event: CastAnswer::LateBegin {
+                        requested_spell: 202
+                    }
+                }),
                 began(7),
                 began(7),
                 refresh(1),
@@ -4104,12 +4095,7 @@ mod tests {
         outcome.result.unwrap();
         assert!(matches!(
             &outcome.events[..],
-            [ClientEvent::World(crate::world::WorldEvent::DoorAction {
-                session_id: 5,
-                door_id: 3,
-                error: Some(reason),
-                ..
-            }), ..] if reason == UNOFFERED
+            [ClientEvent::World(crate::world::WorldEvent::DoorAnswer(Admitted { session_id: 5, event: DoorAnswer::Action { door_id: 3, error: Some(reason), .. } })), ..] if reason == UNOFFERED
         ));
     }
 
@@ -4678,10 +4664,13 @@ mod tests {
         assert_eq!(nonleader.sent, []);
         assert!(nonleader.events.iter().any(|event| matches!(
             event,
-            ClientEvent::World(WorldEvent::GroupRefused {
-                string_id: Some(12267),
+            ClientEvent::World(WorldEvent::GroupAnswer(Admitted {
+                event: GroupAnswer::Refused {
+                    string_id: Some(12267),
+                    ..
+                },
                 ..
-            })
+            }))
         )));
         // A new admission builds a new owner; old consent cannot carry over.
         let mut next = Features::new(server, "Tester", eq_network_game::food::AutoEat::default());
@@ -4703,7 +4692,7 @@ mod tests {
         assert!(no_offer
             .events
             .iter()
-            .any(|event| matches!(event, ClientEvent::World(WorldEvent::GroupRefused { .. }))));
+            .any(|event| matches!(event, ClientEvent::World(WorldEvent::GroupAnswer(_)))));
         let malformed = testing::run_on(server.wire(), |out| {
             hear(
                 server

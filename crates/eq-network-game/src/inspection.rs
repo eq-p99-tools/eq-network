@@ -251,6 +251,28 @@ impl InspectCommand {
     }
 }
 
+/// What the session tells of inspecting and being inspected, each for one
+/// admission in an [`Admitted`](crate::stamp::Admitted) envelope.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum InspectionAnswer {
+    /// The player's program answered another player's inspection (the
+    /// `EQMac` program's line 0x57c, %1 their name, colour 0x111; shown
+    /// always, its option being unread: 6.621).
+    InspectedBy {
+        /// Who asked.
+        inspector_id: u16,
+        /// Their name, as the spawn table has it.
+        name: String,
+        /// The line, as an `eqstr_us.txt` string ID.
+        string_id: u32,
+    },
+    /// The worker could not send the requested inspection.
+    Refused {
+        /// The local refusal reason.
+        reason: String,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
