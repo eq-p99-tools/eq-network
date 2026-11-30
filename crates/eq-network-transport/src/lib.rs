@@ -8,6 +8,7 @@ pub mod crc;
 pub mod error;
 /// SOE application-fragment assembly and encoding.
 pub mod fragment;
+mod inbox;
 /// Reliable UDP used by the `EQMac` client generation.
 pub mod legacy;
 /// Reliable UDP used by later SOE client generations.
@@ -16,6 +17,7 @@ pub mod modern;
 pub mod soe;
 
 pub use combined::{build_combined, CombinedPacket, SubPacket};
+pub use inbox::Waker;
 
 /// What a game session needs from its connection to a server, whichever
 /// client generation's transport carries it.
@@ -42,6 +44,26 @@ pub trait Transport {
     /// # Errors
     /// Returns an error when the connection fails or a datagram is malformed.
     fn receive(&mut self) -> anyhow::Result<Option<Application>>;
+
+    /// Like [`Self::receive`], but waits for a packet until `deadline`, and
+    /// the session's [`Self::waker`] ends the wait early. A transport that
+    /// cannot wait this way receives as it always does.
+    ///
+    /// # Errors
+    /// Returns an error when the connection fails or a datagram is malformed.
+    fn receive_until(
+        &mut self,
+        deadline: std::time::Instant,
+    ) -> anyhow::Result<Option<Application>> {
+        let _ = deadline;
+        self.receive()
+    }
+
+    /// A handle that ends a wait in [`Self::receive_until`] early, from any
+    /// thread. `None` where the transport cannot be woken.
+    fn waker(&mut self) -> Option<Waker> {
+        None
+    }
 
     /// Closes the session, telling the server.
     ///
@@ -74,6 +96,17 @@ impl Transport for modern::Session {
 
     fn receive(&mut self) -> anyhow::Result<Option<Application>> {
         Self::receive(self)
+    }
+
+    fn receive_until(
+        &mut self,
+        deadline: std::time::Instant,
+    ) -> anyhow::Result<Option<Application>> {
+        Self::receive_until(self, deadline)
+    }
+
+    fn waker(&mut self) -> Option<Waker> {
+        Self::waker(self)
     }
 
     fn close(&mut self) -> anyhow::Result<()> {
@@ -118,6 +151,17 @@ impl Transport for legacy::OldSession {
 
     fn receive(&mut self) -> anyhow::Result<Option<Application>> {
         Self::receive(self)
+    }
+
+    fn receive_until(
+        &mut self,
+        deadline: std::time::Instant,
+    ) -> anyhow::Result<Option<Application>> {
+        Self::receive_until(self, deadline)
+    }
+
+    fn waker(&mut self) -> Option<Waker> {
+        Self::waker(self)
     }
 
     fn close(&mut self) -> anyhow::Result<()> {

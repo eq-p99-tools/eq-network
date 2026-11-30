@@ -1,12 +1,15 @@
 //! Reliable UDP framing used by the 2001-era EQMac/TAKP client.
 
+use crate::inbox::{timed_out, Arrival, Inbox, Waker};
 use crate::modern::Application;
 use anyhow::{ensure, Context, Result};
 use std::{
     collections::{HashMap, VecDeque},
-    io,
     net::{SocketAddr, UdpSocket},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
     time::{Duration, Instant},
 };
 
@@ -16,6 +19,8 @@ const FRAGMENT_NEXT: usize = 512;
 const MAX_FRAGMENTS: usize = 1 + MAX_APPLICATION / FRAGMENT_NEXT;
 const MAX_FRAGMENT_GROUPS: usize = 16;
 const WINDOW: usize = 2048;
+/// How long a read of the socket waits for a datagram.
+const READ_TIMEOUT: Duration = Duration::from_millis(50);
 
 const A_ARQ: u8 = 1 << 1;
 const A_CLOSING_1: u8 = 1 << 2;
@@ -56,6 +61,9 @@ pub struct OldSession {
     /// One datagram's room, kept for the session: a receive reads into it
     /// and nothing reads past the length the socket gave.
     receive_buffer: Vec<u8>,
+    /// The socket's datagrams, once a thread reads them for the session.
+    /// Until then the session reads the socket itself.
+    inbox: Option<Arc<Inbox>>,
     next_sequence: u16,
     next_arq: u16,
     next_asq: u8,
@@ -88,10 +96,11 @@ impl OldSession {
             "[::]:0"
         })?;
         socket.connect(address)?;
-        socket.set_read_timeout(Some(Duration::from_millis(50)))?;
+        socket.set_read_timeout(Some(READ_TIMEOUT))?;
         Ok(Self {
             socket,
             receive_buffer: vec![0; 65_536],
+            inbox: None,
             next_sequence: 0,
             // EQOldStream omits ARSP zero and drops SEQStart at its current
             // expected ARQ (initially one). Two establishes an acknowledgeable
@@ -243,6 +252,41 @@ impl OldSession {
     /// Returns an error for malformed datagrams, protocol-limit violations,
     /// timeouts, or UDP socket failures.
     pub fn receive(&mut self) -> Result<Option<Application>> {
+        self.turn(None)
+    }
+
+    /// Like [`Self::receive`], but waits for a datagram until `deadline`
+    /// and not for the socket's read timeout, and a [`Waker`] from
+    /// [`Self::waker`] ends the wait early. From its first use a thread of
+    /// the session's own reads the socket.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for malformed datagrams, protocol-limit violations,
+    /// timeouts, or UDP socket failures.
+    pub fn receive_until(&mut self, deadline: Instant) -> Result<Option<Application>> {
+        self.turn(Some(deadline))
+    }
+
+    /// A handle that ends a wait in [`Self::receive_until`] early, from any
+    /// thread. `None` where the socket cannot be read by a thread of its
+    /// own, and then no wait can be ended early.
+    pub fn waker(&mut self) -> Option<Waker> {
+        self.inbox().map(Waker::new)
+    }
+
+    /// The inbox, started at its first use. `None` where it cannot start.
+    fn inbox(&mut self) -> Option<&Arc<Inbox>> {
+        if self.inbox.is_none() {
+            self.inbox = Inbox::start(&self.socket).ok();
+        }
+        self.inbox.as_ref()
+    }
+
+    /// One turn of the session: what is due is sent, then at most one
+    /// datagram is handled. With a deadline the wait for it ends there or
+    /// at a wake; without one it ends at the socket's read timeout.
+    fn turn(&mut self, deadline: Option<Instant>) -> Result<Option<Application>> {
         if let Some(application) = self.applications.pop_front() {
             return Ok(Some(application));
         }
@@ -264,14 +308,27 @@ impl OldSession {
             "server stopped responding"
         );
 
-        match self.socket.recv(&mut self.receive_buffer) {
-            Ok(length) => {
-                let packet = decode(&self.receive_buffer[..length])?;
-                self.last_receive = Instant::now();
-                self.process(packet)?;
+        if deadline.is_some() {
+            self.inbox();
+        }
+        let packet = if let Some(inbox) = &self.inbox {
+            // Once a thread reads the socket, every datagram comes from it.
+            let deadline = deadline.unwrap_or_else(|| Instant::now() + READ_TIMEOUT);
+            match inbox.wait(deadline) {
+                Arrival::Datagram(datagram) => Some(decode(&datagram)?),
+                Arrival::Failed(error) => return Err(error.into()),
+                Arrival::Nothing => None,
             }
-            Err(error) if timed_out(&error) => (),
-            Err(error) => return Err(error.into()),
+        } else {
+            match self.socket.recv(&mut self.receive_buffer) {
+                Ok(length) => Some(decode(&self.receive_buffer[..length])?),
+                Err(error) if timed_out(&error) => None,
+                Err(error) => return Err(error.into()),
+            }
+        };
+        if let Some(packet) = packet {
+            self.last_receive = Instant::now();
+            self.process(packet)?;
         }
         Ok(self.applications.pop_front())
     }
@@ -463,6 +520,9 @@ impl OldSession {
 impl Drop for OldSession {
     fn drop(&mut self) {
         let _ = self.close();
+        if let Some(inbox) = &self.inbox {
+            inbox.close();
+        }
     }
 }
 
@@ -540,31 +600,9 @@ fn take_word(wire: &[u8], position: &mut usize, end: usize) -> Result<u16> {
     Ok(value)
 }
 
-/// Whether a read only ran out of time. On Windows, std's sockets are
-/// overlapped and the read timeout is `SO_RCVTIMEO`, which leaves a socket
-/// whose read timed out in an indeterminate state: the cancelled read can
-/// come back as `ERROR_IO_PENDING` (997) or `ERROR_OPERATION_ABORTED` (995)
-/// instead of `WSAETIMEDOUT`, and it is still only a timeout.
-fn timed_out(error: &io::Error) -> bool {
-    matches!(
-        error.kind(),
-        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-    ) || (cfg!(windows) && matches!(error.raw_os_error(), Some(997 | 995)))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    #[cfg(windows)]
-    fn a_cancelled_overlapped_read_is_a_timeout() {
-        for code in [997, 995] {
-            assert!(timed_out(&io::Error::from_raw_os_error(code)));
-        }
-        // A reset connection is not.
-        assert!(!timed_out(&io::Error::from_raw_os_error(10054)));
-    }
 
     fn session() -> (OldSession, UdpSocket) {
         let peer = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -755,5 +793,35 @@ mod tests {
         let application = receiver.applications.pop_front().unwrap();
         assert_eq!(application.opcode, 0xdd41);
         assert_eq!(application.body, b"Welcome\0");
+    }
+
+    #[test]
+    fn a_session_that_only_receives_reads_its_socket_itself() {
+        let (mut session, _peer) = session();
+        assert!(session.receive().unwrap().is_none());
+        assert!(session.inbox.is_none());
+    }
+
+    #[test]
+    fn a_wake_ends_the_wait_long_before_the_deadline() {
+        let (mut session, _peer) = session();
+        let waker = session.waker().unwrap();
+        let began = Instant::now();
+        let waking = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(20));
+            waker.wake();
+        });
+        let far = Instant::now() + Duration::from_secs(30);
+        assert!(session.receive_until(far).unwrap().is_none());
+        assert!(began.elapsed() < Duration::from_secs(10));
+        waking.join().unwrap();
+    }
+
+    #[test]
+    fn the_wait_ends_at_its_deadline_when_nothing_arrives() {
+        let (mut session, _peer) = session();
+        let deadline = Instant::now() + Duration::from_millis(30);
+        assert!(session.receive_until(deadline).unwrap().is_none());
+        assert!(Instant::now() >= deadline);
     }
 }
