@@ -252,6 +252,48 @@ pub fn eqmac_consume(slot: InventorySlot, meal: Meal, by_hand: bool) -> Result<E
     })
 }
 
+/// What the player does about food and drink. Each arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope. Eating or drinking by hand grows stale with age; the choice
+/// to eat and drink automatically never does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FoodCommand {
+    /// Eat or drink the item in a slot by hand. The session eats and drinks
+    /// on its own when the player turns hungry or thirsty.
+    Consume {
+        /// The item's slot.
+        slot: crate::inventory::InventorySlot,
+    },
+    /// What the session may eat and drink on its own from now on. Each zone
+    /// session starts with the client's configured choice, so a host that
+    /// lets the player change it says so again after each admission.
+    AutoEat {
+        /// What the session may eat and drink on its own.
+        auto_eat: AutoEat,
+    },
+}
+
+impl FoodCommand {
+    /// Whether the command grows stale with age. Every command is named, so
+    /// a new one must choose.
+    #[must_use]
+    pub const fn expires(&self) -> bool {
+        match self {
+            Self::Consume { .. } => true,
+            Self::AutoEat { .. } => false,
+        }
+    }
+
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Consume { .. } => "Consume",
+            Self::AutoEat { .. } => "AutoEat",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -2,6 +2,7 @@
 use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
+use eq_network_game::food::FoodCommand;
 use eq_network_game::GameDialect;
 use eq_network_game::{exchange::TradeCommand, stamp::Stamp};
 use eq_network_game::{
@@ -734,10 +735,9 @@ fn quarm_inventory_composes_with_meals_and_giving() {
     let output = submit(
         &mut features,
         &mut world,
-        &ClientCommand::AutoEat {
-            session_id: 5,
+        &ClientCommand::Food(Stamp::now(5).on(FoodCommand::AutoEat {
             auto_eat: AutoEat::Anything,
-        },
+        })),
     );
     assert!(output.result.unwrap());
     assert_eq!(output.sent, []);

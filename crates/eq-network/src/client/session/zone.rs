@@ -1080,6 +1080,7 @@ mod tests {
     use eq_network_game::confirmations::DuelCommand;
     use eq_network_game::corpses::CorpseCommand;
     use eq_network_game::exchange::TradeCommand;
+    use eq_network_game::food::FoodCommand;
     use eq_network_game::group::GroupCommand;
     use eq_network_game::inspection::InspectCommand;
     use eq_network_game::listing::ListingCommand;
@@ -1390,7 +1391,10 @@ mod tests {
                 ..
             }) => 146,
             ClientCommand::UseAbility { .. } => 33,
-            ClientCommand::Consume { .. } => 34,
+            ClientCommand::Food(Stamped {
+                command: FoodCommand::Consume { .. },
+                ..
+            }) => 34,
             ClientCommand::Who(Stamped {
                 command: WhoCommand::All { .. },
                 ..
@@ -1417,7 +1421,10 @@ mod tests {
                 ..
             }) => 39,
             ClientCommand::Pet { .. } => 40,
-            ClientCommand::AutoEat { .. } => 41,
+            ClientCommand::Food(Stamped {
+                command: FoodCommand::AutoEat { .. },
+                ..
+            }) => 41,
             ClientCommand::Poison(Stamped {
                 command: PoisonCommand::Wait { .. },
                 ..
@@ -2234,11 +2241,15 @@ mod tests {
                 ability: eq_network_game::abilities::Ability::Kick,
                 created,
             },
-            ClientCommand::Consume {
-                session_id,
-                slot: InventorySlot(22),
-                created,
-            },
+            ClientCommand::Food(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(FoodCommand::Consume {
+                    slot: InventorySlot(22),
+                }),
+            ),
             ClientCommand::Poison(
                 Stamp {
                     session_id,
@@ -2275,10 +2286,9 @@ mod tests {
                 }
                 .on(LeaveCommand::AtOnce),
             ),
-            ClientCommand::AutoEat {
-                session_id,
+            ClientCommand::Food(Stamp::now(session_id).on(FoodCommand::AutoEat {
                 auto_eat: eq_network_game::food::AutoEat::Anything,
-            },
+            })),
             ClientCommand::Poison(Stamp::now(session_id).on(PoisonCommand::Wait {
                 total_ms: Some(5000),
             })),
@@ -3703,15 +3713,18 @@ mod tests {
             let mut features = Features::new(server, "Tester", AutoEat::default());
             assert!(features.capabilities().contains(&Capability::Inventory));
             assert_eq!(features.capabilities().contains(&Capability::Meals), meals);
-            let command = ClientCommand::AutoEat {
-                session_id: 5,
+            let command = ClientCommand::Food(Stamp::now(5).on(FoodCommand::AutoEat {
                 auto_eat: AutoEat::Anything,
-            };
-            let consume = ClientCommand::Consume {
-                session_id: 5,
-                slot: eq_network_game::inventory::InventorySlot(22),
-                created: Instant::now(),
-            };
+            }));
+            let consume = ClientCommand::Food(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(FoodCommand::Consume {
+                    slot: eq_network_game::inventory::InventorySlot(22),
+                }),
+            );
             assert_eq!(command.capability(), Some(Capability::Meals));
             assert_eq!(consume.capability(), Some(Capability::Meals));
             assert_eq!(
@@ -3764,15 +3777,18 @@ mod tests {
             assert!(capabilities.contains(&capability), "{capability:?}");
         }
         for command in [
-            ClientCommand::AutoEat {
-                session_id: 5,
+            ClientCommand::Food(Stamp::now(5).on(FoodCommand::AutoEat {
                 auto_eat: AutoEat::Anything,
-            },
-            ClientCommand::Consume {
-                session_id: 5,
-                slot: InventorySlot(22),
-                created: Instant::now(),
-            },
+            })),
+            ClientCommand::Food(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(FoodCommand::Consume {
+                    slot: InventorySlot(22),
+                }),
+            ),
             ClientCommand::Merchant(
                 Stamp {
                     session_id: 5,

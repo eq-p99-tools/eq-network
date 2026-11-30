@@ -264,16 +264,8 @@ pub enum GameCommand {
         /// Session view used to calculate this tick.
         observation: crate::hazards::LiquidObservation,
     },
-    /// Eat or drink the item in a slot by hand. The session eats and drinks
-    /// on its own when the player turns hungry or thirsty.
-    Consume {
-        /// Current zone admission.
-        session_id: u64,
-        /// The item's slot.
-        slot: crate::inventory::InventorySlot,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Food(crate::stamp::Stamped<crate::food::FoodCommand>),
     /// Send a command to the chat server's channels, as text it takes
     /// ([`crate::chat_server::command`]): `join a, b`, `leave a`, `list`,
     /// `2 hello` and the rest. Only while the link is up
@@ -288,15 +280,6 @@ pub enum GameCommand {
     },
     /// What the player asks of this feature, under one stamp.
     Poison(crate::stamp::Stamped<crate::poisons::PoisonCommand>),
-    /// What the session may eat and drink on its own from now on. Each zone
-    /// session starts with the client's configured choice, so a host that
-    /// lets the player change it says so again after each admission.
-    AutoEat {
-        /// Current zone admission.
-        session_id: u64,
-        /// What the session may eat and drink on its own.
-        auto_eat: crate::food::AutoEat,
-    },
     /// Explicit movement departures. Defaults preserve ordinary movement.
     SetMovementOptions {
         /// Current zone admission.
@@ -571,10 +554,9 @@ impl GameCommand {
             Self::Coins(stamped) => stamped.command.name(),
             Self::EnvironmentalDamage { .. } => "EnvironmentalDamage",
             Self::LiquidDamage { .. } => "LiquidDamage",
-            Self::Consume { .. } => "Consume",
+            Self::Food(stamped) => stamped.command.name(),
             Self::Poison(stamped) => stamped.command.name(),
             Self::ChatChannel { .. } => "ChatChannel",
-            Self::AutoEat { .. } => "AutoEat",
             Self::SetMovementOptions { .. } => "SetMovementOptions",
             Self::UseAbility { .. } => "UseAbility",
             Self::Task(stamped) => stamped.command.name(),
@@ -690,13 +672,15 @@ impl GameCommand {
             })
             | Self::EnvironmentalDamage { session_id, .. }
             | Self::LiquidDamage { session_id, .. }
-            | Self::Consume { session_id, .. }
+            | Self::Food(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Poison(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
             })
             | Self::ChatChannel { session_id, .. }
-            | Self::AutoEat { session_id, .. }
             | Self::Setting(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -895,7 +879,7 @@ impl GameCommand {
             },
             Self::MoveInventory(_) | Self::DestroyItem(_) => Capability::Inventory,
             Self::DropItem(_) => Capability::GroundDropping,
-            Self::Consume { .. } | Self::AutoEat { .. } => Capability::Meals,
+            Self::Food(_) => Capability::Meals,
             Self::Poison(_) => Capability::ApplyingPoison,
             Self::ChatChannel { .. } => Capability::ChatChannels,
             Self::Setting(Stamped {
@@ -1112,6 +1096,7 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Food(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Leave(stamped) => Some(stamped.stamp.created),
             Self::Zoning(stamped) => Some(stamped.stamp.created),
             Self::Posture(stamped) => Some(stamped.stamp.created),
@@ -1139,7 +1124,6 @@ impl GameCommand {
             | Self::SendChat(_)
             | Self::SendChatInAdmission { .. }
             | Self::InspectItem { .. }
-            | Self::AutoEat { .. }
             | Self::Setting(_)
             | Self::EnvironmentalDamage { .. }
             // The latest report stands however long it waited.
@@ -1177,7 +1161,6 @@ impl GameCommand {
             | Self::PickUp { created, .. }
             | Self::OwnHitPoints { created, .. }
             | Self::BledOut { created, .. }
-            | Self::Consume { created, .. }
             | Self::ChatChannel { created, .. }
             | Self::UseAbility { created, .. }
             | Self::Pet { created, .. }
@@ -1412,10 +1395,9 @@ pub fn encode(
         | GameCommand::ClimbReach { .. }
         | GameCommand::MovementPacketSnapshot { .. }
         | GameCommand::DoorRadii { .. }
-        | GameCommand::Consume { .. }
+        | GameCommand::Food(_)
         | GameCommand::Poison(_)
         | GameCommand::ChatChannel { .. }
-        | GameCommand::AutoEat { .. }
         | GameCommand::Setting(_)
         | GameCommand::SetMovementOptions { .. }
         | GameCommand::Spellbook(_)

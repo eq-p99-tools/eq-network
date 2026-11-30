@@ -26,6 +26,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::{Context, Result};
+use eq_network_game::food::FoodCommand;
 use eq_network_game::merchant::MerchantCommand;
 use eq_network_game::poisons::PoisonCommand;
 use eq_network_game::{bandolier::BandolierCommand, stamp::Stamped};
@@ -1342,7 +1343,7 @@ impl Feature for Belongings {
                 ..
             }) => self.allows.coins && self.allows.destroying_coins,
             ClientCommand::Merchant(_) => self.allows.merchants,
-            ClientCommand::Consume { .. } | ClientCommand::AutoEat { .. } => self.allows.meals,
+            ClientCommand::Food(_) => self.allows.meals,
             ClientCommand::Coins(Stamped {
                 command: CoinCommand::Split { .. } | CoinCommand::SetAutoSplit { .. },
                 ..
@@ -1398,7 +1399,10 @@ impl Feature for Belongings {
                 command: MerchantCommand::Shop { .. },
                 ..
             }) => self.shop(command, world, out),
-            ClientCommand::AutoEat { auto_eat, .. } => {
+            ClientCommand::Food(Stamped {
+                command: FoodCommand::AutoEat { auto_eat, .. },
+                ..
+            }) => {
                 self.meals.choose(*auto_eat);
                 Ok(())
             }
@@ -1409,9 +1413,10 @@ impl Feature for Belongings {
                 self.poisons.told(*total_ms);
                 Ok(())
             }
-            ClientCommand::Consume {
-                session_id, slot, ..
-            } => match self.meals.by_hand(*slot, world, out)? {
+            ClientCommand::Food(Stamped {
+                stamp: Stamp { session_id, .. },
+                command: FoodCommand::Consume { slot, .. },
+            }) => match self.meals.by_hand(*slot, world, out)? {
                 Some((reason, string_id)) => {
                     out.log.send(ClientEvent::World(WorldEvent::ConsumeRefused {
                         session_id: *session_id,
@@ -1713,11 +1718,15 @@ mod tests {
                 &mut world,
                 out,
             )?;
-            let consume = ClientCommand::Consume {
-                session_id: 5,
-                slot: InventorySlot(22),
-                created: Instant::now(),
-            };
+            let consume = ClientCommand::Food(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(FoodCommand::Consume {
+                    slot: InventorySlot(22),
+                }),
+            );
             assert!(!belongings.owns(&consume));
             belongings.handle(&consume, &mut world, out)?;
             let move_item = ClientCommand::MoveInventory(InventoryMove {
@@ -2704,10 +2713,9 @@ mod tests {
             })]
         ));
         // The host lets anything go.
-        let anything = ClientCommand::AutoEat {
-            session_id: 5,
+        let anything = ClientCommand::Food(Stamp::now(5).on(FoodCommand::AutoEat {
             auto_eat: AutoEat::Anything,
-        };
+        }));
         assert!(belongings.owns(&anything));
         testing::run(|out| belongings.handle(&anything, &mut world, out))
             .result
@@ -2723,10 +2731,16 @@ mod tests {
     #[test]
     fn a_bite_by_hand_counts_and_a_full_player_is_told_so() {
         use eq_network_game::food::{consume, Meal};
-        let eat = |slot| ClientCommand::Consume {
-            session_id: 5,
-            slot: InventorySlot(slot),
-            created: Instant::now(),
+        let eat = |slot| {
+            ClientCommand::Food(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(FoodCommand::Consume {
+                    slot: InventorySlot(slot),
+                }),
+            )
         };
         let refusals = |events: &[ClientEvent]| -> Vec<String> {
             events
@@ -3384,15 +3398,18 @@ mod tests {
             ]
         );
         for command in [
-            ClientCommand::AutoEat {
-                session_id: 5,
+            ClientCommand::Food(Stamp::now(5).on(FoodCommand::AutoEat {
                 auto_eat: AutoEat::Anything,
-            },
-            ClientCommand::Consume {
-                session_id: 5,
-                slot: InventorySlot(22),
-                created: Instant::now(),
-            },
+            })),
+            ClientCommand::Food(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(FoodCommand::Consume {
+                    slot: InventorySlot(22),
+                }),
+            ),
             ClientCommand::Merchant(
                 Stamp {
                     session_id: 5,
@@ -3529,11 +3546,15 @@ mod tests {
         let outcome = testing::run(|out| owner.nourished(report, true, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(outcome.sent, []);
-        let command = ClientCommand::Consume {
-            session_id: 5,
-            slot: InventorySlot(22),
-            created: Instant::now(),
-        };
+        let command = ClientCommand::Food(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(FoodCommand::Consume {
+                slot: InventorySlot(22),
+            }),
+        );
         let outcome = testing::run(|out| meals.handle(&command, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(outcome.sent, []);
