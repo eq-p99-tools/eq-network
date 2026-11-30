@@ -25,6 +25,7 @@ use eq_network_game::{
     world::{CampEnd, CampStatus, WorldEvent},
 };
 use eq_network_game::{command::PostureCommand, stamp::Stamped};
+use eq_network_game::{stamp::Stamp, zoning::LeaveCommand};
 use std::time::{Duration, Instant};
 
 const CAMP_DURATION: Duration = Duration::from_secs(30);
@@ -205,10 +206,7 @@ impl Feature for Camp {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(
-            command,
-            ClientCommand::Camp { .. } | ClientCommand::ExitAtOnce { .. }
-        )
+        matches!(command, ClientCommand::Leave(_))
     }
 
     /// Starts camping.
@@ -219,10 +217,14 @@ impl Feature for Camp {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         match command {
-            ClientCommand::Camp { session_id, .. } if *session_id == world.session_id() => {
-                self.request(Instant::now(), world, out)
-            }
-            ClientCommand::ExitAtOnce { session_id, .. } if *session_id == world.session_id() => {
+            ClientCommand::Leave(Stamped {
+                stamp: Stamp { session_id, .. },
+                command: LeaveCommand::Camp,
+            }) if *session_id == world.session_id() => self.request(Instant::now(), world, out),
+            ClientCommand::Leave(Stamped {
+                stamp: Stamp { session_id, .. },
+                command: LeaveCommand::AtOnce,
+            }) if *session_id == world.session_id() => {
                 if !matches!(self.phase, Phase::LoggingOut(_)) {
                     // An explicit departure: no automatic sitting, Camp packet
                     // or countdown, but the same Logout and reply owner.
@@ -450,10 +452,13 @@ mod tests {
     fn camping_sends_the_request_then_the_logout_and_the_reply_ends_the_session() {
         let mut camp = Camp::default();
         let mut world = World::new(5);
-        let request = ClientCommand::Camp {
-            session_id: 5,
-            created: Instant::now(),
-        };
+        let request = ClientCommand::Leave(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(LeaveCommand::Camp),
+        );
         let outcome = testing::run(|out| camp.handle(&request, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(outcome.sent, [command::titanium_camp()]);
@@ -474,10 +479,13 @@ mod tests {
     fn immediate_exit_sends_only_logout_once_then_uses_the_existing_reply_owner() {
         let mut camp = Camp::default();
         let mut world = World::new(5);
-        let command = ClientCommand::ExitAtOnce {
-            session_id: 5,
-            created: Instant::now(),
-        };
+        let command = ClientCommand::Leave(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(LeaveCommand::AtOnce),
+        );
         let output = testing::run(|out| {
             camp.handle(&command, &mut world, out)?;
             camp.handle(&command, &mut world, out)

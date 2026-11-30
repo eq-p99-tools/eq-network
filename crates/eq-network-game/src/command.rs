@@ -215,13 +215,8 @@ pub enum GameCommand {
     },
     /// What the player asks of this feature, under one stamp.
     Combat(crate::stamp::Stamped<crate::combat::CombatCommand>),
-    /// Sit-and-wait logout to character selection, abandoned by standing or moving.
-    Camp {
-        /// Current zone admission.
-        session_id: u64,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Leave(crate::stamp::Stamped<crate::zoning::LeaveCommand>),
     /// Report that the player bled out: the server left their death to the
     /// client, and their HP, with what equipped items add, reached its
     /// threshold ([`crate::world::WorldEvent::DeathThreshold`]) on the
@@ -311,14 +306,6 @@ pub enum GameCommand {
         /// Choices applied only after the movement prerequisites are known.
         options: crate::movement::MovementOptions,
         /// Caller stamp: subsequent same-frame movement keeps its elapsed budget.
-        created: std::time::Instant,
-    },
-    /// Send the ordinary logout without the camp preparation/countdown.
-    /// Server acceptance is not implied; the ordinary reply lifecycle applies.
-    ExitAtOnce {
-        /// Current zone admission.
-        session_id: u64,
-        /// Reject expired requests rather than replaying an immediate logout.
         created: std::time::Instant,
     },
     /// What the player asks of this feature, under one stamp.
@@ -576,7 +563,7 @@ impl GameCommand {
             Self::Target(stamped) => stamped.command.name(),
             Self::InspectItem { .. } => "InspectItem",
             Self::Combat(stamped) => stamped.command.name(),
-            Self::Camp { .. } => "Camp",
+            Self::Leave(stamped) => stamped.command.name(),
             Self::BledOut { .. } => "BledOut",
             Self::Looting(stamped) => stamped.command.name(),
             Self::Merchant(stamped) => stamped.command.name(),
@@ -589,7 +576,6 @@ impl GameCommand {
             Self::ChatChannel { .. } => "ChatChannel",
             Self::AutoEat { .. } => "AutoEat",
             Self::SetMovementOptions { .. } => "SetMovementOptions",
-            Self::ExitAtOnce { .. } => "ExitAtOnce",
             Self::UseAbility { .. } => "UseAbility",
             Self::Task(stamped) => stamped.command.name(),
             Self::PointPurchase { .. } => "PointPurchase",
@@ -681,7 +667,10 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::Camp { session_id, .. }
+            | Self::Leave(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::BledOut { session_id, .. }
             | Self::Looting(Stamped {
                 stamp: Stamp { session_id, .. },
@@ -713,7 +702,6 @@ impl GameCommand {
                 ..
             })
             | Self::SetMovementOptions { session_id, .. }
-            | Self::ExitAtOnce { session_id, .. }
             | Self::UseAbility { session_id, .. }
             | Self::Social(Stamped {
                 stamp: Stamp { session_id, .. },
@@ -929,7 +917,7 @@ impl GameCommand {
                 command: CombatCommand::Consider { .. } | CombatCommand::AutoAttack { .. },
                 ..
             }) => Capability::Combat,
-            Self::Camp { .. } | Self::ExitAtOnce { .. } => Capability::Camping,
+            Self::Leave(_) => Capability::Camping,
             Self::BledOut { .. } => Capability::BleedingOut,
             Self::Looting(_) => Capability::Looting,
             Self::Merchant(_) => Capability::Trading,
@@ -1124,6 +1112,7 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Leave(stamped) => Some(stamped.stamp.created),
             Self::Zoning(stamped) => Some(stamped.stamp.created),
             Self::Posture(stamped) => Some(stamped.stamp.created),
             Self::Target(stamped) => stale(stamped.command.expires(), stamped.stamp),
@@ -1187,8 +1176,6 @@ impl GameCommand {
             | Self::ClickDoor { created, .. }
             | Self::PickUp { created, .. }
             | Self::OwnHitPoints { created, .. }
-            | Self::Camp { created, .. }
-            | Self::ExitAtOnce { created, .. }
             | Self::BledOut { created, .. }
             | Self::Consume { created, .. }
             | Self::ChatChannel { created, .. }
@@ -1432,7 +1419,7 @@ pub fn encode(
         | GameCommand::Setting(_)
         | GameCommand::SetMovementOptions { .. }
         | GameCommand::Spellbook(_)
-        | GameCommand::ExitAtOnce { .. }
+        | GameCommand::Leave(_)
         | GameCommand::UseAbility { .. }
         | GameCommand::Casting(Stamped {
             command:
@@ -1473,7 +1460,6 @@ pub fn encode(
         | GameCommand::Corpse(_)
         | GameCommand::UseItem(_)
         | GameCommand::UseBeltItem(_)
-        | GameCommand::Camp { .. }
         | GameCommand::BledOut { .. } => {
             anyhow::bail!("this command requires the admitted session controller")
         }

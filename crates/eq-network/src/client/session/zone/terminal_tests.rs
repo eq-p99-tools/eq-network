@@ -7,6 +7,7 @@ use eq_network_game::{
     chat::OutboundChat,
     world::{CampStatus, WorldEvent},
 };
+use eq_network_game::{stamp::Stamp, zoning::LeaveCommand};
 use std::{
     cell::Cell,
     net::{SocketAddr, UdpSocket},
@@ -172,10 +173,13 @@ fn the_zone_loop_refuses_queued_work_and_drains_the_final_logout() {
     let mut handler = |event| {
         match &event {
             ClientEvent::World(WorldEvent::Entered { session_id, .. }) => commands
-                .send(ClientCommand::ExitAtOnce {
-                    session_id: *session_id,
-                    created: Instant::now(),
-                })
+                .send(ClientCommand::Leave(
+                    Stamp {
+                        session_id: *session_id,
+                        created: Instant::now(),
+                    }
+                    .on(LeaveCommand::AtOnce),
+                ))
                 .unwrap(),
             ClientEvent::World(WorldEvent::TimeOfDay(_)) => commands
                 .send(ClientCommand::SendChat(OutboundChat::Say(
@@ -259,10 +263,13 @@ fn only_the_matching_latched_send_refusal_is_deferred() {
         let mut camp = Camp::default();
         testing::run(|out| {
             camp.handle(
-                &ClientCommand::Camp {
-                    session_id: 5,
-                    created: Instant::now(),
-                },
+                &ClientCommand::Leave(
+                    Stamp {
+                        session_id: 5,
+                        created: Instant::now(),
+                    }
+                    .on(LeaveCommand::Camp),
+                ),
                 &mut world,
                 out,
             )

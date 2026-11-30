@@ -239,8 +239,7 @@ impl Feature for Boats {
     ) -> Result<()> {
         if matches!(
             command,
-            ClientCommand::Camp { .. }
-                | ClientCommand::ExitAtOnce { .. }
+            ClientCommand::Leave(_)
                 | ClientCommand::Zoning(Stamped {
                     command: ZoningCommand::CrossLine { .. },
                     ..

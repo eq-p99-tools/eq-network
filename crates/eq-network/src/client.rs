@@ -1314,6 +1314,7 @@ fn is_local(ip: std::net::IpAddr) -> bool {
 mod tests {
     use super::*;
     use crate::chat;
+    use eq_network_game::{stamp::Stamp, zoning::LeaveCommand};
 
     #[test]
     fn timestamps_preserve_unix_seconds_and_millisecond_utc_records() {
@@ -1574,10 +1575,13 @@ mod tests {
                 slot: 0,
                 player_trade: eq_network_game::exchange::PlayerTrade::Everyone,
             },
-            ClientCommand::Camp {
-                session_id: 3,
-                created: Instant::now(),
-            },
+            ClientCommand::Leave(
+                Stamp {
+                    session_id: 3,
+                    created: Instant::now(),
+                }
+                .on(LeaveCommand::Camp),
+            ),
         ] {
             queue.send(command).unwrap();
         }

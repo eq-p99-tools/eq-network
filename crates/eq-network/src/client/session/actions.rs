@@ -283,8 +283,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Target(_)
         | ClientCommand::InspectItem { .. }
         | ClientCommand::Combat(_)
-        | ClientCommand::Camp { .. }
-        | ClientCommand::ExitAtOnce { .. }
+        | ClientCommand::Leave(_)
         // A death holds nothing: whatever was under way ends with it.
         | ClientCommand::BledOut { .. }
         | ClientCommand::Looting(_)
@@ -540,7 +539,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
             request_id: *request_id,
             reason: reason.into(),
         },
-        ClientCommand::Camp { .. } | ClientCommand::ExitAtOnce { .. } => WorldEvent::Camp(CampStatus::Rejected(reason.into())),
+        ClientCommand::Leave(_) => WorldEvent::Camp(CampStatus::Rejected(reason.into())),
         ClientCommand::Target(Stamped { stamp: Stamp { session_id, .. }, command: TargetCommand::Select { request_id, spawn_id, .. } }) => WorldEvent::TargetRejected {
             session_id: *session_id,
             request_id: *request_id,
@@ -776,6 +775,7 @@ mod tests {
     use super::*;
     use casting::CastGuard;
     use eq_network_game::command::PostureCommand;
+    use eq_network_game::zoning::LeaveCommand;
 
     #[test]
     fn refusal_diagnostics_name_commands_without_their_payloads() {
@@ -833,9 +833,14 @@ mod tests {
     fn commands_for_an_earlier_admission_or_made_too_long_ago_are_stale() {
         let now = Instant::now();
         let ago = |millis| now.checked_sub(Duration::from_millis(millis)).unwrap();
-        let camp = |session_id, created| ClientCommand::Camp {
-            session_id,
-            created,
+        let camp = |session_id, created| {
+            ClientCommand::Leave(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(LeaveCommand::Camp),
+            )
         };
         assert_eq!(stale(&camp(1, now), 1, now), None);
         assert_eq!(stale(&camp(1, ago(999)), 1, now), None);

@@ -641,6 +641,30 @@ impl ZoningCommand {
     }
 }
 
+/// How the player leaves the world for character selection. Each arrives
+/// under one [`Stamp`](crate::stamp::Stamp) in a
+/// [`Stamped`](crate::stamp::Stamped) envelope, and each grows stale with
+/// age.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LeaveCommand {
+    /// Sit-and-wait logout to character selection, abandoned by standing or moving.
+    Camp,
+    /// Send the ordinary logout without the camp preparation/countdown.
+    /// Server acceptance is not implied; the ordinary reply lifecycle applies.
+    AtOnce,
+}
+
+impl LeaveCommand {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Camp => "Camp",
+            Self::AtOnce => "ExitAtOnce",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1096,6 +1096,7 @@ mod tests {
     use eq_network_game::tasks::TaskCommand;
     use eq_network_game::tradeskills::ContainerCommand;
     use eq_network_game::who::WhoCommand;
+    use eq_network_game::zoning::LeaveCommand;
     use eq_network_game::zoning::ZoningCommand;
     use eq_network_game::{
         chat::OutboundChat,
@@ -1226,7 +1227,10 @@ mod tests {
                 command: CombatCommand::Consider { .. },
                 ..
             }) => 16,
-            ClientCommand::Camp { .. } => 17,
+            ClientCommand::Leave(Stamped {
+                command: LeaveCommand::Camp,
+                ..
+            }) => 17,
             ClientCommand::Looting(Stamped {
                 command: LootCommand::Open { .. },
                 ..
@@ -1427,7 +1431,10 @@ mod tests {
                 command: SpellbookCommand::SetOptions { .. },
                 ..
             }) => 78,
-            ClientCommand::ExitAtOnce { .. } => 79,
+            ClientCommand::Leave(Stamped {
+                command: LeaveCommand::AtOnce,
+                ..
+            }) => 79,
             ClientCommand::Training { .. } => 42,
             ClientCommand::AnswerResurrection { .. } => 43,
             ClientCommand::ReadItem { .. } => 44,
@@ -1989,10 +1996,13 @@ mod tests {
                     target_id: 8,
                 }),
             ),
-            ClientCommand::Camp {
-                session_id,
-                created,
-            },
+            ClientCommand::Leave(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(LeaveCommand::Camp),
+            ),
             ClientCommand::BledOut {
                 session_id,
                 created,
@@ -2258,10 +2268,13 @@ mod tests {
             ClientCommand::Spellbook(Stamp::now(session_id).on(SpellbookCommand::SetOptions {
                 memorize_without_sitting: false,
             })),
-            ClientCommand::ExitAtOnce {
-                session_id,
-                created,
-            },
+            ClientCommand::Leave(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(LeaveCommand::AtOnce),
+            ),
             ClientCommand::AutoEat {
                 session_id,
                 auto_eat: eq_network_game::food::AutoEat::Anything,
@@ -2995,18 +3008,24 @@ mod tests {
         world.player.admit(testing::player(7));
         *world.own_spawn = Some(7);
         *world.admitted.write(&OWNER) = Some(now);
-        let exit = ClientCommand::ExitAtOnce {
-            session_id: 5,
-            created: now,
-        };
+        let exit = ClientCommand::Leave(
+            Stamp {
+                session_id: 5,
+                created: now,
+            }
+            .on(LeaveCommand::AtOnce),
+        );
         assert_eq!(features.refusal(&exit, &world, now), None);
         assert!(features
             .refusal(&exit, &world, now + Duration::from_secs(1))
             .is_some());
-        let foreign = ClientCommand::ExitAtOnce {
-            session_id: 6,
-            created: now,
-        };
+        let foreign = ClientCommand::Leave(
+            Stamp {
+                session_id: 6,
+                created: now,
+            }
+            .on(LeaveCommand::AtOnce),
+        );
         assert!(features.refusal(&foreign, &world, now).is_some());
         world.lifecycle.mark_dead();
         assert!(features.refusal(&exit, &world, now).is_some());
@@ -4223,10 +4242,13 @@ mod tests {
                 posture: Posture::Sitting,
             }),
         );
-        let camp = ClientCommand::Camp {
-            session_id: 5,
-            created: Instant::now(),
-        };
+        let camp = ClientCommand::Leave(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(LeaveCommand::Camp),
+        );
         let before = Instant::now();
         let output = testing::run_on(server.wire(), |out| -> Result<()> {
             features.admitted(&mut world, out)?;
@@ -4276,10 +4298,13 @@ mod tests {
         let output = testing::run_on(server.wire(), |out| -> Result<()> {
             features.admitted(&mut world, out)?;
             features.handle(
-                &ClientCommand::Camp {
-                    session_id: 5,
-                    created: Instant::now(),
-                },
+                &ClientCommand::Leave(
+                    Stamp {
+                        session_id: 5,
+                        created: Instant::now(),
+                    }
+                    .on(LeaveCommand::Camp),
+                ),
                 &mut world,
                 out,
             )?;

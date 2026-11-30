@@ -1,6 +1,7 @@
 use super::*;
 use crate::client::{session::Events, ClientConfig};
 use eq_network_game::{command, request::Sender};
+use eq_network_game::{stamp::Stamp, zoning::LeaveCommand};
 use eq_network_transport::modern::{Session, SessionTermination};
 use std::{net::UdpSocket, thread};
 
@@ -95,10 +96,13 @@ fn a_final_logout_reply_precedes_termination_in_the_camp_consumer() {
             sender,
         };
         camp.handle(
-            &ClientCommand::Camp {
-                session_id: 5,
-                created: Instant::now(),
-            },
+            &ClientCommand::Leave(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(LeaveCommand::Camp),
+            ),
             &mut world,
             &mut out,
         )

@@ -1,5 +1,6 @@
 use super::*;
 use crate::client::{session::camp::transport_tests::logout_peer, ClientConfig, ServerProtocol};
+use eq_network_game::zoning::LeaveCommand;
 use eq_network_game::{command::Posture, request::Sender, world::CampStatus};
 use eq_network_game::{command::PostureCommand, stamp::Stamp};
 
@@ -92,10 +93,13 @@ fn camp_phase(protocol: ServerProtocol, phase: u8) -> (Features, World) {
     let output = testing::run(|out| -> Result<()> {
         if phase > 0 {
             features.handle(
-                &ClientCommand::Camp {
-                    session_id: 5,
-                    created: now,
-                },
+                &ClientCommand::Leave(
+                    Stamp {
+                        session_id: 5,
+                        created: now,
+                    }
+                    .on(LeaveCommand::Camp),
+                ),
                 &mut world,
                 out,
             )?;
@@ -118,10 +122,13 @@ fn camp_phase(protocol: ServerProtocol, phase: u8) -> (Features, World) {
         }
         if phase == 4 {
             features.handle(
-                &ClientCommand::Camp {
-                    session_id: 5,
-                    created: now,
-                },
+                &ClientCommand::Leave(
+                    Stamp {
+                        session_id: 5,
+                        created: now,
+                    }
+                    .on(LeaveCommand::Camp),
+                ),
                 &mut world,
                 out,
             )?;

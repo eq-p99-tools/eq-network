@@ -5,6 +5,7 @@ use crate::client::{
 };
 use eq_network_game::command::PostureCommand;
 use eq_network_game::settings::SettingCommand;
+use eq_network_game::zoning::LeaveCommand;
 use eq_network_game::zoning::ZoningCommand;
 use eq_network_game::{
     chat::OutboundChat,
@@ -1478,10 +1479,13 @@ fn rof2_session(
                 {
                     // Commands that need an admission, given once there is one.
                     for command in [
-                        ClientCommand::Camp {
-                            session_id: *session_id,
-                            created: Instant::now(),
-                        },
+                        ClientCommand::Leave(
+                            Stamp {
+                                session_id: *session_id,
+                                created: Instant::now(),
+                            }
+                            .on(LeaveCommand::Camp),
+                        ),
                         ClientCommand::Posture(
                             Stamp {
                                 session_id: *session_id,
