@@ -1227,6 +1227,52 @@ pub fn parse_for(
     Ok(Some(event))
 }
 
+/// What the player says where a zone admission binds it. Each arrives
+/// under one [`Stamp`](crate::stamp::Stamp) in a
+/// [`Stamped`](crate::stamp::Stamped) envelope. A chat server command grows
+/// stale with age; a message bound to its admission never does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ChatCommand {
+    /// Send a command to the chat server's channels, as text it takes
+    /// ([`crate::chat_server::command`]): `join a, b`, `leave a`, `list`,
+    /// `2 hello` and the rest. Only while the link is up
+    /// ([`crate::chat_server::ChannelLink`]); recording checklist 6.509.
+    Channel {
+        /// The command, as the chat server takes it.
+        text: String,
+    },
+    /// Send chat only in the named admission, in the tongue the player
+    /// speaks. This adds a local queue guard, with the same wire message
+    /// and timing as ordinary chat.
+    InAdmission {
+        /// The ordinary message, including any local fixture command.
+        message: OutboundChat,
+        /// The tongue it is spoken in ([`Tongue::COMMON`] for none chosen).
+        tongue: Tongue,
+    },
+}
+
+impl ChatCommand {
+    /// Whether the command grows stale with age. Every command is named, so
+    /// a new one must choose.
+    #[must_use]
+    pub const fn expires(&self) -> bool {
+        match self {
+            Self::Channel { .. } => true,
+            Self::InAdmission { .. } => false,
+        }
+    }
+
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Channel { .. } => "ChatChannel",
+            Self::InAdmission { .. } => "SendChatInAdmission",
+        }
+    }
+}
+
 #[cfg(test)]
 mod rof2_tests;
 

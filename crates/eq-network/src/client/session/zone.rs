@@ -7,6 +7,7 @@ use super::{
     DecodeError, Duration, Events, Instant, RecordEvent, Result, Shield, ZoneExit,
 };
 use eq_network_game::movement::MotionCommand;
+use eq_network_game::{chat::ChatCommand, stamp::Stamp};
 use eq_network_game::{spells::SpellbookCommand, stamp::Stamped};
 
 use super::admission::{Handshake, HandshakeComplete, Zone};
@@ -209,7 +210,7 @@ impl Features {
     ) -> Result<bool> {
         // Defend this dispatch boundary too: no feature may even observe a
         // queued scoped message from a different admission.
-        if matches!(command, ClientCommand::SendChatInAdmission { session_id, .. } if *session_id != world.session_id())
+        if matches!(command, ClientCommand::Chat(Stamped { stamp: Stamp { session_id, .. }, command: ChatCommand::InAdmission { .. } }) if *session_id != world.session_id())
         {
             actions::refuse(command, "That was meant for an earlier zone visit", out.log)?;
             return Ok(true);
@@ -1213,7 +1214,10 @@ mod tests {
                 command: PoisonCommand::Apply { .. },
                 ..
             }) => 112,
-            ClientCommand::ChatChannel { .. } => 121,
+            ClientCommand::Chat(Stamped {
+                command: ChatCommand::Channel { .. },
+                ..
+            }) => 121,
             ClientCommand::Setting(Stamped {
                 command: SettingCommand::LookForGroup { .. },
                 ..
@@ -1235,7 +1239,10 @@ mod tests {
             ClientCommand::DestroyItem(_) => 80,
             ClientCommand::DropItem(_) => 86,
             ClientCommand::SendChat(_) => 14,
-            ClientCommand::SendChatInAdmission { .. } => 105,
+            ClientCommand::Chat(Stamped {
+                command: ChatCommand::InAdmission { .. },
+                ..
+            }) => 105,
             ClientCommand::InspectItem { .. } => 15,
             ClientCommand::Combat(Stamped {
                 command: CombatCommand::Consider { .. },
@@ -2010,11 +2017,10 @@ mod tests {
                 item: super::super::feature::testing::item(30),
             })),
             ClientCommand::SendChat(OutboundChat::Say("Hail".into())),
-            ClientCommand::SendChatInAdmission {
-                session_id,
+            ClientCommand::Chat(Stamp::now(session_id).on(ChatCommand::InAdmission {
                 message: OutboundChat::Say("Hail".into()),
                 tongue: eq_network_game::chat::Tongue::COMMON,
-            },
+            })),
             ClientCommand::Target(
                 Stamp {
                     session_id,
@@ -2297,11 +2303,15 @@ mod tests {
                     slot: InventorySlot(23),
                 }),
             ),
-            ClientCommand::ChatChannel {
-                session_id,
-                text: "/list".into(),
-                created,
-            },
+            ClientCommand::Chat(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(ChatCommand::Channel {
+                    text: "/list".into(),
+                }),
+            ),
             ClientCommand::Setting(
                 Stamp::now(session_id).on(SettingCommand::ListPolls { enabled: false }),
             ),

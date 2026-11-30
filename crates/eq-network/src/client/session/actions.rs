@@ -9,6 +9,7 @@
 use super::{casting, ClientCommand, ClientEvent, Events};
 use anyhow::Result;
 use eq_network_game::bandolier::BandolierCommand;
+use eq_network_game::chat::ChatCommand;
 use eq_network_game::combat::CombatCommand;
 use eq_network_game::confirmations::ConsentCommand;
 use eq_network_game::confirmations::DuelCommand;
@@ -286,9 +287,8 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Posture(_)
         | ClientCommand::OwnHitPoints { .. }
         | ClientCommand::SendChat(_)
-        | ClientCommand::SendChatInAdmission { .. }
+        | ClientCommand::Chat(_)
         // The chat server's link is its own connection.
-        | ClientCommand::ChatChannel { .. }
         | ClientCommand::Target(_)
         | ClientCommand::InspectItem { .. }
         | ClientCommand::Combat(_)
@@ -485,7 +485,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Coins(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Food(Stamped { stamp: Stamp { session_id, .. }, command: FoodCommand::Consume { .. } })
         | ClientCommand::Poison(Stamped { stamp: Stamp { session_id, .. }, command: PoisonCommand::Apply { .. } })
-        | ClientCommand::ChatChannel { session_id, .. }
+        | ClientCommand::Chat(Stamped { stamp: Stamp { session_id, .. }, command: ChatCommand::Channel { .. } })
         | ClientCommand::UseAbility { session_id, .. }
         | ClientCommand::Pet { session_id, .. }
         | ClientCommand::Training { session_id, .. }
@@ -559,7 +559,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Posture(_)
         | ClientCommand::OwnHitPoints { .. }
         | ClientCommand::SendChat(_)
-        | ClientCommand::SendChatInAdmission { .. }
+        | ClientCommand::Chat(Stamped { command: ChatCommand::InAdmission { .. }, .. })
         | ClientCommand::Target(Stamped { command: TargetCommand::DepopLocalNpc { .. }, .. })
         | ClientCommand::InspectItem { .. }
         | ClientCommand::Merchant(Stamped { command: MerchantCommand::Shop { .. }, .. })
@@ -625,7 +625,10 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             reason,
             string_id: None,
         },
-        ClientCommand::ChatChannel { .. } => WorldEvent::ChatChannelRefused { session_id, reason },
+        ClientCommand::Chat(Stamped {
+            command: ChatCommand::Channel { .. },
+            ..
+        }) => WorldEvent::ChatChannelRefused { session_id, reason },
         ClientCommand::UseAbility { .. } => WorldEvent::AbilityRefused {
             session_id,
             reason,

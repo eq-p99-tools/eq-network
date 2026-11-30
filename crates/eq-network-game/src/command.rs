@@ -2,6 +2,7 @@
 
 use crate::bandolier::BandolierCommand;
 use crate::bazaar::BazaarCommand;
+use crate::chat::ChatCommand;
 use crate::combat::CombatCommand;
 use crate::confirmations::ConsentCommand;
 use crate::confirmations::DuelCommand;
@@ -180,18 +181,8 @@ pub enum GameCommand {
     DropItem(Box<crate::inventory::InventoryDrop>),
     /// Send one chat message in the common tongue.
     SendChat(OutboundChat),
-    /// Send chat only in the named admission, in the tongue the player
-    /// speaks. This adds a local queue guard, with the same wire message
-    /// and timing as ordinary chat.
-    SendChatInAdmission {
-        /// The originating zone admission; a later visit must refuse it.
-        session_id: u64,
-        /// The ordinary message, including any local fixture command.
-        message: OutboundChat,
-        /// The tongue it is spoken in ([`chat::Tongue::COMMON`] for none
-        /// chosen).
-        tongue: chat::Tongue,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Chat(crate::stamp::Stamped<crate::chat::ChatCommand>),
     /// What the player asks of this feature, under one stamp.
     Target(crate::stamp::Stamped<crate::targets::TargetCommand>),
     /// Inspect a preserved item link in the active zone session.
@@ -254,18 +245,6 @@ pub enum GameCommand {
     },
     /// What the player asks of this feature, under one stamp.
     Food(crate::stamp::Stamped<crate::food::FoodCommand>),
-    /// Send a command to the chat server's channels, as text it takes
-    /// ([`crate::chat_server::command`]): `join a, b`, `leave a`, `list`,
-    /// `2 hello` and the rest. Only while the link is up
-    /// ([`crate::chat_server::ChannelLink`]); recording checklist 6.509.
-    ChatChannel {
-        /// Current zone admission.
-        session_id: u64,
-        /// The command, as the chat server takes it.
-        text: String,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
     /// What the player asks of this feature, under one stamp.
     Poison(crate::stamp::Stamped<crate::poisons::PoisonCommand>),
     /// What the player asks of this feature, under one stamp.
@@ -463,7 +442,7 @@ impl GameCommand {
             Self::DestroyItem(..) => "DestroyItem",
             Self::DropItem(..) => "DropItem",
             Self::SendChat(..) => "SendChat",
-            Self::SendChatInAdmission { .. } => "SendChatInAdmission",
+            Self::Chat(stamped) => stamped.command.name(),
             Self::Target(stamped) => stamped.command.name(),
             Self::InspectItem { .. } => "InspectItem",
             Self::Combat(stamped) => stamped.command.name(),
@@ -477,7 +456,6 @@ impl GameCommand {
             Self::LiquidDamage { .. } => "LiquidDamage",
             Self::Food(stamped) => stamped.command.name(),
             Self::Poison(stamped) => stamped.command.name(),
-            Self::ChatChannel { .. } => "ChatChannel",
             Self::Motion(stamped) => stamped.command.name(),
             Self::UseAbility { .. } => "UseAbility",
             Self::Task(stamped) => stamped.command.name(),
@@ -539,7 +517,10 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::SendChatInAdmission { session_id, .. }
+            | Self::Chat(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::BoatControl { session_id, .. }
             | Self::Zoning(Stamped {
                 stamp: Stamp { session_id, .. },
@@ -599,7 +580,6 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::ChatChannel { session_id, .. }
             | Self::Setting(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -805,7 +785,10 @@ impl GameCommand {
             Self::DropItem(_) => Capability::GroundDropping,
             Self::Food(_) => Capability::Meals,
             Self::Poison(_) => Capability::ApplyingPoison,
-            Self::ChatChannel { .. } => Capability::ChatChannels,
+            Self::Chat(Stamped {
+                command: ChatCommand::Channel { .. },
+                ..
+            }) => Capability::ChatChannels,
             Self::Setting(Stamped {
                 command: SettingCommand::ListPolls { .. },
                 ..
@@ -815,7 +798,10 @@ impl GameCommand {
                 ..
             }) => Capability::ServerFilters,
             Self::SendChat(_)
-            | Self::SendChatInAdmission { .. }
+            | Self::Chat(Stamped {
+                command: ChatCommand::InAdmission { .. },
+                ..
+            })
             | Self::InspectItem { .. }
             | Self::Target(Stamped {
                 command: TargetCommand::DepopLocalNpc { .. },
@@ -1020,6 +1006,7 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Chat(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Motion(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Door(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Food(stamped) => stale(stamped.command.expires(), stamped.stamp),
@@ -1048,7 +1035,6 @@ impl GameCommand {
             | Self::DeleteCharacter(_)
             | Self::CreateCharacter { .. }
             | Self::SendChat(_)
-            | Self::SendChatInAdmission { .. }
             | Self::InspectItem { .. }
             | Self::Setting(_)
             | Self::EnvironmentalDamage { .. }
@@ -1082,7 +1068,6 @@ impl GameCommand {
             | Self::PickUp { created, .. }
             | Self::OwnHitPoints { created, .. }
             | Self::BledOut { created, .. }
-            | Self::ChatChannel { created, .. }
             | Self::UseAbility { created, .. }
             | Self::Pet { created, .. }
             | Self::Training { created, .. }
@@ -1312,7 +1297,10 @@ pub fn encode(
         | GameCommand::OwnHitPoints { .. }
         | GameCommand::Food(_)
         | GameCommand::Poison(_)
-        | GameCommand::ChatChannel { .. }
+        | GameCommand::Chat(Stamped {
+            command: ChatCommand::Channel { .. },
+            ..
+        })
         | GameCommand::Setting(_)
         | GameCommand::Spellbook(_)
         | GameCommand::Leave(_)
@@ -1362,9 +1350,12 @@ pub fn encode(
         GameCommand::SendChat(message) => {
             encode_chat(dialect, message, character, chat::Tongue::COMMON)
         }
-        GameCommand::SendChatInAdmission {
-            message, tongue, ..
-        } => encode_chat(dialect, message, character, *tongue),
+        GameCommand::Chat(Stamped {
+            command: ChatCommand::InAdmission {
+                message, tongue, ..
+            },
+            ..
+        }) => encode_chat(dialect, message, character, *tongue),
     }
 }
 
@@ -1878,11 +1869,10 @@ mod tests {
     #[test]
     fn admission_scoped_chat_keeps_ordinary_wire_bytes_and_timing() {
         let message = OutboundChat::Say("synthetic words".into());
-        let scoped = GameCommand::SendChatInAdmission {
-            session_id: 7,
+        let scoped = GameCommand::Chat(Stamp::now(7).on(ChatCommand::InAdmission {
             message: message.clone(),
             tongue: chat::Tongue::COMMON,
-        };
+        }));
         let ordinary = GameCommand::SendChat(message);
         assert_eq!(scoped.session_id(), Some(7));
         assert_eq!(ordinary.session_id(), None);
