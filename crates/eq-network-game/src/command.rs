@@ -387,37 +387,8 @@ pub enum GameCommand {
         /// Reject delayed actions instead of replaying them after a stall.
         created: std::time::Instant,
     },
-    /// Put the poison in a slot on the weapon, as a right-click on it does
-    /// ([`crate::poisons`]; read R49-1, recording checklist 6.493): the
-    /// session sits a standing player, waits 10 s seated, then sends it.
-    /// [`crate::world::WorldEvent::PoisonStarted`] says it began;
-    /// [`crate::world::WorldEvent::PoisonInterrupted`] that a posture change
-    /// stopped it. A command while one is under way is ignored, as the
-    /// program ignores it.
-    ApplyPoison {
-        /// Current zone admission.
-        session_id: u64,
-        /// The poison's slot.
-        slot: crate::inventory::InventorySlot,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
-    /// Effect 234's total for the player, in ms, as the host sums it: the
-    /// effect's value from every active buff at its caster's level, type-4
-    /// records negated, and from every AA the player's class may use at
-    /// their level (read R49-1f; 0x41002f and 0x40feaa). Worn items do not
-    /// count. `None` when the host cannot resolve something that could
-    /// carry the effect, such as a buff whose spell it does not know.
-    ///
-    /// The host's own report, posted whenever the total changes; the
-    /// Apply Poison wait reads the latest one on each tick (checklist
-    /// 6.493b). Each zone session starts untold, which waits 10 s.
-    PoisonWait {
-        /// Current zone admission.
-        session_id: u64,
-        /// The total in ms, or `None` when it cannot be summed.
-        total_ms: Option<i64>,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Poison(crate::stamp::Stamped<crate::poisons::PoisonCommand>),
     /// What the session may eat and drink on its own from now on. Each zone
     /// session starts with the client's configured choice, so a host that
     /// lets the player change it says so again after each admission.
@@ -797,10 +768,9 @@ impl GameCommand {
             Self::EnvironmentalDamage { .. } => "EnvironmentalDamage",
             Self::LiquidDamage { .. } => "LiquidDamage",
             Self::Consume { .. } => "Consume",
-            Self::ApplyPoison { .. } => "ApplyPoison",
+            Self::Poison(stamped) => stamped.command.name(),
             Self::ChatChannel { .. } => "ChatChannel",
             Self::AutoEat { .. } => "AutoEat",
-            Self::PoisonWait { .. } => "PoisonWait",
             Self::AnswerListPolls { .. } => "AnswerListPolls",
             Self::SetMovementOptions { .. } => "SetMovementOptions",
             Self::ExitAtOnce { .. } => "ExitAtOnce",
@@ -918,10 +888,12 @@ impl GameCommand {
             | Self::LiquidDamage { session_id, .. }
             | Self::AutoAttack { session_id, .. }
             | Self::Consume { session_id, .. }
-            | Self::ApplyPoison { session_id, .. }
+            | Self::Poison(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::ChatChannel { session_id, .. }
             | Self::AutoEat { session_id, .. }
-            | Self::PoisonWait { session_id, .. }
             | Self::AnswerListPolls { session_id, .. }
             | Self::SetServerFilters { session_id, .. }
             | Self::SetMovementOptions { session_id, .. }
@@ -1108,7 +1080,7 @@ impl GameCommand {
             Self::MoveInventory(_) | Self::DestroyItem(_) => Capability::Inventory,
             Self::DropItem(_) => Capability::GroundDropping,
             Self::Consume { .. } | Self::AutoEat { .. } => Capability::Meals,
-            Self::ApplyPoison { .. } | Self::PoisonWait { .. } => Capability::ApplyingPoison,
+            Self::Poison(_) => Capability::ApplyingPoison,
             Self::ChatChannel { .. } => Capability::ChatChannels,
             Self::AnswerListPolls { .. } => Capability::AnsweringListPolls,
             Self::SetServerFilters { .. } => Capability::ServerFilters,
@@ -1294,6 +1266,7 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Poison(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Container(stamped) => Some(stamped.stamp.created),
             Self::Casting(stamped) => Some(stamped.stamp.created),
             Self::Inspect(stamped) => stale(stamped.command.expires(), stamped.stamp),
@@ -1316,7 +1289,6 @@ impl GameCommand {
             | Self::SendChatInAdmission { .. }
             | Self::InspectItem { .. }
             | Self::AutoEat { .. }
-            | Self::PoisonWait { .. }
             | Self::AnswerListPolls { .. }
             | Self::SetServerFilters { .. }
             | Self::EnvironmentalDamage { .. }
@@ -1371,7 +1343,6 @@ impl GameCommand {
             | Self::Jump { created, .. }
             | Self::AutoAttack { created, .. }
             | Self::Consume { created, .. }
-            | Self::ApplyPoison { created, .. }
             | Self::ChatChannel { created, .. }
             | Self::UseAbility { created, .. }
             | Self::Shield { created, .. }
@@ -1598,10 +1569,9 @@ pub fn encode(
         | GameCommand::CrossZoneLine { .. }
         | GameCommand::FinishLocalPad { .. }
         | GameCommand::Consume { .. }
-        | GameCommand::ApplyPoison { .. }
+        | GameCommand::Poison(_)
         | GameCommand::ChatChannel { .. }
         | GameCommand::AutoEat { .. }
-        | GameCommand::PoisonWait { .. }
         | GameCommand::AnswerListPolls { .. }
         | GameCommand::SetServerFilters { .. }
         | GameCommand::SetMovementOptions { .. }

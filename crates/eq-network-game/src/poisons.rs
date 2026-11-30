@@ -130,6 +130,60 @@ pub fn eqmac_answer(body: &[u8]) -> Result<PoisonAnswer> {
     })
 }
 
+/// What the player does with poison. Each arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope. Applying a poison grows stale with age; the host's report of
+/// the wait never does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PoisonCommand {
+    /// Put the poison in a slot on the weapon, as a right-click on it does
+    /// ([`crate::poisons`]; read R49-1, recording checklist 6.493): the
+    /// session sits a standing player, waits 10 s seated, then sends it.
+    /// [`crate::world::WorldEvent::PoisonStarted`] says it began;
+    /// [`crate::world::WorldEvent::PoisonInterrupted`] that a posture change
+    /// stopped it. A command while one is under way is ignored, as the
+    /// program ignores it.
+    Apply {
+        /// The poison's slot.
+        slot: crate::inventory::InventorySlot,
+    },
+    /// Effect 234's total for the player, in ms, as the host sums it: the
+    /// effect's value from every active buff at its caster's level, type-4
+    /// records negated, and from every AA the player's class may use at
+    /// their level (read R49-1f; 0x41002f and 0x40feaa). Worn items do not
+    /// count. `None` when the host cannot resolve something that could
+    /// carry the effect, such as a buff whose spell it does not know.
+    ///
+    /// The host's own report, posted whenever the total changes; the
+    /// Apply Poison wait reads the latest one on each tick (checklist
+    /// 6.493b). Each zone session starts untold, which waits 10 s.
+    Wait {
+        /// The total in ms, or `None` when it cannot be summed.
+        total_ms: Option<i64>,
+    },
+}
+
+impl PoisonCommand {
+    /// Whether the command grows stale with age. Every command is named, so
+    /// a new one must choose.
+    #[must_use]
+    pub const fn expires(&self) -> bool {
+        match self {
+            Self::Apply { .. } => true,
+            Self::Wait { .. } => false,
+        }
+    }
+
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Apply { .. } => "ApplyPoison",
+            Self::Wait { .. } => "PoisonWait",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

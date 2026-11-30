@@ -11,7 +11,7 @@
 //!   0x422617): effect 234's total in ms, the sum over every active buff and
 //!   every usable AA, in place of 10 s when it is not 0 (read R49-1f). The
 //!   host sums it, having the spell and AA data, and reports it with
-//!   `ClientCommand::PoisonWait` whenever it changes (6.493b); each tick
+//!   `eq_network_game::poisons::PoisonCommand::Wait` whenever it changes (6.493b); each tick
 //!   reads the latest. Untold, or told it cannot be summed, the session
 //!   waits 10 s: slower where a total is below 10 s, faster where one is
 //!   above it or negative, labelled so.

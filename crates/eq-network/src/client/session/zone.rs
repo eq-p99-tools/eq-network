@@ -1084,6 +1084,7 @@ mod tests {
     use eq_network_game::merchant::MerchantCommand;
     use eq_network_game::money::CoinCommand;
     use eq_network_game::names::NameCommand;
+    use eq_network_game::poisons::PoisonCommand;
     use eq_network_game::reports::ReportCommand;
     use eq_network_game::socials::SocialCommand;
     use eq_network_game::spells::CastCommand;
@@ -1178,7 +1179,10 @@ mod tests {
                 command: SocialCommand::SocialEmote { .. },
                 ..
             }) => 111,
-            ClientCommand::ApplyPoison { .. } => 112,
+            ClientCommand::Poison(Stamped {
+                command: PoisonCommand::Apply { .. },
+                ..
+            }) => 112,
             ClientCommand::ChatChannel { .. } => 121,
             ClientCommand::LookForGroup { .. } => 123,
             ClientCommand::DepopLocalNpc { .. } => 84,
@@ -1365,7 +1369,10 @@ mod tests {
             }) => 39,
             ClientCommand::Pet { .. } => 40,
             ClientCommand::AutoEat { .. } => 41,
-            ClientCommand::PoisonWait { .. } => 147,
+            ClientCommand::Poison(Stamped {
+                command: PoisonCommand::Wait { .. },
+                ..
+            }) => 147,
             ClientCommand::AnswerListPolls { .. } => 76,
             ClientCommand::SetMovementOptions { .. } => 77,
             ClientCommand::Spellbook(Stamped {
@@ -2134,11 +2141,15 @@ mod tests {
                 slot: InventorySlot(22),
                 created,
             },
-            ClientCommand::ApplyPoison {
-                session_id,
-                slot: InventorySlot(23),
-                created,
-            },
+            ClientCommand::Poison(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(PoisonCommand::Apply {
+                    slot: InventorySlot(23),
+                }),
+            ),
             ClientCommand::ChatChannel {
                 session_id,
                 text: "/list".into(),
@@ -2169,10 +2180,9 @@ mod tests {
                 session_id,
                 auto_eat: eq_network_game::food::AutoEat::Anything,
             },
-            ClientCommand::PoisonWait {
-                session_id,
+            ClientCommand::Poison(Stamp::now(session_id).on(PoisonCommand::Wait {
                 total_ms: Some(5000),
-            },
+            })),
             ClientCommand::Who(Stamp::now(session_id).on(WhoCommand::All {
                 filter: eq_network_game::who::WhoFilter::default(),
             })),

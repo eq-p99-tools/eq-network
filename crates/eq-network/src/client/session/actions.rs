@@ -14,6 +14,7 @@ use eq_network_game::exchange::TradeCommand;
 use eq_network_game::inspection::InspectCommand;
 use eq_network_game::loot::LootCommand;
 use eq_network_game::merchant::MerchantCommand;
+use eq_network_game::poisons::PoisonCommand;
 use eq_network_game::reports::ReportCommand;
 use eq_network_game::spells::CastCommand;
 use eq_network_game::spells::SpellbookCommand;
@@ -165,9 +166,11 @@ fn touches_cursor_or_station(command: &ClientCommand) -> bool {
             command: MerchantCommand::Sell { slot, .. },
             ..
         }) => touches(InventorySlot(*slot)),
-        ClientCommand::Consume { slot, .. } | ClientCommand::ApplyPoison { slot, .. } => {
-            touches(*slot)
-        }
+        ClientCommand::Consume { slot, .. }
+        | ClientCommand::Poison(Stamped {
+            command: PoisonCommand::Apply { slot, .. },
+            ..
+        }) => touches(*slot),
         ClientCommand::DestroyItem(_)
         | ClientCommand::DropItem(_)
         | ClientCommand::PickUp { .. }
@@ -247,7 +250,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Merchant(Stamped { command: MerchantCommand::Buy { .. } | MerchantCommand::Sell { .. }, .. })
         | ClientCommand::Consume { .. }
         // A poison put on is taken from the inventory by the server's record.
-        | ClientCommand::ApplyPoison { .. }
+        | ClientCommand::Poison(Stamped { command: PoisonCommand::Apply { .. }, .. })
         | ClientCommand::Trade(Stamped { command: TradeCommand::Accept, .. })
         // A combine takes the container's contents and puts what was made
         // on the cursor.
@@ -336,7 +339,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::MovementPacketSnapshot { .. }
         | ClientCommand::DoorRadii { .. }
         | ClientCommand::AutoEat { .. }
-        | ClientCommand::PoisonWait { .. }
+        | ClientCommand::Poison(Stamped { command: PoisonCommand::Wait { .. }, .. })
         | ClientCommand::AnswerListPolls { .. }
         | ClientCommand::ChooseServerFilters { .. }
         | ClientCommand::SetServerFilters { .. }
@@ -479,7 +482,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Trade(Stamped { stamp: Stamp { session_id, .. }, command: TradeCommand::Offer { .. } | TradeCommand::Accept })
         | ClientCommand::Coins(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Consume { session_id, .. }
-        | ClientCommand::ApplyPoison { session_id, .. }
+        | ClientCommand::Poison(Stamped { stamp: Stamp { session_id, .. }, command: PoisonCommand::Apply { .. } })
         | ClientCommand::ChatChannel { session_id, .. }
         | ClientCommand::UseAbility { session_id, .. }
         | ClientCommand::Pet { session_id, .. }
@@ -584,7 +587,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::MovementPacketSnapshot { .. }
         | ClientCommand::DoorRadii { .. }
         | ClientCommand::AutoEat { .. }
-        | ClientCommand::PoisonWait { .. }
+        | ClientCommand::Poison(Stamped { command: PoisonCommand::Wait { .. }, .. })
         | ClientCommand::AnswerListPolls { .. }
         | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::SetOptions { .. } | SpellbookCommand::Poll, .. })
         | ClientCommand::Container(Stamped { command: ContainerCommand::Close { .. }, .. })
@@ -625,7 +628,10 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             reason,
             string_id: None,
         },
-        ClientCommand::ApplyPoison { .. } => WorldEvent::ApplyPoisonRefused {
+        ClientCommand::Poison(Stamped {
+            command: PoisonCommand::Apply { .. },
+            ..
+        }) => WorldEvent::ApplyPoisonRefused {
             session_id,
             reason,
             string_id: None,

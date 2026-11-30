@@ -27,6 +27,7 @@ use super::{
 };
 use anyhow::{Context, Result};
 use eq_network_game::merchant::MerchantCommand;
+use eq_network_game::poisons::PoisonCommand;
 use eq_network_game::{bandolier::BandolierCommand, stamp::Stamped};
 use eq_network_game::{
     exchange::ExchangeUpdate,
@@ -1329,9 +1330,7 @@ impl Feature for Belongings {
 
     fn owns(&self, command: &ClientCommand) -> bool {
         match command {
-            ClientCommand::MoveInventory(_)
-            | ClientCommand::ApplyPoison { .. }
-            | ClientCommand::PoisonWait { .. } => self.allows.items,
+            ClientCommand::MoveInventory(_) | ClientCommand::Poison(_) => self.allows.items,
             ClientCommand::DestroyItem(_) => self.allows.items && self.rules == MoveRules::EqEmu,
             ClientCommand::DropItem(_) => self.allows.ground_drop,
             ClientCommand::Coins(Stamped {
@@ -1403,7 +1402,10 @@ impl Feature for Belongings {
                 self.meals.choose(*auto_eat);
                 Ok(())
             }
-            ClientCommand::PoisonWait { total_ms, .. } => {
+            ClientCommand::Poison(Stamped {
+                command: PoisonCommand::Wait { total_ms, .. },
+                ..
+            }) => {
                 self.poisons.told(*total_ms);
                 Ok(())
             }
@@ -1419,9 +1421,10 @@ impl Feature for Belongings {
                 }
                 None => Ok(()),
             },
-            ClientCommand::ApplyPoison {
-                session_id, slot, ..
-            } => match self.poisons.apply(*slot, world, out)? {
+            ClientCommand::Poison(Stamped {
+                stamp: Stamp { session_id, .. },
+                command: PoisonCommand::Apply { slot, .. },
+            }) => match self.poisons.apply(*slot, world, out)? {
                 Some((reason, string_id)) => {
                     out.log
                         .send(ClientEvent::World(WorldEvent::ApplyPoisonRefused {
@@ -2113,10 +2116,14 @@ mod tests {
                 .capabilities()
                 .contains(&crate::world::Capability::ApplyingPoison));
             let (mut world, vial, _) = poisoned(&mut belongings, wire);
-            let apply = |slot| ClientCommand::ApplyPoison {
-                session_id: 5,
-                slot,
-                created: Instant::now(),
+            let apply = |slot| {
+                ClientCommand::Poison(
+                    Stamp {
+                        session_id: 5,
+                        created: Instant::now(),
+                    }
+                    .on(PoisonCommand::Apply { slot }),
+                )
             };
             assert!(belongings.owns(&apply(vial)));
             assert_eq!(
@@ -2207,10 +2214,14 @@ mod tests {
         vial: InventorySlot,
     ) {
         use eq_network_game::poisons;
-        let apply = |slot| ClientCommand::ApplyPoison {
-            session_id: 5,
-            slot,
-            created: Instant::now(),
+        let apply = |slot| {
+            ClientCommand::Poison(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(PoisonCommand::Apply { slot }),
+            )
         };
         let answer = |slot| {
             Message::Event(WorldEvent::PoisonAnswered(poisons::PoisonAnswer {
@@ -2249,11 +2260,13 @@ mod tests {
         let wire = &super::super::wire::Titanium;
         let mut belongings = Belongings::new(eq_network_game::food::AutoEat::default());
         let (mut world, vial, _) = poisoned(&mut belongings, wire);
-        let apply = ClientCommand::ApplyPoison {
-            session_id: 5,
-            slot: vial,
-            created: Instant::now(),
-        };
+        let apply = ClientCommand::Poison(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(PoisonCommand::Apply { slot: vial }),
+        );
         testing::run_on(wire, |out| belongings.handle(&apply, &mut world, out))
             .result
             .unwrap();
@@ -2293,11 +2306,13 @@ mod tests {
         let wire = &super::super::wire::Titanium;
         let mut belongings = Belongings::new(eq_network_game::food::AutoEat::default());
         let (mut world, vial, _) = poisoned(&mut belongings, wire);
-        let apply = ClientCommand::ApplyPoison {
-            session_id: 5,
-            slot: vial,
-            created: Instant::now(),
-        };
+        let apply = ClientCommand::Poison(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(PoisonCommand::Apply { slot: vial }),
+        );
         let stance = |world: &mut World, posture| {
             testing::run_on(wire, |out| world.posture.set(7, posture, out))
                 .result
@@ -2376,15 +2391,17 @@ mod tests {
     fn the_poison_wait_follows_the_hosts_effect_total_on_each_tick() {
         use std::time::Duration;
         let wire = &super::super::wire::Titanium;
-        let apply = ClientCommand::ApplyPoison {
-            session_id: 5,
-            slot: InventorySlot(25),
-            created: Instant::now(),
-        };
-        let wait = |total_ms| ClientCommand::PoisonWait {
-            session_id: 5,
-            total_ms,
-        };
+        let apply = ClientCommand::Poison(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(PoisonCommand::Apply {
+                slot: InventorySlot(25),
+            }),
+        );
+        let wait =
+            |total_ms| ClientCommand::Poison(Stamp::now(5).on(PoisonCommand::Wait { total_ms }));
         // Starts a poison with the host's total, then reports how many
         // requests each tick sends after the wait has run this long.
         let start = |total| {
@@ -2480,11 +2497,13 @@ mod tests {
         let wire = &super::super::wire::Titanium;
         let mut belongings = Belongings::new(eq_network_game::food::AutoEat::default());
         let (mut world, vial, _) = poisoned(&mut belongings, wire);
-        let apply = ClientCommand::ApplyPoison {
-            session_id: 5,
-            slot: vial,
-            created: Instant::now(),
-        };
+        let apply = ClientCommand::Poison(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(PoisonCommand::Apply { slot: vial }),
+        );
         testing::run_on(wire, |out| belongings.handle(&apply, &mut world, out))
             .result
             .unwrap();
@@ -2526,11 +2545,13 @@ mod tests {
         let refused = |belongings: &mut Belongings, world: &mut World, slot| {
             let outcome = testing::run_on(wire, |out| {
                 belongings.handle(
-                    &ClientCommand::ApplyPoison {
-                        session_id: 5,
-                        slot,
-                        created: Instant::now(),
-                    },
+                    &ClientCommand::Poison(
+                        Stamp {
+                            session_id: 5,
+                            created: Instant::now(),
+                        }
+                        .on(PoisonCommand::Apply { slot }),
+                    ),
                     world,
                     out,
                 )
@@ -2589,11 +2610,15 @@ mod tests {
     fn an_observer_applies_no_poison() {
         let mut belongings = Belongings::new(eq_network_game::food::AutoEat::default());
         belongings.allows = Allowances::default();
-        assert!(!belongings.owns(&ClientCommand::ApplyPoison {
-            session_id: 5,
-            slot: InventorySlot(22),
-            created: Instant::now(),
-        }));
+        assert!(!belongings.owns(&ClientCommand::Poison(
+            Stamp {
+                session_id: 5,
+                created: Instant::now()
+            }
+            .on(PoisonCommand::Apply {
+                slot: InventorySlot(22)
+            })
+        )));
     }
 
     #[test]
