@@ -3,6 +3,7 @@
 use crate::bandolier::BandolierCommand;
 use crate::corpses::CorpseCommand;
 use crate::loot::LootCommand;
+use crate::merchant::MerchantCommand;
 use crate::reports::ReportCommand;
 use crate::socials::SocialCommand;
 use crate::spells::SpellbookCommand;
@@ -359,50 +360,8 @@ pub enum GameCommand {
     },
     /// What the player asks of this feature, under one stamp.
     Looting(crate::stamp::Stamped<crate::loot::LootCommand>),
-    /// Open or close a merchant window.
-    Shop {
-        /// Current zone admission.
-        session_id: u64,
-        /// Merchant entity.
-        merchant_id: u16,
-        /// Own spawn identifier from this admission.
-        own_id: u16,
-        /// True opens, false closes.
-        open: bool,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
-    /// Buy units from a merchant slot; the server sets the price.
-    Buy {
-        /// Current zone admission.
-        session_id: u64,
-        /// Merchant entity.
-        merchant_id: u16,
-        /// Own spawn identifier from this admission.
-        own_id: u16,
-        /// Merchant list slot.
-        slot: u32,
-        /// Units to buy.
-        quantity: u32,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
-    /// Sell units from an inventory slot; the server sets the price.
-    Sell {
-        /// Current zone admission.
-        session_id: u64,
-        /// Merchant entity.
-        merchant_id: u16,
-        /// Own spawn identifier from this admission, which the `EQMac`
-        /// program names in its sale.
-        own_id: u16,
-        /// Inventory slot.
-        slot: i32,
-        /// Units to sell.
-        quantity: u32,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Merchant(crate::stamp::Stamped<crate::merchant::MerchantCommand>),
     /// Keep the incoming trade setting for this character until they camp.
     SetPlayerTrade {
         /// The current admission.
@@ -1117,9 +1076,7 @@ impl GameCommand {
             Self::Camp { .. } => "Camp",
             Self::BledOut { .. } => "BledOut",
             Self::Looting(stamped) => stamped.command.name(),
-            Self::Shop { .. } => "Shop",
-            Self::Buy { .. } => "Buy",
-            Self::Sell { .. } => "Sell",
+            Self::Merchant(stamped) => stamped.command.name(),
             Self::SetPlayerTrade { .. } => "SetPlayerTrade",
             Self::OfferTrade { .. } => "OfferTrade",
             Self::AcceptTrade { .. } => "AcceptTrade",
@@ -1246,9 +1203,10 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::Shop { session_id, .. }
-            | Self::Buy { session_id, .. }
-            | Self::Sell { session_id, .. }
+            | Self::Merchant(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::SetPlayerTrade { session_id, .. }
             | Self::OfferTrade { session_id, .. }
             | Self::AcceptTrade { session_id, .. }
@@ -1457,7 +1415,7 @@ impl GameCommand {
             Self::Camp { .. } | Self::ExitAtOnce { .. } => Capability::Camping,
             Self::BledOut { .. } => Capability::BleedingOut,
             Self::Looting(_) => Capability::Looting,
-            Self::Shop { .. } | Self::Buy { .. } | Self::Sell { .. } => Capability::Trading,
+            Self::Merchant(_) => Capability::Trading,
             Self::SetPlayerTrade { .. }
             | Self::OfferTrade { .. }
             | Self::AcceptTrade { .. }
@@ -1577,6 +1535,7 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Merchant(stamped) => Some(stamped.stamp.created),
             Self::Report(stamped) => Some(stamped.stamp.created),
             Self::Task(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Social(stamped) => stale(stamped.command.expires(), stamped.stamp),
@@ -1666,9 +1625,6 @@ impl GameCommand {
             | Self::Camp { created, .. }
             | Self::ExitAtOnce { created, .. }
             | Self::BledOut { created, .. }
-            | Self::Shop { created, .. }
-            | Self::Buy { created, .. }
-            | Self::Sell { created, .. }
             | Self::OfferTrade { created, .. }
             | Self::AcceptTrade { created, .. }
             | Self::MoveCoins { created, .. }
@@ -1755,40 +1711,56 @@ fn encode_eqmac_trade(command: &GameCommand) -> Result<EncodedCommand> {
             crate::loot::eqmac::END_OPCODE,
             crate::loot::eqmac::request(*corpse_id)?.to_vec(),
         ),
-        GameCommand::Shop {
-            merchant_id,
-            own_id,
-            open: true,
+        GameCommand::Merchant(Stamped {
+            command:
+                MerchantCommand::Shop {
+                    merchant_id,
+                    own_id,
+                    open: true,
+                    ..
+                },
             ..
-        } => (
+        }) => (
             crate::merchant::EQMAC_REQUEST_OPCODE,
             crate::merchant::eqmac_request(*merchant_id, *own_id)?.to_vec(),
         ),
-        GameCommand::Shop {
-            merchant_id,
-            own_id,
+        GameCommand::Merchant(Stamped {
+            command:
+                MerchantCommand::Shop {
+                    merchant_id,
+                    own_id,
+                    ..
+                },
             ..
-        } => (
+        }) => (
             crate::merchant::EQMAC_END_OPCODE,
             crate::merchant::eqmac_end(*merchant_id, *own_id)?.to_vec(),
         ),
-        GameCommand::Buy {
-            merchant_id,
-            own_id,
-            slot,
-            quantity,
+        GameCommand::Merchant(Stamped {
+            command:
+                MerchantCommand::Buy {
+                    merchant_id,
+                    own_id,
+                    slot,
+                    quantity,
+                    ..
+                },
             ..
-        } => (
+        }) => (
             crate::merchant::EQMAC_BUY_OPCODE,
             crate::merchant::eqmac_buy(*merchant_id, *own_id, *slot, *quantity)?.to_vec(),
         ),
-        GameCommand::Sell {
-            merchant_id,
-            own_id,
-            slot,
-            quantity,
+        GameCommand::Merchant(Stamped {
+            command:
+                MerchantCommand::Sell {
+                    merchant_id,
+                    own_id,
+                    slot,
+                    quantity,
+                    ..
+                },
             ..
-        } => (
+        }) => (
             crate::merchant::EQMAC_SELL_OPCODE,
             crate::merchant::eqmac_sell(*merchant_id, *own_id, *slot, *quantity)?.to_vec(),
         ),
@@ -1859,10 +1831,7 @@ pub fn encode(
         GameCommand::Consider { .. } | GameCommand::AutoAttack { .. } => {
             encode_combat(dialect, command)
         }
-        GameCommand::Looting(_)
-        | GameCommand::Shop { .. }
-        | GameCommand::Buy { .. }
-        | GameCommand::Sell { .. } => encode_trade(dialect, command),
+        GameCommand::Looting(_) | GameCommand::Merchant(_) => encode_trade(dialect, command),
         // What these send depends on the admitted session's state.
         GameCommand::MoveInventory(_)
         | GameCommand::DestroyItem(_)
@@ -2084,39 +2053,55 @@ fn encode_trade(dialect: GameDialect, command: &GameCommand) -> Result<EncodedCo
             crate::loot::END_OPCODE,
             crate::loot::end(*corpse_id)?.to_vec(),
         ),
-        GameCommand::Shop {
-            merchant_id,
-            own_id,
-            open: true,
+        GameCommand::Merchant(Stamped {
+            command:
+                MerchantCommand::Shop {
+                    merchant_id,
+                    own_id,
+                    open: true,
+                    ..
+                },
             ..
-        } => (
+        }) => (
             crate::merchant::REQUEST_OPCODE,
             crate::merchant::request(*merchant_id, *own_id, true)?.to_vec(),
         ),
-        GameCommand::Shop {
-            merchant_id,
-            own_id,
+        GameCommand::Merchant(Stamped {
+            command:
+                MerchantCommand::Shop {
+                    merchant_id,
+                    own_id,
+                    ..
+                },
             ..
-        } => (
+        }) => (
             crate::merchant::END_OPCODE,
             crate::merchant::end(*merchant_id, *own_id)?.to_vec(),
         ),
-        GameCommand::Buy {
-            merchant_id,
-            own_id,
-            slot,
-            quantity,
+        GameCommand::Merchant(Stamped {
+            command:
+                MerchantCommand::Buy {
+                    merchant_id,
+                    own_id,
+                    slot,
+                    quantity,
+                    ..
+                },
             ..
-        } => (
+        }) => (
             crate::merchant::BUY_OPCODE,
             crate::merchant::buy(*merchant_id, *own_id, *slot, *quantity)?.to_vec(),
         ),
-        GameCommand::Sell {
-            merchant_id,
-            slot,
-            quantity,
+        GameCommand::Merchant(Stamped {
+            command:
+                MerchantCommand::Sell {
+                    merchant_id,
+                    slot,
+                    quantity,
+                    ..
+                },
             ..
-        } => (
+        }) => (
             crate::merchant::SELL_OPCODE,
             crate::merchant::sell(*merchant_id, *slot, *quantity)?.to_vec(),
         ),
@@ -2318,48 +2303,64 @@ mod tests {
                 4,
             ),
             (
-                GameCommand::Shop {
-                    session_id: 1,
-                    merchant_id: 9,
-                    own_id: 7,
-                    open: true,
-                    created,
-                },
+                GameCommand::Merchant(
+                    Stamp {
+                        session_id: 1,
+                        created,
+                    }
+                    .on(MerchantCommand::Shop {
+                        merchant_id: 9,
+                        own_id: 7,
+                        open: true,
+                    }),
+                ),
                 0x45f9,
                 16,
             ),
             (
-                GameCommand::Shop {
-                    session_id: 1,
-                    merchant_id: 9,
-                    own_id: 7,
-                    open: false,
-                    created,
-                },
+                GameCommand::Merchant(
+                    Stamp {
+                        session_id: 1,
+                        created,
+                    }
+                    .on(MerchantCommand::Shop {
+                        merchant_id: 9,
+                        own_id: 7,
+                        open: false,
+                    }),
+                ),
                 0x7e03,
                 8,
             ),
             (
-                GameCommand::Buy {
-                    session_id: 1,
-                    merchant_id: 9,
-                    own_id: 7,
-                    slot: 2,
-                    quantity: 1,
-                    created,
-                },
+                GameCommand::Merchant(
+                    Stamp {
+                        session_id: 1,
+                        created,
+                    }
+                    .on(MerchantCommand::Buy {
+                        merchant_id: 9,
+                        own_id: 7,
+                        slot: 2,
+                        quantity: 1,
+                    }),
+                ),
                 0x221e,
                 24,
             ),
             (
-                GameCommand::Sell {
-                    session_id: 1,
-                    merchant_id: 9,
-                    own_id: 7,
-                    slot: 23,
-                    quantity: 1,
-                    created,
-                },
+                GameCommand::Merchant(
+                    Stamp {
+                        session_id: 1,
+                        created,
+                    }
+                    .on(MerchantCommand::Sell {
+                        merchant_id: 9,
+                        own_id: 7,
+                        slot: 23,
+                        quantity: 1,
+                    }),
+                ),
                 0x0e13,
                 16,
             ),

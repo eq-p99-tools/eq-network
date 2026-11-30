@@ -10,6 +10,7 @@ use super::{casting, ClientCommand, ClientEvent, Events};
 use anyhow::Result;
 use eq_network_game::bandolier::BandolierCommand;
 use eq_network_game::loot::LootCommand;
+use eq_network_game::merchant::MerchantCommand;
 use eq_network_game::reports::ReportCommand;
 use eq_network_game::spells::SpellbookCommand;
 use eq_network_game::{
@@ -155,7 +156,10 @@ fn touches_cursor_or_station(command: &ClientCommand) -> bool {
     };
     match command {
         ClientCommand::MoveInventory(request) => touches(request.from) || touches(request.to),
-        ClientCommand::Sell { slot, .. } => touches(InventorySlot(*slot)),
+        ClientCommand::Merchant(Stamped {
+            command: MerchantCommand::Sell { slot, .. },
+            ..
+        }) => touches(InventorySlot(*slot)),
         ClientCommand::Consume { slot, .. } | ClientCommand::ApplyPoison { slot, .. } => {
             touches(*slot)
         }
@@ -170,7 +174,10 @@ fn touches_cursor_or_station(command: &ClientCommand) -> bool {
             command: LootCommand::Take { .. },
             ..
         })
-        | ClientCommand::Buy { .. }
+        | ClientCommand::Merchant(Stamped {
+            command: MerchantCommand::Buy { .. },
+            ..
+        })
         | ClientCommand::AcceptTrade { .. }
         | ClientCommand::Combine { .. } => true,
         _ => false,
@@ -185,7 +192,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         Casting, CursorAndStation, GroundPickup, Inventory, PendingCast, Shopping, Spellbook,
     };
     match command {
-        ClientCommand::Shop { open: true, .. } => &[Shopping],
+        ClientCommand::Merchant(Stamped { command: MerchantCommand::Shop { open: true, .. }, .. }) => &[Shopping],
         ClientCommand::CastSpell { .. }
         | ClientCommand::UseKnightAbility { .. }
         | ClientCommand::UseDiscipline { .. } => &[Casting],
@@ -228,8 +235,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // Give hands the trade slots over.
         ClientCommand::MoveInventory(_)
         | ClientCommand::DestroyItem(_)
-        | ClientCommand::Buy { .. }
-        | ClientCommand::Sell { .. }
+        | ClientCommand::Merchant(Stamped { command: MerchantCommand::Buy { .. } | MerchantCommand::Sell { .. }, .. })
         | ClientCommand::Consume { .. }
         // A poison put on is taken from the inventory by the server's record.
         | ClientCommand::ApplyPoison { .. }
@@ -261,7 +267,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // A death holds nothing: whatever was under way ends with it.
         | ClientCommand::BledOut { .. }
         | ClientCommand::Looting(_)
-        | ClientCommand::Shop { .. }
+        | ClientCommand::Merchant(Stamped { command: MerchantCommand::Shop { .. }, .. })
         // Asking holds nothing, and closing a window must always be possible;
         // coins are not items.
         | ClientCommand::OfferTrade { .. }
@@ -480,8 +486,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
             update: None,
             error,
         },
-        ClientCommand::Buy { session_id, .. }
-        | ClientCommand::Sell { session_id, .. }
+        ClientCommand::Merchant(Stamped { stamp: Stamp { session_id, .. }, command: MerchantCommand::Buy { .. } | MerchantCommand::Sell { .. } })
         | ClientCommand::OfferTrade { session_id, .. }
         | ClientCommand::AcceptTrade { session_id, .. }
         | ClientCommand::MoveCoins { session_id, .. }
@@ -593,7 +598,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::SendChatInAdmission { .. }
         | ClientCommand::DepopLocalNpc { .. }
         | ClientCommand::InspectItem { .. }
-        | ClientCommand::Shop { .. }
+        | ClientCommand::Merchant(Stamped { command: MerchantCommand::Shop { .. }, .. })
         | ClientCommand::CancelTrade { .. }
         | ClientCommand::SetPlayerTrade { .. }
         | ClientCommand::Jump { .. }
@@ -629,9 +634,10 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
 )]
 fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<WorldEvent> {
     Some(match command {
-        ClientCommand::Buy { .. } | ClientCommand::Sell { .. } => {
-            WorldEvent::MerchantRefused { session_id, reason }
-        }
+        ClientCommand::Merchant(Stamped {
+            command: MerchantCommand::Buy { .. } | MerchantCommand::Sell { .. },
+            ..
+        }) => WorldEvent::MerchantRefused { session_id, reason },
         ClientCommand::OfferTrade { .. } | ClientCommand::AcceptTrade { .. } => {
             WorldEvent::ExchangeRefused { session_id, reason }
         }

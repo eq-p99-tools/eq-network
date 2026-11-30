@@ -40,6 +40,7 @@ mod tests {
         inventory::MoveQuantity,
         money::{Coin, CoinPlace, CoinTransfer},
     };
+    use eq_network_game::{merchant::MerchantCommand, stamp::Stamp};
 
     #[test]
     fn item_coin_merchant_and_meal_permissions_are_independent() {
@@ -64,13 +65,17 @@ mod tests {
                 },
                 created: Instant::now(),
             },
-            ClientCommand::Shop {
-                session_id: 5,
-                merchant_id: 9,
-                own_id: 7,
-                open: true,
-                created: Instant::now(),
-            },
+            ClientCommand::Merchant(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(MerchantCommand::Shop {
+                    merchant_id: 9,
+                    own_id: 7,
+                    open: true,
+                }),
+            ),
             ClientCommand::Consume {
                 session_id: 5,
                 slot: InventorySlot(22),

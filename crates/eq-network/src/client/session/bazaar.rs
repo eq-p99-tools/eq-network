@@ -57,6 +57,7 @@ use eq_network_game::{
     request::Request,
     world::{SpawnKind, WorldEvent},
 };
+use eq_network_game::{merchant::MerchantCommand, stamp::Stamped};
 use std::{
     collections::{BTreeMap, BTreeSet},
     time::{Duration, Instant},
@@ -608,7 +609,11 @@ impl Feature for Browsing {
         _world: &mut World,
         _out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        if let ClientCommand::Shop { open, .. } = command {
+        if let ClientCommand::Merchant(Stamped {
+            command: MerchantCommand::Shop { open, .. },
+            ..
+        }) = command
+        {
             self.shop_asked = open.then(Instant::now);
         }
         Ok(())
@@ -804,6 +809,7 @@ mod tests {
     use super::super::{feature::testing, ClientEvent};
     use super::*;
     use eq_network_game::bazaar::{BazaarCriteria, BazaarListing};
+    use eq_network_game::stamp::Stamp;
 
     fn in_bazaar() -> World {
         let mut world = World::new(5);
@@ -1161,7 +1167,7 @@ mod tests {
     mod browsing {
         use super::super::super::{actions, feature::testing, ClientEvent};
         use super::super::*;
-        use eq_network_game::{bazaar::BazaarListing, merchant::MerchantItem};
+        use eq_network_game::{bazaar::BazaarListing, merchant::MerchantItem, stamp::Stamp};
 
         const TRADER: u16 = 40;
 
@@ -1278,13 +1284,17 @@ mod tests {
                 feature.holds(&world, Instant::now()),
                 [(Resource::Shopping, "Close the trader's window first")]
             );
-            let shop = ClientCommand::Shop {
-                session_id: 5,
-                merchant_id: 9,
-                own_id: 7,
-                open: true,
-                created: Instant::now(),
-            };
+            let shop = ClientCommand::Merchant(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(MerchantCommand::Shop {
+                    merchant_id: 9,
+                    own_id: 7,
+                    open: true,
+                }),
+            );
             assert_eq!(actions::needs(&shop), [Resource::Shopping]);
         }
 
@@ -1678,12 +1688,18 @@ mod tests {
         fn a_click_waits_for_a_merchant_asked_to_open() {
             let mut world = bazaar_world();
             let mut feature = signed(&world);
-            let shop = |open| ClientCommand::Shop {
-                session_id: 5,
-                merchant_id: 9,
-                own_id: 7,
-                open,
-                created: Instant::now(),
+            let shop = |open| {
+                ClientCommand::Merchant(
+                    Stamp {
+                        session_id: 5,
+                        created: Instant::now(),
+                    }
+                    .on(MerchantCommand::Shop {
+                        merchant_id: 9,
+                        own_id: 7,
+                        open,
+                    }),
+                )
             };
             testing::run(|out| feature.notice(&shop(true), &mut world, out));
             assert_eq!(

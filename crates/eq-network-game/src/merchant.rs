@@ -345,6 +345,57 @@ fn merchant_header(body: &[u8]) -> Result<(u32, u32, u32)> {
     Ok((slot, price, quantity))
 }
 
+/// What the player asks of a merchant. Each arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope, and each grows stale with age.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MerchantCommand {
+    /// Open or close a merchant window.
+    Shop {
+        /// Merchant entity.
+        merchant_id: u16,
+        /// Own spawn identifier from this admission.
+        own_id: u16,
+        /// True opens, false closes.
+        open: bool,
+    },
+    /// Buy units from a merchant slot; the server sets the price.
+    Buy {
+        /// Merchant entity.
+        merchant_id: u16,
+        /// Own spawn identifier from this admission.
+        own_id: u16,
+        /// Merchant list slot.
+        slot: u32,
+        /// Units to buy.
+        quantity: u32,
+    },
+    /// Sell units from an inventory slot; the server sets the price.
+    Sell {
+        /// Merchant entity.
+        merchant_id: u16,
+        /// Own spawn identifier from this admission, which the `EQMac`
+        /// program names in its sale.
+        own_id: u16,
+        /// Inventory slot.
+        slot: i32,
+        /// Units to sell.
+        quantity: u32,
+    },
+}
+
+impl MerchantCommand {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Shop { .. } => "Shop",
+            Self::Buy { .. } => "Buy",
+            Self::Sell { .. } => "Sell",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1077,6 +1077,7 @@ mod tests {
     use eq_network_game::group::GroupCommand;
     use eq_network_game::listing::ListingCommand;
     use eq_network_game::loot::LootCommand;
+    use eq_network_game::merchant::MerchantCommand;
     use eq_network_game::reports::ReportCommand;
     use eq_network_game::socials::SocialCommand;
     use eq_network_game::tasks::TaskCommand;
@@ -1180,9 +1181,18 @@ mod tests {
                 command: LootCommand::End { .. },
                 ..
             }) => 20,
-            ClientCommand::Shop { .. } => 21,
-            ClientCommand::Buy { .. } => 22,
-            ClientCommand::Sell { .. } => 23,
+            ClientCommand::Merchant(Stamped {
+                command: MerchantCommand::Shop { .. },
+                ..
+            }) => 21,
+            ClientCommand::Merchant(Stamped {
+                command: MerchantCommand::Buy { .. },
+                ..
+            }) => 22,
+            ClientCommand::Merchant(Stamped {
+                command: MerchantCommand::Sell { .. },
+                ..
+            }) => 23,
             ClientCommand::Jump { .. } => 24,
             ClientCommand::AutoAttack { .. } => 25,
             ClientCommand::SelectTarget { .. } => 26,
@@ -1793,29 +1803,41 @@ mod tests {
                 }),
             ),
             ClientCommand::Looting(Stamp::now(session_id).on(LootCommand::End { corpse_id: 8 })),
-            ClientCommand::Shop {
-                session_id,
-                merchant_id: 9,
-                own_id: 7,
-                open: true,
-                created,
-            },
-            ClientCommand::Buy {
-                session_id,
-                merchant_id: 9,
-                own_id: 7,
-                slot: 0,
-                quantity: 1,
-                created,
-            },
-            ClientCommand::Sell {
-                session_id,
-                merchant_id: 9,
-                own_id: 7,
-                slot: 22,
-                quantity: 1,
-                created,
-            },
+            ClientCommand::Merchant(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(MerchantCommand::Shop {
+                    merchant_id: 9,
+                    own_id: 7,
+                    open: true,
+                }),
+            ),
+            ClientCommand::Merchant(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(MerchantCommand::Buy {
+                    merchant_id: 9,
+                    own_id: 7,
+                    slot: 0,
+                    quantity: 1,
+                }),
+            ),
+            ClientCommand::Merchant(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(MerchantCommand::Sell {
+                    merchant_id: 9,
+                    own_id: 7,
+                    slot: 22,
+                    quantity: 1,
+                }),
+            ),
             ClientCommand::Jump {
                 session_id,
                 posture: eq_network_game::command::JumpPosture::Keep,
@@ -3461,14 +3483,18 @@ mod tests {
                 slot: InventorySlot(22),
                 created: Instant::now(),
             },
-            ClientCommand::Buy {
-                session_id: 5,
-                merchant_id: 9,
-                own_id: 7,
-                slot: 0,
-                quantity: 1,
-                created: Instant::now(),
-            },
+            ClientCommand::Merchant(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(MerchantCommand::Buy {
+                    merchant_id: 9,
+                    own_id: 7,
+                    slot: 0,
+                    quantity: 1,
+                }),
+            ),
         ] {
             assert_eq!(
                 features
