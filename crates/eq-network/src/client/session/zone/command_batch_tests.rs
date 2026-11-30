@@ -1,7 +1,7 @@
 use super::{super::feature::testing, *};
 use eq_network_game::{
     command::EncodedCommand,
-    movement::{MotionSession, MovementMode, MovementRequest},
+    movement::{MotionSession, MovementMode, MovementRequest, StepCommand},
     request::Request,
     world::{Position, WorldEvent},
     zoning::ZoneOffer,
@@ -48,7 +48,13 @@ fn every_dequeued_move_gets_one_stamped_result_even_when_a_send_ends_the_batch()
     };
     let original = Position::default();
     let request = |mode, session_id, created| {
-        ClientCommand::Move(MovementRequest::new(mode, session_id, original, created))
+        ClientCommand::Step(
+            Stamp {
+                session_id,
+                created,
+            }
+            .on(StepCommand::Move(MovementRequest::new(mode, original))),
+        )
     };
     let commands = [
         request(MovementMode::Fall, 4, at(120)),
@@ -283,12 +289,16 @@ fn settlement_failure_refuses_every_move_behind_the_completed_command() {
     *world.own_spawn = Some(7);
     world.player.admit(testing::player(7));
     let movement = |session_id| {
-        ClientCommand::Move(MovementRequest::new(
-            MovementMode::Forward,
-            session_id,
-            Position::default(),
-            created,
-        ))
+        ClientCommand::Step(
+            Stamp {
+                session_id,
+                created,
+            }
+            .on(StepCommand::Move(MovementRequest::new(
+                MovementMode::Forward,
+                Position::default(),
+            ))),
+        )
     };
     let commands = [
         ClientCommand::Door(
@@ -341,12 +351,16 @@ fn a_delivery_error_does_not_attempt_to_publish_remaining_move_results() {
     };
     let mut log = Events::new(&config, &mut handler);
     let created = Instant::now();
-    let command = ClientCommand::Move(MovementRequest::new(
-        MovementMode::Forward,
-        5,
-        Position::default(),
-        created,
-    ));
+    let command = ClientCommand::Step(
+        Stamp {
+            session_id: 5,
+            created,
+        }
+        .on(StepCommand::Move(MovementRequest::new(
+            MovementMode::Forward,
+            Position::default(),
+        ))),
+    );
     let delivery = log
         .refuse_move(&command, "trigger delivery failure")
         .unwrap_err();

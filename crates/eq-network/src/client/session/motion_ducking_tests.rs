@@ -85,16 +85,20 @@ fn forward(
     x: f32,
     created: Instant,
 ) -> testing::Outcome<Result<()>> {
-    let request = MovementRequest::new(
+    let request = Stamp {
+        session_id: 5,
+        created,
+    }
+    .on(MovementRequest::new(
         MovementMode::Forward,
-        5,
         Position {
             x,
             ..Position::default()
         },
-        created,
-    );
-    testing::run_on(wire, |out| Motion::step_at(&request, created, world, out))
+    ));
+    testing::run_on(wire, |out| {
+        Motion::step_at(request.as_ref(), created, world, out)
+    })
 }
 
 /// One session tick, which keeps the grant in step with the stance.

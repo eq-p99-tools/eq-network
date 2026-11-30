@@ -72,7 +72,10 @@ fn owner(start: Instant, out: &Out<'_, '_>, gate: bool) -> MotionSession {
     motion
 }
 
-fn observed(motion: &MotionSession, physical: &mut WetVelocity) -> (MovementRequest, SwimControls) {
+fn observed(
+    motion: &MotionSession,
+    physical: &mut WetVelocity,
+) -> (Stamped<MovementRequest>, SwimControls) {
     let basis = motion.swim_basis().unwrap();
     let swim = calibrated().swim.unwrap();
     let (across, up) = physical.advance(
@@ -85,18 +88,20 @@ fn observed(motion: &MotionSession, physical: &mut WetVelocity) -> (MovementRequ
         0.1,
     );
     let position = motion.position();
-    let mut request = MovementRequest::new(
+    let mut request = Stamp {
+        session_id: 11,
+        created: basis.started_at() + Duration::from_millis(100),
+    }
+    .on(MovementRequest::new(
         MovementMode::Swim,
-        11,
         Position {
             x: position.x + across[0],
             y: position.y + across[1],
             z: position.z + up,
             heading: 0.,
         },
-        basis.started_at() + Duration::from_millis(100),
-    );
-    request.heading = HeadingUpdate::Snapshot;
+    ));
+    request.command.heading = HeadingUpdate::Snapshot;
     let controls = SwimControls::new(
         basis,
         vec![SwimControl::new(
@@ -129,12 +134,12 @@ fn typed_swim_uses_normal_owner_sender_and_queues_receipt_after_local_result() {
     let output = testing::run(|out| {
         let motion = owner(start, out, false);
         let (request, controls) = observed(&motion, &mut WetVelocity::default());
-        let position = request.position;
+        let position = request.command.position;
         world.body.admit(motion);
-        let command = ClientCommand::SwimFrame {
+        let command = ClientCommand::Step(request.map(|request| StepCommand::Swim {
             request,
             controls: Box::new(controls),
-        };
+        }));
         assert!(feature.owns(&command));
         assert_eq!(command.session_id(), Some(11));
         feature.handle(&command, &mut world, out).unwrap();
@@ -199,30 +204,37 @@ fn owned_acceptance_and_held_samples_do_not_count_as_sent_packets() {
         for _ in 0..12 {
             let (request, controls) = observed(&motion, &mut physical);
             motion
-                .send_swim_sample(&request, Some(&controls), request.created, |sample| {
-                    out.request_unreliable(&Request::Position(*sample))?;
-                    callbacks += 1;
-                    last_sequence = Some(sample.sequence);
-                    Ok(())
-                })
+                .send_swim_sample(
+                    request.as_ref(),
+                    Some(&controls),
+                    request.stamp.created,
+                    |sample| {
+                        out.request_unreliable(&Request::Position(*sample))?;
+                        callbacks += 1;
+                        last_sequence = Some(sample.sequence);
+                        Ok(())
+                    },
+                )
                 .unwrap();
             assert_eq!(out.log.movement_packets_sent, callbacks);
         }
         assert!(callbacks > 0 && callbacks < 12);
         assert!(last_sequence.is_some_and(|sequence| u64::from(sequence) > callbacks));
-        let mut refused = MovementRequest::new(
+        let mut refused = Stamp {
+            session_id: 11,
+            created: motion.swim_basis().unwrap().started_at() + Duration::from_millis(100),
+        }
+        .on(MovementRequest::new(
             MovementMode::Swim,
-            11,
             Position {
                 y: motion.position().y - 0.2,
                 ..motion.position()
             },
-            motion.swim_basis().unwrap().started_at() + Duration::from_millis(100),
-        );
-        refused.heading = HeadingUpdate::Snapshot;
+        ));
+        refused.command.heading = HeadingUpdate::Snapshot;
         let before = motion.position();
         assert!(motion
-            .send_swim_sample(&refused, None, refused.created, |_| panic!(
+            .send_swim_sample(refused.as_ref(), None, refused.stamp.created, |_| panic!(
                 "refusal sent a packet"
             ))
             .is_err());
@@ -267,18 +279,24 @@ fn owned_trial_send_failure_does_not_commit_or_increment_the_counter() {
                 sender: out.sender,
             };
             assert!(motion
-                .send_swim_sample(&request, Some(&controls), request.created, |sample| {
-                    failing.request_unreliable(&Request::Position(*sample))
-                })
+                .send_swim_sample(
+                    request.as_ref(),
+                    Some(&controls),
+                    request.stamp.created,
+                    |sample| { failing.request_unreliable(&Request::Position(*sample)) }
+                )
                 .is_err());
             assert_eq!(failing.log.movement_packets_sent, 0);
         }
         assert_eq!(motion.position(), before);
         assert_eq!(motion.swim_basis(), basis);
         motion
-            .send_swim_sample(&request, Some(&controls), request.created, |sample| {
-                out.request_unreliable(&Request::Position(*sample))
-            })
+            .send_swim_sample(
+                request.as_ref(),
+                Some(&controls),
+                request.stamp.created,
+                |sample| out.request_unreliable(&Request::Position(*sample)),
+            )
             .unwrap();
         assert_eq!(out.log.movement_packets_sent, 1);
     });

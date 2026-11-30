@@ -824,7 +824,12 @@ mod tests {
         let moved = start + Duration::from_millis(300);
         motion
             .send_move_sample(
-                &MovementRequest::new(MovementMode::Forward, 5, entry, moved),
+                (Stamp {
+                    session_id: 5,
+                    created: moved,
+                }
+                .on(MovementRequest::new(MovementMode::Forward, entry)))
+                .as_ref(),
                 moved,
                 |_| Ok(()),
             )

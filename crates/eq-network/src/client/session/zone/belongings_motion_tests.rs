@@ -13,7 +13,9 @@ use eq_network_game::{command::PostureCommand, stamp::Stamp};
 use eq_network_game::{
     food::{AutoEat, Nourishment},
     inventory::{InventoryItem, InventoryUpdate},
-    movement::{HeadingUpdate, MovementMode, MovementRequest, SpeedInputState, SpeedInputs},
+    movement::{
+        HeadingUpdate, MovementMode, MovementRequest, SpeedInputState, SpeedInputs, StepCommand,
+    },
     world::{Capability, Coins, WorldEvent},
 };
 
@@ -157,16 +159,20 @@ fn move_and_jump(features: &mut Features, world: &mut World, protocol: ServerPro
     position.heading = turn;
     let step = testing::run_on(wire, |out| {
         features.handle(
-            &ClientCommand::Move(MovementRequest {
-                session_id: 5,
-                mode: MovementMode::Forward,
-                heading: HeadingUpdate::Rate,
-                position,
-                created: Instant::now(),
-                support: None,
-                vertical_speed: None,
-                history: None,
-            }),
+            &ClientCommand::Step(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(StepCommand::Move(MovementRequest {
+                    mode: MovementMode::Forward,
+                    heading: HeadingUpdate::Rate,
+                    position,
+                    support: None,
+                    vertical_speed: None,
+                    history: None,
+                })),
+            ),
             world,
             out,
         )

@@ -29,23 +29,31 @@ fn accepted_boat_support_changes_only_on_an_accepted_proposal() {
     let start = Instant::now();
     let (mut world, sample) = setup(start);
     let at = start + Duration::from_millis(100);
-    let accepted =
-        MovementRequest::new(MovementMode::Forward, 5, world.body.position().unwrap(), at)
-            .supported_by(Support::Spawn(sample));
-    let outcome = testing::run(|out| Motion::step_at(&accepted, at, &mut world, out));
+    let accepted = Stamp {
+        session_id: 5,
+        created: at,
+    }
+    .on(MovementRequest::new(
+        MovementMode::Forward,
+        world.body.position().unwrap(),
+    ))
+    .map(|request| request.supported_by(Support::Spawn(sample)));
+    let outcome = testing::run(|out| Motion::step_at(accepted.as_ref(), at, &mut world, out));
     outcome.result.unwrap();
     assert_eq!(world.body.carrier_support(), Some(sample));
     let later = at + Duration::from_millis(100);
-    let rejected = MovementRequest::new(
+    let rejected = Stamp {
+        session_id: 5,
+        created: later,
+    }
+    .on(MovementRequest::new(
         MovementMode::Forward,
-        5,
         Position {
             x: 1000.0,
-            ..accepted.position
+            ..accepted.command.position
         },
-        later,
-    );
-    let outcome = testing::run(|out| Motion::step_at(&rejected, later, &mut world, out));
+    ));
+    let outcome = testing::run(|out| Motion::step_at(rejected.as_ref(), later, &mut world, out));
     outcome.result.unwrap();
     assert!(outcome.events.iter().any(|event| matches!(
         event,
@@ -75,8 +83,15 @@ fn accepted_boat_support_changes_only_on_an_accepted_proposal() {
         )
         .unwrap();
     let later = later + Duration::from_millis(100);
-    let unlinked = MovementRequest::new(MovementMode::Forward, 5, accepted.position, later);
-    let outcome = testing::run(|out| Motion::step_at(&unlinked, later, &mut world, out));
+    let unlinked = Stamp {
+        session_id: 5,
+        created: later,
+    }
+    .on(MovementRequest::new(
+        MovementMode::Forward,
+        accepted.command.position,
+    ));
+    let outcome = testing::run(|out| Motion::step_at(unlinked.as_ref(), later, &mut world, out));
     outcome.result.unwrap();
     assert!(outcome.events.iter().any(|event| matches!(
         event,
@@ -119,13 +134,15 @@ fn no_move_is_sent_while_an_arrival_aboard_is_held() {
         local: Position::default(),
         until: start + Duration::from_secs(60),
     });
-    let held = MovementRequest::new(
+    let held = Stamp {
+        session_id: 5,
+        created: start,
+    }
+    .on(MovementRequest::new(
         MovementMode::Forward,
-        5,
         world.body.position().unwrap(),
-        start,
-    );
-    let outcome = testing::run(|out| Motion::step(&held, &mut world, out));
+    ));
+    let outcome = testing::run(|out| Motion::step(held.as_ref(), &mut world, out));
     outcome.result.unwrap();
     assert_eq!(outcome.sent, []);
     assert_eq!(outcome.unreliable, []);

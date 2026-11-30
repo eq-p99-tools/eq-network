@@ -22,10 +22,10 @@ fn stopping_voluntary_motion_replaces_a_paced_update_and_keeps_calibration_and_j
         .with_gate(Some(spacing_gate(Duration::from_millis(280))))
         .with_jump(Some((44.55, 400.0)));
     motion
-        .send_move_sample(&request(at(300), 0.5), at(300), |_| Ok(()))
+        .send_move_sample(request(at(300), 0.5).as_ref(), at(300), |_| Ok(()))
         .unwrap();
     motion
-        .send_move_sample(&request(at(400), 1.0), at(400), |_| {
+        .send_move_sample(request(at(400), 1.0).as_ref(), at(400), |_| {
             panic!("paced update escaped")
         })
         .unwrap();
@@ -34,11 +34,11 @@ fn stopping_voluntary_motion_replaces_a_paced_update_and_keeps_calibration_and_j
     motion.stop_voluntary();
     assert_eq!(motion.calibration(), calibration);
     let mut rising = request(at(500), 1.0);
-    rising.position.z = 1.0;
-    assert!(motion.is_passive(&rising));
+    rising.command.position.z = 1.0;
+    assert!(motion.is_passive(rising.as_ref()));
     let mut turning = rising.clone();
-    turning.position.heading = 1.0;
-    assert!(!motion.is_passive(&turning));
+    turning.command.position.heading = 1.0;
+    assert!(!motion.is_passive(turning.as_ref()));
     assert!(!motion
         .tick_sample(at(579), |_| panic!("stop bypassed pacing"))
         .unwrap());
@@ -57,12 +57,12 @@ fn stopping_voluntary_motion_replaces_a_paced_update_and_keeps_calibration_and_j
     assert!(!motion.stop_pending());
     assert_eq!(motion.calibration(), calibration);
     let mut ordinary = setup(start);
-    assert!(!ordinary.is_passive(&request(at(100), 0.1)));
-    rising.position = Position {
+    assert!(!ordinary.is_passive(request(at(100), 0.1).as_ref()));
+    rising.command.position = Position {
         z: 0.1,
         ..Position::default()
     };
-    assert!(!ordinary.is_passive(&rising));
+    assert!(!ordinary.is_passive(rising.as_ref()));
     ordinary.stop_voluntary();
     assert_eq!(ordinary.position(), Position::default());
 }
@@ -89,10 +89,10 @@ fn passive_jump_ceiling_uses_representable_world_coordinates_without_extra_rise(
         motion.jumped();
         let ceiling = z + motion.guard.jump_rise(0.0, 0.1);
         let mut candidate = request(now, 0.0);
-        candidate.position.z = ceiling;
-        assert!(motion.is_passive(&candidate));
-        candidate.position.z = ceiling.next_up();
-        assert!(!motion.is_passive(&candidate));
+        candidate.command.position.z = ceiling;
+        assert!(motion.is_passive(candidate.as_ref()));
+        candidate.command.position.z = ceiling.next_up();
+        assert!(!motion.is_passive(candidate.as_ref()));
     }
 }
 
@@ -102,19 +102,19 @@ fn camp_stop_query_requires_submission_and_does_not_wait_on_heartbeats() {
     let at = |ms| start + Duration::from_millis(ms);
     let mut motion = mac_era(start);
     motion
-        .send_move_sample(&request(at(100), 0.5), at(100), |_| Ok(()))
+        .send_move_sample(request(at(100), 0.5).as_ref(), at(100), |_| Ok(()))
         .unwrap();
     assert!(motion.stop_pending());
     let context = motion.stop_context();
     let stop = request(at(200), 0.5);
-    assert!(motion.is_trailing_stop(&stop));
-    assert!(!motion.is_trailing_stop(&request(at(100), 0.5)));
-    assert!(!motion.is_trailing_stop(&request(at(200), 0.6)));
+    assert!(motion.is_trailing_stop(stop.as_ref()));
+    assert!(!motion.is_trailing_stop(request(at(100), 0.5).as_ref()));
+    assert!(!motion.is_trailing_stop(request(at(200), 0.6).as_ref()));
     let mut foreign = stop.clone();
-    foreign.session_id += 1;
-    assert!(!motion.is_trailing_stop(&foreign));
+    foreign.stamp.session_id += 1;
+    assert!(!motion.is_trailing_stop(foreign.as_ref()));
     motion
-        .send_move_sample(&stop, at(200), |_| panic!("stop bypassed spacing"))
+        .send_move_sample(stop.as_ref(), at(200), |_| panic!("stop bypassed spacing"))
         .unwrap();
     assert!(motion.accepted_stop(at(200)));
     assert!(motion.stop_pending());
@@ -128,7 +128,7 @@ fn camp_stop_query_requires_submission_and_does_not_wait_on_heartbeats() {
     assert!(motion.stop_pending());
     assert!(motion.tick_sample(at(251), |_| Ok(())).unwrap());
     assert!(!motion.stop_pending());
-    assert!(!motion.is_trailing_stop(&stop));
+    assert!(!motion.is_trailing_stop(stop.as_ref()));
     motion.tick_sample(at(1300), |_| Ok(())).unwrap();
     assert!(!motion.stop_pending(), "stationary repeats are not a stop");
     motion.withdraw();
@@ -146,9 +146,9 @@ fn strafing_requires_its_own_calibration_and_preserves_heading() {
         let now = start + Duration::from_millis(100);
         let mut session = setup(start);
         let mut motion = request(now, direction * 0.3);
-        motion.mode = MovementMode::Strafe(crate::movement::Pace::Run);
+        motion.command.mode = MovementMode::Strafe(crate::movement::Pace::Run);
         assert!(session
-            .send_move(&motion, now, |_| panic!("uncalibrated strafe"))
+            .send_move(motion.as_ref(), now, |_| panic!("uncalibrated strafe"))
             .is_err());
         let calibration = MotionCalibration {
             swim_backward_units_per_second: None,
@@ -167,13 +167,15 @@ fn strafing_requires_its_own_calibration_and_preserves_heading() {
             }),
         };
         session.calibrate(calibration, start).unwrap();
-        motion.position.x = direction * 0.6;
+        motion.command.position.x = direction * 0.6;
         assert!(session
-            .send_move(&motion, now, |_| panic!("forward budget used for strafe"))
+            .send_move(motion.as_ref(), now, |_| panic!(
+                "forward budget used for strafe"
+            ))
             .is_err());
-        motion.position.x = direction * 0.3;
+        motion.command.position.x = direction * 0.3;
         session
-            .send_move(&motion, now, |packet| {
+            .send_move(motion.as_ref(), now, |packet| {
                 let body = &packet.body[..];
                 assert_eq!(word(body, 20) & 0x3ff, 8);
                 assert!((f32::from_bits(word(body, 12)) - direction * 0.3).abs() < 0.00001);
@@ -182,9 +184,9 @@ fn strafing_requires_its_own_calibration_and_preserves_heading() {
             .unwrap();
         assert_eq!(session.position().heading, 0.0);
         session.correct(Position::default(), now).unwrap();
-        motion.created = now + Duration::from_millis(100);
+        motion.stamp.created = now + Duration::from_millis(100);
         assert!(session
-            .send_move(&motion, motion.created, |_| panic!(
+            .send_move(motion.as_ref(), motion.stamp.created, |_| panic!(
                 "strafe survived correction"
             ))
             .is_err());
@@ -219,8 +221,8 @@ fn strafe_at(walk: Option<f32>, pace: crate::movement::Pace, x: f32) -> bool {
         )
         .unwrap();
     let mut motion = request(now, x);
-    motion.mode = MovementMode::Strafe(pace);
-    session.send_move(&motion, now, |_| Ok(())).is_ok()
+    motion.command.mode = MovementMode::Strafe(pace);
+    session.send_move(motion.as_ref(), now, |_| Ok(())).is_ok()
 }
 
 #[test]
@@ -270,10 +272,10 @@ fn a_strafes_pace_changes_nothing_on_the_wire() {
             )
             .unwrap();
         let mut motion = request(now, 0.15);
-        motion.mode = MovementMode::Strafe(pace);
+        motion.command.mode = MovementMode::Strafe(pace);
         let mut sent = Vec::new();
         session
-            .send_move(&motion, now, |packet| {
+            .send_move(motion.as_ref(), now, |packet| {
                 sent.clone_from(&packet.body);
                 Ok(())
             })
@@ -293,9 +295,9 @@ fn walking_uses_its_own_budget_and_commits_only_after_transport() {
     let now = start + Duration::from_millis(100);
     let mut session = setup(start);
     let mut motion = request(now, 0.2);
-    motion.mode = MovementMode::Walk;
+    motion.command.mode = MovementMode::Walk;
     assert!(session
-        .send_move(&motion, now, |_| panic!("missing walk calibration"))
+        .send_move(motion.as_ref(), now, |_| panic!("missing walk calibration"))
         .is_err());
     let calibration = MotionCalibration {
         swim_backward_units_per_second: None,
@@ -313,19 +315,21 @@ fn walking_uses_its_own_budget_and_commits_only_after_transport() {
         }),
     };
     session.calibrate(calibration, start).unwrap();
-    motion.position.x = 0.6;
+    motion.command.position.x = 0.6;
     assert!(session
-        .send_move(&motion, now, |_| panic!("run budget used for walking"))
+        .send_move(motion.as_ref(), now, |_| panic!(
+            "run budget used for walking"
+        ))
         .is_err());
-    motion.position.x = 0.2;
+    motion.command.position.x = 0.2;
     assert!(session
-        .send_move(&motion, now, |_| anyhow::bail!(
+        .send_move(motion.as_ref(), now, |_| anyhow::bail!(
             "synthetic transport failure"
         ))
         .is_err());
     assert_eq!(session.position(), Position::default());
     session
-        .send_move(&motion, now, |packet| {
+        .send_move(motion.as_ref(), now, |packet| {
             let body = &packet.body[..];
             assert_eq!(word(body, 20) & 0x3ff, 4);
             assert!((f32::from_bits(word(body, 12)) - 0.2).abs() < 0.00001);
@@ -335,14 +339,18 @@ fn walking_uses_its_own_budget_and_commits_only_after_transport() {
     // Changing mode does not reset the sample clock or grant extra distance.
     let mut run = request(now, 0.8);
     assert!(session
-        .send_move(&run, now, |_| panic!("extra time budget"))
+        .send_move(run.as_ref(), now, |_| panic!("extra time budget"))
         .is_err());
-    run.created = now + Duration::from_millis(100);
-    session.send_move(&run, run.created, |_| Ok(())).unwrap();
-    session.correct(Position::default(), run.created).unwrap();
-    motion.created = run.created + Duration::from_millis(100);
+    run.stamp.created = now + Duration::from_millis(100);
+    session
+        .send_move(run.as_ref(), run.stamp.created, |_| Ok(()))
+        .unwrap();
+    session
+        .correct(Position::default(), run.stamp.created)
+        .unwrap();
+    motion.stamp.created = run.stamp.created + Duration::from_millis(100);
     assert!(session
-        .send_move(&motion, motion.created, |_| panic!(
+        .send_move(motion.as_ref(), motion.stamp.created, |_| panic!(
             "walk resumed after correction"
         ))
         .is_err());
@@ -359,9 +367,9 @@ fn backward_motion_has_its_own_budget_animation_and_transport_commit() {
     let mut session = setup(start);
     let now = start + Duration::from_millis(100);
     let mut motion = request(now, -0.2);
-    motion.mode = MovementMode::Backward;
+    motion.command.mode = MovementMode::Backward;
     assert!(session
-        .send_move(&motion, now, |_| panic!("uncalibrated send"))
+        .send_move(motion.as_ref(), now, |_| panic!("uncalibrated send"))
         .is_err());
     let calibration = MotionCalibration {
         swim_backward_units_per_second: None,
@@ -379,19 +387,21 @@ fn backward_motion_has_its_own_budget_animation_and_transport_commit() {
         }),
     };
     session.calibrate(calibration, start).unwrap();
-    motion.position.x = -0.4;
+    motion.command.position.x = -0.4;
     assert!(session
-        .send_move(&motion, now, |_| panic!(
+        .send_move(motion.as_ref(), now, |_| panic!(
             "forward budget used for backward motion"
         ))
         .is_err());
-    motion.position.x = -0.2;
+    motion.command.position.x = -0.2;
     assert!(session
-        .send_move(&motion, now, |_| anyhow::bail!("synthetic send failure"))
+        .send_move(motion.as_ref(), now, |_| anyhow::bail!(
+            "synthetic send failure"
+        ))
         .is_err());
     assert_eq!(session.position(), Position::default());
     session
-        .send_move(&motion, now, |packet| {
+        .send_move(motion.as_ref(), now, |packet| {
             let body = &packet.body[..];
             assert_eq!(word(body, 20) & 0x3ff, 1016); // signed -8
             assert!((f32::from_bits(word(body, 12)) + 0.2).abs() < 0.00001);
@@ -402,7 +412,7 @@ fn backward_motion_has_its_own_budget_animation_and_transport_commit() {
     let now = now + Duration::from_millis(100);
     let forward = request(now, 0.4);
     session
-        .send_move(&forward, now, |packet| {
+        .send_move(forward.as_ref(), now, |packet| {
             let body = &packet.body[..];
             assert_eq!(word(body, 20) & 0x3ff, 12);
             Ok(())
@@ -461,10 +471,10 @@ fn grounded_diagonals_budget_each_axis_and_keep_the_longitudinal_wire_value() {
     ] {
         let mut session = setup(start);
         let mut motion = request(now, x);
-        motion.mode = MovementMode::GroundedDiagonal(GroundedDiagonal { along, side });
-        motion.position.y = y;
+        motion.command.mode = MovementMode::GroundedDiagonal(GroundedDiagonal { along, side });
+        motion.command.position.y = y;
         assert!(session
-            .send_move_sample(&motion, now, |_| panic!("ungranted diagonal"))
+            .send_move_sample(motion.as_ref(), now, |_| panic!("ungranted diagonal"))
             .is_err());
         grant_grounded_diagonal(&mut session, start);
         session
@@ -480,33 +490,33 @@ fn grounded_diagonals_budget_each_axis_and_keep_the_longitudinal_wire_value() {
             Position {
                 x: 0.0,
                 y: y * 1.10,
-                ..motion.position
+                ..motion.command.position
             },
             Position {
                 x: x * 1.25,
                 y: 0.0,
-                ..motion.position
+                ..motion.command.position
             },
             Position {
                 x: -x,
-                ..motion.position
+                ..motion.command.position
             },
             Position {
                 heading: 1.0,
-                ..motion.position
+                ..motion.command.position
             },
         ] {
-            let refused = MovementRequest {
+            let refused = motion.stamp.on(MovementRequest {
                 position,
-                ..motion.clone()
-            };
+                ..motion.command.clone()
+            });
             assert!(session
-                .send_move_sample(&refused, now, |_| panic!("invalid diagonal"))
+                .send_move_sample(refused.as_ref(), now, |_| panic!("invalid diagonal"))
                 .is_err());
             assert_eq!(session.position(), Position::default());
         }
         session
-            .send_move_sample(&motion, now, |sample| {
+            .send_move_sample(motion.as_ref(), now, |sample| {
                 assert_eq!(sample.animation, animation);
                 assert_eq!(sample.delta_heading, 0);
                 assert!((sample.delta[0] - x * 0.5).abs() < 0.0001);
@@ -518,13 +528,16 @@ fn grounded_diagonals_budget_each_axis_and_keep_the_longitudinal_wire_value() {
             })
             .unwrap();
         let later = now + Duration::from_millis(100);
-        let stop = MovementRequest {
-            mode: MovementMode::Forward,
+        let stop = Stamp {
             created: later,
-            ..motion
-        };
+            ..motion.stamp
+        }
+        .on(MovementRequest {
+            mode: MovementMode::Forward,
+            ..motion.command
+        });
         session
-            .send_move_sample(&stop, later, |sample| {
+            .send_move_sample(stop.as_ref(), later, |sample| {
                 assert_eq!(sample.animation, 0);
                 assert!(sample
                     .delta
@@ -563,16 +576,18 @@ fn grant_grounded_diagonal(session: &mut MotionSession, start: Instant) {
         .unwrap();
 }
 
-pub(super) fn request(created: Instant, x: f32) -> MovementRequest {
-    MovementRequest::new(
+pub(super) fn request(created: Instant, x: f32) -> Stamped<MovementRequest> {
+    Stamp {
+        session_id: 11,
+        created,
+    }
+    .on(MovementRequest::new(
         MovementMode::Forward,
-        11,
         Position {
             x,
             ..Position::default()
         },
-        created,
-    )
+    ))
 }
 
 #[test]
@@ -583,15 +598,15 @@ fn titanium_heading_snapshots_keep_absolute_heading_and_ordinary_cadence() {
         .with_heading_snapshots(true)
         .with_gate(Some(spacing_gate(Duration::from_millis(280))));
     let mut half_turn = request(at(300), 0.0);
-    half_turn.position.heading = 256.0;
+    half_turn.command.position.heading = 256.0;
     assert!(session
-        .send_move(&half_turn, at(300), |_| panic!(
+        .send_move(half_turn.as_ref(), at(300), |_| panic!(
             "unrepresentable paced turn"
         ))
         .is_err());
-    half_turn.heading = HeadingUpdate::Snapshot;
+    half_turn.command.heading = HeadingUpdate::Snapshot;
     session
-        .send_move(&half_turn, at(300), |packet| {
+        .send_move(half_turn.as_ref(), at(300), |packet| {
             assert_eq!(word(&packet.body, 20) & 0x000f_ffff, 0);
             assert_eq!(word(&packet.body, 32) & 0xfff, 1024);
             assert_eq!(word(&packet.body, 12), 0);
@@ -604,10 +619,12 @@ fn titanium_heading_snapshots_keep_absolute_heading_and_ordinary_cadence() {
     for (ms, x, heading) in [(400, 0.5, 0.0), (500, 0.75, 384.0)] {
         let now = at(ms);
         let mut step = request(now, x);
-        step.heading = HeadingUpdate::Snapshot;
-        step.position.heading = heading;
+        step.command.heading = HeadingUpdate::Snapshot;
+        step.command.position.heading = heading;
         session
-            .send_move(&step, now, |_| panic!("heading bypassed position cadence"))
+            .send_move(step.as_ref(), now, |_| {
+                panic!("heading bypassed position cadence")
+            })
             .unwrap();
     }
     assert!(!session
@@ -629,46 +646,52 @@ fn heading_snapshot_requires_titanium_and_preserves_movement_guards() {
     let start = Instant::now();
     let at = |ms| start + Duration::from_millis(ms);
     let mut snapshot = request(at(100), 0.0);
-    snapshot.position.heading = 256.0;
-    snapshot.heading = HeadingUpdate::Snapshot;
+    snapshot.command.position.heading = 256.0;
+    snapshot.command.heading = HeadingUpdate::Snapshot;
     let mut session = setup(start);
     assert!(session
-        .send_move(&snapshot, at(100), |_| panic!("snapshot not enabled"))
+        .send_move(snapshot.as_ref(), at(100), |_| panic!(
+            "snapshot not enabled"
+        ))
         .is_err());
     let mut session = session.with_heading_snapshots(true);
-    assert!(!session.is_passive(&snapshot));
+    assert!(!session.is_passive(snapshot.as_ref()));
     for invalid in [
-        MovementRequest {
+        Stamp {
             created: at(40),
-            ..snapshot.clone()
-        },
-        MovementRequest {
+            ..snapshot.stamp
+        }
+        .on(snapshot.command.clone()),
+        Stamp {
             session_id: 12,
-            ..snapshot.clone()
-        },
-        MovementRequest {
+            ..snapshot.stamp
+        }
+        .on(snapshot.command.clone()),
+        snapshot.stamp.on(MovementRequest {
             position: Position {
                 x: 2.0,
-                ..snapshot.position
+                ..snapshot.command.position
             },
-            ..snapshot.clone()
-        },
-        MovementRequest {
+            ..snapshot.command.clone()
+        }),
+        snapshot.stamp.on(MovementRequest {
             mode: MovementMode::GroundedDiagonal(super::super::GroundedDiagonal {
                 along: super::super::DiagonalAlong::Run,
                 side: super::super::StrafeSide::Right,
             }),
-            ..snapshot.clone()
-        },
+            ..snapshot.command.clone()
+        }),
     ] {
         assert!(session
-            .send_move(&invalid, at(100), |_| panic!("invalid snapshot"))
+            .send_move(invalid.as_ref(), at(100), |_| panic!("invalid snapshot"))
             .is_err());
         assert_eq!(session.position(), Position::default());
     }
     session.withdraw();
     assert!(session
-        .send_move(&snapshot, at(100), |_| panic!("withdrawn heading input"))
+        .send_move(snapshot.as_ref(), at(100), |_| panic!(
+            "withdrawn heading input"
+        ))
         .is_err());
 }
 
@@ -684,9 +707,9 @@ fn completed_heading_snapshot_budgets_and_paces_a_chord_in_its_new_heading() {
         grant_grounded_diagonal(&mut session, start);
         let initial = request(at(300), 0.0);
         session
-            .send_move_sample(&initial, at(300), |_| Ok(()))
+            .send_move_sample(initial.as_ref(), at(300), |_| Ok(()))
             .unwrap();
-        let chord = MovementRequest {
+        let chord = request(at(400), 0.0).map(|request| MovementRequest {
             mode: MovementMode::GroundedDiagonal(GroundedDiagonal {
                 along: DiagonalAlong::Run,
                 side,
@@ -695,11 +718,11 @@ fn completed_heading_snapshot_budgets_and_paces_a_chord_in_its_new_heading() {
                 x: 0.6,
                 y: sign * 0.3,
                 heading: 128.0,
-                ..initial.position
+                ..initial.command.position
             },
             heading: HeadingUpdate::Snapshot,
-            ..request(at(400), 0.0)
-        };
+            ..request
+        });
         // At heading 128, +X is forward and signed Y is lateral. The
         // previous heading's basis and a changed Rate heading both fail.
         for (x, y, heading) in [
@@ -710,42 +733,49 @@ fn completed_heading_snapshot_budgets_and_paces_a_chord_in_its_new_heading() {
             (0.65, sign * 0.2, HeadingUpdate::Snapshot),
             (0.4, sign * 0.4, HeadingUpdate::Snapshot),
         ] {
-            let invalid = MovementRequest {
+            let invalid = chord.stamp.on(MovementRequest {
                 position: Position {
                     x,
                     y,
-                    ..chord.position
+                    ..chord.command.position
                 },
                 heading,
-                ..chord.clone()
-            };
+                ..chord.command.clone()
+            });
             assert!(session
-                .send_move_sample(&invalid, at(400), |_| panic!("invalid chord"))
+                .send_move_sample(invalid.as_ref(), at(400), |_| panic!("invalid chord"))
                 .is_err());
-            assert_eq!(session.position(), initial.position);
+            assert_eq!(session.position(), initial.command.position);
         }
         session
-            .send_move_sample(&chord, at(400), |_| panic!("chord bypassed cadence"))
+            .send_move_sample(chord.as_ref(), at(400), |_| {
+                panic!("chord bypassed cadence")
+            })
             .unwrap();
-        let later = MovementRequest {
+        let later = Stamp {
+            created: at(500),
+            ..chord.stamp
+        }
+        .on(MovementRequest {
             position: Position {
                 x: 1.2,
                 y: sign * 0.6,
-                ..chord.position
+                ..chord.command.position
             },
             heading: HeadingUpdate::Rate,
-            created: at(500),
-            ..chord
-        };
+            ..chord.command
+        });
         session
-            .send_move_sample(&later, at(500), |_| panic!("chord bypassed cadence"))
+            .send_move_sample(later.as_ref(), at(500), |_| {
+                panic!("chord bypassed cadence")
+            })
             .unwrap();
         assert!(!session
             .tick_sample(at(579), |_| panic!("early chord"))
             .unwrap());
         assert!(session
             .tick_sample(at(581), |sample| {
-                assert_eq!(sample.position, later.position);
+                assert_eq!(sample.position, later.command.position);
                 assert_eq!((sample.animation, sample.delta_heading), (12, 0));
                 assert!((sample.delta[0] - 0.3).abs() < 0.001);
                 assert!((sample.delta[1] - sign * 0.15).abs() < 0.001);
@@ -763,9 +793,9 @@ fn stationary_turns_encode_rate_and_the_hosts_stop_sends_a_zero_rate() {
     let mut session = setup(start);
     let now = start + Duration::from_millis(100);
     let mut motion = request(now, 0.0);
-    motion.position.heading = 488.0;
+    motion.command.position.heading = 488.0;
     session
-        .send_move(&motion, now, |packet| {
+        .send_move(motion.as_ref(), now, |packet| {
             let body = &packet.body[..];
             assert_eq!(word(body, 20) & 0x3ff, 0);
             assert_eq!((word(body, 20) >> 10) & 0x3ff, 784);
@@ -782,9 +812,9 @@ fn stationary_turns_encode_rate_and_the_hosts_stop_sends_a_zero_rate() {
         .unwrap());
     let stopped = now + Duration::from_millis(250);
     let mut stop = request(stopped, 0.0);
-    stop.position.heading = 488.0;
+    stop.command.position.heading = 488.0;
     session
-        .send_move(&stop, stopped, |packet| {
+        .send_move(stop.as_ref(), stopped, |packet| {
             assert_eq!((word(&packet.body, 20) >> 10) & 0x3ff, 0);
             Ok(())
         })
@@ -793,18 +823,18 @@ fn stationary_turns_encode_rate_and_the_hosts_stop_sends_a_zero_rate() {
     // 95.
     let later = stopped + Duration::from_millis(250);
     let mut slower = request(later, 0.0);
-    slower.position.heading = 488.0 + 23.99;
+    slower.command.position.heading = 488.0 + 23.99;
     session
-        .send_move(&slower, later, |packet| {
+        .send_move(slower.as_ref(), later, |packet| {
             assert_eq!((word(&packet.body, 20) >> 10) & 0x3ff, 95);
             Ok(())
         })
         .unwrap();
     let before = session.position();
     let mut snap = request(later + Duration::from_millis(100), 0.0);
-    snap.position.heading = 200.0;
+    snap.command.position.heading = 200.0;
     assert!(session
-        .send_move(&snap, snap.created, |_| panic!(
+        .send_move(snap.as_ref(), snap.stamp.created, |_| panic!(
             "invalid turn must not send"
         ))
         .is_err());
@@ -816,11 +846,11 @@ fn falls_need_permission_and_carry_their_descent_speed() {
     let start = Instant::now();
     let now = start + Duration::from_millis(100);
     let mut fall = request(now, 0.5);
-    fall.mode = MovementMode::Fall;
-    fall.position.z = -4.0;
+    fall.command.mode = MovementMode::Fall;
+    fall.command.position.z = -4.0;
     let mut session = setup(start);
     assert!(session
-        .send_move(&fall, now, |_| panic!("falls are off by default"))
+        .send_move(fall.as_ref(), now, |_| panic!("falls are off by default"))
         .is_err());
     // Jumps share the falls' client-side physics and permission.
     assert!(session.jump().is_err());
@@ -828,9 +858,9 @@ fn falls_need_permission_and_carry_their_descent_speed() {
     assert!(session.jump().is_ok());
     // The host falling at 40 a second sends 2 a tick, as the program's
     // update carries the actor's own vertical speed (R49-27 (c), 6.617).
-    let fall = fall.airborne_at(-40.0);
+    let fall = fall.map(|request| request.airborne_at(-40.0));
     session
-        .send_move(&fall, now, |packet| {
+        .send_move(fall.as_ref(), now, |packet| {
             let body = &packet.body[..];
             assert_eq!(word(body, 8), (-40.0f32 * 0.05).to_bits());
             assert_eq!(word(body, 28), (-4.0f32).to_bits());
@@ -847,9 +877,9 @@ fn grounded_height_changes_do_not_encode_airborne_velocity() {
     let mut session = setup(start);
     let now = start + Duration::from_millis(100);
     let mut motion = request(now, 0.5);
-    motion.position.z = 0.75;
+    motion.command.position.z = 0.75;
     session
-        .send_move(&motion, now, |packet| {
+        .send_move(motion.as_ref(), now, |packet| {
             let body = &packet.body[..];
             assert_eq!(word(body, 8), 0.0f32.to_bits());
             assert_eq!(word(body, 28), 0.75f32.to_bits());
@@ -858,10 +888,10 @@ fn grounded_height_changes_do_not_encode_airborne_velocity() {
         })
         .unwrap();
     let later = now + Duration::from_millis(100);
-    motion.created = later;
-    motion.position.z = 1.0;
+    motion.stamp.created = later;
+    motion.command.position.z = 1.0;
     session
-        .send_move(&motion, later, |packet| {
+        .send_move(motion.as_ref(), later, |packet| {
             let body = &packet.body[..];
             assert_eq!(word(body, 8), 0.0f32.to_bits());
             assert_eq!(word(body, 20) & 0x3ff, 0);
@@ -876,10 +906,12 @@ fn failed_submission_preserves_position_sequence_and_budget() {
     let now = start + Duration::from_millis(100);
     let motion = request(now, 0.5);
     assert!(session
-        .send_move(&motion, now, |_| anyhow::bail!("synthetic send failure"))
+        .send_move(motion.as_ref(), now, |_| anyhow::bail!(
+            "synthetic send failure"
+        ))
         .is_err());
     session
-        .send_move(&motion, now, |packet| {
+        .send_move(motion.as_ref(), now, |packet| {
             let body = &packet.body[..];
             assert_eq!(&body[..4], &[7, 0, 0, 0]);
             assert!((f32::from_bits(word(body, 12)) - 0.25).abs() < 0.0001);
@@ -894,7 +926,7 @@ fn a_gap_without_input_stops_nothing_and_the_hosts_stop_goes_out_then_heartbeats
     let mut session = setup(start);
     let moving_at = start + Duration::from_millis(100);
     session
-        .send_move(&request(moving_at, 0.5), moving_at, |_| Ok(()))
+        .send_move(request(moving_at, 0.5).as_ref(), moving_at, |_| Ok(()))
         .unwrap();
     // A stalled host, however long, leaves the player moving: the program's
     // one loop only delays its next update.
@@ -908,7 +940,7 @@ fn a_gap_without_input_stops_nothing_and_the_hosts_stop_goes_out_then_heartbeats
     assert!(session.stop_pending());
     let stopped = start + Duration::from_millis(5_100);
     session
-        .send_move(&request(stopped, 0.5), stopped, |packet| {
+        .send_move(request(stopped, 0.5).as_ref(), stopped, |packet| {
             let body = &packet.body[..];
             assert_eq!(&body[2..4], &[1, 0]);
             assert_eq!(word(body, 24), 0.5f32.to_bits());
@@ -943,7 +975,7 @@ fn a_withdrawal_or_correction_stops_a_moving_player_as_the_speed_falls() {
         let mut session = setup(start);
         let moving_at = start + Duration::from_millis(100);
         session
-            .send_move(&request(moving_at, 0.5), moving_at, |_| Ok(()))
+            .send_move(request(moving_at, 0.5).as_ref(), moving_at, |_| Ok(()))
             .unwrap();
         let at = start + Duration::from_millis(150);
         let place = Position {
@@ -982,7 +1014,7 @@ fn correction_revokes_motion_and_old_input_cannot_replay_after_recalibration() {
     let correction_at = start + Duration::from_millis(150);
     session.correct(Position::default(), correction_at).unwrap();
     assert!(session
-        .send_move(&old, correction_at, |_| panic!("uncalibrated send"))
+        .send_move(old.as_ref(), correction_at, |_| panic!("uncalibrated send"))
         .is_err());
     session
         .calibrate(
@@ -1001,9 +1033,11 @@ fn correction_revokes_motion_and_old_input_cannot_replay_after_recalibration() {
         )
         .unwrap();
     assert!(session
-        .send_move(&old, start + Duration::from_millis(250), |_| panic!(
-            "replayed input"
-        ))
+        .send_move(
+            old.as_ref(),
+            start + Duration::from_millis(250),
+            |_| panic!("replayed input")
+        )
         .is_err());
 }
 #[test]
@@ -1015,7 +1049,9 @@ fn death_or_transfer_suppresses_heartbeats_and_cannot_resume_old_admission() {
         .tick(start + Duration::from_secs(5), |_| panic!("dead heartbeat"))
         .unwrap());
     assert!(session
-        .send_move(&request(start, 0.0), start, |_| panic!("dead movement"))
+        .send_move(request(start, 0.0).as_ref(), start, |_| panic!(
+            "dead movement"
+        ))
         .is_err());
     assert!(session
         .calibrate(
@@ -1052,7 +1088,9 @@ fn death_or_transfer_suppresses_heartbeats_and_cannot_resume_old_admission() {
         .unwrap();
     let now = start + Duration::from_millis(100);
     assert!(new_zone
-        .send_move(&request(now, 0.5), now, |_| panic!("old zone movement"))
+        .send_move(request(now, 0.5).as_ref(), now, |_| panic!(
+            "old zone movement"
+        ))
         .is_err());
 }
 #[test]
@@ -1062,12 +1100,12 @@ fn malformed_and_excessive_requests_never_reach_transport() {
     let now = start + Duration::from_millis(100);
     for x in [f32::NAN, f32::INFINITY, 100.0] {
         assert!(session
-            .send_move(&request(now, x), now, |_| panic!("invalid send"))
+            .send_move(request(now, x).as_ref(), now, |_| panic!("invalid send"))
             .is_err());
     }
     session.counter.set_entries(u16::MAX);
     session
-        .send_move(&request(now, 0.5), now, |_| Ok(()))
+        .send_move(request(now, 0.5).as_ref(), now, |_| Ok(()))
         .unwrap();
     assert_eq!(session.counter.entries(), 0);
 }
@@ -1079,7 +1117,7 @@ fn correction_preserves_prompt_stop_and_rejects_queued_calibration() {
     let calibration = session.calibration.unwrap();
     let moving_at = start + Duration::from_millis(100);
     session
-        .send_move(&request(moving_at, 0.5), moving_at, |_| Ok(()))
+        .send_move(request(moving_at, 0.5).as_ref(), moving_at, |_| Ok(()))
         .unwrap();
     let corrected_at = start + Duration::from_millis(200);
     let corrected = Position {
@@ -1158,7 +1196,7 @@ fn a_spacing_holds_the_latest_sample_until_it_passes_and_stops_no_sooner() {
     // The first sample goes out at once; the session began 300 ms earlier.
     let first = at(300);
     session
-        .send_move(&request(first, 0.5), first, |packet| {
+        .send_move(request(first, 0.5).as_ref(), first, |packet| {
             sent.push(packet.body.clone());
             Ok(())
         })
@@ -1166,7 +1204,7 @@ fn a_spacing_holds_the_latest_sample_until_it_passes_and_stops_no_sooner() {
     // Two more inside the spacing are accepted but held; the later wins.
     for (ms, x) in [(400, 1.0), (500, 1.5)] {
         session
-            .send_move(&request(at(ms), x), at(ms), |_| {
+            .send_move(request(at(ms), x).as_ref(), at(ms), |_| {
                 panic!("sent inside the spacing")
             })
             .unwrap();
@@ -1190,7 +1228,7 @@ fn a_spacing_holds_the_latest_sample_until_it_passes_and_stops_no_sooner() {
     assert_ne!(word(held, 20) & 0x3ff, 0);
     // The host's stop waits for the spacing too, then heartbeats resume.
     session
-        .send_move(&request(at(700), 1.5), at(700), |_| {
+        .send_move(request(at(700), 1.5).as_ref(), at(700), |_| {
             panic!("stop sent inside the spacing")
         })
         .unwrap();
@@ -1210,10 +1248,10 @@ fn a_correction_drops_a_held_sample() {
     let mut session = setup(start).with_gate(Some(spacing_gate(Duration::from_millis(280))));
     let at = |ms| start + Duration::from_millis(ms);
     session
-        .send_move(&request(at(300), 0.5), at(300), |_| Ok(()))
+        .send_move(request(at(300), 0.5).as_ref(), at(300), |_| Ok(()))
         .unwrap();
     session
-        .send_move(&request(at(400), 1.0), at(400), |_| {
+        .send_move(request(at(400), 1.0).as_ref(), at(400), |_| {
             panic!("inside the spacing")
         })
         .unwrap();
@@ -1233,17 +1271,19 @@ fn a_generation_may_fall_faster_than_the_provisional_limit() {
     let start = Instant::now();
     let now = start + Duration::from_millis(100);
     let mut fall = request(now, 0.0);
-    fall.mode = MovementMode::Fall;
+    fall.command.mode = MovementMode::Fall;
     // 20 units in 0.1 s is past 40 units a second, within EQMac's falls.
-    fall.position.z = -20.0;
+    fall.command.position.z = -20.0;
     let mut provisional = setup(start).with_falls(true);
     assert!(provisional
-        .send_move(&fall, now, |_| panic!("faster than the provisional limit"))
+        .send_move(fall.as_ref(), now, |_| panic!(
+            "faster than the provisional limit"
+        ))
         .is_err());
     let mut eqmac = setup(start)
         .with_falls(true)
         .with_fall_speed(Some(super::super::EQMAC_FALL_SPEED));
-    eqmac.send_move(&fall, now, |_| Ok(())).unwrap();
+    eqmac.send_move(fall.as_ref(), now, |_| Ok(())).unwrap();
     assert_eq!(eqmac.position().z.to_bits(), (-20.0f32).to_bits());
 }
 #[test]
@@ -1254,16 +1294,16 @@ fn a_fast_fall_keeps_its_sign_on_each_generations_wire() {
     let start = Instant::now();
     let now = start + Duration::from_millis(100);
     let mut fall = request(now, 0.0);
-    fall.mode = MovementMode::Fall;
-    fall.position.z = -10.0;
-    let fall = fall.airborne_at(-100.0);
+    fall.command.mode = MovementMode::Fall;
+    fall.command.position.z = -10.0;
+    let fall = fall.map(|request| request.airborne_at(-100.0));
     let mut session = setup(start)
         .with_falls(true)
         .with_airborne_speed(true)
         .with_fall_speed(Some(super::super::EQMAC_FALL_SPEED));
     let mut sent = None;
     session
-        .send_move_sample(&fall, now, |sample| {
+        .send_move_sample(fall.as_ref(), now, |sample| {
             sent = Some(*sample);
             Ok(())
         })
@@ -1304,11 +1344,11 @@ pub(super) fn airborne(start: Instant) -> MotionSession {
 }
 
 /// The vertical speed field each request sends, as the wire carries it.
-fn sent_vertical(session: &mut MotionSession, requests: &[MovementRequest]) -> Vec<u32> {
+fn sent_vertical(session: &mut MotionSession, requests: &[Stamped<MovementRequest>]) -> Vec<u32> {
     let mut sent = Vec::new();
     for request in requests {
         session
-            .send_move(request, request.created, |packet| {
+            .send_move(request.as_ref(), request.stamp.created, |packet| {
                 sent.push(word(&packet.body, 8));
                 Ok(())
             })
@@ -1326,9 +1366,9 @@ fn a_recorded_jump_and_fall_send_the_speed_of_the_moment_and_0_on_landing() {
     let at = |ms| start + Duration::from_millis(ms);
     let step = |ms, z: f32, speed: Option<f32>| {
         let mut request = request(at(ms), 0.0);
-        request.mode = MovementMode::Fall;
-        request.position.z = z;
-        request.vertical_speed = speed.map(|tick: f32| tick * 20.0);
+        request.command.mode = MovementMode::Fall;
+        request.command.position.z = z;
+        request.command.vertical_speed = speed.map(|tick: f32| tick * 20.0);
         request
     };
     let mut jump = airborne(start);
@@ -1364,10 +1404,13 @@ fn the_hosts_vertical_speed_is_bounded_by_what_the_program_could_reach() {
     let start = Instant::now();
     let now = start + Duration::from_millis(100);
     let mut fall = request(now, 0.0);
-    fall.mode = MovementMode::Fall;
-    fall.position.z = -1.0;
+    fall.command.mode = MovementMode::Fall;
+    fall.command.position.z = -1.0;
     let sent = |session: &mut MotionSession, speed: f32| {
-        sent_vertical(session, &[fall.clone().airborne_at(speed)])[0]
+        sent_vertical(
+            session,
+            &[fall.clone().map(|request| request.airborne_at(speed))],
+        )[0]
     };
     assert_eq!(
         sent(&mut airborne(start), 1000.0),
@@ -1381,9 +1424,13 @@ fn the_hosts_vertical_speed_is_bounded_by_what_the_program_could_reach() {
     assert_eq!(sent(&mut unread, 30.0), 0.0f32.to_bits());
     let mut session = airborne(start);
     assert!(session
-        .send_move(&fall.clone().airborne_at(f32::NAN), now, |_| panic!(
-            "a non-number is sent"
-        ))
+        .send_move(
+            fall.as_ref()
+                .map(|request| request.clone().airborne_at(f32::NAN))
+                .as_ref(),
+            now,
+            |_| panic!("a non-number is sent")
+        )
         .is_err());
 }
 
@@ -1394,11 +1441,14 @@ fn a_generation_that_does_not_send_its_vertical_speed_sends_0() {
     let start = Instant::now();
     let now = start + Duration::from_millis(100);
     let mut fall = request(now, 0.0);
-    fall.mode = MovementMode::Fall;
-    fall.position.z = -1.0;
+    fall.command.mode = MovementMode::Fall;
+    fall.command.position.z = -1.0;
     let mut session = setup(start).with_falls(true);
     assert_eq!(
-        sent_vertical(&mut session, &[fall.airborne_at(-20.0)]),
+        sent_vertical(
+            &mut session,
+            &[fall.map(|request| request.airborne_at(-20.0))]
+        ),
         [0.0f32.to_bits()]
     );
     assert!(!crate::GameDialect::EqMac.sends_airborne_speed());
@@ -1411,24 +1461,24 @@ fn a_jump_rises_past_a_step_once_the_session_announces_it() {
     let now = start + Duration::from_millis(50);
     // The first 50 ms of a 44.55 u/s jump rise 2.03 units, past a step.
     let mut rise = request(now, 0.0);
-    rise.mode = MovementMode::Fall;
-    rise.position.z = 2.03;
+    rise.command.mode = MovementMode::Fall;
+    rise.command.position.z = 2.03;
     let jump = Some((
         super::super::JUMP_SPEED,
         super::super::gravity_per_second(None),
     ));
     let mut session = setup(start).with_falls(true).with_jump(jump);
     assert!(session
-        .send_move(&rise, now, |_| panic!("no jump was announced"))
+        .send_move(rise.as_ref(), now, |_| panic!("no jump was announced"))
         .is_err());
     session.jumped();
-    session.send_move(&rise, now, |_| Ok(())).unwrap();
+    session.send_move(rise.as_ref(), now, |_| Ok(())).unwrap();
     assert_eq!(session.position().z.to_bits(), 2.03f32.to_bits());
     // Without the generation's jump read, the announcement admits nothing.
     let mut unread = setup(start).with_falls(true);
     unread.jumped();
     assert!(unread
-        .send_move(&rise, now, |_| panic!("the jump is unread"))
+        .send_move(rise.as_ref(), now, |_| panic!("the jump is unread"))
         .is_err());
 }
 
@@ -1448,28 +1498,29 @@ fn an_announced_jump_refuses_diagonal_credit_without_consuming_the_sample() {
         side: StrafeSide::Right,
     });
     let mut step = request(at(100), -0.3);
-    step.mode = mode;
-    step.position.y = 0.6;
-    step.position.z = 0.5;
-    let submit = |session: &mut MotionSession, sample: &MovementRequest| {
+    step.command.mode = mode;
+    step.command.position.y = 0.6;
+    step.command.position.z = 0.5;
+    let submit = |session: &mut MotionSession, sample: &Stamped<MovementRequest>| {
         session
-            .send_move_sample(sample, sample.created, |_| Ok(()))
+            .send_move_sample(sample.as_ref(), sample.stamp.created, |_| Ok(()))
             .unwrap();
     };
     submit(&mut session, &step);
-    assert_eq!(session.position(), step.position);
+    assert_eq!(session.position(), step.command.position);
 
     // The host marks the jump only after its notice was submitted.
     assert_eq!(session.jump().unwrap().opcode, JUMP_OPCODE);
     session.jumped();
-    let diagonal = |accepted: Position, now| MovementRequest {
-        mode,
-        position: Position {
+    let diagonal = |accepted: Position, now| {
+        let mut combined = request(now, 0.0);
+        combined.command.mode = mode;
+        combined.command.position = Position {
             x: accepted.x - 0.15,
             y: accepted.y + 0.3,
             ..accepted
-        },
-        ..request(now, accepted.x)
+        };
+        combined
     };
     let reject = |session: &mut MotionSession, now| {
         let accepted = session.position();
@@ -1477,7 +1528,8 @@ fn an_announced_jump_refuses_diagonal_credit_without_consuming_the_sample() {
         let jump = session.guard.jumped_at;
         let sequence = session.counter.entries();
         let combined = diagonal(accepted, now);
-        let refusal = session.send_move_sample(&combined, now, |_| panic!("diagonal during jump"));
+        let refusal =
+            session.send_move_sample(combined.as_ref(), now, |_| panic!("diagonal during jump"));
         assert_eq!(
             refusal.unwrap_err().to_string(),
             "grounded diagonal movement is unavailable during a tracked jump"
@@ -1498,14 +1550,14 @@ fn an_announced_jump_refuses_diagonal_credit_without_consuming_the_sample() {
     session.set_options(flight, at(105)).unwrap();
     session.set_options(ordinary, at(110)).unwrap();
     reject(&mut session, at(150));
-    let ascent = MovementRequest {
+    let ascent = request(at(150), step.command.position.x).map(|request| MovementRequest {
         mode: MovementMode::Fall,
         position: Position {
-            z: step.position.z + 2.03,
-            ..step.position
+            z: step.command.position.z + 2.03,
+            ..step.command.position
         },
-        ..request(at(150), step.position.x)
-    };
+        ..request
+    });
     submit(&mut session, &ascent);
     session
         .set_options(
@@ -1521,30 +1573,28 @@ fn an_announced_jump_refuses_diagonal_credit_without_consuming_the_sample() {
     // cannot make a known airborne step eligible for a ground chord.
     reject(&mut session, at(200));
     session.set_options(flight, at(205)).unwrap();
-    let cardinal = MovementRequest {
+    let cardinal = request(at(250), ascent.command.position.x).map(|request| MovementRequest {
         position: Position {
-            y: ascent.position.y + 0.2,
-            ..ascent.position
+            y: ascent.command.position.y + 0.2,
+            ..ascent.command.position
         },
-        ..request(at(250), ascent.position.x)
-    };
+        ..request
+    });
     submit(&mut session, &cardinal);
-    assert_eq!(session.position(), cardinal.position);
+    assert_eq!(session.position(), cardinal.command.position);
     // A sample accepted under the flight budget does not establish landing.
     session.set_options(ordinary, at(255)).unwrap();
     reject(&mut session, at(300));
 
     // Ordinary sample progression still retires the ascent tracker at its
     // apex. This only ends the jump-specific guard against a ground chord.
-    let past_apex = MovementRequest {
-        created: at(400),
-        ..cardinal
-    };
+    let mut past_apex = cardinal;
+    past_apex.stamp.created = at(400);
     submit(&mut session, &past_apex);
     assert!(session.guard.jumped_at.is_none());
-    let grounded = diagonal(past_apex.position, at(450));
+    let grounded = diagonal(past_apex.command.position, at(450));
     submit(&mut session, &grounded);
-    assert_eq!(session.position(), grounded.position);
+    assert_eq!(session.position(), grounded.command.position);
 }
 
 #[test]
@@ -1555,14 +1605,14 @@ fn the_wire_velocity_covers_the_stamp_interval_not_the_processing_one() {
     let mut sent = Vec::new();
     // 0.6 units over a 100 ms stamp interval, processed 30 ms late.
     session
-        .send_move_sample(&request(at(100), 0.6), at(130), |sample| {
+        .send_move_sample(request(at(100), 0.6).as_ref(), at(130), |sample| {
             sent.push(*sample);
             Ok(())
         })
         .unwrap();
     // Processed 75 ms after the first, stamped 100 ms after it.
     session
-        .send_move_sample(&request(at(200), 1.2), at(205), |sample| {
+        .send_move_sample(request(at(200), 1.2).as_ref(), at(205), |sample| {
             sent.push(*sample);
             Ok(())
         })
@@ -1595,7 +1645,7 @@ fn passes(
             // Every host sample is accepted: 100 ms apart is past the
             // guard's 50 ms floor, and 0.5 units fits its budget.
             session
-                .send_move_sample(&request(now, x), now, |_| {
+                .send_move_sample(request(now, x).as_ref(), now, |_| {
                     sent.push(step * 100);
                     Ok(())
                 })
@@ -1659,9 +1709,9 @@ fn the_mac_era_gate_lets_a_turn_out_no_sooner_than_150_ms_after_the_last() {
     assert_eq!(sent, 1);
     // A 3-unit turn 100 ms later is due at once but held by the spacing.
     let mut turn = request(at(200), 0.0);
-    turn.position.heading = 3.0;
+    turn.command.position.heading = 3.0;
     session
-        .send_move_sample(&turn, at(200), |_| panic!("inside 150 ms"))
+        .send_move_sample(turn.as_ref(), at(200), |_| panic!("inside 150 ms"))
         .unwrap();
     assert!(!session
         .tick_sample(at(250), |_| panic!("at 150 ms"))
@@ -1682,14 +1732,16 @@ fn the_mac_era_gate_sends_after_a_jump_and_titanium_waits_for_its_tick() {
 
     let mut titanium = titanium_flagged(start);
     titanium
-        .send_move(&request(at(300), 0.5), at(300), |_| Ok(()))
+        .send_move(request(at(300), 0.5).as_ref(), at(300), |_| Ok(()))
         .unwrap();
     // A stop marks an update due. An unchanged sample waits for the timer.
     titanium
-        .send_move(&request(at(700), 0.5), at(700), |_| Ok(()))
+        .send_move(request(at(700), 0.5).as_ref(), at(700), |_| Ok(()))
         .unwrap();
     titanium
-        .send_move(&request(at(1100), 0.5), at(1100), |_| panic!("no change"))
+        .send_move(request(at(1100), 0.5).as_ref(), at(1100), |_| {
+            panic!("no change")
+        })
         .unwrap();
     assert!(titanium.held.is_some());
     assert!(titanium.tick_sample(at(1301), |_| Ok(())).unwrap());
@@ -1701,18 +1753,18 @@ fn a_grounded_climb_rises_the_bodys_reach_each_step_once_set() {
     let now = start + Duration::from_millis(250);
     // Five steps at a human's Titanium reach of 3.15 are 15.75 units.
     let mut climb = request(now, 1.0);
-    climb.position.z = 15.75;
+    climb.command.position.z = 15.75;
     let mut session = setup(start);
     assert!(session
-        .send_move(&climb, now, |_| panic!("no climb was set"))
+        .send_move(climb.as_ref(), now, |_| panic!("no climb was set"))
         .is_err());
     session.set_climb(3.15);
     let mut over = request(now, 1.0);
-    over.position.z = 15.8;
+    over.command.position.z = 15.8;
     assert!(session
-        .send_move(&over, now, |_| panic!("past the body's reach"))
+        .send_move(over.as_ref(), now, |_| panic!("past the body's reach"))
         .is_err());
-    session.send_move(&climb, now, |_| Ok(())).unwrap();
+    session.send_move(climb.as_ref(), now, |_| Ok(())).unwrap();
     assert_eq!(session.position().z.to_bits(), 15.75f32.to_bits());
 }
 
@@ -1725,7 +1777,7 @@ fn withdrawn_forward_without_support_cannot_spend_the_next_fall_samples_time() {
     let first = start + Duration::from_millis(100);
     let unsupported = request(first, 0.0);
     let refused = session
-        .send_move_sample(&unsupported, first, |_| {
+        .send_move_sample(unsupported.as_ref(), first, |_| {
             panic!("unsupported withdrawn forward")
         })
         .unwrap_err();
@@ -1737,11 +1789,11 @@ fn withdrawn_forward_without_support_cannot_spend_the_next_fall_samples_time() {
     assert_eq!(session.counter.entries(), 0);
     let later = first + Duration::from_millis(20);
     let mut fall = request(later, 0.0);
-    fall.mode = MovementMode::Fall;
-    fall.position.z = -0.1;
+    fall.command.mode = MovementMode::Fall;
+    fall.command.position.z = -0.1;
     session
-        .send_move_sample(&fall, later, |sample| {
-            assert_eq!(sample.position, fall.position);
+        .send_move_sample(fall.as_ref(), later, |sample| {
+            assert_eq!(sample.position, fall.command.position);
             Ok(())
         })
         .unwrap();
@@ -1757,39 +1809,41 @@ fn withdrawn_input_allows_only_fresh_vertical_descent_and_no_jump() {
     let epoch = Instant::now();
     assert!(session.check_jump().is_err());
     let mut falling = request(epoch + Duration::from_millis(100), 0.0);
-    falling.mode = MovementMode::Fall;
-    falling.position.z = -1.0;
-    let now = falling.created;
+    falling.command.mode = MovementMode::Fall;
+    falling.command.position.z = -1.0;
+    let now = falling.stamp.created;
     for position in [
         Position {
             x: 0.001,
-            ..falling.position
+            ..falling.command.position
         },
         Position {
             heading: 1.0,
-            ..falling.position
+            ..falling.command.position
         },
         Position {
             z: 0.001,
-            ..falling.position
+            ..falling.command.position
         },
     ] {
-        let bad = MovementRequest {
+        let bad = falling.stamp.on(MovementRequest {
             position,
-            ..falling.clone()
-        };
+            ..falling.command.clone()
+        });
         assert!(session
-            .send_move(&bad, now, |_| panic!("input while withdrawn"))
+            .send_move(bad.as_ref(), now, |_| panic!("input while withdrawn"))
             .is_err());
     }
-    session.send_move(&falling, now, |_| Ok(())).unwrap();
+    session
+        .send_move(falling.as_ref(), now, |_| Ok(()))
+        .unwrap();
     let before = session.position();
     session
         .calibrate(setup(start).calibration().unwrap(), now)
         .unwrap();
     let stale = request(start, 0.3);
     assert!(session
-        .send_move(&stale, now, |_| panic!("stale input restored"))
+        .send_move(stale.as_ref(), now, |_| panic!("stale input restored"))
         .is_err());
     assert_eq!(session.position(), before);
     assert!(session.check_jump().is_ok());
@@ -1803,11 +1857,15 @@ fn prepared_move_drop_preserves_owner_and_rejects_a_foreign_admission() {
     let mut session = setup(start);
     let motion = request(now, 0.5);
     let mut foreign = motion.clone();
-    foreign.session_id += 1;
-    assert!(session.prepare_move_sample(&foreign, now).is_err());
+    foreign.stamp.session_id += 1;
+    assert!(session
+        .prepare_move_sample(foreign.stamp, &foreign.command, now)
+        .is_err());
     {
-        let prepared = session.prepare_move_sample(&motion, now).unwrap();
-        assert_eq!(prepared.sample.position, motion.position);
+        let prepared = session
+            .prepare_move_sample(motion.stamp, &motion.command, now)
+            .unwrap();
+        assert_eq!(prepared.sample.position, motion.command.position);
         assert_eq!(prepared.sample.sequence, 0);
         assert!(matches!(prepared.release, Release::Send));
     }
@@ -1816,8 +1874,8 @@ fn prepared_move_drop_preserves_owner_and_rejects_a_foreign_admission() {
     assert_eq!(session.last_sent, start);
     // Dropping a checked candidate did not consume its guard time budget.
     session
-        .send_move_sample(&motion, now, |sample| {
-            assert_eq!(sample.position, motion.position);
+        .send_move_sample(motion.as_ref(), now, |sample| {
+            assert_eq!(sample.position, motion.command.position);
             assert_eq!(sample.sequence, 0);
             Ok(())
         })
@@ -1831,7 +1889,9 @@ fn prepared_held_sample_commits_locally_then_releases_the_same_sample() {
     let now = start + Duration::from_millis(100);
     let mut session = setup(start).with_gate(Some(spacing_gate(Duration::from_millis(280))));
     let motion = request(now, 0.5);
-    let prepared = session.prepare_move_sample(&motion, now).unwrap();
+    let prepared = session
+        .prepare_move_sample(motion.stamp, &motion.command, now)
+        .unwrap();
     assert!(matches!(prepared.release, Release::Hold));
     let expected = prepared.sample;
     prepared
@@ -1861,19 +1921,23 @@ fn held_candidate_accepts_input_once_without_a_send_or_extra_budget() {
     let mut session = setup(start).with_gate(Some(spacing_gate(Duration::from_millis(280))));
     let first = start + Duration::from_millis(300);
     let still = request(first, 0.0);
-    session.send_move_sample(&still, first, |_| Ok(())).unwrap();
+    session
+        .send_move_sample(still.as_ref(), first, |_| Ok(()))
+        .unwrap();
     let now = first + Duration::from_millis(100);
     let next = request(now, 0.0);
-    let prepared = session.prepare_move_sample(&next, now).unwrap();
+    let prepared = session
+        .prepare_move_sample(next.stamp, &next.command, now)
+        .unwrap();
     assert!(matches!(prepared.release, Release::Hold));
-    assert_eq!(prepared.sample.position, next.position);
+    assert_eq!(prepared.sample.position, next.command.position);
     prepared
         .submit(|_| panic!("held sample must not send"))
         .unwrap();
     assert_eq!(session.counter.entries(), 1);
     assert_eq!(session.last_sent, first);
     assert!(session
-        .send_move_sample(&next, now, |_| panic!("duplicate input stamp"))
+        .send_move_sample(next.as_ref(), now, |_| panic!("duplicate input stamp"))
         .is_err());
 }
 
@@ -1886,19 +1950,19 @@ fn failed_prepared_send_preserves_motion_without_undoing_external_effects() {
     let motion = request(now, 0.5);
     let mut external_effects = Vec::new();
     assert!(session
-        .send_move_sample(&motion, now, |sample| {
+        .send_move_sample(motion.as_ref(), now, |sample| {
             external_effects.push(sample.position);
             anyhow::bail!("synthetic terminal execution failure")
         })
         .is_err());
-    assert_eq!(external_effects, [motion.position]);
+    assert_eq!(external_effects, [motion.command.position]);
     assert_eq!(session.position(), Position::default());
     assert_eq!(session.counter.entries(), 0);
     assert_eq!(session.last_sent, start);
     // Test-only inspection of preserved state; session-level execution errors
     // may still require terminal teardown rather than a production retry.
     session
-        .send_move_sample(&motion, now, |sample| {
+        .send_move_sample(motion.as_ref(), now, |sample| {
             assert_eq!(sample.sequence, 0);
             Ok(())
         })
@@ -1929,24 +1993,24 @@ fn run_speed_multiplier_changes_the_worker_budget_until_reset() {
             )
             .unwrap();
         assert!(session
-            .send_move(&request(now, distance + 0.02), now, |_| panic!(
+            .send_move(request(now, distance + 0.02).as_ref(), now, |_| panic!(
                 "over budget"
             ))
             .is_err());
         session
-            .send_move(&request(now, distance), now, |_| Ok(()))
+            .send_move(request(now, distance).as_ref(), now, |_| Ok(()))
             .unwrap();
         session
             .set_options(MovementOptions::default(), now)
             .unwrap();
         let later = now + Duration::from_millis(100);
         assert!(session
-            .send_move(&request(later, distance + 0.65), later, |_| panic!(
+            .send_move(request(later, distance + 0.65).as_ref(), later, |_| panic!(
                 "over reset budget"
             ))
             .is_err());
         session
-            .send_move(&request(later, distance + 0.60), later, |_| Ok(()))
+            .send_move(request(later, distance + 0.60).as_ref(), later, |_| Ok(()))
             .unwrap();
     }
 }
@@ -1968,10 +2032,10 @@ fn changing_run_speed_keeps_the_moving_sample_and_its_send_deadline() {
         )
         .unwrap();
     session
-        .send_move_sample(&request(at(300), 0.5), at(300), |_| Ok(()))
+        .send_move_sample(request(at(300), 0.5).as_ref(), at(300), |_| Ok(()))
         .unwrap();
     session
-        .send_move_sample(&request(at(400), 1.3), at(400), |_| {
+        .send_move_sample(request(at(400), 1.3).as_ref(), at(400), |_| {
             panic!("moving sample bypassed pacing")
         })
         .unwrap();
@@ -1994,10 +2058,12 @@ fn changing_run_speed_keeps_the_moving_sample_and_its_send_deadline() {
 
     let now = at(600);
     assert!(session
-        .send_move_sample(&request(now, 2.6), now, |_| panic!("old speed budget"))
+        .send_move_sample(request(now, 2.6).as_ref(), now, |_| panic!(
+            "old speed budget"
+        ))
         .is_err());
     session
-        .send_move_sample(&request(now, 2.5), now, |_| {
+        .send_move_sample(request(now, 2.5).as_ref(), now, |_| {
             panic!("next moving sample bypassed pacing")
         })
         .unwrap();
@@ -2034,9 +2100,9 @@ fn the_run_speed_multiplier_scales_flight_travel_only_horizontally() {
         .unwrap();
     // At 6 units/s the horizontal limit is 0.84 and the vertical limit is 0.60.
     let mut flight = request(now, 0.8);
-    flight.position.z = 0.8;
+    flight.command.position.z = 0.8;
     let refused = session
-        .send_move_sample(&flight, now, |_| {
+        .send_move_sample(flight.as_ref(), now, |_| {
             panic!("boosted ascent escaped the vertical gate")
         })
         .unwrap_err();
@@ -2045,14 +2111,14 @@ fn the_run_speed_multiplier_scales_flight_travel_only_horizontally() {
         "vertical motion requires a supported movement mode"
     );
     assert_eq!(session.position(), Position::default());
-    flight.position.z = 0.6;
+    flight.command.position.z = 0.6;
     session
-        .send_move_sample(&flight, now, |sample| {
-            assert_eq!(sample.position, flight.position);
+        .send_move_sample(flight.as_ref(), now, |sample| {
+            assert_eq!(sample.position, flight.command.position);
             Ok(())
         })
         .unwrap();
-    assert_eq!(session.position(), flight.position);
+    assert_eq!(session.position(), flight.command.position);
 }
 
 #[test]
@@ -2060,12 +2126,14 @@ fn flying_changes_only_the_vertical_gate_and_still_needs_current_valid_motion() 
     let start = Instant::now();
     let now = start + Duration::from_millis(100);
     let mut proposal = request(now, 0.0);
-    proposal.position.z = 2.5;
+    proposal.command.position.z = 2.5;
     let mut session = setup(start);
     let mut calibration = session.calibration().unwrap();
     calibration.units_per_second = 30.0;
     session.calibrate(calibration, start).unwrap();
-    assert!(session.send_move(&proposal, now, |_| Ok(())).is_err());
+    assert!(session
+        .send_move(proposal.as_ref(), now, |_| Ok(()))
+        .is_err());
     session
         .set_options(
             super::super::MovementOptions {
@@ -2076,27 +2144,39 @@ fn flying_changes_only_the_vertical_gate_and_still_needs_current_valid_motion() 
         )
         .unwrap();
     let mut foreign = proposal.clone();
-    foreign.session_id = 99;
-    assert!(session.send_move(&foreign, now, |_| Ok(())).is_err());
+    foreign.stamp.session_id = 99;
+    assert!(session
+        .send_move(foreign.as_ref(), now, |_| Ok(()))
+        .is_err());
     let mut excessive = proposal.clone();
-    excessive.position.z = 3.1;
-    assert!(session.send_move(&excessive, now, |_| Ok(())).is_err());
+    excessive.command.position.z = 3.1;
+    assert!(session
+        .send_move(excessive.as_ref(), now, |_| Ok(()))
+        .is_err());
     let mut invalid = proposal.clone();
-    invalid.position.z = f32::NAN;
-    assert!(session.send_move(&invalid, now, |_| Ok(())).is_err());
+    invalid.command.position.z = f32::NAN;
+    assert!(session
+        .send_move(invalid.as_ref(), now, |_| Ok(()))
+        .is_err());
     session.guard.bounds = Some(super::super::MovementBounds::new([-1.0; 3], [1.0; 3]).unwrap());
-    assert!(session.send_move(&proposal, now, |_| Ok(())).is_err());
+    assert!(session
+        .send_move(proposal.as_ref(), now, |_| Ok(()))
+        .is_err());
     session.guard.bounds = None;
-    session.send_move(&proposal, now, |_| Ok(())).unwrap();
+    session
+        .send_move(proposal.as_ref(), now, |_| Ok(()))
+        .unwrap();
     let later = now + Duration::from_millis(100);
     let mut descent = request(later, 0.0);
-    descent.position.z = 0.0;
-    session.send_move(&descent, later, |_| Ok(())).unwrap();
+    descent.command.position.z = 0.0;
+    session
+        .send_move(descent.as_ref(), later, |_| Ok(()))
+        .unwrap();
     session.withdraw();
     let mut no_speed = request(later + Duration::from_millis(100), 0.0);
-    no_speed.position.z = 1.0;
+    no_speed.command.position.z = 1.0;
     assert!(session
-        .send_move(&no_speed, no_speed.created, |_| Ok(()))
+        .send_move(no_speed.as_ref(), no_speed.stamp.created, |_| Ok(()))
         .is_err());
 }
 
@@ -2112,9 +2192,11 @@ fn caller_stamped_options_preserve_same_frame_motion_without_idle_credit() {
     };
     session.set_options(options, caller).unwrap();
     let stale = request(caller.checked_sub(Duration::from_millis(1)).unwrap(), 0.2);
-    assert!(session.send_move(&stale, processing, |_| Ok(())).is_err());
+    assert!(session
+        .send_move(stale.as_ref(), processing, |_| Ok(()))
+        .is_err());
     session
-        .send_move(&request(caller, 0.65), processing, |_| Ok(()))
+        .send_move(request(caller, 0.65).as_ref(), processing, |_| Ok(()))
         .unwrap();
     assert!(session
         .set_options(
@@ -2125,7 +2207,7 @@ fn caller_stamped_options_preserve_same_frame_motion_without_idle_credit() {
     let later = caller + Duration::from_millis(100);
     assert!(session
         .send_move(
-            &request(later, 1.4),
+            request(later, 1.4).as_ref(),
             processing + Duration::from_millis(100),
             |_| Ok(())
         )
@@ -2138,11 +2220,13 @@ fn a_boosted_forward_step_can_finish_as_a_fall_within_the_same_budget() {
     let start = Instant::now();
     let now = start + Duration::from_millis(100);
     let mut fall = request(now, 0.84);
-    fall.mode = MovementMode::Fall;
-    fall.position.z = -0.5;
+    fall.command.mode = MovementMode::Fall;
+    fall.command.position.z = -0.5;
     let mut session = setup(start).with_falls(true);
     assert!(session
-        .send_move(&fall, now, |_| panic!("unboosted fall exceeded its budget"))
+        .send_move(fall.as_ref(), now, |_| panic!(
+            "unboosted fall exceeded its budget"
+        ))
         .is_err());
     session
         .set_options(
@@ -2154,14 +2238,14 @@ fn a_boosted_forward_step_can_finish_as_a_fall_within_the_same_budget() {
         )
         .unwrap();
     let mut too_far = fall.clone();
-    too_far.position.x = 0.87;
+    too_far.command.position.x = 0.87;
     assert!(session
-        .send_move(&too_far, now, |_| panic!(
+        .send_move(too_far.as_ref(), now, |_| panic!(
             "boosted fall exceeded its budget"
         ))
         .is_err());
-    session.send_move(&fall, now, |_| Ok(())).unwrap();
-    assert_eq!(session.position(), fall.position);
+    session.send_move(fall.as_ref(), now, |_| Ok(())).unwrap();
+    assert_eq!(session.position(), fall.command.position);
 }
 
 #[test]
@@ -2169,29 +2253,36 @@ fn swim_budget_is_three_dimensional_and_vertical_strokes_are_voluntary() {
     let start = Instant::now();
     let now = start + Duration::from_millis(100);
     let mut proposal = request(now, 0.0);
-    proposal.mode = MovementMode::Swim;
-    proposal.position.z = -0.08;
+    proposal.command.mode = MovementMode::Swim;
+    proposal.command.position.z = -0.08;
 
     let mut session = setup(start);
     assert!(session
-        .send_move_sample(&proposal, now, |_| panic!("ungranted stroke"))
+        .send_move_sample(proposal.as_ref(), now, |_| panic!("ungranted stroke"))
         .is_err());
     let mut session = session.with_swimming(true);
-    assert!(!session.is_passive(&proposal), "a dive is not gravity");
-    proposal.position.x = 0.08;
+    assert!(
+        !session.is_passive(proposal.as_ref()),
+        "a dive is not gravity"
+    );
+    proposal.command.position.x = 0.08;
     assert!(session
-        .send_move_sample(&proposal, now, |_| panic!("axes exceed the shared budget"))
+        .send_move_sample(proposal.as_ref(), now, |_| panic!(
+            "axes exceed the shared budget"
+        ))
         .is_err());
     assert_eq!(session.position(), Position::default());
 
-    proposal.position.x = 0.0;
+    proposal.command.position.x = 0.0;
     assert!(session
-        .send_move_sample(&proposal, now, |_| anyhow::bail!("failed transport"))
+        .send_move_sample(proposal.as_ref(), now, |_| anyhow::bail!(
+            "failed transport"
+        ))
         .is_err());
     assert_eq!(session.position(), Position::default());
     session
-        .send_move_sample(&proposal, now, |sample| {
-            assert_eq!(sample.position, proposal.position);
+        .send_move_sample(proposal.as_ref(), now, |sample| {
+            assert_eq!(sample.position, proposal.command.position);
             assert!((sample.delta[2] + 0.04).abs() < 1e-6);
             assert_eq!(sample.animation, 0);
             assert_eq!(sample.packet()?.body.len(), 36);
@@ -2218,7 +2309,14 @@ fn shoreline_replays_wet_and_dry_frames_without_borrowing_from_another_sample() 
         .with_heading_snapshots(true)
         .with_jump(Some((44.55, 160.0)));
     let grant = session.calibration().unwrap().units_per_second;
-    let swim = MovementRequest::new(MovementMode::Swim, 11, Position::default(), at(100));
+    let swim = Stamp {
+        session_id: 11,
+        created: at(100),
+    }
+    .on(MovementRequest::new(
+        MovementMode::Swim,
+        Position::default(),
+    ));
     let make = |start, finish, times: &[ShorelineFrame]| {
         let mut frames = [ShorelineFrame::EMPTY; SHORELINE_FRAMES];
         frames[..times.len()].copy_from_slice(times);
@@ -2236,22 +2334,24 @@ fn shoreline_replays_wet_and_dry_frames_without_borrowing_from_another_sample() 
     let mut physics = ShorelineVelocity::start(0.0);
     physics.advance(wet, grant, 160.0);
     let ([x, y], z) = physics.travel(wet);
-    let proposal = MovementRequest::new(
+    let proposal = Stamp {
+        session_id: 11,
+        created: at(200),
+    }
+    .on(MovementRequest::new(
         make(true, false, &[wet]),
-        11,
         Position {
             x,
             y,
             z,
             ..Position::default()
         },
-        at(200),
-    );
+    ));
     assert!(session
-        .send_move_sample(&proposal, at(200), |_| panic!("start without swim"))
+        .send_move_sample(proposal.as_ref(), at(200), |_| panic!("start without swim"))
         .is_err());
     session
-        .send_move_sample(&swim, at(100), |_| Ok(()))
+        .send_move_sample(swim.as_ref(), at(100), |_| Ok(()))
         .unwrap();
     // A frame longer than the bound cannot be built at all.
     assert!(ShorelineFrame::new(51, true, false, ShorelineStroke::new([0.0, 0.9, 0.4])).is_none());
@@ -2263,14 +2363,18 @@ fn shoreline_replays_wet_and_dry_frames_without_borrowing_from_another_sample() 
         make(true, false, &[dry]),
         make(true, false, &[wet, wet]),
     ] {
-        let request = MovementRequest::new(bad, 11, Position::default(), at(200));
+        let request = Stamp {
+            session_id: 11,
+            created: at(200),
+        }
+        .on(MovementRequest::new(bad, Position::default()));
         assert!(session
-            .send_move_sample(&request, at(200), |_| panic!("bad start frame"))
+            .send_move_sample(request.as_ref(), at(200), |_| panic!("bad start frame"))
             .is_err());
     }
     // Motion beyond the replayed travel is refused on every axis. Shorter
     // motion inside the box stays allowed: collision may stop a frame early.
-    let travel = proposal.position;
+    let travel = proposal.command.position;
     for (x, y, z) in [
         (travel.x + 0.5, travel.y, travel.z),
         (travel.x, travel.y + 0.5, travel.z),
@@ -2278,18 +2382,24 @@ fn shoreline_replays_wet_and_dry_frames_without_borrowing_from_another_sample() 
         (travel.x, travel.y, -0.5),
     ] {
         let beyond = Position { x, y, z, ..travel };
-        let request = MovementRequest::new(proposal.mode, 11, beyond, at(200));
+        let request = Stamp {
+            session_id: 11,
+            created: at(200),
+        }
+        .on(MovementRequest::new(proposal.command.mode, beyond));
         assert!(session
-            .send_move_sample(&request, at(200), |_| panic!("beyond replayed travel"))
+            .send_move_sample(request.as_ref(), at(200), |_| panic!(
+                "beyond replayed travel"
+            ))
             .is_err());
     }
-    assert_eq!(session.position(), swim.position);
+    assert_eq!(session.position(), swim.command.position);
     assert!(session
-        .send_move_sample(&proposal, at(200), |_| anyhow::bail!("transport"))
+        .send_move_sample(proposal.as_ref(), at(200), |_| anyhow::bail!("transport"))
         .is_err());
-    assert_eq!(session.position(), swim.position);
+    assert_eq!(session.position(), swim.command.position);
     session
-        .send_move_sample(&proposal, at(200), |packet| {
+        .send_move_sample(proposal.as_ref(), at(200), |packet| {
             assert!((packet.delta[2] - physics.vertical).abs() < 1e-6);
             assert_eq!(packet.packet()?.body.len(), 36);
             Ok(())
@@ -2297,14 +2407,20 @@ fn shoreline_replays_wet_and_dry_frames_without_borrowing_from_another_sample() 
         .unwrap();
 
     let old_position = session.position();
-    let mut too_long =
-        MovementRequest::new(make(false, false, &[wet; 7]), 11, old_position, at(300));
+    let mut too_long = Stamp {
+        session_id: 11,
+        created: at(300),
+    }
+    .on(MovementRequest::new(
+        make(false, false, &[wet; 7]),
+        old_position,
+    ));
     assert!(session
-        .send_move_sample(&too_long, at(300), |_| panic!("borrowed time"))
+        .send_move_sample(too_long.as_ref(), at(300), |_| panic!("borrowed time"))
         .is_err());
-    too_long.session_id = 12;
+    too_long.stamp.session_id = 12;
     assert!(session
-        .send_move_sample(&too_long, at(300), |_| panic!("other admission"))
+        .send_move_sample(too_long.as_ref(), at(300), |_| panic!("other admission"))
         .is_err());
 
     let mut next = old_position;
@@ -2318,10 +2434,14 @@ fn shoreline_replays_wet_and_dry_frames_without_borrowing_from_another_sample() 
     }
     assert!(next.x > old_position.x);
     next.heading = 128.0;
-    let mut continued = MovementRequest::new(make(false, false, &frames), 11, next, at(300));
-    continued.heading = HeadingUpdate::Snapshot;
+    let mut continued = Stamp {
+        session_id: 11,
+        created: at(300),
+    }
+    .on(MovementRequest::new(make(false, false, &frames), next));
+    continued.command.heading = HeadingUpdate::Snapshot;
     session
-        .send_move_sample(&continued, at(300), |packet| {
+        .send_move_sample(continued.as_ref(), at(300), |packet| {
             assert_eq!(packet.position.heading, 128.0);
             assert_eq!(
                 packet.delta,
@@ -2334,31 +2454,52 @@ fn shoreline_replays_wet_and_dry_frames_without_borrowing_from_another_sample() 
             Ok(())
         })
         .unwrap();
-    let swim = MovementRequest::new(MovementMode::Swim, 11, next, at(400));
+    let swim = Stamp {
+        session_id: 11,
+        created: at(400),
+    }
+    .on(MovementRequest::new(MovementMode::Swim, next));
     session
-        .send_move_sample(&swim, at(400), |_| Ok(()))
+        .send_move_sample(swim.as_ref(), at(400), |_| Ok(()))
         .unwrap();
-    let early = MovementRequest::new(proposal.mode, 11, next, at(500));
+    let early = Stamp {
+        session_id: 11,
+        created: at(500),
+    }
+    .on(MovementRequest::new(proposal.command.mode, next));
     assert!(session
-        .send_move_sample(&early, at(500), |_| panic!("cooldown bypass"))
+        .send_move_sample(early.as_ref(), at(500), |_| panic!("cooldown bypass"))
         .is_err());
 
     let mut corrected = setup(start)
         .with_swimming(true)
         .with_jump(Some((44.55, 160.0)));
     let calibration = corrected.calibration().unwrap();
-    let initial = MovementRequest::new(MovementMode::Swim, 11, Position::default(), at(100));
+    let initial = Stamp {
+        session_id: 11,
+        created: at(100),
+    }
+    .on(MovementRequest::new(
+        MovementMode::Swim,
+        Position::default(),
+    ));
     corrected
-        .send_move_sample(&initial, at(100), |_| Ok(()))
+        .send_move_sample(initial.as_ref(), at(100), |_| Ok(()))
         .unwrap();
     corrected
-        .send_move_sample(&proposal, at(200), |_| Ok(()))
+        .send_move_sample(proposal.as_ref(), at(200), |_| Ok(()))
         .unwrap();
     corrected.correct(next, at(250)).unwrap();
     corrected.calibrate(calibration, at(250)).unwrap();
-    let stale = MovementRequest::new(make(false, true, &[dry]), 11, next, at(350));
+    let stale = Stamp {
+        session_id: 11,
+        created: at(350),
+    }
+    .on(MovementRequest::new(make(false, true, &[dry]), next));
     assert!(corrected
-        .send_move_sample(&stale, at(350), |_| panic!("correction retained arc"))
+        .send_move_sample(stale.as_ref(), at(350), |_| panic!(
+            "correction retained arc"
+        ))
         .is_err());
 }
 
@@ -2374,10 +2515,10 @@ fn correction_drops_held_swim_and_requires_a_new_grant_and_input() {
         .with_gate(Some(spacing_gate(Duration::from_millis(280))));
     let calibration = session.calibration().unwrap();
     let mut old = request(stroke, 0.0);
-    old.mode = MovementMode::Swim;
-    old.position.z = 0.08;
+    old.command.mode = MovementMode::Swim;
+    old.command.position.z = 0.08;
     session
-        .send_move_sample(&old, stroke, |_| panic!("stroke bypassed pacing"))
+        .send_move_sample(old.as_ref(), stroke, |_| panic!("stroke bypassed pacing"))
         .unwrap();
     let placed = Position {
         x: 25.0,
@@ -2392,20 +2533,26 @@ fn correction_drops_held_swim_and_requires_a_new_grant_and_input() {
             Ok(())
         })
         .unwrap());
-    let mut fresh = MovementRequest::new(MovementMode::Swim, 11, placed, later);
-    fresh.position.z += 0.08;
+    let mut fresh = Stamp {
+        session_id: 11,
+        created: later,
+    }
+    .on(MovementRequest::new(MovementMode::Swim, placed));
+    fresh.command.position.z += 0.08;
     assert!(session
-        .send_move_sample(&fresh, later, |_| panic!("correction did not revoke input"))
+        .send_move_sample(fresh.as_ref(), later, |_| panic!(
+            "correction did not revoke input"
+        ))
         .is_err());
     session.calibrate(calibration, correction).unwrap();
     assert!(session
-        .send_move_sample(&old, correction, |_| panic!(
+        .send_move_sample(old.as_ref(), correction, |_| panic!(
             "replayed a pre-correction stroke"
         ))
         .is_err());
     assert!(session
-        .send_move_sample(&fresh, later, |sample| {
-            assert_eq!(sample.position, fresh.position);
+        .send_move_sample(fresh.as_ref(), later, |sample| {
+            assert_eq!(sample.position, fresh.command.position);
             assert!(sample.delta[2] > 0.0);
             Ok(())
         })
@@ -2419,9 +2566,9 @@ fn titanium_counter_carries_its_frames_and_earlier_updates_from_each_admission()
     let sent = |motion: &mut MotionSession, at: Instant, x: f32| {
         let mut counter = None;
         let mut turn = request(at, x);
-        turn.position.heading = motion.position().heading + 3.0;
+        turn.command.position.heading = motion.position().heading + 3.0;
         motion
-            .send_move_sample(&turn, at, |sample| {
+            .send_move_sample(turn.as_ref(), at, |sample| {
                 counter = Some(sample.sequence);
                 Ok(())
             })
@@ -2448,9 +2595,9 @@ fn titanium_counter_carries_its_frames_and_earlier_updates_from_each_admission()
     // A failed send records nothing. Each turn crosses the native heading
     // threshold, so these updates are due independently of the 1 s tick.
     let mut failed = request(at(1200), 1.4);
-    failed.position.heading = motion.position().heading + 3.0;
+    failed.command.position.heading = motion.position().heading + 3.0;
     assert!(motion
-        .send_move_sample(&failed, at(1200), |_| {
+        .send_move_sample(failed.as_ref(), at(1200), |_| {
             anyhow::bail!("synthetic transport failure")
         })
         .is_err());
@@ -2472,7 +2619,7 @@ fn titanium_counter_records_the_pad_region_and_its_warp() {
     let at = |ms| start + Duration::from_millis(ms);
     let mut motion = titanium_flagged(start).with_counter(TITANIUM_UPDATE_COUNTER);
     motion
-        .send_move_sample(&request(at(300), 0.5), at(300), |_| Ok(()))
+        .send_move_sample(request(at(300), 0.5).as_ref(), at(300), |_| Ok(()))
         .unwrap();
     let entry = motion.position();
     let landing = Position {
@@ -2530,14 +2677,14 @@ fn titanium_passes(
     session: &mut MotionSession,
     start: Instant,
     steps: std::ops::RangeInclusive<u64>,
-    make: impl Fn(u64, Instant) -> Option<MovementRequest>,
+    make: impl Fn(u64, Instant) -> Option<Stamped<MovementRequest>>,
 ) -> Vec<(u64, u16)> {
     let mut sent = Vec::new();
     for step in steps {
         let now = start + Duration::from_millis(step * 100);
         if let Some(request) = make(step, now) {
             session
-                .send_move_sample(&request, now, |sample| {
+                .send_move_sample(request.as_ref(), now, |sample| {
                     sent.push((step * 100, sample.sequence));
                     Ok(())
                 })
@@ -2580,7 +2727,7 @@ fn titanium_flag_sends_a_steady_run_once_a_second_and_a_turn_more_often() {
     #[allow(clippy::cast_precision_loss)]
     let sent = titanium_passes(&mut session, start, 1..=12, |step, now| {
         let mut turn = request(now, 0.0);
-        turn.position.heading = step as f32 * 4.0;
+        turn.command.position.heading = step as f32 * 4.0;
         Some(turn)
     });
     assert_eq!(times(&sent), [300, 600, 900, 1200]);
@@ -2601,7 +2748,7 @@ fn titanium_a_stall_mid_run_sends_no_stop_and_the_run_goes_on_by_the_tick() {
             x += 0.5;
             let moved = request(now, x);
             session
-                .send_move_sample(&moved, now, |sample| {
+                .send_move_sample(moved.as_ref(), now, |sample| {
                     sent.push((step * 100, sample.animation));
                     Ok(())
                 })
@@ -2700,15 +2847,19 @@ fn titanium_flag_sends_strafing_and_a_jump_more_often_than_the_tick() {
     // A strafe at a steady speed: every sample marks one due.
     #[allow(clippy::cast_precision_loss)]
     let sent = titanium_passes(&mut session, start, 1..=12, |step, now| {
-        Some(MovementRequest::new(
-            MovementMode::Strafe(crate::movement::Pace::Run),
-            11,
-            Position {
-                y: step as f32 * 0.5,
-                ..Position::default()
-            },
-            now,
-        ))
+        Some(
+            Stamp {
+                session_id: 11,
+                created: now,
+            }
+            .on(MovementRequest::new(
+                MovementMode::Strafe(crate::movement::Pace::Run),
+                Position {
+                    y: step as f32 * 0.5,
+                    ..Position::default()
+                },
+            )),
+        )
     });
     assert_eq!(times(&sent), [300, 600, 900, 1200]);
 
@@ -2723,7 +2874,7 @@ fn titanium_flag_sends_strafing_and_a_jump_more_often_than_the_tick() {
     let now = start + Duration::from_millis(1700);
     let mut jumped = false;
     session
-        .send_move_sample(&request(now, 8.5), now, |_| {
+        .send_move_sample(request(now, 8.5).as_ref(), now, |_| {
             jumped = true;
             Ok(())
         })
@@ -2791,23 +2942,27 @@ fn titanium_backs_up_in_water_at_its_rate_and_on_land_at_once_again() {
         )
         .unwrap();
     let to = |mode, y: f32, ms| {
-        MovementRequest::new(
+        Stamp {
+            session_id: 11,
+            created: at(ms),
+        }
+        .on(MovementRequest::new(
             mode,
-            11,
             Position {
                 y,
                 ..Position::default()
             },
-            at(ms),
-        )
+        ))
     };
     // Heading 0 faces +y. Swimming forward is fine; backing into the water
     // from land takes the water's rate at once.
     session
-        .send_move_sample(&to(MovementMode::Swim, 0.05, 100), at(100), |_| Ok(()))
+        .send_move_sample(to(MovementMode::Swim, 0.05, 100).as_ref(), at(100), |_| {
+            Ok(())
+        })
         .unwrap();
     let refused = session
-        .send_move_sample(&to(MovementMode::Swim, 0.0, 200), at(200), |_| {
+        .send_move_sample(to(MovementMode::Swim, 0.0, 200).as_ref(), at(200), |_| {
             panic!("backing up in water without a buff")
         })
         .unwrap_err();
@@ -2817,21 +2972,21 @@ fn titanium_backs_up_in_water_at_its_rate_and_on_land_at_once_again() {
     );
     // A swim stroke that only sinks or rises still goes.
     let mut sink = to(MovementMode::Swim, 0.05, 200);
-    sink.position.z = -0.05;
+    sink.command.position.z = -0.05;
     session
-        .send_move_sample(&sink, at(200), |_| Ok(()))
+        .send_move_sample(sink.as_ref(), at(200), |_| Ok(()))
         .unwrap();
     // Backing out of the water onto land resumes the land rate at once.
     let mut ashore = to(MovementMode::Backward, -0.2, 300);
-    ashore.position.z = -0.05;
+    ashore.command.position.z = -0.05;
     session
-        .send_move_sample(&ashore, at(300), |_| Ok(()))
+        .send_move_sample(ashore.as_ref(), at(300), |_| Ok(()))
         .unwrap();
     // And back into the water, the water's rate again.
     let mut wet = to(MovementMode::Swim, -0.25, 400);
-    wet.position.z = -0.05;
+    wet.command.position.z = -0.05;
     let refused = session
-        .send_move_sample(&wet, at(400), |_| panic!("backing into water"))
+        .send_move_sample(wet.as_ref(), at(400), |_| panic!("backing into water"))
         .unwrap_err();
     assert!(
         refused.to_string().contains("backing up in water"),
@@ -2843,9 +2998,9 @@ fn titanium_backs_up_in_water_at_its_rate_and_on_land_at_once_again() {
     session.calibrate(buffed, at(400)).unwrap();
     let share = super::super::swim_speed(6.0) * 0.1;
     let mut back = to(MovementMode::Swim, -0.2 - share, 500);
-    back.position.z = -0.05;
+    back.command.position.z = -0.05;
     session
-        .send_move_sample(&back, at(500), |_| Ok(()))
+        .send_move_sample(back.as_ref(), at(500), |_| Ok(()))
         .unwrap();
 }
 
@@ -2869,7 +3024,7 @@ fn ms(start: Instant, millis: u64) -> Instant {
 
 fn sends(session: &mut MotionSession, created: Instant, x: f32) -> bool {
     session
-        .send_move(&request(created, x), created, |_| Ok(()))
+        .send_move(request(created, x).as_ref(), created, |_| Ok(()))
         .is_ok()
 }
 
@@ -2898,10 +3053,14 @@ fn a_sample_made_before_a_change_is_neither_stale_nor_too_frequent() {
     // Made before the change and taken after it, it earns 60 ms at 6 alone.
     let made = ms(start, 160);
     assert!(session
-        .send_move(&request(made, 0.6 + 0.38), ms(start, 180), |_| Ok(()))
+        .send_move(request(made, 0.6 + 0.38).as_ref(), ms(start, 180), |_| Ok(
+            ()
+        ))
         .is_err());
     session
-        .send_move(&request(made, 0.6 + 0.35), ms(start, 180), |_| Ok(()))
+        .send_move(request(made, 0.6 + 0.35).as_ref(), ms(start, 180), |_| {
+            Ok(())
+        })
         .unwrap();
     // The next earns 10 ms at 6 and 60 at 3: 0.24. Made 60 ms after the
     // change, it is not too frequent.
@@ -2935,9 +3094,9 @@ fn a_root_earns_no_distance_but_takes_turns_and_keeps_what_came_before() {
     // Rooted: a step is refused, a turn in place goes out at no speed.
     assert!(!sends(&mut session, ms(start, 300), 0.89 + 0.02));
     let mut turn = request(ms(start, 300), 0.89);
-    turn.position.heading = 24.0;
+    turn.command.position.heading = 24.0;
     session
-        .send_move(&turn, ms(start, 300), |packet| {
+        .send_move(turn.as_ref(), ms(start, 300), |packet| {
             let body = &packet.body[..];
             assert_eq!(word(body, 20) & 0x3ff, 0, "no animation rooted");
             assert_ne!((word(body, 20) >> 10) & 0x3ff, 0, "the turn rate goes out");
@@ -3010,11 +3169,11 @@ fn a_ducked_diagonal_takes_the_ducked_forward_rate_and_the_read_lateral() {
     let (along, lateral) = (0.23 * units, 0.35 * units);
     let diagonal = |x: f32, y: f32| {
         let mut motion = request(now, x);
-        motion.mode = MovementMode::GroundedDiagonal(GroundedDiagonal {
+        motion.command.mode = MovementMode::GroundedDiagonal(GroundedDiagonal {
             along: DiagonalAlong::Run,
             side: StrafeSide::Right,
         });
-        motion.position.y = y;
+        motion.command.position.y = y;
         motion
     };
     let fresh = || {
@@ -3027,11 +3186,15 @@ fn a_ducked_diagonal_takes_the_ducked_forward_rate_and_the_read_lateral() {
         diagonal(-lateral * 1.05, along),
     ] {
         assert!(fresh()
-            .send_move_sample(&over, now, |_| panic!("diagonal over the read"))
+            .send_move_sample(over.as_ref(), now, |_| panic!("diagonal over the read"))
             .is_err());
     }
     fresh()
-        .send_move_sample(&diagonal(-lateral * 0.99, along * 0.99), now, |_| Ok(()))
+        .send_move_sample(
+            diagonal(-lateral * 0.99, along * 0.99).as_ref(),
+            now,
+            |_| Ok(()),
+        )
         .unwrap();
 }
 
@@ -3064,8 +3227,17 @@ fn swimming_session(start: Instant, calibration: MotionCalibration) -> MotionSes
     session
 }
 
-fn swim_to(position: Position, ms: u64, start: Instant, mode: MovementMode) -> MovementRequest {
-    MovementRequest::new(mode, 11, position, start + Duration::from_millis(ms))
+fn swim_to(
+    position: Position,
+    ms: u64,
+    start: Instant,
+    mode: MovementMode,
+) -> Stamped<MovementRequest> {
+    Stamp {
+        session_id: 11,
+        created: start + Duration::from_millis(ms),
+    }
+    .on(MovementRequest::new(mode, position))
 }
 
 #[test]
@@ -3137,7 +3309,7 @@ fn titanium_swim_bounds_each_axis_by_its_own_steady_rate() {
     assert!(up.y.hypot(up.z) > caps.up * 0.1 + 0.01);
     session
         .send_move_sample(
-            &swim_to(up, 100, start, MovementMode::Swim),
+            swim_to(up, 100, start, MovementMode::Swim).as_ref(),
             start + Duration::from_millis(100),
             |_| Ok(()),
         )
@@ -3151,7 +3323,7 @@ fn titanium_swim_bounds_each_axis_by_its_own_steady_rate() {
             _ => to.z = -(caps.down * 0.1 * over + 0.02),
         }
         let refused = session.send_move_sample(
-            &swim_to(to, 100, start, MovementMode::Swim),
+            swim_to(to, 100, start, MovementMode::Swim).as_ref(),
             start + Duration::from_millis(100),
             |_| panic!("an over-fast stroke went out"),
         );
@@ -3172,7 +3344,7 @@ fn a_rooted_swimmer_still_sinks_within_the_water_gravity() {
     };
     session
         .send_move_sample(
-            &swim_to(sunk, 200, start, MovementMode::Swim),
+            swim_to(sunk, 200, start, MovementMode::Swim).as_ref(),
             start + Duration::from_millis(200),
             |_| Ok(()),
         )
@@ -3181,7 +3353,7 @@ fn a_rooted_swimmer_still_sinks_within_the_water_gravity() {
     moved.y = 0.5;
     assert!(session
         .send_move_sample(
-            &swim_to(moved, 400, start, MovementMode::Swim),
+            swim_to(moved, 400, start, MovementMode::Swim).as_ref(),
             start + Duration::from_millis(400),
             |_| panic!("a rooted stroke")
         )
@@ -3220,7 +3392,7 @@ fn a_stroke_in_poearthb_slower_water_stays_within_the_bound() {
         at.z += z;
         session
             .send_move_sample(
-                &swim_to(at, step * 100, start, MovementMode::Swim),
+                swim_to(at, step * 100, start, MovementMode::Swim).as_ref(),
                 start + Duration::from_millis(step * 100),
                 |_| Ok(()),
             )
@@ -3268,7 +3440,7 @@ fn samples_that_cross_the_water_line_stay_within_the_bound() {
             at.z += z;
             session
                 .send_move_sample(
-                    &swim_to(at, step * 100, start, MovementMode::Swim),
+                    swim_to(at, step * 100, start, MovementMode::Swim).as_ref(),
                     start + Duration::from_millis(step * 100),
                     |_| Ok(()),
                 )
@@ -3293,7 +3465,7 @@ fn samples_that_cross_the_water_line_stay_within_the_bound() {
         at.z += z;
         session
             .send_move_sample(
-                &swim_to(at, step * 100, start, MovementMode::Swim),
+                swim_to(at, step * 100, start, MovementMode::Swim).as_ref(),
                 start + Duration::from_millis(step * 100),
                 |_| Ok(()),
             )
@@ -3308,7 +3480,7 @@ fn samples_that_cross_the_water_line_stay_within_the_bound() {
     at.z += hop;
     session
         .send_move_sample(
-            &swim_to(at, 1_100, start, MovementMode::Forward),
+            swim_to(at, 1_100, start, MovementMode::Forward).as_ref(),
             start + Duration::from_millis(1_100),
             |_| Ok(()),
         )
@@ -3321,7 +3493,7 @@ fn samples_that_cross_the_water_line_stay_within_the_bound() {
     };
     assert!(dry
         .send_move_sample(
-            &swim_to(hop, 100, start, MovementMode::Fall),
+            swim_to(hop, 100, start, MovementMode::Fall).as_ref(),
             start + Duration::from_millis(100),
             |_| panic!("a dry rise")
         )
@@ -3339,7 +3511,7 @@ fn pending_pad(start: Instant) -> (MotionSession, u64, Position, MotionCalibrati
         .with_jump(Some((44.55, 160.0)));
     let calibration = motion.calibration().unwrap();
     motion
-        .send_move_sample(&request(at(300), 0.5), at(300), |_| Ok(()))
+        .send_move_sample(request(at(300), 0.5).as_ref(), at(300), |_| Ok(()))
         .unwrap();
     let entry = motion.position();
     let landing = Position {
@@ -3508,8 +3680,9 @@ fn pad_completion_rejects_stale_admission_revision_and_superseding_placements() 
             .is_err());
         assert_eq!(motion.position(), landing);
     }
+    let back = request(at(500), -8.0);
     assert!(motion
-        .prepare_move_sample(&request(at(500), -8.0), at(500))
+        .prepare_move_sample(back.stamp, &back.command, at(500))
         .is_err());
     let correction = Position { z: 50.0, ..landing };
     motion.correct(correction, at(500)).unwrap();
@@ -3549,21 +3722,23 @@ fn pad_above_floor_or_probe_miss_preserves_velocity_then_ordinary_fall_runs() {
             .unwrap();
         assert_eq!(completed.position, landing);
         assert!((motion.held.unwrap().delta[2] + 0.6).abs() < 0.00001);
-        let mut falling = MovementRequest::new(
+        let mut falling = Stamp {
+            session_id: 11,
+            created: at(510),
+        }
+        .on(MovementRequest::new(
             MovementMode::Fall,
-            11,
             Position { z: 36.8, ..landing },
-            at(510),
-        );
-        falling.vertical_speed = Some(-12.0);
+        ));
+        falling.command.vertical_speed = Some(-12.0);
         motion
-            .send_move_sample(&falling, at(510), |_| {
+            .send_move_sample(falling.as_ref(), at(510), |_| {
                 panic!("ordinary deadline accelerated")
             })
             .unwrap();
         assert!(motion
             .tick_sample(at(581), |sample| {
-                assert_eq!(sample.position, falling.position);
+                assert_eq!(sample.position, falling.command.position);
                 Ok(())
             })
             .unwrap());
@@ -3623,19 +3798,21 @@ fn unbuffed_swim_session(start: Instant) -> MotionSession {
     session
 }
 
-fn stroke_to(x: f32, y: f32, heading: f32, at: Instant) -> MovementRequest {
-    let mut request = MovementRequest::new(
+fn stroke_to(x: f32, y: f32, heading: f32, at: Instant) -> Stamped<MovementRequest> {
+    let mut request = Stamp {
+        session_id: 11,
+        created: at,
+    }
+    .on(MovementRequest::new(
         MovementMode::Swim,
-        11,
         Position {
             x,
             y,
             heading,
             ..Position::default()
         },
-        at,
-    );
-    request.heading = HeadingUpdate::Snapshot;
+    ));
+    request.command.heading = HeadingUpdate::Snapshot;
     request
 }
 
@@ -3648,11 +3825,15 @@ fn a_turning_stroke_may_carry_momentum_behind_its_new_heading() {
     let at = |ms| start + Duration::from_millis(ms);
     let mut session = unbuffed_swim_session(start);
     session
-        .send_move_sample(&stroke_to(0.0, 0.0, 123.3188, at(135)), at(135), |_| Ok(()))
+        .send_move_sample(
+            stroke_to(0.0, 0.0, 123.3188, at(135)).as_ref(),
+            at(135),
+            |_| Ok(()),
+        )
         .unwrap();
     session
         .send_move_sample(
-            &stroke_to(0.0671, -0.467, 109.275_32, at(284)),
+            stroke_to(0.0671, -0.467, 109.275_32, at(284)).as_ref(),
             at(284),
             |_| Ok(()),
         )
@@ -3667,7 +3848,11 @@ fn a_turning_stroke_may_carry_momentum_behind_its_new_heading() {
         x -= 0.5 * behind.0;
         y -= 0.5 * behind.1;
         session
-            .send_move_sample(&stroke_to(x, y, heading, at(ms)), at(ms), |_| Ok(()))
+            .send_move_sample(
+                stroke_to(x, y, heading, at(ms)).as_ref(),
+                at(ms),
+                |_| Ok(()),
+            )
             .unwrap_or_else(|error| panic!("turning stroke at {ms} ms refused: {error}"));
     }
 }
@@ -3727,7 +3912,8 @@ fn swim_turning(
             ms += 1;
         }
         let at = start + Duration::from_millis(ms);
-        if let Err(error) = session.send_move_sample(&stroke_to(x, y, heading, at), at, |_| Ok(()))
+        if let Err(error) =
+            session.send_move_sample(stroke_to(x, y, heading, at).as_ref(), at, |_| Ok(()))
         {
             return Some(format!("sample {sample} at {ms} ms: {error}"));
         }
@@ -3785,15 +3971,27 @@ fn a_held_heading_backs_up_only_as_far_as_momentum_from_the_last_turn_carries() 
     let at = |ms| start + Duration::from_millis(ms);
     let mut session = unbuffed_swim_session(start);
     session
-        .send_move_sample(&stroke_to(0.0, 0.0, 300.0, at(100)), at(100), |_| Ok(()))
+        .send_move_sample(
+            stroke_to(0.0, 0.0, 300.0, at(100)).as_ref(),
+            at(100),
+            |_| Ok(()),
+        )
         .unwrap();
     // The turn to 128: momentum from facing 300 may now lie behind.
     session
-        .send_move_sample(&stroke_to(-0.5, 0.0, 128.0, at(250)), at(250), |_| Ok(()))
+        .send_move_sample(
+            stroke_to(-0.5, 0.0, 128.0, at(250)).as_ref(),
+            at(250),
+            |_| Ok(()),
+        )
         .unwrap();
     // Held just after the turn, what the turn carried glides on behind.
     session
-        .send_move_sample(&stroke_to(-1.5, 0.0, 128.0, at(400)), at(400), |_| Ok(()))
+        .send_move_sample(
+            stroke_to(-1.5, 0.0, 128.0, at(400)).as_ref(),
+            at(400),
+            |_| Ok(()),
+        )
         .unwrap();
     // Two seconds on at the same heading the carried share has died away
     // (0.95 a frame), and unbuffed input adds none behind: refused.
@@ -3801,12 +3999,14 @@ fn a_held_heading_backs_up_only_as_far_as_momentum_from_the_last_turn_carries() 
     while ms < 2_400 {
         ms += 150;
         session
-            .send_move_sample(&stroke_to(-1.5, 0.0, 128.0, at(ms)), at(ms), |_| Ok(()))
+            .send_move_sample(stroke_to(-1.5, 0.0, 128.0, at(ms)).as_ref(), at(ms), |_| {
+                Ok(())
+            })
             .unwrap();
     }
     let refused = session
         .send_move_sample(
-            &stroke_to(-1.8, 0.0, 128.0, at(ms + 150)),
+            stroke_to(-1.8, 0.0, 128.0, at(ms + 150)).as_ref(),
             at(ms + 150),
             |_| panic!("backing up in water long after the last turn"),
         )
@@ -3818,7 +4018,7 @@ fn a_held_heading_backs_up_only_as_far_as_momentum_from_the_last_turn_carries() 
     // Forward and sideways still go.
     session
         .send_move_sample(
-            &stroke_to(-1.0, 0.5, 128.0, at(ms + 150)),
+            stroke_to(-1.0, 0.5, 128.0, at(ms + 150)).as_ref(),
             at(ms + 150),
             |_| Ok(()),
         )
@@ -3836,13 +4036,21 @@ fn a_heading_that_only_wiggles_earns_backing_only_in_proportion_to_its_arc() {
     let mut ms = 100;
     let mut x = 0.0;
     session
-        .send_move_sample(&stroke_to(x, 0.0, 128.0, at(ms)), at(ms), |_| Ok(()))
+        .send_move_sample(
+            stroke_to(x, 0.0, 128.0, at(ms)).as_ref(),
+            at(ms),
+            |_| Ok(()),
+        )
         .unwrap();
     while ms < 2_100 {
         ms += 150;
         x += 1.0;
         session
-            .send_move_sample(&stroke_to(x, 0.0, 128.0, at(ms)), at(ms), |_| Ok(()))
+            .send_move_sample(
+                stroke_to(x, 0.0, 128.0, at(ms)).as_ref(),
+                at(ms),
+                |_| Ok(()),
+            )
             .unwrap();
     }
     // A wiggle of 0.003 heading units each stroke may bring round only
@@ -3853,7 +4061,11 @@ fn a_heading_that_only_wiggles_earns_backing_only_in_proportion_to_its_arc() {
         ms += 150;
         #[allow(clippy::cast_precision_loss)]
         let back = x - 1.0 * (stroke + 1) as f32;
-        match session.send_move_sample(&stroke_to(back, 0.0, heading, at(ms)), at(ms), |_| Ok(())) {
+        match session.send_move_sample(
+            stroke_to(back, 0.0, heading, at(ms)).as_ref(),
+            at(ms),
+            |_| Ok(()),
+        ) {
             Ok(()) => {}
             Err(error) => {
                 refused = Some(error);
@@ -3874,34 +4086,42 @@ fn entering_the_water_backing_up_glides_on_only_as_its_momentum_carries() {
     let at = |ms| start + Duration::from_millis(ms);
     let mut session = unbuffed_swim_session(start);
     // Backing up on land at heading 128.
-    let mut ashore = MovementRequest::new(
+    let mut ashore = Stamp {
+        session_id: 11,
+        created: at(150),
+    }
+    .on(MovementRequest::new(
         MovementMode::Backward,
-        11,
         Position {
             x: -1.5,
             heading: 128.0,
             ..Position::default()
         },
-        at(150),
-    );
-    ashore.heading = HeadingUpdate::Snapshot;
+    ));
+    ashore.command.heading = HeadingUpdate::Snapshot;
     session
-        .send_move_sample(&ashore, at(150), |_| Ok(()))
+        .send_move_sample(ashore.as_ref(), at(150), |_| Ok(()))
         .unwrap();
     // Into the water: the land momentum may carry on behind for a moment.
     session
-        .send_move_sample(&stroke_to(-2.5, 0.0, 128.0, at(300)), at(300), |_| Ok(()))
+        .send_move_sample(
+            stroke_to(-2.5, 0.0, 128.0, at(300)).as_ref(),
+            at(300),
+            |_| Ok(()),
+        )
         .unwrap();
     let mut ms = 300;
     while ms < 2_300 {
         ms += 150;
         session
-            .send_move_sample(&stroke_to(-2.5, 0.0, 128.0, at(ms)), at(ms), |_| Ok(()))
+            .send_move_sample(stroke_to(-2.5, 0.0, 128.0, at(ms)).as_ref(), at(ms), |_| {
+                Ok(())
+            })
             .unwrap();
     }
     assert!(session
         .send_move_sample(
-            &stroke_to(-2.8, 0.0, 128.0, at(ms + 150)),
+            stroke_to(-2.8, 0.0, 128.0, at(ms + 150)).as_ref(),
             at(ms + 150),
             |_| Ok(())
         )

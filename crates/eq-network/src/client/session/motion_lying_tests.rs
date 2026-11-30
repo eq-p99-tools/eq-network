@@ -42,17 +42,19 @@ fn setup(start: Instant) -> World {
     world
 }
 
-fn request(mode: MovementMode, created: Instant, position: Position) -> MovementRequest {
-    MovementRequest {
+fn request(mode: MovementMode, created: Instant, position: Position) -> Stamped<MovementRequest> {
+    Stamp {
         session_id: 12,
+        created,
+    }
+    .on(MovementRequest {
         mode,
         heading: eq_network_game::movement::HeadingUpdate::Rate,
-        created,
         position,
         support: None,
         vertical_speed: None,
         history: None,
-    }
+    })
 }
 
 fn ahead(distance: f32) -> Position {
@@ -84,7 +86,12 @@ fn titanium_moves_no_lying_player_and_stands_no_one_to_move() {
         MovementMode::Walk,
     ] {
         let output = testing::run(|out| {
-            Motion::step_at(&request(mode, now, ahead(0.5)), now, &mut world, out)
+            Motion::step_at(
+                request(mode, now, ahead(0.5)).as_ref(),
+                now,
+                &mut world,
+                out,
+            )
         });
         output.result.unwrap();
         assert!(refused(&output.events), "{mode:?}");
@@ -115,7 +122,7 @@ fn a_lying_player_still_turns_and_falls() {
     };
     let output = testing::run(|out| {
         Motion::step_at(
-            &request(MovementMode::Forward, now, turn),
+            request(MovementMode::Forward, now, turn).as_ref(),
             now,
             &mut world,
             out,
@@ -128,7 +135,7 @@ fn a_lying_player_still_turns_and_falls() {
     let falling = Position { z: -1.0, ..turn };
     let output = testing::run(|out| {
         Motion::step_at(
-            &request(MovementMode::Fall, later, falling),
+            request(MovementMode::Fall, later, falling).as_ref(),
             later,
             &mut world,
             out,
@@ -148,7 +155,7 @@ fn the_mac_client_still_stands_a_lying_player_to_move() {
     let now = start + Duration::from_millis(500);
     let output = testing::run_on(EQMAC, |out| {
         Motion::step_at(
-            &request(MovementMode::Forward, now, ahead(0.5)),
+            request(MovementMode::Forward, now, ahead(0.5)).as_ref(),
             now,
             &mut world,
             out,
@@ -172,7 +179,7 @@ fn a_feign_spell_landing_stops_a_walking_player_and_keeps_the_grant() {
     let now = start + Duration::from_millis(500);
     let output = testing::run(|out| {
         Motion::step_at(
-            &request(MovementMode::Forward, now, ahead(0.5)),
+            request(MovementMode::Forward, now, ahead(0.5)).as_ref(),
             now,
             &mut world,
             out,
@@ -198,7 +205,7 @@ fn a_feign_spell_landing_stops_a_walking_player_and_keeps_the_grant() {
     let later = now + Duration::from_millis(500);
     let output = testing::run(|out| {
         Motion::step_at(
-            &request(MovementMode::Forward, later, ahead(1.0)),
+            request(MovementMode::Forward, later, ahead(1.0)).as_ref(),
             later,
             &mut world,
             out,

@@ -133,10 +133,23 @@ with the rest of the combat group, and `BuffCommand::expires` is true for
 `Cancel` and false for `DropInvisibility`. Belt use is an inventory command
 and not a bandolier one, since no bandolier command grows stale.
 
+The three movement frames are one group as well:
+
+| Group | Sub-commands | Was |
+| --- | --- | --- |
+| `Step(Stamped<movement::StepCommand>)` | `Move`, `Swim`, `Ground` | `Move`, `SwimFrame`, `GroundFrame` |
+
+`MovementRequest` no longer has `session_id` or `created` fields, and
+`MovementRequest::new` takes the mode and the position. The stamp's admission
+ties a step to the zone session, and the stamp's time is the moment of the
+sample: the movement guard measures the step over it, as it did over
+`created`, and every step grows stale as before. `MovementGuard::accept` and
+the `MotionSession` calls that take a sample take it as
+`Stamped<&MovementRequest>`; `Stamped::as_ref` borrows one from an owned
+stamped request, and `Stamped::map` changes the command under the same stamp.
+
 The commands still outside a group are the world-stage choices (`SelectServer`
-to `GenerateName`) and `SendChat`, which have no admission, and the three
-movement frames (`Move`, `SwimFrame`, `GroundFrame`), whose
-`MovementRequest` still holds its own admission and the time of its sample.
+to `GenerateName`) and `SendChat`, which have no admission.
 
 ## Incoming player trade and automatic corpse consent
 

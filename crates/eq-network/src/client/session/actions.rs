@@ -85,9 +85,7 @@ pub(super) fn stale(
     // the host frame stalled. Corrections and admission changes cancel it.
     if matches!(
         command,
-        ClientCommand::Move(_)
-            | ClientCommand::GroundFrame { .. }
-            | ClientCommand::SwimFrame { .. }
+        ClientCommand::Step(_)
             | ClientCommand::Zoning(Stamped {
                 command: ZoningCommand::FinishLocalPad { .. },
                 ..
@@ -359,7 +357,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::ChooseServerFilters { .. }
         | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::SetOptions { .. } | SpellbookCommand::Poll, .. })
         | ClientCommand::Boat(_)
-        | ClientCommand::Move(_) | ClientCommand::GroundFrame { .. } | ClientCommand::SwimFrame { .. } => &[],
+        | ClientCommand::Step(_) => &[],
     }
 }
 
@@ -434,7 +432,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         ClientCommand::Zoning(Stamped { stamp: Stamp { session_id, .. }, command: ZoningCommand::FinishLocalPad { revision, .. } }) => WorldEvent::LocalPadRefused {
             session_id: *session_id, revision: *revision, reason: reason.into(),
         },
-        ClientCommand::Move(request) | ClientCommand::GroundFrame { request, .. } | ClientCommand::SwimFrame { request, .. } => crate::client::motion_refused(request, reason),
+        ClientCommand::Step(stamped) => crate::client::motion_refused(stamped.stamp, reason),
         ClientCommand::DeleteCharacter(request) => WorldEvent::CharacterDeletion(eq_network_game::deletion::Update {
             request: request.clone(),
             progress: eq_network_game::deletion::Progress::NotSent(eq_network_game::deletion::Refusal::NotAtSelection),

@@ -39,14 +39,16 @@ fn admission_and_correction_resets_survive_waiting_for_calibration_only() {
 fn recalibration_cannot_turn_an_accepted_zero_move_into_a_reset() {
     let start = Instant::now();
     let mut session = owner(start, 0);
-    let request = MovementRequest::new(
+    let request = Stamp {
+        session_id: 11,
+        created: start + Duration::from_millis(100),
+    }
+    .on(MovementRequest::new(
         MovementMode::Forward,
-        11,
         session.position(),
-        start + Duration::from_millis(100),
-    );
+    ));
     session
-        .send_move_sample(&request, request.created, |_| Ok(()))
+        .send_move_sample(request.as_ref(), request.stamp.created, |_| Ok(()))
         .unwrap();
     assert!(session.swim_basis().is_none());
     session.withdraw();
@@ -133,14 +135,16 @@ fn actual_ordinary_calls_keep_owned_rounding_debt_without_guessing_a_phase() {
                     let controls = SwimControls::from_applied(basis, pieces, pose).unwrap();
                     let now = start + Duration::from_micros(u64::from(frame + 1) * 116_669);
                     let request = request(before, moved, pose, now);
-                    session.inspect_swim_replay(&request, &controls).unwrap();
+                    session
+                        .inspect_swim_replay(request.as_ref(), &controls)
+                        .unwrap();
                     assert_eq!(
                         session.swim_basis(),
                         Some(basis),
                         "inspection must not commit"
                     );
                     session
-                        .send_swim_sample(&request, Some(&controls), now, |_| Ok(()))
+                        .send_swim_sample(request.as_ref(), Some(&controls), now, |_| Ok(()))
                         .unwrap();
                     assert!(session.swim_basis().is_some());
                 }
@@ -179,9 +183,16 @@ fn tiny_call_tapes_and_unknown_entry_cannot_claim_an_observed_ordinary_clock() {
         0.,
         start + Duration::from_millis(100),
     );
-    assert!(session.inspect_swim_replay(&request, &controls).is_err());
+    assert!(session
+        .inspect_swim_replay(request.as_ref(), &controls)
+        .is_err());
     session
-        .send_swim_sample(&request, Some(&controls), request.created, |_| Ok(()))
+        .send_swim_sample(
+            request.as_ref(),
+            Some(&controls),
+            request.stamp.created,
+            |_| Ok(()),
+        )
         .unwrap();
     assert!(session.swim_basis().is_none());
 }
@@ -244,7 +255,7 @@ fn actual_applied_clock_keeps_input_facing_separate_from_the_later_pose() {
                 .expect("exact physical calls must replay before ordinary endpoint validation");
             let request = request(before, travel, pose, now);
             session
-                .send_swim_sample(&request, Some(&controls), now, |_| Ok(()))
+                .send_swim_sample(request.as_ref(), Some(&controls), now, |_| Ok(()))
                 .unwrap();
             assert!(
                 session.swim_basis().is_some(),
@@ -272,7 +283,9 @@ fn applied_clock_retains_waits_without_invented_idle_and_cannot_spend_extra_time
         start + Duration::from_millis(200),
     );
     session
-        .send_swim_sample(&first, Some(&controls), first.created, |_| Ok(()))
+        .send_swim_sample(first.as_ref(), Some(&controls), first.stamp.created, |_| {
+            Ok(())
+        })
         .unwrap();
     assert!(session.swim_basis().is_some());
     let control = SwimControl::applied(
@@ -290,10 +303,15 @@ fn applied_clock_retains_waits_without_invented_idle_and_cannot_spend_extra_time
         session.position(),
         [0.; 3],
         0.,
-        first.created + Duration::from_millis(100),
+        first.stamp.created + Duration::from_millis(100),
     );
     session
-        .send_swim_sample(&request, Some(&controls), request.created, |_| Ok(()))
+        .send_swim_sample(
+            request.as_ref(),
+            Some(&controls),
+            request.stamp.created,
+            |_| Ok(()),
+        )
         .unwrap();
     assert!(
         session.swim_basis().is_none(),
@@ -320,7 +338,9 @@ fn stale_swim_request_does_not_destroy_a_real_corrected_reset() {
     assert!(fresh.unwrap().is_reset());
     assert_ne!(fresh, Some(old));
     assert!(session
-        .send_swim_sample(&stale, Some(&controls), corrected, |_| panic!("stale send"))
+        .send_swim_sample(stale.as_ref(), Some(&controls), corrected, |_| panic!(
+            "stale send"
+        ))
         .is_err());
     assert_eq!(session.swim_basis(), fresh);
 }
@@ -353,19 +373,21 @@ fn owner(start: Instant, rate: i16) -> MotionSession {
     session
 }
 
-fn request(at: Position, moved: [f32; 3], heading: f32, now: Instant) -> MovementRequest {
-    let mut request = MovementRequest::new(
+fn request(at: Position, moved: [f32; 3], heading: f32, now: Instant) -> Stamped<MovementRequest> {
+    let mut request = Stamp {
+        session_id: 11,
+        created: now,
+    }
+    .on(MovementRequest::new(
         MovementMode::Swim,
-        11,
         Position {
             x: at.x + moved[0],
             y: at.y + moved[1],
             z: at.z + moved[2],
             heading,
         },
-        now,
-    );
-    request.heading = HeadingUpdate::Snapshot;
+    ));
+    request.command.heading = HeadingUpdate::Snapshot;
     request
 }
 
@@ -451,7 +473,7 @@ fn candidate(
     session: &mut MotionSession,
     velocity: &mut WetVelocity,
     frames: &[(Duration, f32, SwimInput, WetKind)],
-) -> (MovementRequest, SwimControls) {
+) -> (Stamped<MovementRequest>, SwimControls) {
     let basis = session.swim_basis().unwrap();
     let mut moved = [0.; 3];
     let mut previous = Duration::ZERO;
@@ -481,12 +503,17 @@ fn advance(
     session: &mut MotionSession,
     velocity: &mut WetVelocity,
     frames: &[(Duration, f32, SwimInput, WetKind)],
-) -> (MovementRequest, SwimControls) {
+) -> (Stamped<MovementRequest>, SwimControls) {
     let (request, controls) = candidate(session, velocity, frames);
     session
-        .send_swim_sample(&request, Some(&controls), request.created, |_| Ok(()))
+        .send_swim_sample(
+            request.as_ref(),
+            Some(&controls),
+            request.stamp.created,
+            |_| Ok(()),
+        )
         .unwrap();
-    assert_eq!(session.position(), request.position);
+    assert_eq!(session.position(), request.command.position);
     assert!(session.swim_basis().is_some());
     (request, controls)
 }
@@ -562,11 +589,11 @@ fn three_angular_conditions_use_observed_frames_and_report_path_separately_from_
                     previous = until;
                 }
                 let (request, _) = advance(&mut session, &mut velocity, &frames);
-                report_chords +=
-                    (request.position.x - before.x).hypot(request.position.y - before.y);
-                accepted_3d_path += (request.position.x - before.x)
-                    .hypot(request.position.y - before.y)
-                    .hypot(request.position.z - before.z);
+                report_chords += (request.command.position.x - before.x)
+                    .hypot(request.command.position.y - before.y);
+                accepted_3d_path += (request.command.position.x - before.x)
+                    .hypot(request.command.position.y - before.y)
+                    .hypot(request.command.position.z - before.z);
                 accepted += 1;
                 elapsed += milliseconds;
             }
@@ -644,7 +671,7 @@ fn repeated_fixed_heading_backward_obeys_the_existing_zero_and_buffed_rates() {
                     WetKind::Normal,
                 )],
             );
-            assert!(before.y - request.position.y <= maximum * 0.1 + 0.01);
+            assert!(before.y - request.command.position.y <= maximum * 0.1 + 0.01);
         }
         let basis = session.swim_basis().unwrap();
         let controls = SwimControls::new(basis, vec![piece(100, 0., SwimInput::Backward)]).unwrap();
@@ -655,11 +682,14 @@ fn repeated_fixed_heading_backward_obeys_the_existing_zero_and_buffed_rates() {
             basis.started_at() + Duration::from_millis(100),
         );
         // This exceeds only the old backward limit, not an invented total rate.
-        bad.position.x = session.position().x;
+        bad.command.position.x = session.position().x;
         assert!(session
-            .send_swim_sample(&bad, Some(&controls), bad.created, |_| panic!(
-                "excess backward sent"
-            ))
+            .send_swim_sample(
+                bad.as_ref(),
+                Some(&controls),
+                bad.stamp.created,
+                |_| panic!("excess backward sent")
+            )
             .is_err());
     }
 }
@@ -702,9 +732,12 @@ fn earned_coast_is_integrated_without_an_endpoint_rectangle_or_ninety_frame_cuto
         basis.started_at() + Duration::from_millis(100),
     );
     assert!(session
-        .send_swim_sample(&bad, Some(&controls), bad.created, |_| panic!(
-            "sustained reversed excess sent"
-        ))
+        .send_swim_sample(
+            bad.as_ref(),
+            Some(&controls),
+            bad.stamp.created,
+            |_| panic!("sustained reversed excess sent")
+        )
         .is_err());
 }
 
@@ -733,21 +766,29 @@ fn failed_send_does_not_commit_trial_and_stale_receipts_cannot_restore_it() {
     let before = format!("{session:?}");
     assert!(session
         .send_swim_sample(
-            &request,
+            request.as_ref(),
             Some(&controls),
-            request.created,
+            request.stamp.created,
             |_| anyhow::bail!("mock failed send")
         )
         .is_err());
     assert_eq!(format!("{session:?}"), before);
     session
-        .send_swim_sample(&request, Some(&controls), request.created, |_| Ok(()))
+        .send_swim_sample(
+            request.as_ref(),
+            Some(&controls),
+            request.stamp.created,
+            |_| Ok(()),
+        )
         .unwrap();
     assert_ne!(session.swim_basis(), Some(basis));
     assert!(session
-        .send_swim_sample(&request, Some(&controls), request.created, |_| panic!(
-            "stale move sent"
-        ))
+        .send_swim_sample(
+            request.as_ref(),
+            Some(&controls),
+            request.stamp.created,
+            |_| panic!("stale move sent")
+        )
         .is_err());
 }
 
@@ -767,7 +808,7 @@ fn uncertainty_does_not_gain_directional_credit_even_inside_the_total_cap() {
             start + Duration::from_millis(100),
         );
         assert!(session
-            .send_swim_sample(&bad, None, bad.created, |_| panic!(
+            .send_swim_sample(bad.as_ref(), None, bad.stamp.created, |_| panic!(
                 "unknown backward motion sent"
             ))
             .is_err());
@@ -789,16 +830,32 @@ fn omitted_or_unexplained_controls_use_legacy_checks_and_never_seed_from_average
     );
     // The old ordinary forward endpoint is legal, though this trace cannot explain it.
     session
-        .send_swim_sample(&request, Some(&controls), request.created, |_| Ok(()))
+        .send_swim_sample(
+            request.as_ref(),
+            Some(&controls),
+            request.stamp.created,
+            |_| Ok(()),
+        )
         .unwrap();
     assert!(session.swim_basis().is_none());
-    session.correct(request.position, request.created).unwrap();
-    session.calibrate(calibration(0), request.created).unwrap();
-    assert!(session.swim_basis().is_some());
-    let next = request.created + Duration::from_millis(100);
-    let idle = super::super::MovementRequest::new(MovementMode::Swim, 11, request.position, next);
     session
-        .send_swim_sample(&idle, None, next, |_| Ok(()))
+        .correct(request.command.position, request.stamp.created)
+        .unwrap();
+    session
+        .calibrate(calibration(0), request.stamp.created)
+        .unwrap();
+    assert!(session.swim_basis().is_some());
+    let next = request.stamp.created + Duration::from_millis(100);
+    let idle = super::super::Stamp {
+        session_id: 11,
+        created: next,
+    }
+    .on(MovementRequest::new(
+        MovementMode::Swim,
+        request.command.position,
+    ));
+    session
+        .send_swim_sample(idle.as_ref(), None, next, |_| Ok(()))
         .unwrap();
     assert!(session.swim_basis().is_none());
 }
@@ -825,9 +882,12 @@ fn real_correction_replaces_the_anchor_but_local_unknown_entry_cannot_reset_it()
         now + Duration::from_millis(100),
     );
     assert!(session
-        .send_swim_sample(&bad, Some(&controls), bad.created, |_| panic!(
-            "pre-correction state reused"
-        ))
+        .send_swim_sample(
+            bad.as_ref(),
+            Some(&controls),
+            bad.stamp.created,
+            |_| panic!("pre-correction state reused")
+        )
         .is_err());
     session.withdraw_swim_controls();
     session.calibrate(calibration(0), now).unwrap();
@@ -880,25 +940,35 @@ fn complete_span_is_required_and_no_input_precedes_its_grant() {
         start + Duration::from_millis(150),
     );
     session
-        .send_swim_sample(&request, Some(&controls), request.created, |_| Ok(()))
+        .send_swim_sample(
+            request.as_ref(),
+            Some(&controls),
+            request.stamp.created,
+            |_| Ok(()),
+        )
         .unwrap();
     assert!(session.swim_basis().is_some());
     let basis = session.swim_basis().unwrap();
     let incomplete = SwimControls::new(basis, vec![piece(50, 128., SwimInput::Idle)]).unwrap();
-    let bad = super::super::MovementRequest::new(
+    let bad = super::super::Stamp {
+        session_id: 11,
+        created: request.stamp.created + Duration::from_millis(100),
+    }
+    .on(MovementRequest::new(
         MovementMode::Swim,
-        11,
         Position {
             x: session.position().x - 0.1,
             heading: 128.,
             ..session.position()
         },
-        request.created + Duration::from_millis(100),
-    );
+    ));
     assert!(session
-        .send_swim_sample(&bad, Some(&incomplete), bad.created, |_| panic!(
-            "incomplete span credited"
-        ))
+        .send_swim_sample(
+            bad.as_ref(),
+            Some(&incomplete),
+            bad.stamp.created,
+            |_| panic!("incomplete span credited")
+        )
         .is_err());
 }
 
@@ -967,7 +1037,12 @@ fn native_pitch_keeps_full_horizontal_input_and_no_fraction_can_fit_an_endpoint(
             start + Duration::from_millis(100),
         );
         session
-            .send_swim_sample(&request, Some(&controls), request.created, |_| Ok(()))
+            .send_swim_sample(
+                request.as_ref(),
+                Some(&controls),
+                request.stamp.created,
+                |_| Ok(()),
+            )
             .unwrap();
         assert!(session.swim_basis().is_some());
     }
@@ -984,7 +1059,12 @@ fn native_pitch_keeps_full_horizontal_input_and_no_fraction_can_fit_an_endpoint(
     // A shorter endpoint can be legal under the old cap after collision,
     // but no caller-selected fraction can grant it owned replay continuity.
     session
-        .send_swim_sample(&endpoint, Some(&controls), endpoint.created, |_| Ok(()))
+        .send_swim_sample(
+            endpoint.as_ref(),
+            Some(&controls),
+            endpoint.stamp.created,
+            |_| Ok(()),
+        )
         .unwrap();
     assert!(session.swim_basis().is_none());
 }
@@ -1028,7 +1108,12 @@ fn sub_rounding_clock_pieces_cannot_recover_an_unavailable_phase() {
     );
     // The ordinary still sample remains legal, but cannot resurrect a phase.
     session
-        .send_swim_sample(&request, Some(&controls), request.created, |_| Ok(()))
+        .send_swim_sample(
+            request.as_ref(),
+            Some(&controls),
+            request.stamp.created,
+            |_| Ok(()),
+        )
         .unwrap();
     assert!(session.swim_basis().is_none());
 }
@@ -1057,17 +1142,19 @@ fn calibration_modes_holds_and_explicit_withdrawal_destroy_continuity() {
             3 => session.stop_voluntary(),
             4 => session.withdraw(),
             5 => {
-                let request = MovementRequest::new(
+                let request = Stamp {
+                    session_id: 11,
+                    created: now + Duration::from_millis(100),
+                }
+                .on(MovementRequest::new(
                     MovementMode::Forward,
-                    11,
                     Position {
                         y: session.position().y + 0.1,
                         ..session.position()
                     },
-                    now + Duration::from_millis(100),
-                );
+                ));
                 session
-                    .send_move_sample(&request, request.created, |_| Ok(()))
+                    .send_move_sample(request.as_ref(), request.stamp.created, |_| Ok(()))
                     .unwrap();
             }
             6 => {
@@ -1118,11 +1205,14 @@ fn a_replayed_horizontal_endpoint_still_obeys_vertical_caps_and_ordinary_timing(
             WetKind::Normal,
         )],
     );
-    proposed.position.z += 100.;
+    proposed.command.position.z += 100.;
     assert!(session
-        .send_swim_sample(&proposed, Some(&controls), proposed.created, |_| panic!(
-            "vertical cap bypassed"
-        ))
+        .send_swim_sample(
+            proposed.as_ref(),
+            Some(&controls),
+            proposed.stamp.created,
+            |_| panic!("vertical cap bypassed")
+        )
         .is_err());
     assert_eq!(session.swim_basis(), basis);
     let too_soon = request(
@@ -1132,7 +1222,7 @@ fn a_replayed_horizontal_endpoint_still_obeys_vertical_caps_and_ordinary_timing(
         start + Duration::from_millis(10),
     );
     assert!(session
-        .send_swim_sample(&too_soon, None, too_soon.created, |_| panic!(
+        .send_swim_sample(too_soon.as_ref(), None, too_soon.stamp.created, |_| panic!(
             "cadence bypassed"
         ))
         .is_err());
@@ -1166,13 +1256,18 @@ fn accepting_owned_controls_does_not_change_the_existing_report_gate() {
             )],
         );
         controlled
-            .send_swim_sample(&request, Some(&controls), request.created, |packet| {
-                controlled_packets.push(*packet);
-                Ok(())
-            })
+            .send_swim_sample(
+                request.as_ref(),
+                Some(&controls),
+                request.stamp.created,
+                |packet| {
+                    controlled_packets.push(*packet);
+                    Ok(())
+                },
+            )
             .unwrap();
         legacy
-            .send_move_sample(&request, request.created, |packet| {
+            .send_move_sample(request.as_ref(), request.stamp.created, |packet| {
                 legacy_packets.push(*packet);
                 Ok(())
             })
@@ -1205,9 +1300,12 @@ fn foreign_receipts_and_favorable_endpoint_arcs_do_not_authorize_backing() {
         start + Duration::from_millis(100),
     );
     assert!(session
-        .send_swim_sample(&bad, Some(&controls), bad.created, |_| panic!(
-            "foreign basis used"
-        ))
+        .send_swim_sample(
+            bad.as_ref(),
+            Some(&controls),
+            bad.stamp.created,
+            |_| panic!("foreign basis used")
+        )
         .is_err());
     for quarter in 1..=8_u16 {
         let mut session = owner(start, 0);
@@ -1231,9 +1329,12 @@ fn foreign_receipts_and_favorable_endpoint_arcs_do_not_authorize_backing() {
             start + Duration::from_millis(100),
         );
         assert!(session
-            .send_swim_sample(&bad, Some(&controls), bad.created, |_| panic!(
-                "fitted heading arc used"
-            ))
+            .send_swim_sample(
+                bad.as_ref(),
+                Some(&controls),
+                bad.stamp.created,
+                |_| panic!("fitted heading arc used")
+            )
             .is_err());
     }
 }

@@ -6,7 +6,11 @@ use super::{
     DiagonalRates, GroundSampleResult, GroundState, HeadingUpdate, MovementGuard, MovementMode,
     MovementRequest, PositionPacket, JUMP_OPCODE,
 };
-use crate::{command::EncodedCommand, world::Position};
+use crate::{
+    command::EncodedCommand,
+    stamp::{Stamp, Stamped},
+    world::Position,
+};
 use anyhow::{ensure, Result};
 use std::time::{Duration, Instant};
 
@@ -580,11 +584,15 @@ impl MotionSession {
     /// admission, a newer host stamp, and exactly its current point/heading.
     /// Normal submission still validates it; a refusal is not a sent stop.
     #[must_use]
-    pub fn is_trailing_stop(&self, request: &MovementRequest) -> bool {
+    pub fn is_trailing_stop(&self, request: Stamped<&MovementRequest>) -> bool {
+        let Stamped {
+            stamp,
+            command: request,
+        } = request;
         self.stop_pending()
             && !self.suspended
-            && request.session_id == self.guard.session_id
-            && request.created > self.guard.sampled
+            && stamp.session_id == self.guard.session_id
+            && stamp.created > self.guard.sampled
             && request.position == self.position
     }
 
@@ -1239,7 +1247,11 @@ impl MotionSession {
         clippy::float_cmp,
         reason = "Passive movement preserves exact horizontal coordinates and heading"
     )]
-    pub fn is_passive(&self, request: &MovementRequest) -> bool {
+    pub fn is_passive(&self, request: Stamped<&MovementRequest>) -> bool {
+        let Stamped {
+            stamp,
+            command: request,
+        } = request;
         let (from, to) = self.guard.comparison(request);
         let carrier = matches!(request.support, Some(super::Support::Spawn(_)));
         let close = |a: f32, b: f32| {
@@ -1261,12 +1273,12 @@ impl MotionSession {
         if request.mode == MovementMode::Swim {
             return request.position.z == self.position.z;
         }
-        let elapsed = self.guard.interval(request.created);
+        let elapsed = self.guard.interval(stamp.created);
         let rise = self.guard.jumped_at.map_or(0.0, |start| {
             let (from, to) = match start {
                 super::JumpStart::Next => (0.0, elapsed),
                 super::JumpStart::At(at) => {
-                    let to = request.created.saturating_duration_since(at).as_secs_f32();
+                    let to = stamp.created.saturating_duration_since(at).as_secs_f32();
                     ((to - elapsed).max(0.0), to)
                 }
             };
@@ -1295,7 +1307,7 @@ impl MotionSession {
     /// Transport failures preserve timing, position and sequence for a retry.
     pub fn send_move(
         &mut self,
-        request: &MovementRequest,
+        request: Stamped<&MovementRequest>,
         now: Instant,
         send: impl FnOnce(&EncodedCommand) -> Result<()>,
     ) -> Result<()> {
@@ -1310,11 +1322,12 @@ impl MotionSession {
     /// and propagates whatever `send` returns.
     pub fn send_move_sample(
         &mut self,
-        request: &MovementRequest,
+        request: Stamped<&MovementRequest>,
         now: Instant,
         send: impl FnOnce(&PositionPacket) -> Result<()>,
     ) -> Result<()> {
-        self.prepare_move_sample(request, now)?.submit(send)
+        self.prepare_move_sample(request.stamp, request.command, now)?
+            .submit(send)
     }
 
     /// Retains a genuinely observed Forward input transition as a request for
@@ -1392,11 +1405,15 @@ impl MotionSession {
     /// retain the existing request path. This method certifies no geometry.
     pub fn try_send_ground_sample(
         &mut self,
-        request: &MovementRequest,
+        request: Stamped<&MovementRequest>,
         state: GroundState,
         now: Instant,
         send: impl FnOnce(&PositionPacket) -> Result<()>,
     ) -> Result<GroundSampleResult> {
+        let Stamped {
+            stamp,
+            command: request,
+        } = request;
         ensure!(!self.suspended, "movement session is suspended");
         ensure!(self.pad_arrival.is_none(), "pad arrival physics is pending");
         ensure!(self.granted(), "player input is withdrawn");
@@ -1416,14 +1433,14 @@ impl MotionSession {
                 .all(|(until, _)| *until <= self.guard.sampled),
             "current ground state crosses a calibration change"
         );
-        self.guard.check_current(request, now)?;
+        self.guard.check_current(stamp, request, now)?;
         ensure!(
-            request.created >= self.guard.sampled,
+            stamp.created >= self.guard.sampled,
             "ground frame predates accepted motion"
         );
         ensure!(
             self.ground_waiting
-                .is_none_or(|waiting| request.created >= waiting),
+                .is_none_or(|waiting| stamp.created >= waiting),
             "ground frame predates a newer observation"
         );
         let maximum = self
@@ -1432,15 +1449,15 @@ impl MotionSession {
             .units_per_second
             * self.options.run_speed_multiplier.factor();
         state.check(maximum)?;
-        if !self.guard.sample_interval_ready(request.created) {
+        if !self.guard.sample_interval_ready(stamp.created) {
             // Equal facts do not strand an admitted rest state behind
             // redundant observations inside the minimum interval.
             self.ground_waiting = (self.position != request.position
                 || self.current_ground != Some(state))
-            .then_some(request.created);
+            .then_some(stamp.created);
             return Ok(GroundSampleResult::WaitingForInterval);
         }
-        self.prepare_move_sample_with_state(request, now, Some(state))?
+        self.prepare_move_sample_with_state(stamp, request, now, Some(state))?
             .submit(send)?;
         Ok(GroundSampleResult::Accepted)
     }
@@ -1479,20 +1496,24 @@ impl MotionSession {
     /// Returns the ordinary movement/transport errors if that guarded path fails.
     pub fn send_swim_sample(
         &mut self,
-        request: &MovementRequest,
+        request: Stamped<&MovementRequest>,
         controls: Option<&super::SwimControls>,
         now: Instant,
         send: impl FnOnce(&PositionPacket) -> Result<()>,
     ) -> Result<()> {
+        let Stamped {
+            stamp,
+            command: request,
+        } = request;
         // A retired input cannot withdraw a newer corrected/reset basis.
         // These are the same ordinary admission/freshness/spacing checks,
         // performed before any continuity bookkeeping is invalidated.
-        self.guard.check_current(request, now)?;
+        self.guard.check_current(stamp, request, now)?;
         ensure!(
-            self.guard.sample_interval_ready(request.created),
+            self.guard.sample_interval_ready(stamp.created),
             "movement samples arrive too frequently"
         );
-        let replay = controls.map(|controls| self.swim_trial(request, controls));
+        let replay = controls.map(|controls| self.swim_trial(stamp, request, controls));
         let wet = match replay {
             Some(Ok(trial)) => Some(trial),
             Some(Err(reason)) if controls.is_some_and(super::SwimControls::uses_scene) => {
@@ -1508,7 +1529,7 @@ impl MotionSession {
         if wet.is_none() {
             self.wet.invalidate();
         }
-        self.prepare_move_sample_with_wet(request, now, None, wet)?
+        self.prepare_move_sample_with_wet(stamp, request, now, None, wet)?
             .submit(send)
     }
 
@@ -1523,14 +1544,16 @@ impl MotionSession {
     /// not movement approval.
     pub fn inspect_swim_replay(
         &self,
-        request: &MovementRequest,
+        request: Stamped<&MovementRequest>,
         controls: &super::SwimControls,
     ) -> Result<()> {
-        self.swim_trial(request, controls).map(|_| ())
+        self.swim_trial(request.stamp, request.command, controls)
+            .map(|_| ())
     }
 
     fn swim_trial(
         &self,
+        stamp: Stamp,
         request: &MovementRequest,
         controls: &super::SwimControls,
     ) -> Result<super::swim_scene::Trial> {
@@ -1562,7 +1585,7 @@ impl MotionSession {
             controls,
             calibration,
             request.position.heading,
-            request.created,
+            stamp.created,
             self.guard.sampled,
             [self.position.x, self.position.y, self.position.z],
         )?;
@@ -1587,10 +1610,11 @@ impl MotionSession {
 
     fn prepare_move_sample(
         &mut self,
+        stamp: Stamp,
         request: &MovementRequest,
         now: Instant,
     ) -> Result<PreparedMove<'_>> {
-        self.prepare_move_sample_with_state(request, now, None)
+        self.prepare_move_sample_with_state(stamp, request, now, None)
     }
 
     /// Materialize and check exactly one immutable sample and release decision.
@@ -1604,11 +1628,12 @@ impl MotionSession {
     )]
     fn prepare_move_sample_with_state(
         &mut self,
+        stamp: Stamp,
         request: &MovementRequest,
         now: Instant,
         state: Option<GroundState>,
     ) -> Result<PreparedMove<'_>> {
-        self.prepare_move_sample_with_wet(request, now, state, None)
+        self.prepare_move_sample_with_wet(stamp, request, now, state, None)
     }
 
     #[allow(
@@ -1618,6 +1643,7 @@ impl MotionSession {
     )]
     fn prepare_move_sample_with_wet(
         &mut self,
+        stamp: Stamp,
         request: &MovementRequest,
         now: Instant,
         state: Option<GroundState>,
@@ -1641,7 +1667,7 @@ impl MotionSession {
                         .carrier_pose
                         .is_some_and(|(named, _)| named == sample)
                         && matches!(request.mode, MovementMode::Fall | MovementMode::Forward)
-                        && self.is_passive(request)
+                        && self.is_passive(stamp.on(request))
                 }
                 _ => {
                     request.position.x == self.position.x
@@ -1702,8 +1728,8 @@ impl MotionSession {
         // The ordinary request's derived velocity and turn rate cover this
         // interval. A current ground-state sample supplies its owned velocity
         // below, while retaining the same position/heading budget.
-        let elapsed = guard.interval(request.created);
-        let rates = self.over_interval(current, request.created, elapsed, along, diagonal);
+        let elapsed = guard.interval(stamp.created);
+        let rates = self.over_interval(current, stamp.created, elapsed, along, diagonal);
         let Rates {
             speed,
             velocity_scale,
@@ -1739,6 +1765,7 @@ impl MotionSession {
         };
         let (from_heading, to_heading) = guard.own_headings(request);
         let displacement = guard.accept_with_modes(
+            stamp,
             request,
             now,
             run_speed_multiplier,
@@ -1834,6 +1861,7 @@ impl MotionSession {
                     checked.speed = Some(speed);
                     checked
                         .accept_with_modes(
+                            stamp,
                             &vertex,
                             now,
                             run_speed_multiplier,
@@ -1853,7 +1881,7 @@ impl MotionSession {
                     across <= speed * run_speed_multiplier.factor() * elapsed + 0.01,
                     "movement history path exceeds horizontal time budget"
                 );
-                let start = request
+                let start = stamp
                     .created
                     .checked_sub(path.duration())
                     .ok_or_else(|| anyhow::anyhow!("movement history path has no start time"))?;

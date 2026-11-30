@@ -3,7 +3,9 @@
 use super::{ClientCommand, ClientEvent, OwnPosture, Posture, World, WorldEvent};
 use crate::client::session::feature::Out;
 use anyhow::Result;
-use eq_network_game::{control::HitPointBasis, message::Message};
+use eq_network_game::{
+    control::HitPointBasis, message::Message, movement::StepCommand, stamp::Stamped,
+};
 use std::time::Instant;
 
 #[derive(Debug, Default)]
@@ -211,7 +213,10 @@ impl OwnPosture {
     ) -> Option<&'static str> {
         if !matches!(
             command,
-            ClientCommand::Move(_) | ClientCommand::GroundFrame { .. } | ClientCommand::Posture(_)
+            ClientCommand::Step(Stamped {
+                command: StepCommand::Move(_) | StepCommand::Ground { .. },
+                ..
+            }) | ClientCommand::Posture(_)
         ) {
             return None;
         }
@@ -325,16 +330,20 @@ mod tests {
         );
         assert!(!world.posture.unconscious());
         assert_eq!(world.posture.current(), Some(PostureState::Standing));
-        let old_move = ClientCommand::Move(MovementRequest {
-            session_id: 5,
-            mode: MovementMode::Swim,
-            heading: HeadingUpdate::Rate,
-            position: Position::default(),
-            support: None,
-            vertical_speed: None,
-            history: None,
-            created: old,
-        });
+        let old_move = ClientCommand::Step(
+            Stamp {
+                session_id: 5,
+                created: old,
+            }
+            .on(StepCommand::Move(MovementRequest {
+                mode: MovementMode::Swim,
+                heading: HeadingUpdate::Rate,
+                position: Position::default(),
+                support: None,
+                vertical_speed: None,
+                history: None,
+            })),
+        );
         assert!(world.posture.input_refusal(&old_move).is_some());
         let again = testing::run(|out| count(basis(1, 0), &mut world, out));
         again.result.unwrap();

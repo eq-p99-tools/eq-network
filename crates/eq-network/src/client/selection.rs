@@ -259,19 +259,24 @@ mod tests {
     use super::*;
     use crate::client::ClientConfig;
     use eq_network_game::{
-        movement::{MovementMode, MovementRequest},
+        movement::{MovementMode, MovementRequest, StepCommand},
         servers::ServerStatus,
+        stamp::Stamp,
         world::Position,
     };
     use std::time::Instant;
 
     fn move_at(created: Instant) -> ClientCommand {
-        ClientCommand::Move(MovementRequest::new(
-            MovementMode::Forward,
-            3,
-            Position::default(),
-            created,
-        ))
+        ClientCommand::Step(
+            Stamp {
+                session_id: 3,
+                created,
+            }
+            .on(StepCommand::Move(MovementRequest::new(
+                MovementMode::Forward,
+                Position::default(),
+            ))),
+        )
     }
 
     fn world(name: &str, status: ServerStatus) -> ServerChoice {

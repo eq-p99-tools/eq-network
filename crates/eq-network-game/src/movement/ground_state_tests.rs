@@ -16,11 +16,11 @@ fn ground_state_separates_travel_velocity_and_forward_input() {
         let sample = request(start + Duration::from_millis(ms), x);
         owner
             .try_send_ground_sample(
-                &sample,
+                sample.as_ref(),
                 GroundState::new([velocity, 0.], false).unwrap(),
-                sample.created,
+                sample.stamp.created,
                 |p| {
-                    assert_eq!(p.position, sample.position);
+                    assert_eq!(p.position, sample.command.position);
                     assert_eq!(p.delta, [velocity * 0.05, 0., 0.]);
                     assert_eq!(p.animation, 0);
                     Ok(())
@@ -42,7 +42,7 @@ fn ground_state_keeps_merged_history_recording_inside_the_same_transaction() {
         .with_counter(TITANIUM_UPDATE_COUNTER)
         .with_history(true);
     let mut sample = request(start + Duration::from_millis(100), 0.3);
-    sample.history = Some(
+    sample.command.history = Some(
         MovementPath::new(vec![
             MovementPoint {
                 elapsed: Duration::ZERO,
@@ -57,24 +57,27 @@ fn ground_state_keeps_merged_history_recording_inside_the_same_transaction() {
             },
             MovementPoint {
                 elapsed: Duration::from_millis(100),
-                position: sample.position,
+                position: sample.command.position,
             },
         ])
         .unwrap(),
     );
     let state = GroundState::new([1., 0.], false).unwrap();
     assert!(owner
-        .try_send_ground_sample(&sample, state, sample.created, |_| anyhow::bail!(
-            "failed transport"
-        ))
+        .try_send_ground_sample(
+            sample.as_ref(),
+            state,
+            sample.stamp.created,
+            |_| anyhow::bail!("failed transport")
+        )
         .is_err());
     assert_eq!(owner.position(), Position::default());
     assert_eq!(owner.history.as_ref().unwrap().frames, 0);
     assert_eq!(owner.discarded_history_paths(), (0, None));
     owner
-        .try_send_ground_sample(&sample, state, sample.created, |_| Ok(()))
+        .try_send_ground_sample(sample.as_ref(), state, sample.stamp.created, |_| Ok(()))
         .unwrap();
-    assert_eq!(owner.position(), sample.position);
+    assert_eq!(owner.position(), sample.command.position);
     assert_eq!(owner.current_ground, Some(state));
     assert!(owner.history.as_ref().unwrap().frames > 0);
     assert_eq!(owner.discarded_history_paths(), (0, None));
@@ -87,7 +90,7 @@ fn ground_state_waits_for_a_new_genuine_stamp_without_owner_changes() {
     let state = GroundState::new([1., 0.], true).unwrap();
     let first = request(start + Duration::from_millis(100), 0.1);
     owner
-        .try_send_ground_sample(&first, state, first.created, |_| Ok(()))
+        .try_send_ground_sample(first.as_ref(), state, first.stamp.created, |_| Ok(()))
         .unwrap();
     let before = (
         owner.position(),
@@ -97,10 +100,10 @@ fn ground_state_waits_for_a_new_genuine_stamp_without_owner_changes() {
         owner.stop_context(),
     );
     let early = request(start + Duration::from_millis(116), 0.15);
-    for now in [early.created, start + Duration::from_millis(150)] {
+    for now in [early.stamp.created, start + Duration::from_millis(150)] {
         assert_eq!(
             owner
-                .try_send_ground_sample(&early, state, now, |_| panic!("early transport"))
+                .try_send_ground_sample(early.as_ref(), state, now, |_| panic!("early transport"))
                 .unwrap(),
             GroundSampleResult::WaitingForInterval
         );
@@ -118,7 +121,7 @@ fn ground_state_waits_for_a_new_genuine_stamp_without_owner_changes() {
     let fresh = request(start + Duration::from_millis(150), 0.2);
     assert_eq!(
         owner
-            .try_send_ground_sample(&fresh, state, fresh.created, |_| Ok(()))
+            .try_send_ground_sample(fresh.as_ref(), state, fresh.stamp.created, |_| Ok(()))
             .unwrap(),
         GroundSampleResult::Accepted
     );
@@ -132,9 +135,9 @@ fn ground_state_preserves_caps_and_transport_rollback() {
         let sample = request(start + Duration::from_millis(100), 0.5);
         assert!(owner
             .try_send_ground_sample(
-                &sample,
+                sample.as_ref(),
                 GroundState::new(velocity, true).unwrap(),
-                sample.created,
+                sample.stamp.created,
                 |_| panic!("excess velocity")
             )
             .is_err());
@@ -147,18 +150,21 @@ fn ground_state_preserves_caps_and_transport_rollback() {
     let sample = request(start + Duration::from_millis(100), 1.0);
     assert!(owner
         .try_send_ground_sample(
-            &sample,
+            sample.as_ref(),
             GroundState::new([0.; 2], false).unwrap(),
-            sample.created,
+            sample.stamp.created,
             |_| panic!("excess position")
         )
         .is_err());
     let valid = request(start + Duration::from_millis(100), 0.5);
     let state = GroundState::new([0.; 2], false).unwrap();
     assert!(owner
-        .try_send_ground_sample(&valid, state, valid.created, |_| anyhow::bail!(
-            "test transport refusal"
-        ))
+        .try_send_ground_sample(
+            valid.as_ref(),
+            state,
+            valid.stamp.created,
+            |_| anyhow::bail!("test transport refusal")
+        )
         .is_err());
     assert_eq!(
         (owner.position(), owner.sampled()),
@@ -166,9 +172,9 @@ fn ground_state_preserves_caps_and_transport_rollback() {
     );
     assert!(owner.last_update.is_none());
     owner
-        .try_send_ground_sample(&valid, state, valid.created, |_| Ok(()))
+        .try_send_ground_sample(valid.as_ref(), state, valid.stamp.created, |_| Ok(()))
         .unwrap();
-    assert_eq!(owner.position(), valid.position);
+    assert_eq!(owner.position(), valid.command.position);
     assert!(GroundState::new([f32::NAN, 0.], true).is_err());
     assert!(GroundState::new([0., f32::INFINITY], false).is_err());
 }
@@ -188,9 +194,9 @@ fn ground_state_coalesces_a_gated_start_stop_into_one_native_report() {
         let sample = request(start + Duration::from_millis(ms), x);
         owner
             .try_send_ground_sample(
-                &sample,
+                sample.as_ref(),
                 GroundState::new([velocity, 0.], input).unwrap(),
-                sample.created,
+                sample.stamp.created,
                 |_| panic!("inside native spacing"),
             )
             .unwrap();
@@ -226,9 +232,9 @@ fn ground_state_separate_start_stop_have_two_reports_without_a_third() {
         let sample = request(start + Duration::from_millis(ms), x);
         owner
             .try_send_ground_sample(
-                &sample,
+                sample.as_ref(),
                 GroundState::new([velocity, 0.], input).unwrap(),
-                sample.created,
+                sample.stamp.created,
                 |p| {
                     reports.push(*p);
                     Ok(())
@@ -261,18 +267,21 @@ fn ground_state_matches_the_legacy_float_interval_boundary_and_packet() {
         let (mut old, mut new) = (setup(start), setup(start));
         let sample = request(start + Duration::from_nanos(nanos), 0.1);
         let state = GroundState::new(
-            [sample.position.x / old.guard.interval(sample.created), 0.],
+            [
+                sample.command.position.x / old.guard.interval(sample.stamp.created),
+                0.,
+            ],
             true,
         )
         .unwrap();
         let mut old_packet = None;
-        let legacy = old.send_move_sample(&sample, sample.created, |p| {
+        let legacy = old.send_move_sample(sample.as_ref(), sample.stamp.created, |p| {
             old_packet = Some(p.packet()?.body);
             Ok(())
         });
         let mut new_packet = None;
         let result = new
-            .try_send_ground_sample(&sample, state, sample.created, |p| {
+            .try_send_ground_sample(sample.as_ref(), state, sample.stamp.created, |p| {
                 new_packet = Some(p.packet()?.body);
                 Ok(())
             })
@@ -294,16 +303,16 @@ fn ground_state_does_not_cross_calibration_or_correction_epochs() {
     let sample = request(start + Duration::from_millis(100), 0.1);
     let state = GroundState::new([1., 0.], true).unwrap();
     assert!(owner
-        .try_send_ground_sample(&sample, state, sample.created, |_| panic!(
+        .try_send_ground_sample(sample.as_ref(), state, sample.stamp.created, |_| panic!(
             "calibration seam"
         ))
         .is_err());
     owner
-        .send_move_sample(&sample, sample.created, |_| Ok(()))
+        .send_move_sample(sample.as_ref(), sample.stamp.created, |_| Ok(()))
         .unwrap();
     let next = request(start + Duration::from_millis(200), 0.2);
     owner
-        .try_send_ground_sample(&next, state, next.created, |_| Ok(()))
+        .try_send_ground_sample(next.as_ref(), state, next.stamp.created, |_| Ok(()))
         .unwrap();
     let corrected = Position {
         x: -1.,
@@ -313,7 +322,9 @@ fn ground_state_does_not_cross_calibration_or_correction_epochs() {
     owner.correct(corrected, now).unwrap();
     owner.calibrate(changed, now).unwrap();
     assert!(owner
-        .try_send_ground_sample(&next, state, now, |_| panic!("old correction epoch"))
+        .try_send_ground_sample(next.as_ref(), state, now, |_| panic!(
+            "old correction epoch"
+        ))
         .is_err());
     assert_eq!(owner.position(), corrected);
 }
@@ -326,7 +337,7 @@ fn ground_state_input_request_survives_a_tap_inside_the_minimum_interval() {
     let idle = request(at(300), 0.);
     owner
         .try_send_ground_sample(
-            &idle,
+            idle.as_ref(),
             GroundState::new([0.; 2], false).unwrap(),
             at(300),
             |_| Ok(()),
@@ -335,30 +346,35 @@ fn ground_state_input_request_survives_a_tap_inside_the_minimum_interval() {
     for (ms, x, velocity, input) in [(316, 0.03, 2., true), (333, 0.05, 1., false)] {
         let sample = request(at(ms), x);
         owner
-            .observe_ground_input(11, sample.created, input, sample.created)
+            .observe_ground_input(11, sample.stamp.created, input, sample.stamp.created)
             .unwrap();
         assert_eq!(
             owner
                 .try_send_ground_sample(
-                    &sample,
+                    sample.as_ref(),
                     GroundState::new([velocity, 0.], input).unwrap(),
-                    sample.created,
+                    sample.stamp.created,
                     |_| panic!("too-early pose sent")
                 )
                 .unwrap(),
             GroundSampleResult::WaitingForInterval
         );
-        assert_eq!(owner.position(), idle.position);
+        assert_eq!(owner.position(), idle.command.position);
     }
     let final_state = request(at(350), 0.06);
     owner
-        .observe_ground_input(11, final_state.created, false, final_state.created)
+        .observe_ground_input(
+            11,
+            final_state.stamp.created,
+            false,
+            final_state.stamp.created,
+        )
         .unwrap();
     owner
         .try_send_ground_sample(
-            &final_state,
+            final_state.as_ref(),
             GroundState::new([0.; 2], false).unwrap(),
-            final_state.created,
+            final_state.stamp.created,
             |_| panic!("inside native spacing"),
         )
         .unwrap();
@@ -366,7 +382,7 @@ fn ground_state_input_request_survives_a_tap_inside_the_minimum_interval() {
     assert!(owner
         .tick_sample(at(581), |p| {
             count += 1;
-            assert_eq!(p.position, final_state.position);
+            assert_eq!(p.position, final_state.command.position);
             assert_eq!(p.delta, [0.; 3]);
             Ok(())
         })
@@ -386,7 +402,7 @@ fn ground_state_waits_instead_of_sending_a_stale_current_state() {
     let first = request(at(300), 0.4);
     owner
         .try_send_ground_sample(
-            &first,
+            first.as_ref(),
             GroundState::new([6., 0.], true).unwrap(),
             at(300),
             |p| {
@@ -399,21 +415,21 @@ fn ground_state_waits_instead_of_sending_a_stale_current_state() {
     let released = GroundState::new([2., 0.], false).unwrap();
     assert_eq!(
         owner
-            .try_send_ground_sample(&early, released, at(316), |_| panic!("unadmitted"))
+            .try_send_ground_sample(early.as_ref(), released, at(316), |_| panic!("unadmitted"))
             .unwrap(),
         GroundSampleResult::WaitingForInterval
     );
     owner
-        .observe_ground_input(11, early.created, false, at(316))
+        .observe_ground_input(11, early.stamp.created, false, at(316))
         .unwrap();
     assert!(!owner
         .tick_sample(at(581), |_| panic!("stale running snapshot"))
         .unwrap());
-    assert_eq!(owner.sampled(), first.created);
+    assert_eq!(owner.sampled(), first.stamp.created);
     let rest = request(at(600), 0.5);
     owner
         .try_send_ground_sample(
-            &rest,
+            rest.as_ref(),
             GroundState::new([0.; 2], false).unwrap(),
             at(600),
             |p| {
@@ -423,7 +439,7 @@ fn ground_state_waits_instead_of_sending_a_stale_current_state() {
         )
         .unwrap();
     assert_eq!(sent.len(), 2);
-    assert_eq!(sent[1].position, rest.position);
+    assert_eq!(sent[1].position, rest.command.position);
     assert_eq!(sent[1].delta, [0.; 3]);
 }
 
@@ -438,14 +454,14 @@ fn ground_state_redundant_idle_observations_do_not_strand_the_pending_report() {
     ] {
         let sample = request(at(ms), x);
         owner
-            .try_send_ground_sample(&sample, state, at(ms), |_| Ok(()))
+            .try_send_ground_sample(sample.as_ref(), state, at(ms), |_| Ok(()))
             .unwrap();
     }
     let duplicate = request(at(416), 0.5);
     assert_eq!(
         owner
             .try_send_ground_sample(
-                &duplicate,
+                duplicate.as_ref(),
                 GroundState::new([0.; 2], false).unwrap(),
                 at(416),
                 |_| panic!("inside minimum interval")
@@ -456,7 +472,7 @@ fn ground_state_redundant_idle_observations_do_not_strand_the_pending_report() {
     assert_eq!(owner.sampled(), at(400), "no acceptance of redundant time");
     assert!(owner
         .tick_sample(at(581), |p| {
-            assert_eq!(p.position, duplicate.position);
+            assert_eq!(p.position, duplicate.command.position);
             assert_eq!(p.delta, [0.; 3]);
             Ok(())
         })
@@ -472,7 +488,7 @@ fn ground_state_refusals_preserve_waiting_and_correction_root_clear_it() {
     let first = request(at(300), 0.4);
     owner
         .try_send_ground_sample(
-            &first,
+            first.as_ref(),
             GroundState::new([6., 0.], true).unwrap(),
             at(300),
             |_| Ok(()),
@@ -481,7 +497,7 @@ fn ground_state_refusals_preserve_waiting_and_correction_root_clear_it() {
     let waiting = request(at(316), 0.45);
     owner
         .try_send_ground_sample(
-            &waiting,
+            waiting.as_ref(),
             GroundState::new([2., 0.], false).unwrap(),
             at(316),
             |_| Ok(()),
@@ -496,7 +512,7 @@ fn ground_state_refusals_preserve_waiting_and_correction_root_clear_it() {
     let invalid = request(at(400), 2.0);
     assert!(owner
         .try_send_ground_sample(
-            &invalid,
+            invalid.as_ref(),
             GroundState::new([2., 0.], false).unwrap(),
             at(400),
             |_| Ok(())
@@ -528,13 +544,13 @@ fn ground_state_stopped_producer_releases_accepted_report_at_the_next_eligible_t
     let accepted = request(at(260), 0.0);
     let idle = GroundState::new([0.; 2], false).unwrap();
     owner
-        .try_send_ground_sample(&accepted, idle, at(260), |_| panic!("wire gate"))
+        .try_send_ground_sample(accepted.as_ref(), idle, at(260), |_| panic!("wire gate"))
         .unwrap();
     let waiting = request(at(276), 0.01);
     assert_eq!(
         owner
             .try_send_ground_sample(
-                &waiting,
+                waiting.as_ref(),
                 GroundState::new([1., 0.], true).unwrap(),
                 at(276),
                 |_| panic!("no acceptance")
@@ -543,7 +559,7 @@ fn ground_state_stopped_producer_releases_accepted_report_at_the_next_eligible_t
         GroundSampleResult::WaitingForInterval
     );
     owner
-        .observe_ground_input(11, waiting.created, true, at(276))
+        .observe_ground_input(11, waiting.stamp.created, true, at(276))
         .unwrap();
     for ms in [281, 309] {
         assert!(!owner
@@ -554,7 +570,7 @@ fn ground_state_stopped_producer_releases_accepted_report_at_the_next_eligible_t
     // in force. This ordinary request is still inside the same minimum.
     let refused = request(at(309), 100.0);
     assert!(owner
-        .send_move_sample(&refused, at(309), |_| Ok(()))
+        .send_move_sample(refused.as_ref(), at(309), |_| Ok(()))
         .is_err());
     let mut packets = Vec::new();
     assert!(
@@ -567,20 +583,20 @@ fn ground_state_stopped_producer_releases_accepted_report_at_the_next_eligible_t
         "stopped producer suppressed the accepted report"
     );
     assert_eq!(packets.len(), 1);
-    assert_eq!(packets[0].position, accepted.position);
+    assert_eq!(packets[0].position, accepted.command.position);
     assert_eq!(packets[0].delta, [0.; 3]);
     assert_eq!(packets[0].animation, 0);
-    assert_eq!(owner.position(), accepted.position);
+    assert_eq!(owner.position(), accepted.command.position);
     assert_eq!(
         owner.sampled(),
-        accepted.created,
+        accepted.stamp.created,
         "tick did not admit the waiting suffix"
     );
     // Expiring report suppression must not forget the newest observation's
     // ordering and admit an older queued frame as if it had arrived first.
     let older = request(at(275), 0.01);
     assert!(owner
-        .try_send_ground_sample(&older, idle, at(310), |_| Ok(()))
+        .try_send_ground_sample(older.as_ref(), idle, at(310), |_| Ok(()))
         .is_err());
     assert!(!owner
         .tick_sample(at(311), |_| panic!("extra release report"))
@@ -594,7 +610,7 @@ fn ground_state_stopped_producer_releases_accepted_report_at_the_next_eligible_t
             .unwrap(),
         "stationary heartbeat stayed silent"
     );
-    assert_eq!(packets[1].position, accepted.position);
+    assert_eq!(packets[1].position, accepted.command.position);
 }
 
 #[test]
@@ -604,21 +620,21 @@ fn ground_state_stopped_producer_does_not_silence_the_ungated_stationary_heartbe
     let accepted = request(start + Duration::from_millis(100), 0.0);
     let idle = GroundState::new([0.; 2], false).unwrap();
     owner
-        .try_send_ground_sample(&accepted, idle, accepted.created, |_| Ok(()))
+        .try_send_ground_sample(accepted.as_ref(), idle, accepted.stamp.created, |_| Ok(()))
         .unwrap();
     let waiting = request(start + Duration::from_millis(116), 0.01);
     assert_eq!(
         owner
             .try_send_ground_sample(
-                &waiting,
+                waiting.as_ref(),
                 GroundState::new([1., 0.], true).unwrap(),
-                waiting.created,
+                waiting.stamp.created,
                 |_| panic!("no acceptance")
             )
             .unwrap(),
         GroundSampleResult::WaitingForInterval
     );
-    let due = accepted.created + super::super::STATIONARY_HEARTBEAT;
+    let due = accepted.stamp.created + super::super::STATIONARY_HEARTBEAT;
     let before = (owner.position(), owner.sampled(), owner.last_sent);
     assert!(owner
         .tick_sample(due, |_| anyhow::bail!("failed heartbeat transport"))
@@ -627,7 +643,7 @@ fn ground_state_stopped_producer_does_not_silence_the_ungated_stationary_heartbe
     assert!(
         owner
             .tick_sample(due, |packet| {
-                assert_eq!(packet.position, accepted.position);
+                assert_eq!(packet.position, accepted.command.position);
                 assert_eq!(packet.delta, [0.; 3]);
                 assert_eq!(packet.animation, 0);
                 Ok(())
@@ -635,5 +651,5 @@ fn ground_state_stopped_producer_does_not_silence_the_ungated_stationary_heartbe
             .unwrap(),
         "stopped producer suppressed the stationary heartbeat"
     );
-    assert_eq!(owner.sampled(), accepted.created);
+    assert_eq!(owner.sampled(), accepted.stamp.created);
 }

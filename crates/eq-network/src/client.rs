@@ -1229,11 +1229,8 @@ impl<'a> Events<'a> {
 
     /// Completes a move discarded outside normal zone action routing.
     fn refuse_move(&mut self, command: &ClientCommand, reason: &str) -> Result<()> {
-        if let ClientCommand::Move(request)
-        | ClientCommand::GroundFrame { request, .. }
-        | ClientCommand::SwimFrame { request, .. } = command
-        {
-            self.send(ClientEvent::World(motion_refused(request, reason)))?;
+        if let ClientCommand::Step(stamped) = command {
+            self.send(ClientEvent::World(motion_refused(stamped.stamp, reason)))?;
         }
         Ok(())
     }
@@ -1277,12 +1274,12 @@ impl<'a> Events<'a> {
 }
 
 fn motion_refused(
-    request: &eq_network_game::movement::MovementRequest,
+    stamp: eq_network_game::stamp::Stamp,
     reason: &str,
 ) -> eq_network_game::world::WorldEvent {
     eq_network_game::world::WorldEvent::MotionRefused {
-        session_id: request.session_id,
-        created: request.created,
+        session_id: stamp.session_id,
+        created: stamp.created,
         reason: reason.into(),
     }
 }

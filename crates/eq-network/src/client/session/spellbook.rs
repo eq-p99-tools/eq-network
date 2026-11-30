@@ -19,6 +19,7 @@ use consumption::ScribeConsumption;
 use edits::BookEdits;
 use eq_network_game::command::PostureCommand;
 use eq_network_game::inventory::InventoryCommand;
+use eq_network_game::movement::StepCommand;
 use eq_network_game::spells::CastCommand;
 use eq_network_game::{
     command::Posture,
@@ -498,7 +499,10 @@ impl Feature for Spellbook {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         let ground_moves = match command {
-            ClientCommand::GroundFrame { request, state } => {
+            ClientCommand::Step(Stamped {
+                command: StepCommand::Ground { request, state },
+                ..
+            }) => {
                 state.forward()
                     || state.velocity().iter().any(|value| *value != 0.0)
                     || world.body.position() != Some(request.position)
@@ -508,22 +512,21 @@ impl Feature for Spellbook {
         if ground_moves
             || matches!(
                 command,
-                ClientCommand::Move(_)
-                    | ClientCommand::SwimFrame { .. }
-                    | ClientCommand::Casting(Stamped {
-                        command: CastCommand::Spell { .. }
-                            | CastCommand::KnightAbility { .. }
-                            | CastCommand::Discipline { .. },
-                        ..
-                    })
-                    | ClientCommand::Inventory(Stamped {
-                        command: InventoryCommand::Use(_) | InventoryCommand::UseBelt(_),
-                        ..
-                    })
-                    | ClientCommand::Posture(Stamped {
-                        command: PostureCommand::Set { .. },
-                        ..
-                    })
+                ClientCommand::Step(Stamped {
+                    command: StepCommand::Move(_) | StepCommand::Swim { .. },
+                    ..
+                }) | ClientCommand::Casting(Stamped {
+                    command: CastCommand::Spell { .. }
+                        | CastCommand::KnightAbility { .. }
+                        | CastCommand::Discipline { .. },
+                    ..
+                }) | ClientCommand::Inventory(Stamped {
+                    command: InventoryCommand::Use(_) | InventoryCommand::UseBelt(_),
+                    ..
+                }) | ClientCommand::Posture(Stamped {
+                    command: PostureCommand::Set { .. },
+                    ..
+                })
             )
         {
             self.cancel("Movement, casting or posture changed", out)?;

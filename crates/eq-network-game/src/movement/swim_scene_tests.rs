@@ -70,7 +70,7 @@ fn sample(
     turn: f32,
     pitch: f32,
     at: Instant,
-) -> (MovementRequest, SwimControls) {
+) -> (Stamped<MovementRequest>, SwimControls) {
     let mut pieces = Vec::new();
     let mut until = Duration::ZERO;
     let calibration = calibration(0);
@@ -106,9 +106,15 @@ fn sample(
         pieces.push(control);
     }
     let [x, y, z] = model.origin();
-    let mut request =
-        MovementRequest::new(MovementMode::Swim, 11, Position { x, y, z, heading }, at);
-    request.heading = HeadingUpdate::Snapshot;
+    let mut request = Stamp {
+        session_id: 11,
+        created: at,
+    }
+    .on(MovementRequest::new(
+        MovementMode::Swim,
+        Position { x, y, z, heading },
+    ));
+    request.command.heading = HeadingUpdate::Snapshot;
     let tape = SwimControls::from_physical_frames(
         session.swim_basis().unwrap(),
         pieces,
@@ -138,12 +144,20 @@ fn scene_frames_replay_both_strafe_and_turn_signs_with_pitch_controls() {
                         pitch,
                         start + Duration::from_millis(tick * 100),
                     );
-                    session.inspect_swim_replay(&request, &tape).unwrap();
                     session
-                        .send_swim_sample(&request, Some(&tape), request.created, |_| Ok(()))
+                        .inspect_swim_replay(request.as_ref(), &tape)
+                        .unwrap();
+                    session
+                        .send_swim_sample(
+                            request.as_ref(),
+                            Some(&tape),
+                            request.stamp.created,
+                            |_| Ok(()),
+                        )
                         .unwrap();
                     path += f64::from(
-                        (request.position.x - before.x).hypot(request.position.y - before.y),
+                        (request.command.position.x - before.x)
+                            .hypot(request.command.position.y - before.y),
                     );
                 }
                 let net = session.position().x.hypot(session.position().y);
@@ -168,7 +182,9 @@ fn scene_keeps_true_backward_zero_and_earned_release_carry() {
             start + Duration::from_millis(tick * 100),
         );
         session
-            .send_swim_sample(&request, Some(&tape), request.created, |_| Ok(()))
+            .send_swim_sample(request.as_ref(), Some(&tape), request.stamp.created, |_| {
+                Ok(())
+            })
             .unwrap();
         assert_eq!([session.position().x, session.position().y], [0.0; 2]);
     }
@@ -181,7 +197,9 @@ fn scene_keeps_true_backward_zero_and_earned_release_carry() {
         start + Duration::from_millis(500),
     );
     session
-        .send_swim_sample(&request, Some(&tape), request.created, |_| Ok(()))
+        .send_swim_sample(request.as_ref(), Some(&tape), request.stamp.created, |_| {
+            Ok(())
+        })
         .unwrap();
     let before = session.position();
     let (request, tape) = sample(
@@ -193,7 +211,9 @@ fn scene_keeps_true_backward_zero_and_earned_release_carry() {
         start + Duration::from_millis(600),
     );
     session
-        .send_swim_sample(&request, Some(&tape), request.created, |_| Ok(()))
+        .send_swim_sample(request.as_ref(), Some(&tape), request.stamp.created, |_| {
+            Ok(())
+        })
         .unwrap();
     assert!(
         session.position().y > before.y,
@@ -209,7 +229,9 @@ fn scene_keeps_true_backward_zero_and_earned_release_carry() {
             start + Duration::from_millis(tick * 100),
         );
         session
-            .send_swim_sample(&request, Some(&tape), request.created, |_| Ok(()))
+            .send_swim_sample(request.as_ref(), Some(&tape), request.stamp.created, |_| {
+                Ok(())
+            })
             .unwrap();
     }
     assert!(model
@@ -234,7 +256,9 @@ fn changed_scene_and_correction_cannot_manufacture_an_anchor() {
         start + Duration::from_millis(100),
     );
     session
-        .send_swim_sample(&request, Some(&tape), request.created, |_| Ok(()))
+        .send_swim_sample(request.as_ref(), Some(&tape), request.stamp.created, |_| {
+            Ok(())
+        })
         .unwrap();
     let mut replaced = SwimSceneMotion::at_reset(scene(0.0), model.origin()).unwrap();
     let (changed, tape) = sample(
@@ -245,14 +269,16 @@ fn changed_scene_and_correction_cannot_manufacture_an_anchor() {
         0.0,
         start + Duration::from_millis(200),
     );
-    assert!(session.inspect_swim_replay(&changed, &tape).is_err());
+    assert!(session
+        .inspect_swim_replay(changed.as_ref(), &tape)
+        .is_err());
     session
         .correct(session.position(), start + Duration::from_millis(250))
         .unwrap();
     let reset = session.swim_basis();
     assert!(session
         .send_swim_sample(
-            &changed,
+            changed.as_ref(),
             Some(&tape),
             start + Duration::from_millis(250),
             |_| panic!("stale scene submitted")
@@ -296,14 +322,19 @@ fn refused_send_does_not_commit_scene_trial_or_reset() {
         start + Duration::from_millis(100),
     );
     assert!(session
-        .send_swim_sample(&request, Some(&tape), request.created, |_| anyhow::bail!(
-            "failed send"
-        ))
+        .send_swim_sample(
+            request.as_ref(),
+            Some(&tape),
+            request.stamp.created,
+            |_| anyhow::bail!("failed send")
+        )
         .is_err());
     assert_eq!(session.swim_basis(), reset);
     assert_eq!(session.position(), Position::default());
     session
-        .send_swim_sample(&request, Some(&tape), request.created, |_| Ok(()))
+        .send_swim_sample(request.as_ref(), Some(&tape), request.stamp.created, |_| {
+            Ok(())
+        })
         .unwrap();
 }
 
@@ -355,18 +386,20 @@ fn actual_frame_clock_keeps_fractional_phase_without_retiming_older_input() {
             );
         }
         let [x, y, z] = model.origin();
-        let mut request = MovementRequest::new(
+        let mut request = Stamp {
+            session_id: 11,
+            created: now,
+        }
+        .on(MovementRequest::new(
             MovementMode::Swim,
-            11,
             Position {
                 x,
                 y,
                 z,
                 heading: 0.0,
             },
-            now,
-        );
-        request.heading = HeadingUpdate::Snapshot;
+        ));
+        request.command.heading = HeadingUpdate::Snapshot;
         let tape = SwimControls::from_physical_frames(
             session.swim_basis().unwrap(),
             pieces,
@@ -375,7 +408,7 @@ fn actual_frame_clock_keeps_fractional_phase_without_retiming_older_input() {
         )
         .unwrap();
         session
-            .send_swim_sample(&request, Some(&tape), now, |_| Ok(()))
+            .send_swim_sample(request.as_ref(), Some(&tape), now, |_| Ok(()))
             .unwrap();
         assert!(session.swim_basis().is_some());
     }
@@ -399,7 +432,9 @@ fn a_missing_observed_interval_requires_ordinary_fallback_without_scene_credit()
         start + Duration::from_millis(100),
     );
     session
-        .send_swim_sample(&request, Some(&tape), request.created, |_| Ok(()))
+        .send_swim_sample(request.as_ref(), Some(&tape), request.stamp.created, |_| {
+            Ok(())
+        })
         .unwrap();
     let mut pieces = Vec::new();
     let mut until = Duration::ZERO;
@@ -418,13 +453,12 @@ fn a_missing_observed_interval_requires_ordinary_fallback_without_scene_credit()
             .unwrap(),
         );
     }
-    let mut request = MovementRequest::new(
-        MovementMode::Swim,
-        11,
-        session.position(),
-        start + Duration::from_millis(200),
-    );
-    request.heading = HeadingUpdate::Snapshot;
+    let mut request = Stamp {
+        session_id: 11,
+        created: start + Duration::from_millis(200),
+    }
+    .on(MovementRequest::new(MovementMode::Swim, session.position()));
+    request.command.heading = HeadingUpdate::Snapshot;
     let tape = SwimControls::from_physical_frames(
         session.swim_basis().unwrap(),
         pieces,
@@ -432,14 +466,19 @@ fn a_missing_observed_interval_requires_ordinary_fallback_without_scene_credit()
         model.scene().clone(),
     )
     .unwrap();
-    assert!(session.inspect_swim_replay(&request, &tape).is_err());
     assert!(session
-        .send_swim_sample(&request, Some(&tape), request.created, |_| panic!(
-            "unqualified scene sent"
-        ))
+        .inspect_swim_replay(request.as_ref(), &tape)
+        .is_err());
+    assert!(session
+        .send_swim_sample(
+            request.as_ref(),
+            Some(&tape),
+            request.stamp.created,
+            |_| panic!("unqualified scene sent")
+        )
         .is_err());
     session
-        .send_move_sample(&request, request.created, |_| Ok(()))
+        .send_move_sample(request.as_ref(), request.stamp.created, |_| Ok(()))
         .unwrap();
     assert!(
         session.swim_basis().is_none(),
@@ -456,7 +495,7 @@ fn a_reported_stall_keeps_the_scene_and_earns_only_the_next_physical_frame() {
     let stopped = start + Duration::from_millis(100);
     let (first, tape) = sample(&session, &mut model, input, 0.0, 0.0, stopped);
     session
-        .send_swim_sample(&first, Some(&tape), stopped, |_| Ok(()))
+        .send_swim_sample(first.as_ref(), Some(&tape), stopped, |_| Ok(()))
         .unwrap();
     let resumed = stopped + Duration::from_micros(231_838);
     let dt = Duration::from_millis(16);
@@ -470,18 +509,20 @@ fn a_reported_stall_keeps_the_scene_and_earns_only_the_next_physical_frame() {
         )
         .unwrap();
     let [x, y, z] = next.origin();
-    let mut request = MovementRequest::new(
+    let mut request = Stamp {
+        session_id: 11,
+        created: end,
+    }
+    .on(MovementRequest::new(
         MovementMode::Swim,
-        11,
         Position {
             x,
             y,
             z,
             heading: 0.0,
         },
-        end,
-    );
-    request.heading = HeadingUpdate::Snapshot;
+    ));
+    request.command.heading = HeadingUpdate::Snapshot;
     let piece = SwimControl::physical(
         Duration::from_secs_f32(dt.as_secs_f32()),
         0.0,
@@ -495,22 +536,26 @@ fn a_reported_stall_keeps_the_scene_and_earns_only_the_next_physical_frame() {
     let basis = session.swim_basis().unwrap();
     let tape =
         |p| SwimControls::from_physical_frames(basis, vec![p], 0.0, model.scene().clone()).unwrap();
-    assert!(session.inspect_swim_replay(&request, &tape(piece)).is_err());
+    assert!(session
+        .inspect_swim_replay(request.as_ref(), &tape(piece))
+        .is_err());
     assert!(piece.after_stall(resumed, stopped).is_err());
     assert!(piece.after_stall(stopped, resumed + dt).is_err());
     let overlapping = piece.after_stall(start, resumed).unwrap();
     assert!(session
-        .inspect_swim_replay(&request, &tape(overlapping))
+        .inspect_swim_replay(request.as_ref(), &tape(overlapping))
         .is_err());
     let valid = tape(piece.after_stall(stopped, resumed).unwrap());
     let mut extra = request.clone();
-    extra.position.x += 1.0;
-    assert!(session.inspect_swim_replay(&extra, &valid).is_err());
+    extra.command.position.x += 1.0;
+    assert!(session.inspect_swim_replay(extra.as_ref(), &valid).is_err());
     session
-        .send_swim_sample(&request, Some(&valid), end, |_| Ok(()))
+        .send_swim_sample(request.as_ref(), Some(&valid), end, |_| Ok(()))
         .unwrap();
-    assert_eq!(session.position(), request.position);
-    assert!(session.inspect_swim_replay(&request, &valid).is_err());
+    assert_eq!(session.position(), request.command.position);
+    assert!(session
+        .inspect_swim_replay(request.as_ref(), &valid)
+        .is_err());
 }
 
 #[test]
@@ -541,18 +586,20 @@ fn scene_backing_uses_its_positive_calibrated_rate() {
             );
         }
         let [x, y, z] = model.origin();
-        let mut request = MovementRequest::new(
+        let mut request = Stamp {
+            session_id: 11,
+            created: now,
+        }
+        .on(MovementRequest::new(
             MovementMode::Swim,
-            11,
             Position {
                 x,
                 y,
                 z,
                 heading: 0.0,
             },
-            now,
-        );
-        request.heading = HeadingUpdate::Snapshot;
+        ));
+        request.command.heading = HeadingUpdate::Snapshot;
         let tape = SwimControls::from_physical_frames(
             session.swim_basis().unwrap(),
             pieces,
@@ -560,9 +607,11 @@ fn scene_backing_uses_its_positive_calibrated_rate() {
             model.scene().clone(),
         )
         .unwrap();
-        session.inspect_swim_replay(&request, &tape).unwrap();
         session
-            .send_swim_sample(&request, Some(&tape), now, |_| Ok(()))
+            .inspect_swim_replay(request.as_ref(), &tape)
+            .unwrap();
+        session
+            .send_swim_sample(request.as_ref(), Some(&tape), now, |_| Ok(()))
             .unwrap();
         assert!(session.swim_basis().is_some());
     }

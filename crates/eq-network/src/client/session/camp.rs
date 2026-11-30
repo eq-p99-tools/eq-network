@@ -19,6 +19,7 @@ use super::{
 use anyhow::Result;
 use eq_network_game::doors::DoorCommand;
 use eq_network_game::items::ItemCommand;
+use eq_network_game::movement::StepCommand;
 use eq_network_game::zoning::ZoningCommand;
 use eq_network_game::{
     command::Posture,
@@ -253,7 +254,11 @@ impl Feature for Camp {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         let waiting = matches!(self.phase, Phase::WaitingForStop { .. });
-        if let ClientCommand::GroundFrame { request, state } = command {
+        if let ClientCommand::Step(Stamped {
+            command: StepCommand::Ground { request, state },
+            ..
+        }) = command
+        {
             let same_heading = world
                 .body
                 .position()
@@ -278,16 +283,19 @@ impl Feature for Camp {
                 motion_context,
                 ..
             },
-            ClientCommand::Move(request),
+            ClientCommand::Step(Stamped {
+                stamp,
+                command: StepCommand::Move(request),
+            }),
         ) = (&self.phase, command)
         {
             if *session_id == world.session_id()
                 && *admitted == *world.admitted
                 && Some(*motion_context) == world.body.stop_context()
-                && world.body.is_trailing_stop(request)
+                && world.body.is_trailing_stop(stamp.on(request))
             {
                 if let Phase::WaitingForStop { stop, .. } = &mut self.phase {
-                    *stop = Some(request.created);
+                    *stop = Some(stamp.created);
                 }
                 // Its normal owner must still validate/encode/submit it.
                 return Ok(());
@@ -302,9 +310,7 @@ impl Feature for Camp {
                     },
                 ..
             }) => CampEnd::Standing,
-            ClientCommand::Move(_)
-            | ClientCommand::GroundFrame { .. }
-            | ClientCommand::SwimFrame { .. }
+            ClientCommand::Step(_)
             | ClientCommand::Zoning(Stamped {
                 command: ZoningCommand::CrossLine { .. },
                 ..
@@ -649,16 +655,22 @@ mod tests {
                 posture: Posture::Ducking,
             }),
         );
-        let step = ClientCommand::Move(eq_network_game::movement::MovementRequest {
-            mode: eq_network_game::movement::MovementMode::Forward,
-            heading: eq_network_game::movement::HeadingUpdate::Rate,
-            session_id: 5,
-            position: eq_network_game::world::Position::default(),
-            created: Instant::now(),
-            support: None,
-            vertical_speed: None,
-            history: None,
-        });
+        let step = ClientCommand::Step(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(StepCommand::Move(
+                eq_network_game::movement::MovementRequest {
+                    mode: eq_network_game::movement::MovementMode::Forward,
+                    heading: eq_network_game::movement::HeadingUpdate::Rate,
+                    position: eq_network_game::world::Position::default(),
+                    support: None,
+                    vertical_speed: None,
+                    history: None,
+                },
+            )),
+        );
         let sit = ClientCommand::Posture(
             Stamp {
                 session_id: 5,

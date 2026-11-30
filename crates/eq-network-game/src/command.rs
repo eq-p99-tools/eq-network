@@ -218,27 +218,10 @@ pub enum GameCommand {
     Guild(crate::stamp::Stamped<crate::guild::GuildCommand>),
     /// What the player asks of this feature, under one stamp.
     Task(crate::stamp::Stamped<crate::tasks::TaskCommand>),
-    /// Propose fresh motion for the current zone session.
-    Move(crate::movement::MovementRequest),
-    /// An ordinary water step with the actual ordered integrator calls from
-    /// an independently matched reset. Uncertain entry uses `Move` instead.
-    SwimFrame {
-        /// Genuine physics-end stamp and collision-resolved proposal.
-        request: crate::movement::MovementRequest,
-        /// Complete applied controls, never a path fitted to the endpoint.
-        controls: Box<crate::movement::SwimControls>,
-    },
-    /// A host's completed ordinary Forward ground frame, before its next input.
-    /// Position, current velocity and observed Forward input are separate facts.
-    /// The ordinary guard, transaction, packing and report gate remain in force.
-    /// A frame inside the minimum interval waits for a fresh observation;
-    /// only admitted/refused frames publish `MotionSent`, never a false acceptance.
-    GroundFrame {
-        /// Genuine creation stamp, admission and collision-resolved position.
-        request: crate::movement::MovementRequest,
-        /// Current owned velocity and actually observed input, not interval travel.
-        state: crate::movement::GroundState,
-    },
+    /// One sample of the player's own motion, under one stamp: a proposed
+    /// move, a water step or a ground frame; see
+    /// [`StepCommand`](crate::movement::StepCommand).
+    Step(crate::stamp::Stamped<crate::movement::StepCommand>),
 }
 
 /// When a stamped command was made, if it is one that grows stale.
@@ -311,9 +294,7 @@ impl GameCommand {
             Self::Raid(stamped) => stamped.command.name(),
             Self::Who(stamped) => stamped.command.name(),
             Self::Guild(stamped) => stamped.command.name(),
-            Self::Move(..) => "Move",
-            Self::GroundFrame { .. } => "GroundFrame",
-            Self::SwimFrame { .. } => "SwimFrame",
+            Self::Step(stamped) => stamped.command.name(),
         }
     }
 
@@ -334,9 +315,7 @@ impl GameCommand {
             | Self::SendChat(_) => None,
             Self::Raid(stamped) => Some(stamped.stamp.session_id),
             Self::Inventory(stamped) => Some(stamped.stamp.session_id),
-            Self::Move(request)
-            | Self::GroundFrame { request, .. }
-            | Self::SwimFrame { request, .. } => Some(request.session_id),
+            Self::Step(stamped) => Some(stamped.stamp.session_id),
             Self::Spellbook(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -622,9 +601,7 @@ impl GameCommand {
                 command: VitalsCommand::HitPoints { .. },
                 ..
             }) => Capability::Posture,
-            Self::Move(_)
-            | Self::GroundFrame { .. }
-            | Self::SwimFrame { .. }
+            Self::Step(_)
             | Self::Motion(Stamped {
                 command:
                     MotionCommand::Configure { .. }
@@ -964,9 +941,7 @@ impl GameCommand {
             | Self::Corpse(_) => None,
             Self::Buff(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Inventory(stamped) => Some(stamped.stamp.created),
-            Self::Move(request)
-            | Self::GroundFrame { request, .. }
-            | Self::SwimFrame { request, .. } => Some(request.created),
+            Self::Step(stamped) => Some(stamped.stamp.created),
             Self::Spellbook(stamped) => stale(stamped.command.expires(), stamped.stamp),
         }
     }
@@ -1190,9 +1165,7 @@ pub fn encode(
         | GameCommand::Container(_)
         | GameCommand::Trade(_)
         | GameCommand::Coins(_)
-        | GameCommand::Move(_)
-        | GameCommand::GroundFrame { .. }
-        | GameCommand::SwimFrame { .. }
+        | GameCommand::Step(_)
         | GameCommand::Posture(Stamped {
             command: PostureCommand::Jump { .. } | PostureCommand::FeignLanded { .. },
             ..
