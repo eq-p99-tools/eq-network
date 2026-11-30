@@ -53,6 +53,9 @@ struct Decoded {
 /// an application packet and has no separate session negotiation datagram.
 pub struct OldSession {
     socket: UdpSocket,
+    /// One datagram's room, kept for the session: a receive reads into it
+    /// and nothing reads past the length the socket gave.
+    receive_buffer: Vec<u8>,
     next_sequence: u16,
     next_arq: u16,
     next_asq: u8,
@@ -88,6 +91,7 @@ impl OldSession {
         socket.set_read_timeout(Some(Duration::from_millis(50)))?;
         Ok(Self {
             socket,
+            receive_buffer: vec![0; 65_536],
             next_sequence: 0,
             // EQOldStream omits ARSP zero and drops SEQStart at its current
             // expected ARQ (initially one). Two establishes an acknowledgeable
@@ -260,10 +264,9 @@ impl OldSession {
             "server stopped responding"
         );
 
-        let mut wire = vec![0; 65_536];
-        match self.socket.recv(&mut wire) {
+        match self.socket.recv(&mut self.receive_buffer) {
             Ok(length) => {
-                let packet = decode(&wire[..length])?;
+                let packet = decode(&self.receive_buffer[..length])?;
                 self.last_receive = Instant::now();
                 self.process(packet)?;
             }

@@ -45,6 +45,9 @@ enum OpcodeWidth {
 /// belong to this socket and are discarded on world/zone transitions.
 pub struct Session {
     socket: UdpSocket,
+    /// One datagram's room, kept for the session: a receive reads into it
+    /// and nothing reads past the length the socket gave.
+    receive_buffer: Vec<u8>,
     id: u32,
     crc_seed: u32,
     crc_bytes: usize,
@@ -219,6 +222,7 @@ impl Session {
                 received_count: 1,
                 closed: false,
                 termination: None,
+                receive_buffer: buffer,
             });
         }
     }
@@ -379,8 +383,17 @@ impl Session {
             self.stats_request = Some((token, Instant::now()));
             self.next_stats = Instant::now() + Duration::from_secs(30);
         }
-        let mut packet = vec![0; 65536];
-        match self.socket.recv(&mut packet) {
+        // The buffer leaves the session for the read, so the handlers below
+        // can borrow the session while they read the datagram.
+        let mut packet = std::mem::take(&mut self.receive_buffer);
+        let result = self.receive_into(&mut packet);
+        self.receive_buffer = packet;
+        result
+    }
+
+    /// Reads at most one datagram into `packet` and handles it.
+    fn receive_into(&mut self, packet: &mut [u8]) -> Result<Option<Application>> {
+        match self.socket.recv(packet) {
             Ok(n) => {
                 self.received_count += 1;
                 if packet[..n].starts_with(&[0, 0x1d]) {
@@ -738,6 +751,7 @@ mod tests {
         (
             Session {
                 socket,
+                receive_buffer: vec![0; 65536],
                 id: 7,
                 crc_seed: 0x1122_3344,
                 crc_bytes: 2,
