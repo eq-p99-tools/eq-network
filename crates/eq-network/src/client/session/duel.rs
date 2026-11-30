@@ -43,6 +43,7 @@ use super::{
     ClientCommand,
 };
 use anyhow::Result;
+use eq_network_game::{confirmations::DuelCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{
     confirmations::{ConsentClosure, ConsentId, ConsentKind},
     message::Message,
@@ -351,12 +352,7 @@ impl Feature for ProgramDuel {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(
-            command,
-            ClientCommand::AnswerDuel { .. }
-                | ClientCommand::ChallengeDuel { .. }
-                | ClientCommand::DeclineDuel { .. }
-        )
+        matches!(command, ClientCommand::Duel(_))
     }
 
     fn admitted(&mut self, _world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
@@ -375,22 +371,24 @@ impl Feature for ProgramDuel {
             return actions::refuse(command, "You can't do that now.", out.log);
         }
         match *command {
-            ClientCommand::AnswerDuel {
-                session_id,
-                offer_id,
-                accept,
-            } if session_id == world.session_id() => {
+            ClientCommand::Duel(Stamped {
+                stamp: Stamp { session_id, .. },
+                command: DuelCommand::Answer { offer_id, accept },
+            }) if session_id == world.session_id() => {
                 self.answer(command, (offer_id, accept), world, out)
             }
-            ClientCommand::ChallengeDuel {
-                session_id, target, ..
-            } if session_id == world.session_id() => self.duel(target, world, out),
-            ClientCommand::DeclineDuel { session_id, .. }
-                if session_id == world.session_id() && self.eqmac =>
-            {
-                self.decline(out)
-            }
-            ClientCommand::DeclineDuel { .. } if !self.eqmac => {
+            ClientCommand::Duel(Stamped {
+                stamp: Stamp { session_id, .. },
+                command: DuelCommand::Challenge { target, .. },
+            }) if session_id == world.session_id() => self.duel(target, world, out),
+            ClientCommand::Duel(Stamped {
+                stamp: Stamp { session_id, .. },
+                command: DuelCommand::Decline,
+            }) if session_id == world.session_id() && self.eqmac => self.decline(out),
+            ClientCommand::Duel(Stamped {
+                command: DuelCommand::Decline,
+                ..
+            }) if !self.eqmac => {
                 actions::refuse(command, "This server's client has no /decline.", out.log)
             }
             _ => actions::refuse(command, "That is for another session.", out.log),
@@ -467,11 +465,13 @@ mod tests {
     }
 
     fn duel(target: u16) -> ClientCommand {
-        ClientCommand::ChallengeDuel {
-            session_id: 5,
-            target,
-            created: Instant::now(),
-        }
+        ClientCommand::Duel(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(DuelCommand::Challenge { target }),
+        )
     }
 
     fn news(outcome: &testing::Outcome<Result<()>>) -> Vec<DuelNews> {
@@ -604,10 +604,11 @@ mod tests {
             feature.observe(&challenge(12), &mut world, out)
         }))
         .unwrap();
-        let answer = |accept| ClientCommand::AnswerDuel {
-            offer_id: question.id,
-            session_id: 5,
-            accept,
+        let answer = |accept| {
+            ClientCommand::Duel(Stamp::now(5).on(DuelCommand::Answer {
+                offer_id: question.id,
+                accept,
+            }))
         };
         let no = testing::run(|out| feature.handle(&answer(false), &mut world, out));
         assert_eq!(no.sent, []);
@@ -620,11 +621,10 @@ mod tests {
         .unwrap();
         let stale = testing::run(|out| feature.handle(&answer(true), &mut world, out));
         assert_eq!(stale.sent, []);
-        let yes = ClientCommand::AnswerDuel {
+        let yes = ClientCommand::Duel(Stamp::now(5).on(DuelCommand::Answer {
             offer_id: next.id,
-            session_id: 5,
             accept: true,
-        };
+        }));
         let accepted = testing::run(|out| feature.handle(&yes, &mut world, out));
         assert_eq!(
             accepted
@@ -749,11 +749,10 @@ mod tests {
         let mut gone = World::new(5);
         gone.admitted = world.admitted;
         *gone.own_spawn = Some(OWN);
-        let yes = ClientCommand::AnswerDuel {
+        let yes = ClientCommand::Duel(Stamp::now(5).on(DuelCommand::Answer {
             offer_id: question.id,
-            session_id: 5,
             accept: true,
-        };
+        }));
         let refused = testing::run(|out| feature.handle(&yes, &mut gone, out));
         assert_eq!(refused.sent, []);
     }
@@ -785,10 +784,13 @@ mod tests {
         }
 
         fn decline() -> ClientCommand {
-            ClientCommand::DeclineDuel {
-                session_id: 5,
-                created: Instant::now(),
-            }
+            ClientCommand::Duel(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(DuelCommand::Decline),
+            )
         }
 
         fn refused(from: u16, reason: socials::DuelRefusal) -> Message {
@@ -855,11 +857,10 @@ mod tests {
             // The host's yes sends exactly what /duel sends (N5).
             let yes = testing::run_on(&EqMac, |out| {
                 feature.handle(
-                    &ClientCommand::AnswerDuel {
-                        session_id: 5,
+                    &ClientCommand::Duel(Stamp::now(5).on(DuelCommand::Answer {
                         offer_id: question.id,
                         accept: true,
-                    },
+                    })),
                     &mut world,
                     out,
                 )
@@ -968,11 +969,10 @@ mod tests {
             let question = offer(&heard).unwrap();
             let no = testing::run_on(&EqMac, |out| {
                 feature.handle(
-                    &ClientCommand::AnswerDuel {
-                        session_id: 5,
+                    &ClientCommand::Duel(Stamp::now(5).on(DuelCommand::Answer {
                         offer_id: question.id,
                         accept: false,
-                    },
+                    })),
                     &mut world,
                     out,
                 )

@@ -9,6 +9,7 @@
 use super::{casting, ClientCommand, ClientEvent, Events};
 use anyhow::Result;
 use eq_network_game::bandolier::BandolierCommand;
+use eq_network_game::confirmations::DuelCommand;
 use eq_network_game::exchange::TradeCommand;
 use eq_network_game::loot::LootCommand;
 use eq_network_game::merchant::MerchantCommand;
@@ -294,8 +295,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // Nor do the journal's requests: the journal paces its own.
         | ClientCommand::Task(_)
         // A challenge holds nothing; the duel feature paces it.
-        | ClientCommand::ChallengeDuel { .. }
-        | ClientCommand::DeclineDuel { .. }
+        | ClientCommand::Duel(_)
         // A report to the staff holds nothing back either.
         | ClientCommand::Report(_)
         | ClientCommand::AutoAttack { .. }
@@ -306,7 +306,6 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::AnswerResurrection { .. }
         | ClientCommand::AnswerSacrifice { .. }
         | ClientCommand::AnswerTranslocate { .. }
-        | ClientCommand::AnswerDuel { .. }
         | ClientCommand::RespondToPopup { .. }
         | ClientCommand::InspectPlayer { .. }
         | ClientCommand::InspectSpawn { .. }
@@ -493,7 +492,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::AnswerResurrection { session_id, .. }
         | ClientCommand::AnswerSacrifice { session_id, .. }
         | ClientCommand::AnswerTranslocate { session_id, .. }
-        | ClientCommand::AnswerDuel { session_id, .. }
+        | ClientCommand::Duel(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::RespondToPopup { session_id, .. }
         | ClientCommand::InspectPlayer { session_id, .. }
         | ClientCommand::InspectSpawn { session_id, .. }
@@ -512,8 +511,6 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Shield { session_id, .. }
         | ClientCommand::AskDisciplineReuse { session_id, .. }
         | ClientCommand::Task(Stamped { stamp: Stamp { session_id, .. }, .. })
-        | ClientCommand::ChallengeDuel { session_id, .. }
-        | ClientCommand::DeclineDuel { session_id, .. }
         | ClientCommand::Report(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Guild(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::ReadItem { session_id, .. }
@@ -679,7 +676,10 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             session_id,
             reason,
         },
-        ClientCommand::AnswerDuel { offer_id, .. } => WorldEvent::DuelRefused {
+        ClientCommand::Duel(Stamped {
+            command: DuelCommand::Answer { offer_id, .. },
+            ..
+        }) => WorldEvent::DuelRefused {
             offer_id: *offer_id,
             session_id,
             reason,
@@ -729,8 +729,10 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
         | ClientCommand::SetTitle { .. }
         | ClientCommand::Shield { .. }
         | ClientCommand::AskDisciplineReuse { .. }
-        | ClientCommand::ChallengeDuel { .. }
-        | ClientCommand::DeclineDuel { .. } => WorldEvent::SocialRefused {
+        | ClientCommand::Duel(Stamped {
+            command: DuelCommand::Challenge { .. } | DuelCommand::Decline,
+            ..
+        }) => WorldEvent::SocialRefused {
             session_id,
             reason,
             string_id: None,

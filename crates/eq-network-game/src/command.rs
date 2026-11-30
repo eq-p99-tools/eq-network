@@ -2,6 +2,7 @@
 
 use crate::bandolier::BandolierCommand;
 use crate::bazaar::BazaarCommand;
+use crate::confirmations::DuelCommand;
 use crate::corpses::CorpseCommand;
 use crate::loot::LootCommand;
 use crate::merchant::MerchantCommand;
@@ -601,39 +602,8 @@ pub enum GameCommand {
         /// True accepts.
         accept: bool,
     },
-    /// Accept or decline the identified challenge to a duel, on the
-    /// player's own choice.
-    AnswerDuel {
-        /// Identity from the offer event.
-        offer_id: crate::confirmations::ConsentId,
-        /// Current zone admission.
-        session_id: u64,
-        /// True accepts.
-        accept: bool,
-    },
-    /// Titanium's `/duel` at the player's target (R49-6h, 0x472a67): a
-    /// challenge, or the acceptance of the target's own. The session tells
-    /// what it did as [`crate::socials::DuelNews`], with the program's
-    /// refusals for no player target, the player themselves, a duel on and
-    /// another challenge waiting.
-    ChallengeDuel {
-        /// Current zone admission.
-        session_id: u64,
-        /// The player's target, or 0 for none.
-        target: u16,
-        /// When the player asked.
-        created: std::time::Instant,
-    },
-    /// `EQMac`'s `/decline` (TAKP program read 11h, 0x4fc966): turns the
-    /// waiting challenge down and tells the challenger. The session tells
-    /// what it did as [`crate::socials::DuelNews`]. The Titanium program
-    /// has no such command.
-    DeclineDuel {
-        /// Current zone admission.
-        session_id: u64,
-        /// When the player asked.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Duel(crate::stamp::Stamped<crate::confirmations::DuelCommand>),
     /// Choose a button on the exact popup that was displayed.
     RespondToPopup {
         /// Current zone admission.
@@ -1011,9 +981,7 @@ impl GameCommand {
             Self::AnswerResurrection { .. } => "AnswerResurrection",
             Self::AnswerSacrifice { .. } => "AnswerSacrifice",
             Self::AnswerTranslocate { .. } => "AnswerTranslocate",
-            Self::AnswerDuel { .. } => "AnswerDuel",
-            Self::ChallengeDuel { .. } => "ChallengeDuel",
-            Self::DeclineDuel { .. } => "DeclineDuel",
+            Self::Duel(stamped) => stamped.command.name(),
             Self::RespondToPopup { .. } => "RespondToPopup",
             Self::InspectPlayer { .. } => "InspectPlayer",
             Self::InspectSpawn { .. } => "InspectSpawn",
@@ -1143,7 +1111,10 @@ impl GameCommand {
             | Self::AnswerResurrection { session_id, .. }
             | Self::AnswerSacrifice { session_id, .. }
             | Self::AnswerTranslocate { session_id, .. }
-            | Self::AnswerDuel { session_id, .. }
+            | Self::Duel(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::RespondToPopup { session_id, .. }
             | Self::InspectPlayer { session_id, .. }
             | Self::InspectSpawn { session_id, .. }
@@ -1151,8 +1122,6 @@ impl GameCommand {
             | Self::DropInvisibility { session_id, .. }
             | Self::StopSong { session_id, .. }
             | Self::StopCasting { session_id, .. }
-            | Self::ChallengeDuel { session_id, .. }
-            | Self::DeclineDuel { session_id, .. }
             | Self::Report(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -1369,8 +1338,14 @@ impl GameCommand {
             Self::AnswerResurrection { .. } => Capability::Resurrection,
             Self::AnswerSacrifice { .. } => Capability::Sacrifice,
             Self::AnswerTranslocate { .. } => Capability::Translocate,
-            Self::AnswerDuel { .. } | Self::ChallengeDuel { .. } => Capability::Dueling,
-            Self::DeclineDuel { .. } => Capability::DecliningDuels,
+            Self::Duel(Stamped {
+                command: DuelCommand::Answer { .. } | DuelCommand::Challenge { .. },
+                ..
+            }) => Capability::Dueling,
+            Self::Duel(Stamped {
+                command: DuelCommand::Decline,
+                ..
+            }) => Capability::DecliningDuels,
             Self::RespondToPopup { .. } => Capability::ServerDialogs,
             Self::InspectPlayer { .. } | Self::InspectSpawn { .. } => Capability::PlayerInspection,
             Self::SetInspectNote { .. } => Capability::InspectAnswer,
@@ -1445,6 +1420,7 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Duel(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Coins(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Trade(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Merchant(stamped) => Some(stamped.stamp.created),
@@ -1476,7 +1452,6 @@ impl GameCommand {
             | Self::AnswerResurrection { .. }
             | Self::AnswerSacrifice { .. }
             | Self::AnswerTranslocate { .. }
-            | Self::AnswerDuel { .. }
             | Self::SetInspectNote { .. }
             | Self::DropInvisibility { .. }
             | Self::Group(_)
@@ -1519,8 +1494,6 @@ impl GameCommand {
             | Self::CastSpell { created, .. }
             | Self::StopSong { created, .. }
             | Self::StopCasting { created, .. }
-            | Self::ChallengeDuel { created, .. }
-            | Self::DeclineDuel { created, .. }
             | Self::SetPosture { created, .. }
             | Self::FeignLanded { created, .. }
             | Self::OwnHitPoints { created, .. }
@@ -1782,9 +1755,7 @@ pub fn encode(
         | GameCommand::AnswerResurrection { .. }
         | GameCommand::AnswerSacrifice { .. }
         | GameCommand::AnswerTranslocate { .. }
-        | GameCommand::AnswerDuel { .. }
-        | GameCommand::ChallengeDuel { .. }
-        | GameCommand::DeclineDuel { .. }
+        | GameCommand::Duel(_)
         | GameCommand::RespondToPopup { .. }
         | GameCommand::InspectPlayer { .. }
         | GameCommand::InspectSpawn { .. }

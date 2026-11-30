@@ -2,6 +2,7 @@
 use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
+use eq_network_game::{confirmations::DuelCommand, stamp::Stamp};
 use eq_network_game::{
     confirmations::{ConsentClosure, ConsentId, ConsentKind, TRANSLOCATE_OPCODE},
     resurrection::OFFER_OPCODE as RESURRECTION_OPCODE,
@@ -76,11 +77,12 @@ impl Visit {
                 offer_id: id,
                 accept,
             },
-            ConsentKind::Duel => ClientCommand::AnswerDuel {
-                session_id: id.session_id,
-                offer_id: id,
-                accept,
-            },
+            ConsentKind::Duel => {
+                ClientCommand::Duel(Stamp::now(id.session_id).on(DuelCommand::Answer {
+                    offer_id: id,
+                    accept,
+                }))
+            }
         })
     }
 }

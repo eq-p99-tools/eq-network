@@ -764,7 +764,7 @@ pub enum Capability {
     /// program sends itself.
     InspectAnswer,
     /// `EQMac`'s `/decline` of a waiting duel challenge
-    /// ([`crate::command::GameCommand::DeclineDuel`]).
+    /// ([`crate::confirmations::DuelCommand::Decline`]).
     DecliningDuels,
     /// The Titanium program's gem timers for a Bard (read R49-21 c): a
     /// refresh of the Bard's own gem (`OP_MemorizeSpell` kind 3) starts no

@@ -1074,6 +1074,7 @@ mod tests {
     use eq_network_game::alternate_advancement::AdvancementCommand;
     use eq_network_game::bandolier::BandolierCommand;
     use eq_network_game::bazaar::BazaarCommand;
+    use eq_network_game::confirmations::DuelCommand;
     use eq_network_game::corpses::CorpseCommand;
     use eq_network_game::exchange::TradeCommand;
     use eq_network_game::group::GroupCommand;
@@ -1403,7 +1404,10 @@ mod tests {
             ClientCommand::BledOut { .. } => 67,
             ClientCommand::AnswerSacrifice { .. } => 68,
             ClientCommand::AnswerTranslocate { .. } => 69,
-            ClientCommand::AnswerDuel { .. } => 115,
+            ClientCommand::Duel(Stamped {
+                command: DuelCommand::Answer { .. },
+                ..
+            }) => 115,
             ClientCommand::Report(Stamped {
                 command: ReportCommand::Petition { .. },
                 ..
@@ -1416,8 +1420,14 @@ mod tests {
                 command: ReportCommand::Feedback { .. },
                 ..
             }) => 119,
-            ClientCommand::ChallengeDuel { .. } => 120,
-            ClientCommand::DeclineDuel { .. } => 148,
+            ClientCommand::Duel(Stamped {
+                command: DuelCommand::Challenge { .. },
+                ..
+            }) => 120,
+            ClientCommand::Duel(Stamped {
+                command: DuelCommand::Decline,
+                ..
+            }) => 148,
             // The login server's, before the world.
             ClientCommand::SelectServer { .. } => 70,
             ClientCommand::DropInvisibility { .. } => 71,
@@ -2141,24 +2151,28 @@ mod tests {
                 },
                 accept: true,
             },
-            ClientCommand::AnswerDuel {
-                session_id,
+            ClientCommand::Duel(Stamp::now(session_id).on(DuelCommand::Answer {
                 offer_id: eq_network_game::confirmations::ConsentId {
                     session_id,
                     kind: eq_network_game::confirmations::ConsentKind::Duel,
                     sequence: 1,
                 },
                 accept: true,
-            },
-            ClientCommand::ChallengeDuel {
-                session_id,
-                target: 2,
-                created: Instant::now(),
-            },
-            ClientCommand::DeclineDuel {
-                session_id,
-                created: Instant::now(),
-            },
+            })),
+            ClientCommand::Duel(
+                Stamp {
+                    session_id,
+                    created: Instant::now(),
+                }
+                .on(DuelCommand::Challenge { target: 2 }),
+            ),
+            ClientCommand::Duel(
+                Stamp {
+                    session_id,
+                    created: Instant::now(),
+                }
+                .on(DuelCommand::Decline),
+            ),
             ClientCommand::DropInvisibility {
                 session_id,
                 steps: vec![eq_network_game::buffs::InvisibilityStep::State(0)],
