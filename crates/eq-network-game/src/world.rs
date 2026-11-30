@@ -688,7 +688,7 @@ pub enum Capability {
     /// Accepting or declining a challenge to a duel.
     Dueling,
     /// Asking for a last name: `/surname`
-    /// ([`crate::command::GameCommand::Surname`]).
+    /// ([`crate::names::NameCommand::SetSurname`]).
     Surnaming,
     /// Sending a petition to the server's staff ([`crate::reports`]).
     Petitioning,
@@ -709,8 +709,8 @@ pub enum Capability {
     /// ([`crate::command::GameCommand::Shield`]).
     Shielding,
     /// Asking which titles the player may choose, and choosing one or a
-    /// suffix ([`crate::command::GameCommand::RequestTitles`],
-    /// [`crate::command::GameCommand::SetTitle`]).
+    /// suffix ([`crate::names::NameCommand::RequestTitles`],
+    /// [`crate::names::NameCommand::SetTitle`]).
     Titling,
     /// Searching the Bazaar for traders' items, and asking how many traders
     /// and items there are ([`crate::bazaar::BazaarCommand::Search`],
@@ -1507,7 +1507,7 @@ pub enum WorldEvent {
         last_name: String,
     },
     /// The titles the player may choose, as the server listed them in
-    /// answer to [`crate::command::GameCommand::RequestTitles`]
+    /// answer to [`crate::names::NameCommand::RequestTitles`]
     /// (`names::title_list`).
     TitleList(Vec<crate::names::TitleChoice>),
     /// What the server says of the player's Bazaar search

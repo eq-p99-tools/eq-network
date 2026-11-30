@@ -8,6 +8,7 @@ use crate::inspection::InspectCommand;
 use crate::loot::LootCommand;
 use crate::merchant::MerchantCommand;
 use crate::money::CoinCommand;
+use crate::names::NameCommand;
 use crate::reports::ReportCommand;
 use crate::socials::SocialCommand;
 use crate::spells::SpellbookCommand;
@@ -649,32 +650,8 @@ pub enum GameCommand {
         /// Whether the helm shows.
         show: bool,
     },
-    /// Ask the server for this last name: `/surname`. The case is left as
-    /// given, since `EQEmu` and TAKP set it themselves; the server answers
-    /// with [`crate::world::WorldEvent::SurnameAnswer`] or a line of its own.
-    Surname {
-        /// Current zone admission.
-        session_id: u64,
-        /// The surname: one word of printable ASCII, sent as typed.
-        surname: String,
-    },
-    /// Ask which titles the player may choose; the server answers with
-    /// [`crate::world::WorldEvent::TitleList`].
-    RequestTitles {
-        /// Current zone admission.
-        session_id: u64,
-    },
-    /// Choose a title before the name, or a suffix after it, from the
-    /// server's latest list; 0 clears it. The server tells the zone of the
-    /// change ([`crate::world::WorldEvent::TitleChanged`]).
-    SetTitle {
-        /// Current zone admission.
-        session_id: u64,
-        /// The title's number from the list; 0 to clear.
-        title_id: u32,
-        /// Whether it is the suffix.
-        suffix: bool,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Name(crate::stamp::Stamped<crate::names::NameCommand>),
     /// What the player asks of this feature, under one stamp.
     Advancement(crate::stamp::Stamped<crate::alternate_advancement::AdvancementCommand>),
     /// What the player asks of this feature, under one stamp.
@@ -952,9 +929,7 @@ impl GameCommand {
             Self::Listing(stamped) => stamped.command.name(),
             Self::LookForGroup { .. } => "LookForGroup",
             Self::ShowHelm { .. } => "ShowHelm",
-            Self::Surname { .. } => "Surname",
-            Self::RequestTitles { .. } => "RequestTitles",
-            Self::SetTitle { .. } => "SetTitle",
+            Self::Name(stamped) => stamped.command.name(),
             Self::Advancement(stamped) => stamped.command.name(),
             Self::Bazaar(stamped) => stamped.command.name(),
             Self::Bandolier(stamped) => stamped.command.name(),
@@ -1100,9 +1075,10 @@ impl GameCommand {
             })
             | Self::LookForGroup { session_id, .. }
             | Self::ShowHelm { session_id, .. }
-            | Self::Surname { session_id, .. }
-            | Self::RequestTitles { session_id }
-            | Self::SetTitle { session_id, .. }
+            | Self::Name(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Advancement(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -1332,8 +1308,14 @@ impl GameCommand {
                 command: SocialCommand::Random { .. },
                 ..
             }) => Capability::Rolling,
-            Self::Surname { .. } => Capability::Surnaming,
-            Self::RequestTitles { .. } | Self::SetTitle { .. } => Capability::Titling,
+            Self::Name(Stamped {
+                command: NameCommand::SetSurname { .. },
+                ..
+            }) => Capability::Surnaming,
+            Self::Name(Stamped {
+                command: NameCommand::RequestTitles | NameCommand::SetTitle { .. },
+                ..
+            }) => Capability::Titling,
             Self::Advancement(_) => Capability::AlternateAdvancement,
             Self::Bazaar(Stamped {
                 command: BazaarCommand::Search { .. } | BazaarCommand::Welcome,
@@ -1433,9 +1415,7 @@ impl GameCommand {
             | Self::Listing(_)
             | Self::LookForGroup { .. }
             | Self::ShowHelm { .. }
-            | Self::Surname { .. }
-            | Self::RequestTitles { .. }
-            | Self::SetTitle { .. }
+            | Self::Name(_)
             | Self::Advancement(_)
             | Self::Bazaar(_)
             | Self::Bandolier(_)
@@ -1738,9 +1718,7 @@ pub fn encode(
         | GameCommand::Listing(_)
         | GameCommand::LookForGroup { .. }
         | GameCommand::ShowHelm { .. }
-        | GameCommand::Surname { .. }
-        | GameCommand::RequestTitles { .. }
-        | GameCommand::SetTitle { .. }
+        | GameCommand::Name(_)
         | GameCommand::Advancement(_)
         | GameCommand::Bazaar(_)
         | GameCommand::Bandolier(_)

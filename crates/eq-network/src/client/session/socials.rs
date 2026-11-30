@@ -23,6 +23,7 @@ use eq_network_game::{
     socials,
     world::{PostureState, WorldEvent},
 };
+use eq_network_game::{names::NameCommand, stamp::Stamped};
 use std::time::{Duration, Instant};
 
 /// The official client's string for assisting oneself (`eqstr_us.txt`).
@@ -443,7 +444,13 @@ impl Feature for Surnames {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(command, ClientCommand::Surname { .. })
+        matches!(
+            command,
+            ClientCommand::Name(Stamped {
+                command: NameCommand::SetSurname { .. },
+                ..
+            })
+        )
     }
 
     fn handle(
@@ -452,7 +459,11 @@ impl Feature for Surnames {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let ClientCommand::Surname { surname, .. } = command else {
+        let ClientCommand::Name(Stamped {
+            command: NameCommand::SetSurname { surname, .. },
+            ..
+        }) = command
+        else {
             return Ok(());
         };
         // A quoted word's spaces go as given (read R49-10).
@@ -527,7 +538,10 @@ impl Feature for Titles {
     fn owns(&self, command: &ClientCommand) -> bool {
         matches!(
             command,
-            ClientCommand::RequestTitles { .. } | ClientCommand::SetTitle { .. }
+            ClientCommand::Name(Stamped {
+                command: NameCommand::RequestTitles | NameCommand::SetTitle { .. },
+                ..
+            })
         )
     }
 
@@ -577,7 +591,10 @@ impl Feature for Titles {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         match command {
-            ClientCommand::RequestTitles { .. } => {
+            ClientCommand::Name(Stamped {
+                command: NameCommand::RequestTitles,
+                ..
+            }) => {
                 if self.waiting() || self.settling() {
                     return actions::refuse(command, "Wait for the list of titles.", out.log);
                 }
@@ -585,9 +602,13 @@ impl Feature for Titles {
                 self.asked = Some(Instant::now());
                 Ok(())
             }
-            ClientCommand::SetTitle {
-                title_id, suffix, ..
-            } => {
+            ClientCommand::Name(Stamped {
+                command:
+                    NameCommand::SetTitle {
+                        title_id, suffix, ..
+                    },
+                ..
+            }) => {
                 let has_text = |title: &eq_network_game::names::TitleChoice| {
                     title.id == *title_id
                         && !if *suffix {
@@ -653,11 +674,8 @@ mod tests {
                 })
         };
         let choose = |feature: &mut Titles, world: &mut World, title_id, suffix| {
-            let command = ClientCommand::SetTitle {
-                session_id: 5,
-                title_id,
-                suffix,
-            };
+            let command =
+                ClientCommand::Name(Stamp::now(5).on(NameCommand::SetTitle { title_id, suffix }));
             testing::run(|out| feature.handle(&command, world, out))
         };
         // Nothing listed yet: only clearing goes, of either kind.
@@ -688,7 +706,7 @@ mod tests {
             .any(|event| matches!(event, ClientEvent::Gap(_))));
         assert!(refused(&choose(&mut feature, &mut world, 7, false)));
 
-        let ask = ClientCommand::RequestTitles { session_id: 5 };
+        let ask = ClientCommand::Name(Stamp::now(5).on(NameCommand::RequestTitles));
         let asked = testing::run(|out| feature.handle(&ask, &mut world, out));
         assert_eq!(
             (asked.sent[0].opcode, asked.sent[0].body.len()),
@@ -748,10 +766,9 @@ mod tests {
         *world.own_spawn = Some(7);
         let mut feature = Surnames::default();
         let mut run = |world: &mut World, surname: &str| {
-            let command = ClientCommand::Surname {
-                session_id: 5,
+            let command = ClientCommand::Name(Stamp::now(5).on(NameCommand::SetSurname {
                 surname: surname.into(),
-            };
+            }));
             testing::run(|out| feature.handle(&command, world, out))
         };
         let refused = |outcome: &testing::Outcome<Result<()>>| {
@@ -809,10 +826,9 @@ mod tests {
             world
         };
         let ask = |feature: &mut Surnames, world: &mut World, surname: &str| {
-            let command = ClientCommand::Surname {
-                session_id: 5,
+            let command = ClientCommand::Name(Stamp::now(5).on(NameCommand::SetSurname {
                 surname: surname.into(),
-            };
+            }));
             testing::run_on(wire, |out| feature.handle(&command, world, out))
         };
         // Under level 20, and over 19 characters: refused before sending.
@@ -836,10 +852,9 @@ mod tests {
         // Titanium keeps its own bounds.
         let outcome = testing::run(|out| {
             Surnames::default().handle(
-                &ClientCommand::Surname {
-                    session_id: 5,
+                &ClientCommand::Name(Stamp::now(5).on(NameCommand::SetSurname {
                     surname: "a".repeat(25),
-                },
+                })),
                 &mut at_level(1),
                 out,
             )

@@ -1083,6 +1083,7 @@ mod tests {
     use eq_network_game::loot::LootCommand;
     use eq_network_game::merchant::MerchantCommand;
     use eq_network_game::money::CoinCommand;
+    use eq_network_game::names::NameCommand;
     use eq_network_game::reports::ReportCommand;
     use eq_network_game::socials::SocialCommand;
     use eq_network_game::tasks::TaskCommand;
@@ -1233,8 +1234,14 @@ mod tests {
                 ..
             }) => 122,
             ClientCommand::Shield { .. } => 124,
-            ClientCommand::RequestTitles { .. } => 125,
-            ClientCommand::SetTitle { .. } => 126,
+            ClientCommand::Name(Stamped {
+                command: NameCommand::RequestTitles,
+                ..
+            }) => 125,
+            ClientCommand::Name(Stamped {
+                command: NameCommand::SetTitle { .. },
+                ..
+            }) => 126,
             ClientCommand::Bazaar(Stamped {
                 command: BazaarCommand::Search { .. },
                 ..
@@ -1500,7 +1507,10 @@ mod tests {
                 command: InspectCommand::SetNote { .. },
                 ..
             }) => 91,
-            ClientCommand::Surname { .. } => 116,
+            ClientCommand::Name(Stamped {
+                command: NameCommand::SetSurname { .. },
+                ..
+            }) => 116,
         }
     }
 
@@ -2231,16 +2241,14 @@ mod tests {
             ClientCommand::Social(
                 Stamp::now(session_id).on(SocialCommand::Random { low: 1, high: 6 }),
             ),
-            ClientCommand::Surname {
-                session_id,
+            ClientCommand::Name(Stamp::now(session_id).on(NameCommand::SetSurname {
                 surname: "Exemplum".into(),
-            },
-            ClientCommand::RequestTitles { session_id },
-            ClientCommand::SetTitle {
-                session_id,
+            })),
+            ClientCommand::Name(Stamp::now(session_id).on(NameCommand::RequestTitles)),
+            ClientCommand::Name(Stamp::now(session_id).on(NameCommand::SetTitle {
                 title_id: 7,
                 suffix: false,
-            },
+            })),
             ClientCommand::Advancement(
                 Stamp::now(session_id).on(AdvancementCommand::Train { rank_id: 9 }),
             ),

@@ -313,9 +313,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Listing(_)
         | ClientCommand::LookForGroup { .. }
         | ClientCommand::ShowHelm { .. }
-        | ClientCommand::Surname { .. }
-        | ClientCommand::RequestTitles { .. }
-        | ClientCommand::SetTitle { .. }
+        | ClientCommand::Name(_)
         // The server judges an activation's cast in flight itself; the
         // program's own check is read R49-39b.
         | ClientCommand::Advancement(_)
@@ -498,9 +496,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::LookForGroup { session_id, .. }
         | ClientCommand::ShowHelm { session_id, .. }
         | ClientCommand::Social(Stamped { stamp: Stamp { session_id, .. }, .. })
-        | ClientCommand::Surname { session_id, .. }
-        | ClientCommand::RequestTitles { session_id }
-        | ClientCommand::SetTitle { session_id, .. }
+        | ClientCommand::Name(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Advancement(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Bazaar(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Bandolier(Stamped { stamp: Stamp { session_id, .. }, .. })
@@ -720,9 +716,7 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             reason,
         },
         ClientCommand::Social(_)
-        | ClientCommand::Surname { .. }
-        | ClientCommand::RequestTitles { .. }
-        | ClientCommand::SetTitle { .. }
+        | ClientCommand::Name(_)
         | ClientCommand::Shield { .. }
         | ClientCommand::AskDisciplineReuse { .. }
         | ClientCommand::Duel(Stamped {

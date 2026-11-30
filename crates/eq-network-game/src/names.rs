@@ -424,6 +424,44 @@ fn spawn(body: &[u8], at: usize) -> Result<u16> {
     Ok(spawn_id)
 }
 
+/// What the player asks for around their name. Each arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope, and none grows stale with age.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NameCommand {
+    /// Ask which titles the player may choose; the server answers with
+    /// [`crate::world::WorldEvent::TitleList`].
+    RequestTitles,
+    /// Choose a title before the name, or a suffix after it, from the
+    /// server's latest list; 0 clears it. The server tells the zone of the
+    /// change ([`crate::world::WorldEvent::TitleChanged`]).
+    SetTitle {
+        /// The title's number from the list; 0 to clear.
+        title_id: u32,
+        /// Whether it is the suffix.
+        suffix: bool,
+    },
+    /// Ask the server for this last name: `/surname`. The case is left as
+    /// given, since `EQEmu` and TAKP set it themselves; the server answers
+    /// with [`crate::world::WorldEvent::SurnameAnswer`] or a line of its own.
+    SetSurname {
+        /// The surname: one word of printable ASCII, sent as typed.
+        surname: String,
+    },
+}
+
+impl NameCommand {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::RequestTitles => "RequestTitles",
+            Self::SetTitle { .. } => "SetTitle",
+            Self::SetSurname { .. } => "Surname",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
