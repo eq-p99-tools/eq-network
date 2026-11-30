@@ -5,6 +5,7 @@ use eq_network::client::{
     CancellationToken, Client, ClientCommand, ClientConfig, ClientEvent, ClientIdentity,
     ConnectionStage, ConnectionState, LoginError, RunOptions, ServerProtocol,
 };
+use eq_network_game::{spells::CastCommand, stamp::Stamp};
 use std::{
     net::{SocketAddr, UdpSocket},
     sync::mpsc,
@@ -777,13 +778,17 @@ fn a_front_end_can_tell_what_the_zone_session_lets_the_player_do() {
             .is_none_or(|needed| offered.contains(&needed))
     };
     let say = ClientCommand::SendChat(OutboundChat::Say("Hail".into()));
-    let cast = ClientCommand::CastSpell {
-        session_id: 1,
-        gem: 0,
-        spell_id: 202,
-        target_id: 7,
-        created: Instant::now(),
-    };
+    let cast = ClientCommand::Casting(
+        Stamp {
+            session_id: 1,
+            created: Instant::now(),
+        }
+        .on(CastCommand::Spell {
+            gem: 0,
+            spell_id: 202,
+            target_id: 7,
+        }),
+    );
     let choose = ClientCommand::SelectCharacter {
         selection_id: 1,
         slot: 0,

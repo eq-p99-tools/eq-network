@@ -4,16 +4,21 @@ use super::{
     *,
 };
 use crate::client::session::feature::testing::{self, item, Outcome};
+use eq_network_game::{merchant::MerchantCommand, stamp::Stamp, stamp::Stamped};
 
 fn sell(slot: i32) -> ClientCommand {
-    ClientCommand::Sell {
-        session_id: 5,
-        merchant_id: 9,
-        own_id: 7,
-        slot,
-        quantity: 1,
-        created: Instant::now(),
-    }
+    ClientCommand::Merchant(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(MerchantCommand::Sell {
+            merchant_id: 9,
+            own_id: 7,
+            slot,
+            quantity: 1,
+        }),
+    )
 }
 
 fn buy(slot: u32) -> ClientCommand {
@@ -21,14 +26,18 @@ fn buy(slot: u32) -> ClientCommand {
 }
 
 fn buy_at(merchant_id: u16, slot: u32) -> ClientCommand {
-    ClientCommand::Buy {
-        session_id: 5,
-        merchant_id,
-        own_id: 7,
-        slot,
-        quantity: 1,
-        created: Instant::now(),
-    }
+    ClientCommand::Merchant(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(MerchantCommand::Buy {
+            merchant_id,
+            own_id: 7,
+            slot,
+            quantity: 1,
+        }),
+    )
 }
 
 fn hear(
@@ -449,13 +458,17 @@ fn closing_and_reopening_cannot_clear_an_unanswered_trade_or_restore_the_purse()
     world.spawns.insert(testing::spawn(9, SpawnKind::Npc));
     shopping_at(&mut belongings, &mut world);
     sent(&mut belongings, &mut world, &buy(3));
-    let close = ClientCommand::Shop {
-        session_id: 5,
-        merchant_id: 9,
-        own_id: 7,
-        open: false,
-        created: Instant::now(),
-    };
+    let close = ClientCommand::Merchant(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(MerchantCommand::Shop {
+            merchant_id: 9,
+            own_id: 7,
+            open: false,
+        }),
+    );
     sent(&mut belongings, &mut world, &close);
     assert!(
         belongings.trades.active(),
@@ -604,15 +617,27 @@ fn merchant_commands_require_the_current_shop_and_available_quantity() {
     let (mut belongings, mut world) = admitted();
     shopping_at(&mut belongings, &mut world);
     let mut wrong_shop = buy(3);
-    if let ClientCommand::Buy { merchant_id, .. } = &mut wrong_shop {
+    if let ClientCommand::Merchant(Stamped {
+        command: MerchantCommand::Buy { merchant_id, .. },
+        ..
+    }) = &mut wrong_shop
+    {
         *merchant_id = 8;
     }
     let mut overbuy = buy(3);
-    if let ClientCommand::Buy { quantity, .. } = &mut overbuy {
+    if let ClientCommand::Merchant(Stamped {
+        command: MerchantCommand::Buy { quantity, .. },
+        ..
+    }) = &mut overbuy
+    {
         *quantity = 2;
     }
     let mut oversell = sell(22);
-    if let ClientCommand::Sell { quantity, .. } = &mut oversell {
+    if let ClientCommand::Merchant(Stamped {
+        command: MerchantCommand::Sell { quantity, .. },
+        ..
+    }) = &mut oversell
+    {
         *quantity = 2;
     }
     for command in [wrong_shop, overbuy, oversell, sell(24)] {
@@ -679,7 +704,11 @@ fn a_bounded_stack_purchase_and_partial_sale_settle_independently() {
     ))));
     belongings.explain(&mut catalog_row, &world);
     let mut purchase = buy(3);
-    if let ClientCommand::Buy { quantity, .. } = &mut purchase {
+    if let ClientCommand::Merchant(Stamped {
+        command: MerchantCommand::Buy { quantity, .. },
+        ..
+    }) = &mut purchase
+    {
         *quantity = 2;
     }
     sent(&mut belongings, &mut world, &purchase);
@@ -879,13 +908,17 @@ fn a_merchant_spawn_replacement_requires_a_fresh_window_and_stock() {
             ));
         }
 
-        let open = ClientCommand::Shop {
-            session_id: 5,
-            own_id: 7,
-            merchant_id: 9,
-            open: true,
-            created: Instant::now(),
-        };
+        let open = ClientCommand::Merchant(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(MerchantCommand::Shop {
+                own_id: 7,
+                merchant_id: 9,
+                open: true,
+            }),
+        );
         sent(&mut belongings, &mut world, &open);
         hear(&mut belongings, &mut world, opened_at(9))
             .result

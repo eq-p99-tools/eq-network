@@ -3,12 +3,14 @@ use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
 use eq_network_game::GameDialect;
+use eq_network_game::{exchange::TradeCommand, stamp::Stamp};
 use eq_network_game::{
     food::AutoEat,
     inventory::{InventoryItem, InventoryMove, InventorySlot, InventoryUpdate, MoveQuantity},
     money::{Coin, CoinPlace, CoinTransfer},
     world::{Capability, Coins, SpawnKind, WorldEvent},
 };
+use eq_network_game::{money::CoinCommand, stamp::Stamped};
 use std::num::NonZeroU32;
 
 fn setup(items: Vec<InventoryItem>) -> (Features, World) {
@@ -448,17 +450,21 @@ fn quarm_matching_slot_updates_only_confirm_what_the_server_reports() {
 }
 
 fn coin(from: CoinPlace, to: CoinPlace, kind: Coin, into: Coin, amount: u32) -> ClientCommand {
-    ClientCommand::MoveCoins {
-        session_id: 5,
-        transfer: CoinTransfer {
-            from,
-            to,
-            coin: kind,
-            into,
-            amount,
-        },
-        created: Instant::now(),
-    }
+    ClientCommand::Coins(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(CoinCommand::Move {
+            transfer: CoinTransfer {
+                from,
+                to,
+                coin: kind,
+                into,
+                amount,
+            },
+        }),
+    )
 }
 
 fn fund(features: &mut Features, world: &mut World) {
@@ -562,20 +568,26 @@ fn quarm_coin_moves_need_known_balances_fresh_intents_and_signed_capacity() {
     assert_eq!(submit(&mut features, &mut world, &command).sent.len(), 0);
     fund(&mut features, &mut world);
     for old_session in [true, false] {
-        let ClientCommand::MoveCoins { transfer, .. } = command else {
+        let ClientCommand::Coins(Stamped {
+            command: CoinCommand::Move { transfer, .. },
+            ..
+        }) = command
+        else {
             unreachable!()
         };
-        let stale = ClientCommand::MoveCoins {
-            session_id: if old_session { 4 } else { 5 },
-            transfer,
-            created: Instant::now()
-                .checked_sub(if old_session {
-                    Duration::ZERO
-                } else {
-                    Duration::from_secs(2)
-                })
-                .unwrap(),
-        };
+        let stale = ClientCommand::Coins(
+            Stamp {
+                session_id: if old_session { 4 } else { 5 },
+                created: Instant::now()
+                    .checked_sub(if old_session {
+                        Duration::ZERO
+                    } else {
+                        Duration::from_secs(2)
+                    })
+                    .unwrap(),
+            }
+            .on(CoinCommand::Move { transfer }),
+        );
         assert_eq!(submit(&mut features, &mut world, &stale).sent.len(), 0);
     }
     let update = Message::Event(WorldEvent::CoinsElsewhere {
@@ -732,11 +744,13 @@ fn quarm_inventory_composes_with_meals_and_giving() {
     let output = submit(
         &mut features,
         &mut world,
-        &ClientCommand::OfferTrade {
-            session_id: 5,
-            with_id: 9,
-            created: Instant::now(),
-        },
+        &ClientCommand::Trade(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(TradeCommand::Offer { with_id: 9 }),
+        ),
     );
     // Quarm's exchange owns the offer now (6.576). The command is handled,
     // so the result is true, but with no spawn 9 in the zone nothing goes:

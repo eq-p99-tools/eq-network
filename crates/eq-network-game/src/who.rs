@@ -242,6 +242,34 @@ pub fn decode(body: &[u8]) -> Result<WhoList> {
     })
 }
 
+/// What the player asks about who is online. Each arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope, and neither grows stale with age.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WhoCommand {
+    /// Ask which of the player's friends are online: `/who all friends`.
+    Friends {
+        /// The names on the player's friends list.
+        names: Vec<String>,
+    },
+    /// Ask the world who is online: `/who all`.
+    All {
+        /// Which players to ask about.
+        filter: WhoFilter,
+    },
+}
+
+impl WhoCommand {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Friends { .. } => "WhoFriends",
+            Self::All { .. } => "WhoAll",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

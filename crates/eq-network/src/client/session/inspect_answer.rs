@@ -22,6 +22,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::{inspection::InspectCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{
     inspection::{self, Equipment},
     inventory::InventorySlot,
@@ -119,7 +120,13 @@ impl Feature for MacInspectAnswer {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(command, ClientCommand::SetInspectNote { .. })
+        matches!(
+            command,
+            ClientCommand::Inspect(Stamped {
+                command: InspectCommand::SetNote { .. },
+                ..
+            })
+        )
     }
 
     fn handle(
@@ -128,7 +135,11 @@ impl Feature for MacInspectAnswer {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        if let ClientCommand::SetInspectNote { session_id, note } = command {
+        if let ClientCommand::Inspect(Stamped {
+            stamp: Stamp { session_id, .. },
+            command: InspectCommand::SetNote { note },
+        }) = command
+        {
             if *session_id != world.session_id() {
                 return super::actions::refuse(command, "That is for another session.", out.log);
             }
@@ -220,10 +231,9 @@ mod tests {
     fn a_request_is_answered_with_the_worn_places_and_the_message() {
         let mut world = world();
         let mut feature = MacInspectAnswer::default();
-        let note = ClientCommand::SetInspectNote {
-            session_id: 5,
+        let note = ClientCommand::Inspect(Stamp::now(5).on(InspectCommand::SetNote {
             note: Some("Hail".into()),
-        };
+        }));
         testing::run(|out| feature.handle(&note, &mut world, out))
             .result
             .unwrap();

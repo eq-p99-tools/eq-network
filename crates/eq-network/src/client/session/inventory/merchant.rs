@@ -15,6 +15,7 @@ use eq_network_game::{
     merchant::{MerchantItem, MerchantUpdate, Quotes},
     world::Coins,
 };
+use eq_network_game::{merchant::MerchantCommand, stamp::Stamped};
 use std::{
     collections::BTreeMap,
     time::{Duration, Instant},
@@ -90,8 +91,14 @@ enum TradeKey {
 impl TradeKey {
     fn of(command: &ClientCommand) -> Option<Self> {
         match command {
-            ClientCommand::Buy { slot, .. } => Some(Self::Purchase(*slot)),
-            ClientCommand::Sell { slot, .. } => Some(Self::Sale(InventorySlot(*slot))),
+            ClientCommand::Merchant(Stamped {
+                command: MerchantCommand::Buy { slot, .. },
+                ..
+            }) => Some(Self::Purchase(*slot)),
+            ClientCommand::Merchant(Stamped {
+                command: MerchantCommand::Sell { slot, .. },
+                ..
+            }) => Some(Self::Sale(InventorySlot(*slot))),
             _ => None,
         }
     }
@@ -227,24 +234,32 @@ impl MerchantTrades {
     /// what its slot holds.
     pub(super) fn sent(&mut self, command: &ClientCommand, inventory: &Inventory, now: Instant) {
         let (merchant_id, trade) = match command {
-            ClientCommand::Buy {
-                merchant_id,
-                slot,
-                quantity,
+            ClientCommand::Merchant(Stamped {
+                command:
+                    MerchantCommand::Buy {
+                        merchant_id,
+                        slot,
+                        quantity,
+                        ..
+                    },
                 ..
-            } => (
+            }) => (
                 *merchant_id,
                 Trade::Purchase {
                     slot: *slot,
                     quantity: *quantity,
                 },
             ),
-            ClientCommand::Sell {
-                merchant_id,
-                slot,
-                quantity,
+            ClientCommand::Merchant(Stamped {
+                command:
+                    MerchantCommand::Sell {
+                        merchant_id,
+                        slot,
+                        quantity,
+                        ..
+                    },
                 ..
-            } => {
+            }) => {
                 let slot = InventorySlot(*slot);
                 (
                     *merchant_id,
@@ -597,27 +612,36 @@ impl OpenMerchant {
 mod tests {
     use super::*;
     use crate::client::session::feature::testing::item;
+    use eq_network_game::stamp::Stamp;
 
     fn sell(slot: i32) -> ClientCommand {
-        ClientCommand::Sell {
-            session_id: 1,
-            merchant_id: 7,
-            own_id: 3,
-            slot,
-            quantity: 2,
-            created: Instant::now(),
-        }
+        ClientCommand::Merchant(
+            Stamp {
+                session_id: 1,
+                created: Instant::now(),
+            }
+            .on(MerchantCommand::Sell {
+                merchant_id: 7,
+                own_id: 3,
+                slot,
+                quantity: 2,
+            }),
+        )
     }
 
     fn buy(slot: u32) -> ClientCommand {
-        ClientCommand::Buy {
-            session_id: 1,
-            merchant_id: 7,
-            own_id: 3,
-            slot,
-            quantity: 1,
-            created: Instant::now(),
-        }
+        ClientCommand::Merchant(
+            Stamp {
+                session_id: 1,
+                created: Instant::now(),
+            }
+            .on(MerchantCommand::Buy {
+                merchant_id: 7,
+                own_id: 3,
+                slot,
+                quantity: 1,
+            }),
+        )
     }
 
     /// Two items, in slots 24 and 25.

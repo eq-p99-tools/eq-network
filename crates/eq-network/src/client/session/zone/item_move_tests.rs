@@ -2,6 +2,8 @@
 use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
+use eq_network_game::tradeskills::ContainerCommand;
+use eq_network_game::{exchange::TradeCommand, stamp::Stamp};
 use eq_network_game::{
     food::AutoEat,
     inventory::{InventoryItem, InventoryMove, InventorySlot, InventoryUpdate, MoveQuantity},
@@ -138,11 +140,13 @@ fn titanium_cancel_pipeline(protocol: ServerProtocol, accepted: bool, by: u32) {
     world.spawns.insert(testing::spawn(42, SpawnKind::Npc));
     let outcome = testing::run_on(wire, |out| -> anyhow::Result<()> {
         apply_commands(
-            &[ClientCommand::OfferTrade {
-                session_id: 5,
-                with_id: 42,
-                created: Instant::now(),
-            }],
+            &[ClientCommand::Trade(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(TradeCommand::Offer { with_id: 42 }),
+            )],
             &mut features,
             &mut world,
             out,
@@ -163,10 +167,13 @@ fn titanium_cancel_pipeline(protocol: ServerProtocol, accepted: bool, by: u32) {
         apply_commands(&[place], &mut features, &mut world, out, true)?;
         if accepted {
             apply_commands(
-                &[ClientCommand::AcceptTrade {
-                    session_id: 5,
-                    created: Instant::now(),
-                }],
+                &[ClientCommand::Trade(
+                    Stamp {
+                        session_id: 5,
+                        created: Instant::now(),
+                    }
+                    .on(TradeCommand::Accept),
+                )],
                 &mut features,
                 &mut world,
                 out,
@@ -554,11 +561,13 @@ fn p99_can_open_a_forge_after_received_custody_resolves_an_npc_give() {
             true,
         )?;
         apply_commands(
-            &[ClientCommand::OfferTrade {
-                session_id: 5,
-                with_id: 42,
-                created: Instant::now(),
-            }],
+            &[ClientCommand::Trade(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(TradeCommand::Offer { with_id: 42 }),
+            )],
             &mut features,
             &mut world,
             out,
@@ -578,10 +587,13 @@ fn p99_can_open_a_forge_after_received_custody_resolves_an_npc_give() {
         let place = command(&world, 30, 3000, MoveQuantity::Whole);
         apply_commands(&[place], &mut features, &mut world, out, true)?;
         apply_commands(
-            &[ClientCommand::AcceptTrade {
-                session_id: 5,
-                created: Instant::now(),
-            }],
+            &[ClientCommand::Trade(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(TradeCommand::Accept),
+            )],
             &mut features,
             &mut world,
             out,
@@ -596,10 +608,14 @@ fn p99_can_open_a_forge_after_received_custody_resolves_an_npc_give() {
         )?;
         features.tick(Instant::now() + Duration::from_secs(3), &mut world, out)?;
         settle(&mut features, &mut world, out, true)?;
-        let open = || ClientCommand::OpenContainer {
-            session_id: 5,
-            drop_id: 71,
-            created: Instant::now(),
+        let open = || {
+            ClientCommand::Container(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(ContainerCommand::Open { drop_id: 71 }),
+            )
         };
         apply_commands(&[open()], &mut features, &mut world, out, true)?;
         assert!(!world.inventory.custody_known(InventorySlot::CURSOR));
@@ -666,10 +682,14 @@ fn open_p99_forge_with_current_cursor(features: &mut Features, world: &mut World
     })
     .result
     .unwrap();
-    let open = || ClientCommand::OpenContainer {
-        session_id: 5,
-        drop_id: 71,
-        created: Instant::now(),
+    let open = || {
+        ClientCommand::Container(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(ContainerCommand::Open { drop_id: 71 }),
+        )
     };
     let stash = command(world, 30, 23, MoveQuantity::Whole);
     let moved = submit(protocol, features, world, &stash);
@@ -788,11 +808,13 @@ fn p99_forge_moves_use_the_ordered_visible_cursor_without_confirming_custody() {
             .len(),
         1
     );
-    let close = ClientCommand::CloseContainer {
-        session_id: 5,
-        drop_id: 71,
-        created: Instant::now(),
-    };
+    let close = ClientCommand::Container(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(ContainerCommand::Close { drop_id: 71 }),
+    );
     assert_eq!(
         submit(protocol, &mut features, &mut world, &close)
             .sent
@@ -821,11 +843,13 @@ fn p99_forge_moves_use_the_ordered_visible_cursor_without_confirming_custody() {
     })
     .result
     .unwrap();
-    let open = ClientCommand::OpenContainer {
-        session_id: 5,
-        drop_id: 71,
-        created: Instant::now(),
-    };
+    let open = ClientCommand::Container(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(ContainerCommand::Open { drop_id: 71 }),
+    );
     assert_eq!(
         submit(protocol, &mut features, &mut world, &open)
             .sent

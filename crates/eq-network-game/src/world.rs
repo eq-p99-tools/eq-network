@@ -688,7 +688,7 @@ pub enum Capability {
     /// Accepting or declining a challenge to a duel.
     Dueling,
     /// Asking for a last name: `/surname`
-    /// ([`crate::command::GameCommand::Surname`]).
+    /// ([`crate::names::NameCommand::SetSurname`]).
     Surnaming,
     /// Sending a petition to the server's staff ([`crate::reports`]).
     Petitioning,
@@ -701,7 +701,7 @@ pub enum Capability {
     /// [`WorldEvent::ChannelLink`].
     ChatChannels,
     /// Destroying coins from the cursor
-    /// ([`crate::command::GameCommand::DestroyCoins`]).
+    /// ([`crate::money::CoinCommand::Destroy`]).
     DestroyingCoins,
     /// Saying the player looks for a group, `/lfg` ([`crate::listing`]).
     LookingForGroup,
@@ -709,16 +709,16 @@ pub enum Capability {
     /// ([`crate::command::GameCommand::Shield`]).
     Shielding,
     /// Asking which titles the player may choose, and choosing one or a
-    /// suffix ([`crate::command::GameCommand::RequestTitles`],
-    /// [`crate::command::GameCommand::SetTitle`]).
+    /// suffix ([`crate::names::NameCommand::RequestTitles`],
+    /// [`crate::names::NameCommand::SetTitle`]).
     Titling,
     /// Searching the Bazaar for traders' items, and asking how many traders
-    /// and items there are ([`crate::command::GameCommand::BazaarSearch`],
-    /// [`crate::command::GameCommand::BazaarWelcome`]). No money moves.
+    /// and items there are ([`crate::bazaar::BazaarCommand::Search`],
+    /// [`crate::bazaar::BazaarCommand::Welcome`]). No money moves.
     BazaarSearching,
     /// Browsing a trader's wares in the Bazaar, read only
-    /// ([`crate::command::GameCommand::BrowseTrader`],
-    /// [`crate::command::GameCommand::EndBrowse`]). No money moves.
+    /// ([`crate::bazaar::BazaarCommand::Browse`],
+    /// [`crate::bazaar::BazaarCommand::EndBrowse`]). No money moves.
     BazaarBrowsing,
     /// Saving and clearing bandolier sets
     /// ([`crate::bandolier::BandolierCommand::Save`],
@@ -744,7 +744,7 @@ pub enum Capability {
     /// [`crate::alternate_advancement::AdvancementCommand::SetSplit`]).
     AlternateAdvancement,
     /// Asking when a discipline may next be used
-    /// ([`crate::command::GameCommand::AskDisciplineReuse`]): `EQMac`'s
+    /// ([`crate::spells::CastCommand::AskDisciplineReuse`]): `EQMac`'s
     /// bare `/disc`.
     DisciplineReuse,
     /// Titanium's `/sheathe` and `/aggressive`
@@ -764,7 +764,7 @@ pub enum Capability {
     /// program sends itself.
     InspectAnswer,
     /// `EQMac`'s `/decline` of a waiting duel challenge
-    /// ([`crate::command::GameCommand::DeclineDuel`]).
+    /// ([`crate::confirmations::DuelCommand::Decline`]).
     DecliningDuels,
     /// The Titanium program's gem timers for a Bard (read R49-21 c): a
     /// refresh of the Bard's own gem (`OP_MemorizeSpell` kind 3) starts no
@@ -1507,13 +1507,13 @@ pub enum WorldEvent {
         last_name: String,
     },
     /// The titles the player may choose, as the server listed them in
-    /// answer to [`crate::command::GameCommand::RequestTitles`]
+    /// answer to [`crate::names::NameCommand::RequestTitles`]
     /// (`names::title_list`).
     TitleList(Vec<crate::names::TitleChoice>),
     /// What the server says of the player's Bazaar search
-    /// ([`crate::command::GameCommand::BazaarSearch`],
-    /// [`crate::command::GameCommand::BazaarWelcome`]), of a browse of a
-    /// trader ([`crate::command::GameCommand::BrowseTrader`]), and of
+    /// ([`crate::bazaar::BazaarCommand::Search`],
+    /// [`crate::bazaar::BazaarCommand::Welcome`]), of a browse of a
+    /// trader ([`crate::bazaar::BazaarCommand::Browse`]), and of
     /// other players' trader signs.
     Bazaar(crate::bazaar::BazaarEvent),
     /// The player's four bandolier sets, as the profile at admission keeps

@@ -7,6 +7,7 @@ use eq_network_game::{
     spells::{SpellUpdate, EQMAC_BEGIN_OPCODE},
     GameDialect,
 };
+use eq_network_game::{spells::CastCommand, stamp::Stamp};
 
 const REQUESTED: u16 = 2706;
 const PORT_BEGIN: u16 = 2935;
@@ -73,13 +74,17 @@ impl CastStream {
     }
 
     fn gem(&self) -> ClientCommand {
-        ClientCommand::CastSpell {
-            session_id: self.world.session_id(),
-            gem: 0,
-            spell_id: u32::from(REQUESTED),
-            target_id: OWN,
-            created: Instant::now(),
-        }
+        ClientCommand::Casting(
+            Stamp {
+                session_id: self.world.session_id(),
+                created: Instant::now(),
+            }
+            .on(CastCommand::Spell {
+                gem: 0,
+                spell_id: u32::from(REQUESTED),
+                target_id: OWN,
+            }),
+        )
     }
 
     fn held(&self) -> bool {

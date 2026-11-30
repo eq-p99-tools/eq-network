@@ -26,6 +26,7 @@ use eq_network_game::{
     tradeskills::{self, CombineUpdate, HANDS_FULL, WORLD_CONTAINER},
     world::WorldEvent,
 };
+use eq_network_game::{stamp::Stamp, stamp::Stamped, tradeskills::ContainerCommand};
 use std::time::{Duration, Instant};
 
 /// What lets this feature, and no other, write its part of the shared world.
@@ -480,12 +481,7 @@ impl Feature for Tradeskills {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(
-            command,
-            ClientCommand::Combine { .. }
-                | ClientCommand::OpenContainer { .. }
-                | ClientCommand::CloseContainer { .. }
-        )
+        matches!(command, ClientCommand::Container(_))
     }
 
     fn handle(
@@ -495,14 +491,18 @@ impl Feature for Tradeskills {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         let (session_id, container, created) = match *command {
-            ClientCommand::Combine {
-                session_id,
-                container,
-                created,
-            } => (session_id, container, created),
-            ClientCommand::OpenContainer {
-                drop_id, created, ..
-            } => {
+            ClientCommand::Container(Stamped {
+                stamp:
+                    Stamp {
+                        session_id,
+                        created,
+                    },
+                command: ContainerCommand::Combine { container },
+            }) => (session_id, container, created),
+            ClientCommand::Container(Stamped {
+                stamp: Stamp { created, .. },
+                command: ContainerCommand::Open { drop_id, .. },
+            }) => {
                 let ordered_reopen = self.scope == Scope::All && self.combining.is_none();
                 return open(
                     drop_id,
@@ -513,10 +513,14 @@ impl Feature for Tradeskills {
                     out,
                 );
             }
-            ClientCommand::CloseContainer {
-                drop_id, created, ..
-            } if world.container.may_close(drop_id, created) => return close(world, out),
-            ClientCommand::CloseContainer { .. } => {
+            ClientCommand::Container(Stamped {
+                stamp: Stamp { created, .. },
+                command: ContainerCommand::Close { drop_id, .. },
+            }) if world.container.may_close(drop_id, created) => return close(world, out),
+            ClientCommand::Container(Stamped {
+                command: ContainerCommand::Close { .. },
+                ..
+            }) => {
                 return actions::refuse(command, "That container is no longer open", out.log);
             }
             _ => return Ok(()),
@@ -909,11 +913,15 @@ mod tests {
     };
 
     fn combine(container: i32) -> ClientCommand {
-        ClientCommand::Combine {
-            session_id: 5,
-            container: InventorySlot(container),
-            created: Instant::now(),
-        }
+        ClientCommand::Container(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(ContainerCommand::Combine {
+                container: InventorySlot(container),
+            }),
+        )
     }
 
     /// A sewing kit in pack slot 23 and a backpack in 24.
@@ -994,11 +1002,13 @@ mod tests {
     }
 
     fn open_forge() -> ClientCommand {
-        ClientCommand::OpenContainer {
-            session_id: 5,
-            drop_id: 5,
-            created: Instant::now(),
-        }
+        ClientCommand::Container(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(ContainerCommand::Open { drop_id: 5 }),
+        )
     }
 
     #[test]
@@ -1058,11 +1068,13 @@ mod tests {
         let opened = ObjectUpdate::Container(view(true));
         assert_eq!(hear(opened, &mut features, &mut world), 0);
         assert!(world.container.is_open());
-        let close = ClientCommand::CloseContainer {
-            session_id: 5,
-            drop_id: 5,
-            created: Instant::now(),
-        };
+        let close = ClientCommand::Container(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(ContainerCommand::Close { drop_id: 5 }),
+        );
         assert_eq!(command(&close, &mut features, &mut world), 1);
         assert!(!world.container.is_open());
         // Closing nothing sends nothing.
@@ -1078,11 +1090,13 @@ mod tests {
         assert_eq!(hear(in_use, &mut features, &mut world), 0);
         assert!(!world.container.is_open());
         assert_eq!(command(&open_forge(), &mut features, &mut world), 1);
-        let close = ClientCommand::CloseContainer {
-            session_id: 5,
-            drop_id: 5,
-            created: Instant::now(),
-        };
+        let close = ClientCommand::Container(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(ContainerCommand::Close { drop_id: 5 }),
+        );
         command(&close, &mut features, &mut world);
         // An answer nobody waits for is closed again.
         let opened = ObjectUpdate::Container(view(true));
@@ -1127,11 +1141,13 @@ mod tests {
         inventory.apply(InventoryUpdate::Snapshot(vec![testing::item(4000)]));
         *world.inventory = inventory.into();
         let before = world.inventory.revision();
-        let close = ClientCommand::CloseContainer {
-            session_id: 5,
-            drop_id: 5,
-            created: Instant::now(),
-        };
+        let close = ClientCommand::Container(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(ContainerCommand::Close { drop_id: 5 }),
+        );
         assert_eq!(command(&close, &mut features, &mut world), 1);
         assert_eq!(world.inventory.revision(), before);
         assert!(world.inventory.items().contains_key(&InventorySlot(4000)));

@@ -1073,13 +1073,25 @@ mod tests {
     use super::*;
     use eq_network_game::alternate_advancement::AdvancementCommand;
     use eq_network_game::bandolier::BandolierCommand;
+    use eq_network_game::bazaar::BazaarCommand;
+    use eq_network_game::confirmations::ConsentCommand;
+    use eq_network_game::confirmations::DuelCommand;
     use eq_network_game::corpses::CorpseCommand;
+    use eq_network_game::exchange::TradeCommand;
     use eq_network_game::group::GroupCommand;
+    use eq_network_game::inspection::InspectCommand;
     use eq_network_game::listing::ListingCommand;
     use eq_network_game::loot::LootCommand;
+    use eq_network_game::merchant::MerchantCommand;
+    use eq_network_game::money::CoinCommand;
+    use eq_network_game::names::NameCommand;
+    use eq_network_game::poisons::PoisonCommand;
     use eq_network_game::reports::ReportCommand;
     use eq_network_game::socials::SocialCommand;
+    use eq_network_game::spells::CastCommand;
     use eq_network_game::tasks::TaskCommand;
+    use eq_network_game::tradeskills::ContainerCommand;
+    use eq_network_game::who::WhoCommand;
     use eq_network_game::{
         chat::OutboundChat,
         inventory::{InventoryMove, InventorySlot, ItemUse, MoveQuantity},
@@ -1134,13 +1146,28 @@ mod tests {
                 command: SpellbookCommand::Poll,
                 ..
             }) => 154,
-            ClientCommand::CastSpell { .. } => 11,
-            ClientCommand::UseKnightAbility { .. } => 87,
-            ClientCommand::UseDiscipline { .. } => 88,
+            ClientCommand::Casting(Stamped {
+                command: CastCommand::Spell { .. },
+                ..
+            }) => 11,
+            ClientCommand::Casting(Stamped {
+                command: CastCommand::KnightAbility { .. },
+                ..
+            }) => 87,
+            ClientCommand::Casting(Stamped {
+                command: CastCommand::Discipline { .. },
+                ..
+            }) => 88,
             ClientCommand::CancelBuff(_) => 81,
             ClientCommand::RangedAttack(_) => 82,
-            ClientCommand::StopSong { .. } => 83,
-            ClientCommand::StopCasting { .. } => 108,
+            ClientCommand::Casting(Stamped {
+                command: CastCommand::StopSong,
+                ..
+            }) => 83,
+            ClientCommand::Casting(Stamped {
+                command: CastCommand::Stop,
+                ..
+            }) => 108,
             ClientCommand::Social(Stamped {
                 command: SocialCommand::YellForHelp,
                 ..
@@ -1153,7 +1180,10 @@ mod tests {
                 command: SocialCommand::SocialEmote { .. },
                 ..
             }) => 111,
-            ClientCommand::ApplyPoison { .. } => 112,
+            ClientCommand::Poison(Stamped {
+                command: PoisonCommand::Apply { .. },
+                ..
+            }) => 112,
             ClientCommand::ChatChannel { .. } => 121,
             ClientCommand::LookForGroup { .. } => 123,
             ClientCommand::DepopLocalNpc { .. } => 84,
@@ -1180,9 +1210,18 @@ mod tests {
                 command: LootCommand::End { .. },
                 ..
             }) => 20,
-            ClientCommand::Shop { .. } => 21,
-            ClientCommand::Buy { .. } => 22,
-            ClientCommand::Sell { .. } => 23,
+            ClientCommand::Merchant(Stamped {
+                command: MerchantCommand::Shop { .. },
+                ..
+            }) => 21,
+            ClientCommand::Merchant(Stamped {
+                command: MerchantCommand::Buy { .. },
+                ..
+            }) => 22,
+            ClientCommand::Merchant(Stamped {
+                command: MerchantCommand::Sell { .. },
+                ..
+            }) => 23,
             ClientCommand::Jump { .. } => 24,
             ClientCommand::AutoAttack { .. } => 25,
             ClientCommand::SelectTarget { .. } => 26,
@@ -1192,17 +1231,47 @@ mod tests {
             ClientCommand::Move(_) => 28,
             ClientCommand::GroundFrame { .. } => 152,
             ClientCommand::SwimFrame { .. } => 156,
-            ClientCommand::OfferTrade { .. } => 29,
-            ClientCommand::SetPlayerTrade { .. } => 157,
-            ClientCommand::AcceptTrade { .. } => 30,
-            ClientCommand::CancelTrade { .. } => 31,
-            ClientCommand::MoveCoins { .. } => 32,
-            ClientCommand::DestroyCoins { .. } => 122,
+            ClientCommand::Trade(Stamped {
+                command: TradeCommand::Offer { .. },
+                ..
+            }) => 29,
+            ClientCommand::Trade(Stamped {
+                command: TradeCommand::SetPolicy { .. },
+                ..
+            }) => 157,
+            ClientCommand::Trade(Stamped {
+                command: TradeCommand::Accept,
+                ..
+            }) => 30,
+            ClientCommand::Trade(Stamped {
+                command: TradeCommand::Cancel,
+                ..
+            }) => 31,
+            ClientCommand::Coins(Stamped {
+                command: CoinCommand::Move { .. },
+                ..
+            }) => 32,
+            ClientCommand::Coins(Stamped {
+                command: CoinCommand::Destroy { .. },
+                ..
+            }) => 122,
             ClientCommand::Shield { .. } => 124,
-            ClientCommand::RequestTitles { .. } => 125,
-            ClientCommand::SetTitle { .. } => 126,
-            ClientCommand::BazaarSearch { .. } => 127,
-            ClientCommand::BazaarWelcome { .. } => 128,
+            ClientCommand::Name(Stamped {
+                command: NameCommand::RequestTitles,
+                ..
+            }) => 125,
+            ClientCommand::Name(Stamped {
+                command: NameCommand::SetTitle { .. },
+                ..
+            }) => 126,
+            ClientCommand::Bazaar(Stamped {
+                command: BazaarCommand::Search { .. },
+                ..
+            }) => 127,
+            ClientCommand::Bazaar(Stamped {
+                command: BazaarCommand::Welcome,
+                ..
+            }) => 128,
             ClientCommand::Task(Stamped {
                 command: TaskCommand::Accept { .. },
                 ..
@@ -1235,8 +1304,14 @@ mod tests {
                 command: AdvancementCommand::SetSplit { .. },
                 ..
             }) => 136,
-            ClientCommand::BrowseTrader { .. } => 137,
-            ClientCommand::EndBrowse { .. } => 138,
+            ClientCommand::Bazaar(Stamped {
+                command: BazaarCommand::Browse { .. },
+                ..
+            }) => 137,
+            ClientCommand::Bazaar(Stamped {
+                command: BazaarCommand::EndBrowse,
+                ..
+            }) => 138,
             ClientCommand::Bandolier(Stamped {
                 command: BandolierCommand::Save { .. },
                 ..
@@ -1258,14 +1333,20 @@ mod tests {
                 ..
             }) => 143,
             ClientCommand::UseBeltItem(_) => 144,
-            ClientCommand::AskDisciplineReuse { .. } => 145,
+            ClientCommand::Casting(Stamped {
+                command: CastCommand::AskDisciplineReuse,
+                ..
+            }) => 145,
             ClientCommand::Social(Stamped {
                 command: SocialCommand::ToggleStance { .. },
                 ..
             }) => 146,
             ClientCommand::UseAbility { .. } => 33,
             ClientCommand::Consume { .. } => 34,
-            ClientCommand::WhoAll { .. } => 35,
+            ClientCommand::Who(Stamped {
+                command: WhoCommand::All { .. },
+                ..
+            }) => 35,
             ClientCommand::Corpse(Stamped {
                 command: CorpseCommand::Consent { .. },
                 ..
@@ -1289,7 +1370,10 @@ mod tests {
             }) => 39,
             ClientCommand::Pet { .. } => 40,
             ClientCommand::AutoEat { .. } => 41,
-            ClientCommand::PoisonWait { .. } => 147,
+            ClientCommand::Poison(Stamped {
+                command: PoisonCommand::Wait { .. },
+                ..
+            }) => 147,
             ClientCommand::AnswerListPolls { .. } => 76,
             ClientCommand::SetMovementOptions { .. } => 77,
             ClientCommand::Spellbook(Stamped {
@@ -1300,9 +1384,18 @@ mod tests {
             ClientCommand::Training { .. } => 42,
             ClientCommand::AnswerResurrection { .. } => 43,
             ClientCommand::ReadItem { .. } => 44,
-            ClientCommand::Combine { .. } => 45,
-            ClientCommand::OpenContainer { .. } => 46,
-            ClientCommand::CloseContainer { .. } => 47,
+            ClientCommand::Container(Stamped {
+                command: ContainerCommand::Combine { .. },
+                ..
+            }) => 45,
+            ClientCommand::Container(Stamped {
+                command: ContainerCommand::Open { .. },
+                ..
+            }) => 46,
+            ClientCommand::Container(Stamped {
+                command: ContainerCommand::Close { .. },
+                ..
+            }) => 47,
             ClientCommand::Group(Stamped {
                 command: GroupCommand::Invite { .. },
                 ..
@@ -1358,9 +1451,18 @@ mod tests {
             }
             ClientCommand::EnvironmentalDamage { .. } => 66,
             ClientCommand::BledOut { .. } => 67,
-            ClientCommand::AnswerSacrifice { .. } => 68,
-            ClientCommand::AnswerTranslocate { .. } => 69,
-            ClientCommand::AnswerDuel { .. } => 115,
+            ClientCommand::Consent(Stamped {
+                command: ConsentCommand::Sacrifice { .. },
+                ..
+            }) => 68,
+            ClientCommand::Consent(Stamped {
+                command: ConsentCommand::Translocate { .. },
+                ..
+            }) => 69,
+            ClientCommand::Duel(Stamped {
+                command: DuelCommand::Answer { .. },
+                ..
+            }) => 115,
             ClientCommand::Report(Stamped {
                 command: ReportCommand::Petition { .. },
                 ..
@@ -1373,8 +1475,14 @@ mod tests {
                 command: ReportCommand::Feedback { .. },
                 ..
             }) => 119,
-            ClientCommand::ChallengeDuel { .. } => 120,
-            ClientCommand::DeclineDuel { .. } => 148,
+            ClientCommand::Duel(Stamped {
+                command: DuelCommand::Challenge { .. },
+                ..
+            }) => 120,
+            ClientCommand::Duel(Stamped {
+                command: DuelCommand::Decline,
+                ..
+            }) => 148,
             // The login server's, before the world.
             ClientCommand::SelectServer { .. } => 70,
             ClientCommand::DropInvisibility { .. } => 71,
@@ -1385,13 +1493,31 @@ mod tests {
             ClientCommand::DoorRadii { .. } => 150,
             ClientCommand::LiquidDamage { .. } => 85,
             ClientCommand::RespondToPopup { .. } => 89,
-            ClientCommand::InspectPlayer { .. } => 90,
-            ClientCommand::InspectSpawn { .. } => 149,
-            ClientCommand::WhoFriends { .. } => 92,
+            ClientCommand::Inspect(Stamped {
+                command: InspectCommand::Player { .. },
+                ..
+            }) => 90,
+            ClientCommand::Inspect(Stamped {
+                command: InspectCommand::Spawn { .. },
+                ..
+            }) => 149,
+            ClientCommand::Who(Stamped {
+                command: WhoCommand::Friends { .. },
+                ..
+            }) => 92,
             ClientCommand::Track { .. } => 103,
-            ClientCommand::ChangeCoins { .. } => 93,
-            ClientCommand::SplitCoins { .. } => 94,
-            ClientCommand::SetAutoSplit { .. } => 95,
+            ClientCommand::Coins(Stamped {
+                command: CoinCommand::Change,
+                ..
+            }) => 93,
+            ClientCommand::Coins(Stamped {
+                command: CoinCommand::Split { .. },
+                ..
+            }) => 94,
+            ClientCommand::Coins(Stamped {
+                command: CoinCommand::SetAutoSplit { .. },
+                ..
+            }) => 95,
             ClientCommand::Guild(Stamped {
                 command: GuildCommand::RequestMotd,
                 ..
@@ -1420,8 +1546,14 @@ mod tests {
                 command: GuildCommand::Demote { .. },
                 ..
             }) => 102,
-            ClientCommand::SetInspectNote { .. } => 91,
-            ClientCommand::Surname { .. } => 116,
+            ClientCommand::Inspect(Stamped {
+                command: InspectCommand::SetNote { .. },
+                ..
+            }) => 91,
+            ClientCommand::Name(Stamped {
+                command: NameCommand::SetSurname { .. },
+                ..
+            }) => 116,
         }
     }
 
@@ -1488,14 +1620,20 @@ mod tests {
                 request: MovementRequest::new(MovementMode::Swim, session_id, position, created),
                 controls: Box::new(controls),
             },
-            ClientCommand::StopSong {
-                session_id,
-                created,
-            },
-            ClientCommand::StopCasting {
-                session_id,
-                created,
-            },
+            ClientCommand::Casting(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(CastCommand::StopSong),
+            ),
+            ClientCommand::Casting(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(CastCommand::Stop),
+            ),
             ClientCommand::Social(
                 Stamp {
                     session_id,
@@ -1663,14 +1801,18 @@ mod tests {
                 }
                 .on(SpellbookCommand::Poll),
             ),
-            ClientCommand::UseDiscipline {
-                session_id,
-                spell_id: 4503,
-                timer: 1,
-                target_id: 7,
-                timed_self: true,
-                created,
-            },
+            ClientCommand::Casting(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(CastCommand::Discipline {
+                    spell_id: 4503,
+                    timer: 1,
+                    target_id: 7,
+                    timed_self: true,
+                }),
+            ),
             ClientCommand::Social(
                 Stamp {
                     session_id,
@@ -1681,23 +1823,31 @@ mod tests {
             ClientCommand::Social(Stamp::now(session_id).on(SocialCommand::SocialEmote {
                 text: " smiles.".into(),
             })),
-            ClientCommand::UseKnightAbility {
-                session_id,
-                ability: eq_network_game::knights::KnightAbility::HarmTouch,
-                target: eq_network_game::targets::TargetState {
-                    revision: 1,
-                    spawn_id: Some(7),
-                    available: true,
-                },
-                created,
-            },
-            ClientCommand::CastSpell {
-                session_id,
-                gem: 0,
-                spell_id: 202,
-                target_id: 7,
-                created,
-            },
+            ClientCommand::Casting(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(CastCommand::KnightAbility {
+                    ability: eq_network_game::knights::KnightAbility::HarmTouch,
+                    target: eq_network_game::targets::TargetState {
+                        revision: 1,
+                        spawn_id: Some(7),
+                        available: true,
+                    },
+                }),
+            ),
+            ClientCommand::Casting(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(CastCommand::Spell {
+                    gem: 0,
+                    spell_id: 202,
+                    target_id: 7,
+                }),
+            ),
             ClientCommand::SetPosture {
                 session_id,
                 spawn_id: 7,
@@ -1793,29 +1943,41 @@ mod tests {
                 }),
             ),
             ClientCommand::Looting(Stamp::now(session_id).on(LootCommand::End { corpse_id: 8 })),
-            ClientCommand::Shop {
-                session_id,
-                merchant_id: 9,
-                own_id: 7,
-                open: true,
-                created,
-            },
-            ClientCommand::Buy {
-                session_id,
-                merchant_id: 9,
-                own_id: 7,
-                slot: 0,
-                quantity: 1,
-                created,
-            },
-            ClientCommand::Sell {
-                session_id,
-                merchant_id: 9,
-                own_id: 7,
-                slot: 22,
-                quantity: 1,
-                created,
-            },
+            ClientCommand::Merchant(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(MerchantCommand::Shop {
+                    merchant_id: 9,
+                    own_id: 7,
+                    open: true,
+                }),
+            ),
+            ClientCommand::Merchant(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(MerchantCommand::Buy {
+                    merchant_id: 9,
+                    own_id: 7,
+                    slot: 0,
+                    quantity: 1,
+                }),
+            ),
+            ClientCommand::Merchant(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(MerchantCommand::Sell {
+                    merchant_id: 9,
+                    own_id: 7,
+                    slot: 22,
+                    quantity: 1,
+                }),
+            ),
             ClientCommand::Jump {
                 session_id,
                 posture: eq_network_game::command::JumpPosture::Keep,
@@ -1874,48 +2036,63 @@ mod tests {
                 request: MovementRequest::new(MovementMode::Forward, session_id, position, created),
                 state: eq_network_game::movement::GroundState::new([0.0; 2], false).unwrap(),
             },
-            ClientCommand::SetPlayerTrade {
-                session_id,
+            ClientCommand::Trade(Stamp::now(session_id).on(TradeCommand::SetPolicy {
                 policy: eq_network_game::exchange::PlayerTrade::PartyOnly,
-            },
-            ClientCommand::OfferTrade {
-                session_id,
-                with_id: 9,
-                created,
-            },
-            ClientCommand::AcceptTrade {
-                session_id,
-                created,
-            },
-            ClientCommand::CancelTrade { session_id },
-            ClientCommand::MoveCoins {
-                session_id,
-                transfer: eq_network_game::money::CoinTransfer {
-                    from: eq_network_game::money::CoinPlace::Purse,
-                    to: eq_network_game::money::CoinPlace::Cursor,
-                    coin: eq_network_game::money::Coin::Gold,
-                    into: eq_network_game::money::Coin::Gold,
-                    amount: 2,
-                },
-                created,
-            },
-            ClientCommand::DestroyCoins {
-                session_id,
-                destroy: eq_network_game::money::CoinDestroy {
-                    coin: eq_network_game::money::Coin::Gold,
-                    amount: 2,
-                },
-                created,
-            },
+            })),
+            ClientCommand::Trade(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(TradeCommand::Offer { with_id: 9 }),
+            ),
+            ClientCommand::Trade(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(TradeCommand::Accept),
+            ),
+            ClientCommand::Trade(Stamp::now(session_id).on(TradeCommand::Cancel)),
+            ClientCommand::Coins(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(CoinCommand::Move {
+                    transfer: eq_network_game::money::CoinTransfer {
+                        from: eq_network_game::money::CoinPlace::Purse,
+                        to: eq_network_game::money::CoinPlace::Cursor,
+                        coin: eq_network_game::money::Coin::Gold,
+                        into: eq_network_game::money::Coin::Gold,
+                        amount: 2,
+                    },
+                }),
+            ),
+            ClientCommand::Coins(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(CoinCommand::Destroy {
+                    destroy: eq_network_game::money::CoinDestroy {
+                        coin: eq_network_game::money::Coin::Gold,
+                        amount: 2,
+                    },
+                }),
+            ),
             ClientCommand::Shield {
                 session_id,
                 spawn_id: 9,
                 created,
             },
-            ClientCommand::AskDisciplineReuse {
-                session_id,
-                created,
-            },
+            ClientCommand::Casting(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(CastCommand::AskDisciplineReuse),
+            ),
             ClientCommand::Social(
                 Stamp {
                     session_id,
@@ -1971,11 +2148,15 @@ mod tests {
                 slot: InventorySlot(22),
                 created,
             },
-            ClientCommand::ApplyPoison {
-                session_id,
-                slot: InventorySlot(23),
-                created,
-            },
+            ClientCommand::Poison(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(PoisonCommand::Apply {
+                    slot: InventorySlot(23),
+                }),
+            ),
             ClientCommand::ChatChannel {
                 session_id,
                 text: "/list".into(),
@@ -2006,14 +2187,12 @@ mod tests {
                 session_id,
                 auto_eat: eq_network_game::food::AutoEat::Anything,
             },
-            ClientCommand::PoisonWait {
-                session_id,
+            ClientCommand::Poison(Stamp::now(session_id).on(PoisonCommand::Wait {
                 total_ms: Some(5000),
-            },
-            ClientCommand::WhoAll {
-                session_id,
+            })),
+            ClientCommand::Who(Stamp::now(session_id).on(WhoCommand::All {
                 filter: eq_network_game::who::WhoFilter::default(),
-            },
+            })),
             ClientCommand::Corpse(Stamp::now(session_id).on(CorpseCommand::SetAutoConsent {
                 audience: eq_network_game::corpses::ConsentAudience::Group,
                 enabled: true,
@@ -2052,37 +2231,39 @@ mod tests {
                 },
                 accept: true,
             },
-            ClientCommand::AnswerSacrifice {
-                session_id,
-                accept: false,
-            },
-            ClientCommand::AnswerTranslocate {
-                session_id,
+            ClientCommand::Consent(
+                Stamp::now(session_id).on(ConsentCommand::Sacrifice { accept: false }),
+            ),
+            ClientCommand::Consent(Stamp::now(session_id).on(ConsentCommand::Translocate {
                 offer_id: eq_network_game::confirmations::ConsentId {
                     session_id,
                     kind: eq_network_game::confirmations::ConsentKind::Translocate,
                     sequence: 1,
                 },
                 accept: true,
-            },
-            ClientCommand::AnswerDuel {
-                session_id,
+            })),
+            ClientCommand::Duel(Stamp::now(session_id).on(DuelCommand::Answer {
                 offer_id: eq_network_game::confirmations::ConsentId {
                     session_id,
                     kind: eq_network_game::confirmations::ConsentKind::Duel,
                     sequence: 1,
                 },
                 accept: true,
-            },
-            ClientCommand::ChallengeDuel {
-                session_id,
-                target: 2,
-                created: Instant::now(),
-            },
-            ClientCommand::DeclineDuel {
-                session_id,
-                created: Instant::now(),
-            },
+            })),
+            ClientCommand::Duel(
+                Stamp {
+                    session_id,
+                    created: Instant::now(),
+                }
+                .on(DuelCommand::Challenge { target: 2 }),
+            ),
+            ClientCommand::Duel(
+                Stamp {
+                    session_id,
+                    created: Instant::now(),
+                }
+                .on(DuelCommand::Decline),
+            ),
             ClientCommand::DropInvisibility {
                 session_id,
                 steps: vec![eq_network_game::buffs::InvisibilityStep::State(0)],
@@ -2125,16 +2306,14 @@ mod tests {
             ClientCommand::Social(
                 Stamp::now(session_id).on(SocialCommand::Random { low: 1, high: 6 }),
             ),
-            ClientCommand::Surname {
-                session_id,
+            ClientCommand::Name(Stamp::now(session_id).on(NameCommand::SetSurname {
                 surname: "Exemplum".into(),
-            },
-            ClientCommand::RequestTitles { session_id },
-            ClientCommand::SetTitle {
-                session_id,
+            })),
+            ClientCommand::Name(Stamp::now(session_id).on(NameCommand::RequestTitles)),
+            ClientCommand::Name(Stamp::now(session_id).on(NameCommand::SetTitle {
                 title_id: 7,
                 suffix: false,
-            },
+            })),
             ClientCommand::Advancement(
                 Stamp::now(session_id).on(AdvancementCommand::Train { rank_id: 9 }),
             ),
@@ -2145,16 +2324,12 @@ mod tests {
             ClientCommand::Advancement(
                 Stamp::now(session_id).on(AdvancementCommand::SetSplit { percentage: 50 }),
             ),
-            ClientCommand::BazaarSearch {
-                session_id,
+            ClientCommand::Bazaar(Stamp::now(session_id).on(BazaarCommand::Search {
                 criteria: eq_network_game::bazaar::BazaarCriteria::default(),
-            },
-            ClientCommand::BazaarWelcome { session_id },
-            ClientCommand::BrowseTrader {
-                session_id,
-                trader: 40,
-            },
-            ClientCommand::EndBrowse { session_id },
+            })),
+            ClientCommand::Bazaar(Stamp::now(session_id).on(BazaarCommand::Welcome)),
+            ClientCommand::Bazaar(Stamp::now(session_id).on(BazaarCommand::Browse { trader: 40 })),
+            ClientCommand::Bazaar(Stamp::now(session_id).on(BazaarCommand::EndBrowse)),
             ClientCommand::Bandolier(Stamp::now(session_id).on(BandolierCommand::Save {
                 set: 0,
                 name: "Tank".into(),
@@ -2211,21 +2386,29 @@ mod tests {
                 ),
                 created,
             },
-            ClientCommand::Combine {
-                session_id,
-                container: InventorySlot(23),
-                created,
-            },
-            ClientCommand::OpenContainer {
-                session_id,
-                drop_id: 9,
-                created,
-            },
-            ClientCommand::CloseContainer {
-                session_id,
-                drop_id: 5,
-                created,
-            },
+            ClientCommand::Container(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(ContainerCommand::Combine {
+                    container: InventorySlot(23),
+                }),
+            ),
+            ClientCommand::Container(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(ContainerCommand::Open { drop_id: 9 }),
+            ),
+            ClientCommand::Container(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(ContainerCommand::Close { drop_id: 5 }),
+            ),
             ClientCommand::EnvironmentalDamage {
                 session_id,
                 hazard: eq_network_game::hazards::Hazard::Falling,
@@ -2248,36 +2431,37 @@ mod tests {
                 action: eq_network_game::popups::PopupAction::Positive,
                 created,
             },
-            ClientCommand::InspectPlayer {
-                session_id,
-                target: eq_network_game::targets::TargetState::default(),
-                created,
-            },
-            ClientCommand::InspectSpawn {
-                session_id,
-                spawn_id: 1,
-                created,
-            },
-            ClientCommand::WhoFriends {
-                session_id,
+            ClientCommand::Inspect(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(InspectCommand::Player {
+                    target: eq_network_game::targets::TargetState::default(),
+                }),
+            ),
+            ClientCommand::Inspect(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(InspectCommand::Spawn { spawn_id: 1 }),
+            ),
+            ClientCommand::Who(Stamp::now(session_id).on(WhoCommand::Friends {
                 names: vec!["Friend".into()],
-            },
+            })),
             ClientCommand::Track {
                 session_id,
                 action: eq_network_game::tracking::TrackAction::Stop,
             },
-            ClientCommand::ChangeCoins { session_id },
-            ClientCommand::SplitCoins {
-                session_id,
+            ClientCommand::Coins(Stamp::now(session_id).on(CoinCommand::Change)),
+            ClientCommand::Coins(Stamp::now(session_id).on(CoinCommand::Split {
                 coins: eq_network_game::world::Coins {
                     platinum: 1,
                     ..eq_network_game::world::Coins::default()
                 },
-            },
-            ClientCommand::SetAutoSplit {
-                session_id,
-                on: true,
-            },
+            })),
+            ClientCommand::Coins(Stamp::now(session_id).on(CoinCommand::SetAutoSplit { on: true })),
             ClientCommand::Guild(Stamp::now(session_id).on(GuildCommand::RequestMotd)),
             ClientCommand::Guild(Stamp::now(session_id).on(GuildCommand::AnswerInvite {
                 inviter: "Friend".into(),
@@ -2299,10 +2483,9 @@ mod tests {
             ClientCommand::Guild(Stamp::now(session_id).on(GuildCommand::Demote {
                 name: "Friend".into(),
             })),
-            ClientCommand::SetInspectNote {
-                session_id,
-                note: None,
-            },
+            ClientCommand::Inspect(
+                Stamp::now(session_id).on(InspectCommand::SetNote { note: None }),
+            ),
         ]
     }
 
@@ -3065,13 +3248,17 @@ mod tests {
         player.memorized_spells[0] = Some(202);
         player.memorized_spells[1] = Some(203);
         world.player.admit(player);
-        let cast = ClientCommand::CastSpell {
-            session_id: 5,
-            gem: 0,
-            spell_id: 202,
-            target_id: 7,
-            created: Instant::now(),
-        };
+        let cast = ClientCommand::Casting(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(CastCommand::Spell {
+                gem: 0,
+                spell_id: 202,
+                target_id: 7,
+            }),
+        );
         let forget = ClientCommand::Spellbook(
             Stamp {
                 session_id: 5,
@@ -3150,12 +3337,18 @@ mod tests {
         let mut player = testing::player(7);
         player.memorized_spells[0] = Some(202);
         world.player.admit(player);
-        let cast = || ClientCommand::CastSpell {
-            session_id: 5,
-            gem: 0,
-            spell_id: 202,
-            target_id: 7,
-            created: Instant::now(),
+        let cast = || {
+            ClientCommand::Casting(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(CastCommand::Spell {
+                    gem: 0,
+                    spell_id: 202,
+                    target_id: 7,
+                }),
+            )
         };
         let began = WorldEvent::Spell(SpellUpdate::Began {
             caster_id: 7,
@@ -3237,12 +3430,18 @@ mod tests {
         let mut player = testing::player(7);
         player.memorized_spells[2] = Some(202);
         world.player.admit(player);
-        let cast = || ClientCommand::CastSpell {
-            session_id: 5,
-            gem: 2,
-            spell_id: 202,
-            target_id: 7,
-            created: Instant::now(),
+        let cast = || {
+            ClientCommand::Casting(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(CastCommand::Spell {
+                    gem: 2,
+                    spell_id: 202,
+                    target_id: 7,
+                }),
+            )
         };
         let began = |caster_id| {
             WorldEvent::Spell(SpellUpdate::Began {
@@ -3461,14 +3660,18 @@ mod tests {
                 slot: InventorySlot(22),
                 created: Instant::now(),
             },
-            ClientCommand::Buy {
-                session_id: 5,
-                merchant_id: 9,
-                own_id: 7,
-                slot: 0,
-                quantity: 1,
-                created: Instant::now(),
-            },
+            ClientCommand::Merchant(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(MerchantCommand::Buy {
+                    merchant_id: 9,
+                    own_id: 7,
+                    slot: 0,
+                    quantity: 1,
+                }),
+            ),
         ] {
             assert_eq!(
                 features
@@ -3597,11 +3800,12 @@ mod tests {
             else {
                 panic!("expected a scoped consent offer");
             };
-            let commands = [ClientCommand::AnswerTranslocate {
-                session_id: 5,
-                offer_id: question.id,
-                accept: true,
-            }];
+            let commands = [ClientCommand::Consent(Stamp::now(5).on(
+                ConsentCommand::Translocate {
+                    offer_id: question.id,
+                    accept: true,
+                },
+            ))];
             let answered =
                 testing::run(|out| apply_commands(&commands, &mut features, &mut world, out, true));
             assert!(answered.result.unwrap().is_none());

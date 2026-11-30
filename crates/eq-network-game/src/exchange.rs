@@ -382,6 +382,51 @@ pub fn in_reach(position: Position, spawn: &SpawnState) -> bool {
     distance.is_finite() && distance <= REACH
 }
 
+/// What the player asks of a give or a trade. Each arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope. An offer and an acceptance grow stale with age; the trade
+/// setting and a cancel never do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TradeCommand {
+    /// Keep the incoming trade setting for this character until they camp.
+    SetPolicy {
+        /// The new incoming player trade policy.
+        policy: PlayerTrade,
+    },
+    /// Ask to give a held item or coins to a player or NPC.
+    Offer {
+        /// The character to trade with.
+        with_id: u16,
+    },
+    /// Click Give or Trade in the open window.
+    Accept,
+    /// Close the give or trade window; what it held comes back.
+    Cancel,
+}
+
+impl TradeCommand {
+    /// Whether the command grows stale with age. Every command is named, so
+    /// a new one must choose.
+    #[must_use]
+    pub const fn expires(&self) -> bool {
+        match self {
+            Self::Offer { .. } | Self::Accept => true,
+            Self::SetPolicy { .. } | Self::Cancel => false,
+        }
+    }
+
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::SetPolicy { .. } => "SetPlayerTrade",
+            Self::Offer { .. } => "OfferTrade",
+            Self::Accept => "AcceptTrade",
+            Self::Cancel => "CancelTrade",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

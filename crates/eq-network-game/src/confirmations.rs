@@ -381,6 +381,91 @@ fn word(body: &[u8], offset: usize) -> u32 {
     )
 }
 
+/// What the player does about a duel. Each arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope. A challenge and the Mac program's decline grow stale with age;
+/// an answer to an identified challenge never does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DuelCommand {
+    /// Accept or decline the identified challenge to a duel, on the
+    /// player's own choice.
+    Answer {
+        /// Identity from the offer event.
+        offer_id: ConsentId,
+        /// True accepts.
+        accept: bool,
+    },
+    /// Titanium's `/duel` at the player's target (R49-6h, 0x472a67): a
+    /// challenge, or the acceptance of the target's own. The session tells
+    /// what it did as [`crate::socials::DuelNews`], with the program's
+    /// refusals for no player target, the player themselves, a duel on and
+    /// another challenge waiting.
+    Challenge {
+        /// The player's target, or 0 for none.
+        target: u16,
+    },
+    /// `EQMac`'s `/decline` (TAKP program read 11h, 0x4fc966): turns the
+    /// waiting challenge down and tells the challenger. The session tells
+    /// what it did as [`crate::socials::DuelNews`]. The Titanium program
+    /// has no such command.
+    Decline,
+}
+
+impl DuelCommand {
+    /// Whether the command grows stale with age. Every command is named, so
+    /// a new one must choose.
+    #[must_use]
+    pub const fn expires(&self) -> bool {
+        match self {
+            Self::Challenge { .. } | Self::Decline => true,
+            Self::Answer { .. } => false,
+        }
+    }
+
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Answer { .. } => "AnswerDuel",
+            Self::Challenge { .. } => "ChallengeDuel",
+            Self::Decline => "DeclineDuel",
+        }
+    }
+}
+
+/// What the player answers to an offer that needs their consent. Each
+/// arrives under one [`Stamp`](crate::stamp::Stamp) in a
+/// [`Stamped`](crate::stamp::Stamped) envelope, and neither grows stale with
+/// age.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ConsentCommand {
+    /// Accept or decline the sacrifice offered last, which takes the
+    /// player's life: only ever on the player's own choice.
+    Sacrifice {
+        /// True accepts.
+        accept: bool,
+    },
+    /// Accept or decline the identified translocate offer. A Yes requires
+    /// the player's own choice.
+    Translocate {
+        /// Identity from the offer event.
+        offer_id: ConsentId,
+        /// True accepts.
+        accept: bool,
+    },
+}
+
+impl ConsentCommand {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Sacrifice { .. } => "AnswerSacrifice",
+            Self::Translocate { .. } => "AnswerTranslocate",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

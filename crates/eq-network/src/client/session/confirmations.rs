@@ -9,6 +9,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::{confirmations::ConsentCommand, stamp::Stamped};
 use eq_network_game::{
     confirmations::{
         ConsentClosure, ConsentId, ConsentKind, ConsentOffer, SacrificeOffer, TranslocateOffer,
@@ -166,7 +167,13 @@ impl Feature for Sacrifice {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(command, ClientCommand::AnswerSacrifice { .. })
+        matches!(
+            command,
+            ClientCommand::Consent(Stamped {
+                command: ConsentCommand::Sacrifice { .. },
+                ..
+            })
+        )
     }
 
     fn handle(
@@ -175,7 +182,11 @@ impl Feature for Sacrifice {
         _world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let ClientCommand::AnswerSacrifice { accept, .. } = *command else {
+        let ClientCommand::Consent(Stamped {
+            command: ConsentCommand::Sacrifice { accept, .. },
+            ..
+        }) = *command
+        else {
             return Ok(());
         };
         let Some(offer) = self.offer.take() else {
@@ -253,7 +264,13 @@ impl Feature for Translocate {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(command, ClientCommand::AnswerTranslocate { .. })
+        matches!(
+            command,
+            ClientCommand::Consent(Stamped {
+                command: ConsentCommand::Translocate { .. },
+                ..
+            })
+        )
     }
 
     fn handle(
@@ -262,9 +279,13 @@ impl Feature for Translocate {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let ClientCommand::AnswerTranslocate {
-            offer_id, accept, ..
-        } = *command
+        let ClientCommand::Consent(Stamped {
+            command:
+                ConsentCommand::Translocate {
+                    offer_id, accept, ..
+                },
+            ..
+        }) = *command
         else {
             return Ok(());
         };
@@ -349,6 +370,7 @@ mod tests {
         eqmac_translocate_answer, sacrifice, titanium_sacrifice_answer, titanium_translocate,
         titanium_translocate_answer,
     };
+    use eq_network_game::stamp::Stamp;
 
     #[test]
     fn replay_history_saturation_never_evicts_an_issued_question() {
@@ -387,10 +409,8 @@ mod tests {
     fn a_sacrifice_is_answered_once_and_only_on_the_players_word() {
         let mut feature = Sacrifice::default();
         let mut world = World::new(5);
-        let answer = |accept| ClientCommand::AnswerSacrifice {
-            session_id: 5,
-            accept,
-        };
+        let answer =
+            |accept| ClientCommand::Consent(Stamp::now(5).on(ConsentCommand::Sacrifice { accept }));
         let outcome = testing::run(|out| feature.handle(&answer(true), &mut world, out));
         assert!(outcome.sent.is_empty(), "sent {:?}", outcome.sent);
         assert!(outcome.events.iter().any(|event| matches!(
@@ -429,11 +449,7 @@ mod tests {
     }
 
     fn answer(offer_id: ConsentId, accept: bool) -> ClientCommand {
-        ClientCommand::AnswerTranslocate {
-            session_id: 5,
-            offer_id,
-            accept,
-        }
+        ClientCommand::Consent(Stamp::now(5).on(ConsentCommand::Translocate { offer_id, accept }))
     }
 
     #[test]

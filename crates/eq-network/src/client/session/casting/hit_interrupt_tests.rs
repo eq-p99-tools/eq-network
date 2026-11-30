@@ -2,6 +2,7 @@
 //! (mode 1 of 0x40f8a0, reads R49-50 and R49-21d; checklist 6.645 S2).
 use super::super::feature::testing;
 use super::*;
+use eq_network_game::{spells::CastCommand, stamp::Stamp};
 
 const SONG: u32 = 202;
 const OTHER_SONG: u32 = 203;
@@ -23,13 +24,17 @@ fn caster(class: u32) -> (Casting, World) {
 }
 
 fn gem(gem: u8, spell_id: u32) -> ClientCommand {
-    ClientCommand::CastSpell {
-        session_id: 5,
-        gem,
-        spell_id,
-        target_id: 7,
-        created: Instant::now(),
-    }
+    ClientCommand::Casting(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(CastCommand::Spell {
+            gem,
+            spell_id,
+            target_id: 7,
+        }),
+    )
 }
 
 fn spell(update: SpellUpdate) -> Message {

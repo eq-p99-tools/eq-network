@@ -1028,16 +1028,17 @@ pub enum SocialCommand {
 }
 
 impl SocialCommand {
-    /// Whether the command grows stale with age.
+    /// Whether the command grows stale with age. Every command is named, so
+    /// a new one must choose.
     #[must_use]
     pub const fn expires(&self) -> bool {
-        !matches!(
-            self,
+        match self {
+            Self::YellForHelp | Self::Animate { .. } | Self::ToggleStance { .. } => true,
             Self::Random { .. }
-                | Self::Emote { .. }
-                | Self::SocialEmote { .. }
-                | Self::Assist { .. }
-        )
+            | Self::Emote { .. }
+            | Self::SocialEmote { .. }
+            | Self::Assist { .. } => false,
+        }
     }
 
     /// The command's name, without any payload, for diagnostics.

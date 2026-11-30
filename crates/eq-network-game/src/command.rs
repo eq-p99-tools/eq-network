@@ -1,11 +1,21 @@
 //! Typed client actions and their dialect-specific packet encoding.
 
 use crate::bandolier::BandolierCommand;
+use crate::bazaar::BazaarCommand;
+use crate::confirmations::ConsentCommand;
+use crate::confirmations::DuelCommand;
 use crate::corpses::CorpseCommand;
+use crate::inspection::InspectCommand;
 use crate::loot::LootCommand;
+use crate::merchant::MerchantCommand;
+use crate::money::CoinCommand;
+use crate::names::NameCommand;
 use crate::reports::ReportCommand;
 use crate::socials::SocialCommand;
+use crate::spells::CastCommand;
 use crate::spells::SpellbookCommand;
+use crate::tradeskills::ContainerCommand;
+use crate::who::WhoCommand;
 use crate::{chat, chat::OutboundChat, GameDialect};
 use crate::{guild::GuildCommand, stamp::Stamp, stamp::Stamped};
 use anyhow::Result;
@@ -155,26 +165,8 @@ pub enum GameCommand {
         /// Requests expire rather than surviving stalls or reconnects.
         created: std::time::Instant,
     },
-    /// Open a world container within reach, such as a forge; the server
-    /// answers with what it holds, or that someone else is using it.
-    OpenContainer {
-        /// Current zone admission.
-        session_id: u64,
-        /// Object from this zone's server-provided table.
-        drop_id: u32,
-        /// Requests expire rather than surviving stalls or reconnects.
-        created: std::time::Instant,
-    },
-    /// Close the world container open for the player; the server puts what
-    /// it still holds back in the inventory.
-    CloseContainer {
-        /// Current zone admission.
-        session_id: u64,
-        /// The open object's ID.
-        drop_id: u32,
-        /// Host intent time, scoped to the current open of this object.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Container(crate::stamp::Stamped<crate::tradeskills::ContainerCommand>),
     /// Request a transfer after entering a boundary in the local zone assets.
     ///
     /// A same-zone pad emits `WorldEvent::LocalPadCrossed`, not a new zone
@@ -211,41 +203,12 @@ pub enum GameCommand {
     },
     /// Cancel an explicit beneficial buff, with current provider classification.
     CancelBuff(crate::buffs::cancel::Request),
-    /// Request a manual stop of the current Bard song.
-    StopSong {
-        /// Current zone admission.
-        session_id: u64,
-        /// When the player requested the stop.
-        created: std::time::Instant,
-    },
-    /// Titanium's `/stopcast` (0x46a75a, read R45): a Bard stops the song
-    /// as [`GameCommand::StopSong`] does; anyone else sends the empty
-    /// `OP_ManaChange`, and the cast ends when the server answers. The
-    /// program refuses a mounted player, which the session doesn't decode:
-    /// the host must refuse this for one (recording checklist 6.487).
-    StopCasting {
-        /// Current zone admission.
-        session_id: u64,
-        /// When the player asked.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Casting(crate::stamp::Stamped<crate::spells::CastCommand>),
     /// What the player asks of this feature, under one stamp.
     Social(crate::stamp::Stamped<crate::socials::SocialCommand>),
     /// What the player asks of this feature, under one stamp.
     Report(crate::stamp::Stamped<crate::reports::ReportCommand>),
-    /// Cast a memorized spell; the server decides completion and resource use.
-    CastSpell {
-        /// Current zone admission.
-        session_id: u64,
-        /// Zero-based memorized slot, 0 through 7.
-        gem: u8,
-        /// Spell currently occupying the slot.
-        spell_id: u32,
-        /// Explicit target, scoped to this zone.
-        target_id: u16,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
     /// Change the active player's posture.
     SetPosture {
         /// Current zone admission.
@@ -359,96 +322,12 @@ pub enum GameCommand {
     },
     /// What the player asks of this feature, under one stamp.
     Looting(crate::stamp::Stamped<crate::loot::LootCommand>),
-    /// Open or close a merchant window.
-    Shop {
-        /// Current zone admission.
-        session_id: u64,
-        /// Merchant entity.
-        merchant_id: u16,
-        /// Own spawn identifier from this admission.
-        own_id: u16,
-        /// True opens, false closes.
-        open: bool,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
-    /// Buy units from a merchant slot; the server sets the price.
-    Buy {
-        /// Current zone admission.
-        session_id: u64,
-        /// Merchant entity.
-        merchant_id: u16,
-        /// Own spawn identifier from this admission.
-        own_id: u16,
-        /// Merchant list slot.
-        slot: u32,
-        /// Units to buy.
-        quantity: u32,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
-    /// Sell units from an inventory slot; the server sets the price.
-    Sell {
-        /// Current zone admission.
-        session_id: u64,
-        /// Merchant entity.
-        merchant_id: u16,
-        /// Own spawn identifier from this admission, which the `EQMac`
-        /// program names in its sale.
-        own_id: u16,
-        /// Inventory slot.
-        slot: i32,
-        /// Units to sell.
-        quantity: u32,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
-    /// Keep the incoming trade setting for this character until they camp.
-    SetPlayerTrade {
-        /// The current admission.
-        session_id: u64,
-        /// The new incoming player trade policy.
-        policy: crate::exchange::PlayerTrade,
-    },
-    /// Ask to give a held item or coins to a player or NPC.
-    OfferTrade {
-        /// Current zone admission.
-        session_id: u64,
-        /// The character to trade with.
-        with_id: u16,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
-    /// Click Give or Trade in the open window.
-    AcceptTrade {
-        /// Current zone admission.
-        session_id: u64,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
-    /// Close the give or trade window; what it held comes back.
-    CancelTrade {
-        /// Current zone admission.
-        session_id: u64,
-    },
-    /// Move coins between the purse, the cursor, the bank and a trade window.
-    MoveCoins {
-        /// Current zone admission.
-        session_id: u64,
-        /// The move.
-        transfer: crate::money::CoinTransfer,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
-    /// Destroy coins of one kind from the cursor.
-    DestroyCoins {
-        /// Current zone admission.
-        session_id: u64,
-        /// What is destroyed.
-        destroy: crate::money::CoinDestroy,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Merchant(crate::stamp::Stamped<crate::merchant::MerchantCommand>),
+    /// What the player asks of this feature, under one stamp.
+    Trade(crate::stamp::Stamped<crate::exchange::TradeCommand>),
+    /// What the player asks of this feature, under one stamp.
+    Coins(crate::stamp::Stamped<crate::money::CoinCommand>),
     /// Announce a jump the client is simulating; only sessions that accept falls
     /// send it.
     Jump {
@@ -509,37 +388,8 @@ pub enum GameCommand {
         /// Reject delayed actions instead of replaying them after a stall.
         created: std::time::Instant,
     },
-    /// Put the poison in a slot on the weapon, as a right-click on it does
-    /// ([`crate::poisons`]; read R49-1, recording checklist 6.493): the
-    /// session sits a standing player, waits 10 s seated, then sends it.
-    /// [`crate::world::WorldEvent::PoisonStarted`] says it began;
-    /// [`crate::world::WorldEvent::PoisonInterrupted`] that a posture change
-    /// stopped it. A command while one is under way is ignored, as the
-    /// program ignores it.
-    ApplyPoison {
-        /// Current zone admission.
-        session_id: u64,
-        /// The poison's slot.
-        slot: crate::inventory::InventorySlot,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
-    /// Effect 234's total for the player, in ms, as the host sums it: the
-    /// effect's value from every active buff at its caster's level, type-4
-    /// records negated, and from every AA the player's class may use at
-    /// their level (read R49-1f; 0x41002f and 0x40feaa). Worn items do not
-    /// count. `None` when the host cannot resolve something that could
-    /// carry the effect, such as a buff whose spell it does not know.
-    ///
-    /// The host's own report, posted whenever the total changes; the
-    /// Apply Poison wait reads the latest one on each tick (checklist
-    /// 6.493b). Each zone session starts untold, which waits 10 s.
-    PoisonWait {
-        /// Current zone admission.
-        session_id: u64,
-        /// The total in ms, or `None` when it cannot be summed.
-        total_ms: Option<i64>,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Poison(crate::stamp::Stamped<crate::poisons::PoisonCommand>),
     /// What the session may eat and drink on its own from now on. Each zone
     /// session starts with the client's configured choice, so a host that
     /// lets the player change it says so again after each admission.
@@ -646,15 +496,6 @@ pub enum GameCommand {
         /// Reject delayed selections rather than reading a replacement item.
         created: std::time::Instant,
     },
-    /// Combine what a carried tradeskill container holds.
-    Combine {
-        /// Current zone admission.
-        session_id: u64,
-        /// The pack slot the container is in.
-        container: crate::inventory::InventorySlot,
-        /// Reject delayed actions instead of replaying them after a stall.
-        created: std::time::Instant,
-    },
     /// Accept or decline the identified resurrection offer.
     AnswerResurrection {
         /// Identity from the offer event.
@@ -664,57 +505,10 @@ pub enum GameCommand {
         /// True accepts.
         accept: bool,
     },
-    /// Accept or decline the sacrifice offered last, which takes the
-    /// player's life: only ever on the player's own choice.
-    AnswerSacrifice {
-        /// Current zone admission.
-        session_id: u64,
-        /// True accepts.
-        accept: bool,
-    },
-    /// Accept or decline the identified translocate offer. A Yes requires
-    /// the player's own choice.
-    AnswerTranslocate {
-        /// Identity from the offer event.
-        offer_id: crate::confirmations::ConsentId,
-        /// Current zone admission.
-        session_id: u64,
-        /// True accepts.
-        accept: bool,
-    },
-    /// Accept or decline the identified challenge to a duel, on the
-    /// player's own choice.
-    AnswerDuel {
-        /// Identity from the offer event.
-        offer_id: crate::confirmations::ConsentId,
-        /// Current zone admission.
-        session_id: u64,
-        /// True accepts.
-        accept: bool,
-    },
-    /// Titanium's `/duel` at the player's target (R49-6h, 0x472a67): a
-    /// challenge, or the acceptance of the target's own. The session tells
-    /// what it did as [`crate::socials::DuelNews`], with the program's
-    /// refusals for no player target, the player themselves, a duel on and
-    /// another challenge waiting.
-    ChallengeDuel {
-        /// Current zone admission.
-        session_id: u64,
-        /// The player's target, or 0 for none.
-        target: u16,
-        /// When the player asked.
-        created: std::time::Instant,
-    },
-    /// `EQMac`'s `/decline` (TAKP program read 11h, 0x4fc966): turns the
-    /// waiting challenge down and tells the challenger. The session tells
-    /// what it did as [`crate::socials::DuelNews`]. The Titanium program
-    /// has no such command.
-    DeclineDuel {
-        /// Current zone admission.
-        session_id: u64,
-        /// When the player asked.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Consent(crate::stamp::Stamped<crate::confirmations::ConsentCommand>),
+    /// What the player asks of this feature, under one stamp.
+    Duel(crate::stamp::Stamped<crate::confirmations::DuelCommand>),
     /// Choose a button on the exact popup that was displayed.
     RespondToPopup {
         /// Current zone admission.
@@ -726,35 +520,8 @@ pub enum GameCommand {
         /// When the choice was made.
         created: std::time::Instant,
     },
-    /// Inspect the currently selected player, if that selection still holds.
-    InspectPlayer {
-        /// Current zone admission.
-        session_id: u64,
-        /// The worker's confirmed selection, including its incarnation revision.
-        target: crate::targets::TargetState,
-        /// When inspection was requested.
-        created: std::time::Instant,
-    },
-    /// Inspect a player by their spawn, without selecting them: the
-    /// Titanium program's right-click on a player, or on the player
-    /// themself, sends its inspect request for the clicked spawn and never
-    /// targets (read R49-16, R49-16e). The caller says the program's
-    /// too-far line; the session still refuses a spawn out of reach.
-    InspectSpawn {
-        /// Current zone admission.
-        session_id: u64,
-        /// The clicked spawn: another visible player, or the player's own.
-        spawn_id: u16,
-        /// When inspection was requested.
-        created: std::time::Instant,
-    },
-    /// Configure the known native inspect note for this character and admission.
-    SetInspectNote {
-        /// Current zone admission.
-        session_id: u64,
-        /// User-authored note. None leaves the note unknown and sends no automatic replies.
-        note: Option<String>,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Inspect(crate::stamp::Stamped<crate::inspection::InspectCommand>),
     /// Drop the player's invisibility as the client generation's program
     /// does before a cast, a song or an item's click: the steps in order.
     /// It never expires, since the cast that follows needs it done.
@@ -785,87 +552,19 @@ pub enum GameCommand {
         /// Whether the helm shows.
         show: bool,
     },
-    /// Ask the server for this last name: `/surname`. The case is left as
-    /// given, since `EQEmu` and TAKP set it themselves; the server answers
-    /// with [`crate::world::WorldEvent::SurnameAnswer`] or a line of its own.
-    Surname {
-        /// Current zone admission.
-        session_id: u64,
-        /// The surname: one word of printable ASCII, sent as typed.
-        surname: String,
-    },
-    /// Ask which titles the player may choose; the server answers with
-    /// [`crate::world::WorldEvent::TitleList`].
-    RequestTitles {
-        /// Current zone admission.
-        session_id: u64,
-    },
-    /// Choose a title before the name, or a suffix after it, from the
-    /// server's latest list; 0 clears it. The server tells the zone of the
-    /// change ([`crate::world::WorldEvent::TitleChanged`]).
-    SetTitle {
-        /// Current zone admission.
-        session_id: u64,
-        /// The title's number from the list; 0 to clear.
-        title_id: u32,
-        /// Whether it is the suffix.
-        suffix: bool,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Name(crate::stamp::Stamped<crate::names::NameCommand>),
     /// What the player asks of this feature, under one stamp.
     Advancement(crate::stamp::Stamped<crate::alternate_advancement::AdvancementCommand>),
-    /// Search the Bazaar for traders' items; the server answers with
-    /// [`crate::bazaar::BazaarEvent::Results`] when anything matched, then
-    /// [`crate::bazaar::BazaarEvent::SearchDone`]. Only in the Bazaar, and
-    /// one at a time.
-    BazaarSearch {
-        /// Current zone admission.
-        session_id: u64,
-        /// What to look for.
-        criteria: crate::bazaar::BazaarCriteria,
-    },
-    /// Ask how many traders and items the Bazaar has; the server answers
-    /// with [`crate::bazaar::BazaarEvent::Welcome`].
-    BazaarWelcome {
-        /// Current zone admission.
-        session_id: u64,
-    },
-    /// Browse a trader's wares in the Bazaar: the server answers with
-    /// [`crate::bazaar::BazaarEvent::Admitted`] and, when approved, their
-    /// list as [`crate::bazaar::BazaarEvent::Listed`]. Only a player whose
-    /// trader sign is on, within reach, with no merchant or browse open,
-    /// one click at a time.
-    BrowseTrader {
-        /// Current zone admission.
-        session_id: u64,
-        /// The trader's spawn.
-        trader: u16,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Bazaar(crate::stamp::Stamped<crate::bazaar::BazaarCommand>),
     /// What the player asks of this feature, under one stamp.
     Bandolier(crate::stamp::Stamped<crate::bandolier::BandolierCommand>),
-    /// End the browse of a trader; the session tells
-    /// [`crate::bazaar::BazaarEvent::BrowseEnded`] at once, as the server
-    /// answers nothing.
-    EndBrowse {
-        /// Current zone admission.
-        session_id: u64,
-    },
     /// A raid command: inviting, answering an invitation, leaving, and the
     /// raid leader's own; see [`RaidCommand`](crate::raid::RaidCommand).
     Raid(crate::stamp::Stamped<crate::raid::RaidCommand>),
-    /// Ask which of the player's friends are online: `/who all friends`.
-    WhoFriends {
-        /// Current zone admission.
-        session_id: u64,
-        /// The names on the player's friends list.
-        names: Vec<String>,
-    },
-    /// Ask the banker nearest the player to change the purse's and the
-    /// bank's coins into the fewest coins of the largest kinds: the bank
-    /// window's Change button.
-    ChangeCoins {
-        /// Current zone admission.
-        session_id: u64,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Who(crate::stamp::Stamped<crate::who::WhoCommand>),
     /// Tracking's window: ask for the list again, follow a spawn from it,
     /// or stop following (`/stoptracking`); see [`crate::tracking`].
     Track {
@@ -874,30 +573,8 @@ pub enum GameCommand {
         /// What to do.
         action: crate::tracking::TrackAction,
     },
-    /// Share coins from the purse with the player's group: `/split`.
-    SplitCoins {
-        /// Current zone admission.
-        session_id: u64,
-        /// The coins to share, which leave the purse at once.
-        coins: crate::world::Coins,
-    },
-    /// Share the coins the player loots with their group, or stop:
-    /// `/autosplit`.
-    SetAutoSplit {
-        /// Current zone admission.
-        session_id: u64,
-        /// Whether looted coins are shared.
-        on: bool,
-    },
     /// What the player asks of this feature, under one stamp.
     Guild(crate::stamp::Stamped<crate::guild::GuildCommand>),
-    /// Ask the world who is online: `/who all`.
-    WhoAll {
-        /// Current zone admission.
-        session_id: u64,
-        /// Which players to ask about.
-        filter: crate::who::WhoFilter,
-    },
     /// Start or stop melee auto-attack against the current server-side target.
     AutoAttack {
         /// Current zone admission.
@@ -909,51 +586,6 @@ pub enum GameCommand {
     },
     /// Fire or throw once with the current ranged loadout.
     RangedAttack(crate::combat::ranged::RangedAttack),
-    /// Use a discipline the server listed for the player (Titanium
-    /// 0x4bb39d, read R48): the ordinary cast with the discipline slot. The
-    /// host judges class, level and the spell's own refusals from its spell
-    /// data; the session refuses a spell the server didn't list, one whose
-    /// timer runs, and a timed self one while a discipline is active. On
-    /// TAKP and Quarm the session sends the servers' number for the spell
-    /// and class ([`crate::disciplines::eqmac`]) and refuses only a spell
-    /// with none; the timer and target fields are unused there.
-    UseDiscipline {
-        /// Admission where the player selected the discipline.
-        session_id: u64,
-        /// The discipline's spell, which must be in the server's list.
-        spell_id: u32,
-        /// The reuse timer the spell names (its spell data's timer slot).
-        timer: u32,
-        /// The cast's target: the current target's spawn, or 0 with none,
-        /// for a self spell too (read R48b a).
-        target_id: u16,
-        /// Whether the spell has a duration and targets its caster: only
-        /// such a discipline is refused while one is active (0x4bb039,
-        /// read R48b b).
-        timed_self: bool,
-        /// When the player requested it.
-        created: std::time::Instant,
-    },
-    /// Ask when a discipline may next be used: `EQMac`'s bare `/disc`
-    /// ([`crate::disciplines::eqmac::REUSE_QUESTION`]). The server answers
-    /// with a line; the session keeps no timer of its own.
-    AskDisciplineReuse {
-        /// Current zone admission.
-        session_id: u64,
-        /// When the player asked.
-        created: std::time::Instant,
-    },
-    /// Cast a Paladin or Shadow Knight class ability at the selected target.
-    UseKnightAbility {
-        /// Admission in which the ability was chosen.
-        session_id: u64,
-        /// Which class ability was selected.
-        ability: crate::knights::KnightAbility,
-        /// The settled target selection, including an explicit self target.
-        target: crate::targets::TargetState,
-        /// When the player requested the action.
-        created: std::time::Instant,
-    },
     /// A Warrior's `/shield` of another player
     /// ([`crate::shielding`]). The server checks the level, class, recast,
     /// target and distance, and answers each case with a line of its own.
@@ -1093,14 +725,11 @@ impl GameCommand {
             Self::BoatControl { .. } => "BoatControl",
             Self::ArrivalPlacement { .. } => "ArrivalPlacement",
             Self::PickUp { .. } => "PickUp",
-            Self::OpenContainer { .. } => "OpenContainer",
-            Self::CloseContainer { .. } => "CloseContainer",
+            Self::Container(stamped) => stamped.command.name(),
             Self::CrossZoneLine { .. } => "CrossZoneLine",
             Self::FinishLocalPad { .. } => "FinishLocalPad",
             Self::CancelBuff(_) => "CancelBuff",
-            Self::CastSpell { .. } => "CastSpell",
-            Self::StopSong { .. } => "StopSong",
-            Self::StopCasting { .. } => "StopCasting",
+            Self::Casting(stamped) => stamped.command.name(),
             Self::Social(stamped) => stamped.command.name(),
             Self::Report(stamped) => stamped.command.name(),
             Self::SetPosture { .. } => "SetPosture",
@@ -1117,69 +746,44 @@ impl GameCommand {
             Self::Camp { .. } => "Camp",
             Self::BledOut { .. } => "BledOut",
             Self::Looting(stamped) => stamped.command.name(),
-            Self::Shop { .. } => "Shop",
-            Self::Buy { .. } => "Buy",
-            Self::Sell { .. } => "Sell",
-            Self::SetPlayerTrade { .. } => "SetPlayerTrade",
-            Self::OfferTrade { .. } => "OfferTrade",
-            Self::AcceptTrade { .. } => "AcceptTrade",
-            Self::CancelTrade { .. } => "CancelTrade",
-            Self::MoveCoins { .. } => "MoveCoins",
-            Self::DestroyCoins { .. } => "DestroyCoins",
+            Self::Merchant(stamped) => stamped.command.name(),
+            Self::Trade(stamped) => stamped.command.name(),
+            Self::Coins(stamped) => stamped.command.name(),
             Self::Jump { .. } => "Jump",
             Self::EnvironmentalDamage { .. } => "EnvironmentalDamage",
             Self::LiquidDamage { .. } => "LiquidDamage",
             Self::Consume { .. } => "Consume",
-            Self::ApplyPoison { .. } => "ApplyPoison",
+            Self::Poison(stamped) => stamped.command.name(),
             Self::ChatChannel { .. } => "ChatChannel",
             Self::AutoEat { .. } => "AutoEat",
-            Self::PoisonWait { .. } => "PoisonWait",
             Self::AnswerListPolls { .. } => "AnswerListPolls",
             Self::SetMovementOptions { .. } => "SetMovementOptions",
             Self::ExitAtOnce { .. } => "ExitAtOnce",
             Self::UseAbility { .. } => "UseAbility",
-            Self::UseKnightAbility { .. } => "UseKnightAbility",
             Self::Shield { .. } => "Shield",
-            Self::AskDisciplineReuse { .. } => "AskDisciplineReuse",
             Self::Task(stamped) => stamped.command.name(),
-            Self::UseDiscipline { .. } => "UseDiscipline",
             Self::PointPurchase { .. } => "PointPurchase",
             Self::Corpse(stamped) => stamped.command.name(),
             Self::Pet { .. } => "Pet",
             Self::Training { .. } => "Training",
             Self::ReadItem { .. } => "ReadItem",
-            Self::Combine { .. } => "Combine",
             Self::AnswerResurrection { .. } => "AnswerResurrection",
-            Self::AnswerSacrifice { .. } => "AnswerSacrifice",
-            Self::AnswerTranslocate { .. } => "AnswerTranslocate",
-            Self::AnswerDuel { .. } => "AnswerDuel",
-            Self::ChallengeDuel { .. } => "ChallengeDuel",
-            Self::DeclineDuel { .. } => "DeclineDuel",
+            Self::Consent(stamped) => stamped.command.name(),
+            Self::Duel(stamped) => stamped.command.name(),
             Self::RespondToPopup { .. } => "RespondToPopup",
-            Self::InspectPlayer { .. } => "InspectPlayer",
-            Self::InspectSpawn { .. } => "InspectSpawn",
-            Self::SetInspectNote { .. } => "SetInspectNote",
+            Self::Inspect(stamped) => stamped.command.name(),
             Self::DropInvisibility { .. } => "DropInvisibility",
             Self::Group(stamped) => stamped.command.name(),
             Self::Listing(stamped) => stamped.command.name(),
             Self::LookForGroup { .. } => "LookForGroup",
             Self::ShowHelm { .. } => "ShowHelm",
-            Self::Surname { .. } => "Surname",
-            Self::RequestTitles { .. } => "RequestTitles",
-            Self::SetTitle { .. } => "SetTitle",
+            Self::Name(stamped) => stamped.command.name(),
             Self::Advancement(stamped) => stamped.command.name(),
-            Self::BazaarSearch { .. } => "BazaarSearch",
-            Self::BazaarWelcome { .. } => "BazaarWelcome",
-            Self::BrowseTrader { .. } => "BrowseTrader",
-            Self::EndBrowse { .. } => "EndBrowse",
+            Self::Bazaar(stamped) => stamped.command.name(),
             Self::Bandolier(stamped) => stamped.command.name(),
             Self::Raid(stamped) => stamped.command.name(),
-            Self::WhoAll { .. } => "WhoAll",
-            Self::WhoFriends { .. } => "WhoFriends",
-            Self::ChangeCoins { .. } => "ChangeCoins",
+            Self::Who(stamped) => stamped.command.name(),
             Self::Track { .. } => "Track",
-            Self::SplitCoins { .. } => "SplitCoins",
-            Self::SetAutoSplit { .. } => "SetAutoSplit",
             Self::Guild(stamped) => stamped.command.name(),
             Self::AutoAttack { .. } => "AutoAttack",
             Self::RangedAttack(_) => "RangedAttack",
@@ -1230,11 +834,16 @@ impl GameCommand {
             | Self::ArrivalPlacement { session_id, .. }
             | Self::ClickDoor { session_id, .. }
             | Self::PickUp { session_id, .. }
-            | Self::OpenContainer { session_id, .. }
-            | Self::CloseContainer { session_id, .. }
+            | Self::Container(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::CrossZoneLine { session_id, .. }
             | Self::FinishLocalPad { session_id, .. }
-            | Self::CastSpell { session_id, .. }
+            | Self::Casting(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::SetPosture { session_id, .. }
             | Self::FeignLanded { session_id, .. }
             | Self::OwnHitPoints { session_id, .. }
@@ -1246,32 +855,35 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::Shop { session_id, .. }
-            | Self::Buy { session_id, .. }
-            | Self::Sell { session_id, .. }
-            | Self::SetPlayerTrade { session_id, .. }
-            | Self::OfferTrade { session_id, .. }
-            | Self::AcceptTrade { session_id, .. }
-            | Self::CancelTrade { session_id }
-            | Self::MoveCoins { session_id, .. }
-            | Self::DestroyCoins { session_id, .. }
+            | Self::Merchant(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
+            | Self::Trade(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
+            | Self::Coins(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Jump { session_id, .. }
             | Self::EnvironmentalDamage { session_id, .. }
             | Self::LiquidDamage { session_id, .. }
             | Self::AutoAttack { session_id, .. }
             | Self::Consume { session_id, .. }
-            | Self::ApplyPoison { session_id, .. }
+            | Self::Poison(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::ChatChannel { session_id, .. }
             | Self::AutoEat { session_id, .. }
-            | Self::PoisonWait { session_id, .. }
             | Self::AnswerListPolls { session_id, .. }
             | Self::SetServerFilters { session_id, .. }
             | Self::SetMovementOptions { session_id, .. }
             | Self::ExitAtOnce { session_id, .. }
             | Self::UseAbility { session_id, .. }
-            | Self::UseKnightAbility { session_id, .. }
             | Self::Shield { session_id, .. }
-            | Self::AskDisciplineReuse { session_id, .. }
             | Self::Social(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -1280,23 +892,27 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::UseDiscipline { session_id, .. }
-            | Self::WhoAll { session_id, .. }
+            | Self::Who(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Pet { session_id, .. }
             | Self::Training { session_id, .. }
             | Self::AnswerResurrection { session_id, .. }
-            | Self::AnswerSacrifice { session_id, .. }
-            | Self::AnswerTranslocate { session_id, .. }
-            | Self::AnswerDuel { session_id, .. }
+            | Self::Consent(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
+            | Self::Duel(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::RespondToPopup { session_id, .. }
-            | Self::InspectPlayer { session_id, .. }
-            | Self::InspectSpawn { session_id, .. }
-            | Self::SetInspectNote { session_id, .. }
+            | Self::Inspect(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::DropInvisibility { session_id, .. }
-            | Self::StopSong { session_id, .. }
-            | Self::StopCasting { session_id, .. }
-            | Self::ChallengeDuel { session_id, .. }
-            | Self::DeclineDuel { session_id, .. }
             | Self::Report(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -1311,32 +927,28 @@ impl GameCommand {
             })
             | Self::LookForGroup { session_id, .. }
             | Self::ShowHelm { session_id, .. }
-            | Self::Surname { session_id, .. }
-            | Self::RequestTitles { session_id }
-            | Self::SetTitle { session_id, .. }
+            | Self::Name(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Advancement(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::BazaarSearch { session_id, .. }
-            | Self::BazaarWelcome { session_id }
-            | Self::BrowseTrader { session_id, .. }
-            | Self::EndBrowse { session_id }
+            | Self::Bazaar(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Bandolier(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::WhoFriends { session_id, .. }
-            | Self::ChangeCoins { session_id, .. }
             | Self::Track { session_id, .. }
-            | Self::SplitCoins { session_id, .. }
-            | Self::SetAutoSplit { session_id, .. }
             | Self::Guild(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
             })
             | Self::ReadItem { session_id, .. }
-            | Self::Combine { session_id, .. }
             | Self::PointPurchase { session_id, .. }
             | Self::Corpse(Stamped {
                 stamp: Stamp { session_id, .. },
@@ -1386,8 +998,14 @@ impl GameCommand {
             }) => Capability::GameplayDepartures,
             Self::CancelBuff(_) => Capability::CancellingBuffs,
             Self::RangedAttack(_) => Capability::RangedCombat,
-            Self::StopSong { .. } => Capability::StoppingSongs,
-            Self::StopCasting { .. } => Capability::StoppingCasts,
+            Self::Casting(Stamped {
+                command: CastCommand::StopSong,
+                ..
+            }) => Capability::StoppingSongs,
+            Self::Casting(Stamped {
+                command: CastCommand::Stop,
+                ..
+            }) => Capability::StoppingCasts,
             Self::Social(Stamped {
                 command: SocialCommand::YellForHelp,
                 ..
@@ -1413,9 +1031,12 @@ impl GameCommand {
                 ..
             }) => Capability::MovingSpells,
             // An item's click effect is a cast.
-            Self::CastSpell { .. } | Self::UseItem(_) | Self::DropInvisibility { .. } => {
-                Capability::Casting
-            }
+            Self::Casting(Stamped {
+                command: CastCommand::Spell { .. },
+                ..
+            })
+            | Self::UseItem(_)
+            | Self::DropInvisibility { .. } => Capability::Casting,
             Self::UseBeltItem(_) => Capability::UsingPotionBelt,
             Self::BoatControl { .. } => Capability::BoatControl,
             Self::ArrivalPlacement { .. } => Capability::BoatRiding,
@@ -1445,7 +1066,7 @@ impl GameCommand {
             Self::MoveInventory(_) | Self::DestroyItem(_) => Capability::Inventory,
             Self::DropItem(_) => Capability::GroundDropping,
             Self::Consume { .. } | Self::AutoEat { .. } => Capability::Meals,
-            Self::ApplyPoison { .. } | Self::PoisonWait { .. } => Capability::ApplyingPoison,
+            Self::Poison(_) => Capability::ApplyingPoison,
             Self::ChatChannel { .. } => Capability::ChatChannels,
             Self::AnswerListPolls { .. } => Capability::AnsweringListPolls,
             Self::SetServerFilters { .. } => Capability::ServerFilters,
@@ -1457,13 +1078,13 @@ impl GameCommand {
             Self::Camp { .. } | Self::ExitAtOnce { .. } => Capability::Camping,
             Self::BledOut { .. } => Capability::BleedingOut,
             Self::Looting(_) => Capability::Looting,
-            Self::Shop { .. } | Self::Buy { .. } | Self::Sell { .. } => Capability::Trading,
-            Self::SetPlayerTrade { .. }
-            | Self::OfferTrade { .. }
-            | Self::AcceptTrade { .. }
-            | Self::CancelTrade { .. } => Capability::Giving,
+            Self::Merchant(_) => Capability::Trading,
+            Self::Trade(_) => Capability::Giving,
             // Coins go into a trade window only where the player can give.
-            Self::MoveCoins { transfer, .. } => {
+            Self::Coins(Stamped {
+                command: CoinCommand::Move { transfer, .. },
+                ..
+            }) => {
                 if matches!(transfer.from, crate::money::CoinPlace::Trade)
                     || matches!(transfer.to, crate::money::CoinPlace::Trade)
                 {
@@ -1472,23 +1093,47 @@ impl GameCommand {
                     Capability::Inventory
                 }
             }
-            Self::DestroyCoins { .. } => Capability::DestroyingCoins,
+            Self::Coins(Stamped {
+                command: CoinCommand::Destroy { .. },
+                ..
+            }) => Capability::DestroyingCoins,
             Self::SelectTarget { .. } => Capability::Targeting,
             Self::UseAbility { .. } => Capability::Abilities,
-            Self::UseKnightAbility { .. } => Capability::KnightAbilities,
+            Self::Casting(Stamped {
+                command: CastCommand::KnightAbility { .. },
+                ..
+            }) => Capability::KnightAbilities,
             Self::Shield { .. } => Capability::Shielding,
-            Self::AskDisciplineReuse { .. } => Capability::DisciplineReuse,
+            Self::Casting(Stamped {
+                command: CastCommand::AskDisciplineReuse,
+                ..
+            }) => Capability::DisciplineReuse,
             Self::Social(Stamped {
                 command: SocialCommand::ToggleStance { .. },
                 ..
             }) => Capability::WeaponStances,
             Self::Task(_) => Capability::Tasks,
-            Self::UseDiscipline { .. } => Capability::UsingDisciplines,
-            Self::WhoAll { .. } => Capability::Who,
-            Self::WhoFriends { .. } => Capability::FriendsWho,
-            Self::ChangeCoins { .. } => Capability::BankerChange,
+            Self::Casting(Stamped {
+                command: CastCommand::Discipline { .. },
+                ..
+            }) => Capability::UsingDisciplines,
+            Self::Who(Stamped {
+                command: WhoCommand::All { .. },
+                ..
+            }) => Capability::Who,
+            Self::Who(Stamped {
+                command: WhoCommand::Friends { .. },
+                ..
+            }) => Capability::FriendsWho,
+            Self::Coins(Stamped {
+                command: CoinCommand::Change,
+                ..
+            }) => Capability::BankerChange,
             Self::Track { .. } => Capability::Tracking,
-            Self::SplitCoins { .. } | Self::SetAutoSplit { .. } => Capability::Splitting,
+            Self::Coins(Stamped {
+                command: CoinCommand::Split { .. } | CoinCommand::SetAutoSplit { .. },
+                ..
+            }) => Capability::Splitting,
             Self::Guild(Stamped {
                 command: GuildCommand::RequestMotd | GuildCommand::AnswerInvite { .. },
                 ..
@@ -1505,13 +1150,31 @@ impl GameCommand {
             Self::Pet { .. } => Capability::Pets,
             Self::Training { .. } => Capability::Training,
             Self::AnswerResurrection { .. } => Capability::Resurrection,
-            Self::AnswerSacrifice { .. } => Capability::Sacrifice,
-            Self::AnswerTranslocate { .. } => Capability::Translocate,
-            Self::AnswerDuel { .. } | Self::ChallengeDuel { .. } => Capability::Dueling,
-            Self::DeclineDuel { .. } => Capability::DecliningDuels,
+            Self::Consent(Stamped {
+                command: ConsentCommand::Sacrifice { .. },
+                ..
+            }) => Capability::Sacrifice,
+            Self::Consent(Stamped {
+                command: ConsentCommand::Translocate { .. },
+                ..
+            }) => Capability::Translocate,
+            Self::Duel(Stamped {
+                command: DuelCommand::Answer { .. } | DuelCommand::Challenge { .. },
+                ..
+            }) => Capability::Dueling,
+            Self::Duel(Stamped {
+                command: DuelCommand::Decline,
+                ..
+            }) => Capability::DecliningDuels,
             Self::RespondToPopup { .. } => Capability::ServerDialogs,
-            Self::InspectPlayer { .. } | Self::InspectSpawn { .. } => Capability::PlayerInspection,
-            Self::SetInspectNote { .. } => Capability::InspectAnswer,
+            Self::Inspect(Stamped {
+                command: InspectCommand::Player { .. } | InspectCommand::Spawn { .. },
+                ..
+            }) => Capability::PlayerInspection,
+            Self::Inspect(Stamped {
+                command: InspectCommand::SetNote { .. },
+                ..
+            }) => Capability::InspectAnswer,
             Self::Group(_) => Capability::Grouping,
             Self::Listing(_) => Capability::Listing,
             Self::LookForGroup { .. } => Capability::LookingForGroup,
@@ -1520,11 +1183,23 @@ impl GameCommand {
                 command: SocialCommand::Random { .. },
                 ..
             }) => Capability::Rolling,
-            Self::Surname { .. } => Capability::Surnaming,
-            Self::RequestTitles { .. } | Self::SetTitle { .. } => Capability::Titling,
+            Self::Name(Stamped {
+                command: NameCommand::SetSurname { .. },
+                ..
+            }) => Capability::Surnaming,
+            Self::Name(Stamped {
+                command: NameCommand::RequestTitles | NameCommand::SetTitle { .. },
+                ..
+            }) => Capability::Titling,
             Self::Advancement(_) => Capability::AlternateAdvancement,
-            Self::BazaarSearch { .. } | Self::BazaarWelcome { .. } => Capability::BazaarSearching,
-            Self::BrowseTrader { .. } | Self::EndBrowse { .. } => Capability::BazaarBrowsing,
+            Self::Bazaar(Stamped {
+                command: BazaarCommand::Search { .. } | BazaarCommand::Welcome,
+                ..
+            }) => Capability::BazaarSearching,
+            Self::Bazaar(Stamped {
+                command: BazaarCommand::Browse { .. } | BazaarCommand::EndBrowse,
+                ..
+            }) => Capability::BazaarBrowsing,
             Self::Bandolier(Stamped {
                 command: BandolierCommand::Save { .. } | BandolierCommand::Clear { .. },
                 ..
@@ -1550,8 +1225,14 @@ impl GameCommand {
             }) => Capability::Assisting,
             Self::Raid(_) => Capability::Raiding,
             Self::ReadItem { .. } => Capability::Reading,
-            Self::Combine { container, .. } => crate::tradeskills::combine_capability(*container),
-            Self::OpenContainer { .. } | Self::CloseContainer { .. } => Capability::WorldContainers,
+            Self::Container(Stamped {
+                command: ContainerCommand::Combine { container, .. },
+                ..
+            }) => crate::tradeskills::combine_capability(*container),
+            Self::Container(Stamped {
+                command: ContainerCommand::Open { .. } | ContainerCommand::Close { .. },
+                ..
+            }) => Capability::WorldContainers,
             Self::PointPurchase { .. } => Capability::PointPurchases,
             Self::Corpse(Stamped {
                 command: CorpseCommand::SetAutoConsent { .. },
@@ -1577,6 +1258,14 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Poison(stamped) => stale(stamped.command.expires(), stamped.stamp),
+            Self::Container(stamped) => Some(stamped.stamp.created),
+            Self::Casting(stamped) => Some(stamped.stamp.created),
+            Self::Inspect(stamped) => stale(stamped.command.expires(), stamped.stamp),
+            Self::Duel(stamped) => stale(stamped.command.expires(), stamped.stamp),
+            Self::Coins(stamped) => stale(stamped.command.expires(), stamped.stamp),
+            Self::Trade(stamped) => stale(stamped.command.expires(), stamped.stamp),
+            Self::Merchant(stamped) => Some(stamped.stamp.created),
             Self::Report(stamped) => Some(stamped.stamp.created),
             Self::Task(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Social(stamped) => stale(stamped.command.expires(), stamped.stamp),
@@ -1591,43 +1280,28 @@ impl GameCommand {
             | Self::SendChat(_)
             | Self::SendChatInAdmission { .. }
             | Self::InspectItem { .. }
-            | Self::CancelTrade { .. }
             | Self::AutoEat { .. }
-            | Self::PoisonWait { .. }
             | Self::AnswerListPolls { .. }
             | Self::SetServerFilters { .. }
-            | Self::SetPlayerTrade { .. }
             | Self::EnvironmentalDamage { .. }
             // The latest report stands however long it waited.
             | Self::SpeedInputs { .. }
             | Self::ClimbReach { .. }
             | Self::MovementPacketSnapshot { .. }
             | Self::DoorRadii { .. }
-            | Self::WhoAll { .. }
+            | Self::Who(_)
             | Self::AnswerResurrection { .. }
-            | Self::AnswerSacrifice { .. }
-            | Self::AnswerTranslocate { .. }
-            | Self::AnswerDuel { .. }
-            | Self::SetInspectNote { .. }
+            | Self::Consent(_)
             | Self::DropInvisibility { .. }
             | Self::Group(_)
             | Self::Listing(_)
             | Self::LookForGroup { .. }
             | Self::ShowHelm { .. }
-            | Self::Surname { .. }
-            | Self::RequestTitles { .. }
-            | Self::SetTitle { .. }
+            | Self::Name(_)
             | Self::Advancement(_)
-            | Self::BazaarSearch { .. }
-            | Self::BazaarWelcome { .. }
-            | Self::BrowseTrader { .. }
-            | Self::EndBrowse { .. }
+            | Self::Bazaar(_)
             | Self::Bandolier(_)
-            | Self::WhoFriends { .. }
-            | Self::ChangeCoins { .. }
             | Self::Track { .. }
-            | Self::SplitCoins { .. }
-            | Self::SetAutoSplit { .. }
             | Self::Guild(_)
             | Self::Raid(_)
             | Self::PointPurchase { .. }
@@ -1643,21 +1317,12 @@ impl GameCommand {
             Self::Move(request) | Self::GroundFrame { request, .. } | Self::SwimFrame { request, .. } => Some(request.created),
             Self::Spellbook(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::RespondToPopup { created, .. }
-            | Self::InspectPlayer { created, .. }
-            | Self::InspectSpawn { created, .. }
             | Self::BoatControl { created, .. }
             | Self::ArrivalPlacement { created, .. }
             | Self::ClickDoor { created, .. }
             | Self::PickUp { created, .. }
-            | Self::OpenContainer { created, .. }
-            | Self::CloseContainer { created, .. }
             | Self::CrossZoneLine { created, .. }
             | Self::FinishLocalPad { created, .. }
-            | Self::CastSpell { created, .. }
-            | Self::StopSong { created, .. }
-            | Self::StopCasting { created, .. }
-            | Self::ChallengeDuel { created, .. }
-            | Self::DeclineDuel { created, .. }
             | Self::SetPosture { created, .. }
             | Self::FeignLanded { created, .. }
             | Self::OwnHitPoints { created, .. }
@@ -1666,27 +1331,15 @@ impl GameCommand {
             | Self::Camp { created, .. }
             | Self::ExitAtOnce { created, .. }
             | Self::BledOut { created, .. }
-            | Self::Shop { created, .. }
-            | Self::Buy { created, .. }
-            | Self::Sell { created, .. }
-            | Self::OfferTrade { created, .. }
-            | Self::AcceptTrade { created, .. }
-            | Self::MoveCoins { created, .. }
-            | Self::DestroyCoins { created, .. }
             | Self::Jump { created, .. }
             | Self::AutoAttack { created, .. }
             | Self::Consume { created, .. }
-            | Self::ApplyPoison { created, .. }
             | Self::ChatChannel { created, .. }
             | Self::UseAbility { created, .. }
-            | Self::UseKnightAbility { created, .. }
             | Self::Shield { created, .. }
-            | Self::AskDisciplineReuse { created, .. }
-            | Self::UseDiscipline { created, .. }
             | Self::Pet { created, .. }
             | Self::Training { created, .. }
             | Self::ReadItem { created, .. }
-            | Self::Combine { created, .. }
             | Self::ConfigureMotion { created, .. }
             | Self::SetMovementOptions { created, .. } => Some(*created),
         }
@@ -1755,40 +1408,56 @@ fn encode_eqmac_trade(command: &GameCommand) -> Result<EncodedCommand> {
             crate::loot::eqmac::END_OPCODE,
             crate::loot::eqmac::request(*corpse_id)?.to_vec(),
         ),
-        GameCommand::Shop {
-            merchant_id,
-            own_id,
-            open: true,
+        GameCommand::Merchant(Stamped {
+            command:
+                MerchantCommand::Shop {
+                    merchant_id,
+                    own_id,
+                    open: true,
+                    ..
+                },
             ..
-        } => (
+        }) => (
             crate::merchant::EQMAC_REQUEST_OPCODE,
             crate::merchant::eqmac_request(*merchant_id, *own_id)?.to_vec(),
         ),
-        GameCommand::Shop {
-            merchant_id,
-            own_id,
+        GameCommand::Merchant(Stamped {
+            command:
+                MerchantCommand::Shop {
+                    merchant_id,
+                    own_id,
+                    ..
+                },
             ..
-        } => (
+        }) => (
             crate::merchant::EQMAC_END_OPCODE,
             crate::merchant::eqmac_end(*merchant_id, *own_id)?.to_vec(),
         ),
-        GameCommand::Buy {
-            merchant_id,
-            own_id,
-            slot,
-            quantity,
+        GameCommand::Merchant(Stamped {
+            command:
+                MerchantCommand::Buy {
+                    merchant_id,
+                    own_id,
+                    slot,
+                    quantity,
+                    ..
+                },
             ..
-        } => (
+        }) => (
             crate::merchant::EQMAC_BUY_OPCODE,
             crate::merchant::eqmac_buy(*merchant_id, *own_id, *slot, *quantity)?.to_vec(),
         ),
-        GameCommand::Sell {
-            merchant_id,
-            own_id,
-            slot,
-            quantity,
+        GameCommand::Merchant(Stamped {
+            command:
+                MerchantCommand::Sell {
+                    merchant_id,
+                    own_id,
+                    slot,
+                    quantity,
+                    ..
+                },
             ..
-        } => (
+        }) => (
             crate::merchant::EQMAC_SELL_OPCODE,
             crate::merchant::eqmac_sell(*merchant_id, *own_id, *slot, *quantity)?.to_vec(),
         ),
@@ -1835,12 +1504,16 @@ pub fn encode(
         GameCommand::DepopLocalNpc { .. } => {
             anyhow::bail!("local fixture cleanup requires the admitted target")
         }
-        GameCommand::CastSpell {
-            gem,
-            spell_id,
-            target_id,
+        GameCommand::Casting(Stamped {
+            command:
+                CastCommand::Spell {
+                    gem,
+                    spell_id,
+                    target_id,
+                    ..
+                },
             ..
-        } => encode_cast(dialect, *gem, *spell_id, *target_id),
+        }) => encode_cast(dialect, *gem, *spell_id, *target_id),
         GameCommand::SetPosture {
             spawn_id, posture, ..
         } => encode_posture(dialect, *spawn_id, *posture),
@@ -1859,10 +1532,7 @@ pub fn encode(
         GameCommand::Consider { .. } | GameCommand::AutoAttack { .. } => {
             encode_combat(dialect, command)
         }
-        GameCommand::Looting(_)
-        | GameCommand::Shop { .. }
-        | GameCommand::Buy { .. }
-        | GameCommand::Sell { .. } => encode_trade(dialect, command),
+        GameCommand::Looting(_) | GameCommand::Merchant(_) => encode_trade(dialect, command),
         // What these send depends on the admitted session's state.
         GameCommand::MoveInventory(_)
         | GameCommand::DestroyItem(_)
@@ -1871,14 +1541,9 @@ pub fn encode(
         | GameCommand::ArrivalPlacement { .. }
         | GameCommand::ClickDoor { .. }
         | GameCommand::PickUp { .. }
-        | GameCommand::OpenContainer { .. }
-        | GameCommand::CloseContainer { .. }
-        | GameCommand::SetPlayerTrade { .. }
-        | GameCommand::OfferTrade { .. }
-        | GameCommand::AcceptTrade { .. }
-        | GameCommand::CancelTrade { .. }
-        | GameCommand::MoveCoins { .. }
-        | GameCommand::DestroyCoins { .. }
+        | GameCommand::Container(_)
+        | GameCommand::Trade(_)
+        | GameCommand::Coins(_)
         | GameCommand::Move(_)
         | GameCommand::GroundFrame { .. }
         | GameCommand::SwimFrame { .. }
@@ -1895,61 +1560,49 @@ pub fn encode(
         | GameCommand::CrossZoneLine { .. }
         | GameCommand::FinishLocalPad { .. }
         | GameCommand::Consume { .. }
-        | GameCommand::ApplyPoison { .. }
+        | GameCommand::Poison(_)
         | GameCommand::ChatChannel { .. }
         | GameCommand::AutoEat { .. }
-        | GameCommand::PoisonWait { .. }
         | GameCommand::AnswerListPolls { .. }
         | GameCommand::SetServerFilters { .. }
         | GameCommand::SetMovementOptions { .. }
         | GameCommand::Spellbook(_)
         | GameCommand::ExitAtOnce { .. }
         | GameCommand::UseAbility { .. }
-        | GameCommand::UseKnightAbility { .. }
+        | GameCommand::Casting(Stamped {
+            command:
+                CastCommand::KnightAbility { .. }
+                | CastCommand::AskDisciplineReuse
+                | CastCommand::Discipline { .. }
+                | CastCommand::StopSong
+                | CastCommand::Stop,
+            ..
+        })
         | GameCommand::Shield { .. }
-        | GameCommand::AskDisciplineReuse { .. }
         | GameCommand::Social(_)
         | GameCommand::Task(_)
-        | GameCommand::UseDiscipline { .. }
-        | GameCommand::WhoAll { .. }
+        | GameCommand::Who(_)
         | GameCommand::Pet { .. }
         | GameCommand::Training { .. }
         | GameCommand::AnswerResurrection { .. }
-        | GameCommand::AnswerSacrifice { .. }
-        | GameCommand::AnswerTranslocate { .. }
-        | GameCommand::AnswerDuel { .. }
-        | GameCommand::ChallengeDuel { .. }
-        | GameCommand::DeclineDuel { .. }
+        | GameCommand::Consent(_)
+        | GameCommand::Duel(_)
         | GameCommand::RespondToPopup { .. }
-        | GameCommand::InspectPlayer { .. }
-        | GameCommand::InspectSpawn { .. }
-        | GameCommand::SetInspectNote { .. }
+        | GameCommand::Inspect(_)
         | GameCommand::DropInvisibility { .. }
-        | GameCommand::StopSong { .. }
-        | GameCommand::StopCasting { .. }
         | GameCommand::Report(_)
         | GameCommand::Group(_)
         | GameCommand::Listing(_)
         | GameCommand::LookForGroup { .. }
         | GameCommand::ShowHelm { .. }
-        | GameCommand::Surname { .. }
-        | GameCommand::RequestTitles { .. }
-        | GameCommand::SetTitle { .. }
+        | GameCommand::Name(_)
         | GameCommand::Advancement(_)
-        | GameCommand::BazaarSearch { .. }
-        | GameCommand::BazaarWelcome { .. }
-        | GameCommand::BrowseTrader { .. }
-        | GameCommand::EndBrowse { .. }
+        | GameCommand::Bazaar(_)
         | GameCommand::Bandolier(_)
-        | GameCommand::WhoFriends { .. }
-        | GameCommand::ChangeCoins { .. }
         | GameCommand::Track { .. }
-        | GameCommand::SplitCoins { .. }
-        | GameCommand::SetAutoSplit { .. }
         | GameCommand::Guild(_)
         | GameCommand::Raid(_)
         | GameCommand::ReadItem { .. }
-        | GameCommand::Combine { .. }
         | GameCommand::PointPurchase { .. }
         | GameCommand::Corpse(_)
         | GameCommand::UseItem(_)
@@ -2084,39 +1737,55 @@ fn encode_trade(dialect: GameDialect, command: &GameCommand) -> Result<EncodedCo
             crate::loot::END_OPCODE,
             crate::loot::end(*corpse_id)?.to_vec(),
         ),
-        GameCommand::Shop {
-            merchant_id,
-            own_id,
-            open: true,
+        GameCommand::Merchant(Stamped {
+            command:
+                MerchantCommand::Shop {
+                    merchant_id,
+                    own_id,
+                    open: true,
+                    ..
+                },
             ..
-        } => (
+        }) => (
             crate::merchant::REQUEST_OPCODE,
             crate::merchant::request(*merchant_id, *own_id, true)?.to_vec(),
         ),
-        GameCommand::Shop {
-            merchant_id,
-            own_id,
+        GameCommand::Merchant(Stamped {
+            command:
+                MerchantCommand::Shop {
+                    merchant_id,
+                    own_id,
+                    ..
+                },
             ..
-        } => (
+        }) => (
             crate::merchant::END_OPCODE,
             crate::merchant::end(*merchant_id, *own_id)?.to_vec(),
         ),
-        GameCommand::Buy {
-            merchant_id,
-            own_id,
-            slot,
-            quantity,
+        GameCommand::Merchant(Stamped {
+            command:
+                MerchantCommand::Buy {
+                    merchant_id,
+                    own_id,
+                    slot,
+                    quantity,
+                    ..
+                },
             ..
-        } => (
+        }) => (
             crate::merchant::BUY_OPCODE,
             crate::merchant::buy(*merchant_id, *own_id, *slot, *quantity)?.to_vec(),
         ),
-        GameCommand::Sell {
-            merchant_id,
-            slot,
-            quantity,
+        GameCommand::Merchant(Stamped {
+            command:
+                MerchantCommand::Sell {
+                    merchant_id,
+                    slot,
+                    quantity,
+                    ..
+                },
             ..
-        } => (
+        }) => (
             crate::merchant::SELL_OPCODE,
             crate::merchant::sell(*merchant_id, *slot, *quantity)?.to_vec(),
         ),
@@ -2163,13 +1832,17 @@ mod tests {
 
     #[test]
     fn spell_cast_preserves_full_inventory_sentinel_and_rejects_invalid_gems() {
-        let mut cast = GameCommand::CastSpell {
-            session_id: 7,
-            gem: 2,
-            spell_id: 42,
-            target_id: 19,
-            created: std::time::Instant::now(),
-        };
+        let mut cast = GameCommand::Casting(
+            Stamp {
+                session_id: 7,
+                created: std::time::Instant::now(),
+            }
+            .on(CastCommand::Spell {
+                gem: 2,
+                spell_id: 42,
+                target_id: 19,
+            }),
+        );
         let packet = encode(GameDialect::Titanium, &cast, "Example").unwrap();
         assert_eq!(packet.opcode, 0x304b);
         assert_eq!(packet.body.len(), 20);
@@ -2180,7 +1853,11 @@ mod tests {
         let packet = encode(GameDialect::EqMac, &cast, "Example").unwrap();
         assert_eq!(packet.opcode, 0x7e41);
         assert_eq!(packet.body, [2, 0, 42, 0, 255, 255, 19, 0, 0, 0, 0, 0]);
-        if let GameCommand::CastSpell { gem, .. } = &mut cast {
+        if let GameCommand::Casting(Stamped {
+            command: CastCommand::Spell { gem, .. },
+            ..
+        }) = &mut cast
+        {
             *gem = 8;
         }
         assert!(encode(GameDialect::Titanium, &cast, "Example").is_err());
@@ -2318,48 +1995,40 @@ mod tests {
                 4,
             ),
             (
-                GameCommand::Shop {
-                    session_id: 1,
+                GameCommand::Merchant(stamp.on(MerchantCommand::Shop {
                     merchant_id: 9,
                     own_id: 7,
                     open: true,
-                    created,
-                },
+                })),
                 0x45f9,
                 16,
             ),
             (
-                GameCommand::Shop {
-                    session_id: 1,
+                GameCommand::Merchant(stamp.on(MerchantCommand::Shop {
                     merchant_id: 9,
                     own_id: 7,
                     open: false,
-                    created,
-                },
+                })),
                 0x7e03,
                 8,
             ),
             (
-                GameCommand::Buy {
-                    session_id: 1,
+                GameCommand::Merchant(stamp.on(MerchantCommand::Buy {
                     merchant_id: 9,
                     own_id: 7,
                     slot: 2,
                     quantity: 1,
-                    created,
-                },
+                })),
                 0x221e,
                 24,
             ),
             (
-                GameCommand::Sell {
-                    session_id: 1,
+                GameCommand::Merchant(stamp.on(MerchantCommand::Sell {
                     merchant_id: 9,
                     own_id: 7,
                     slot: 23,
                     quantity: 1,
-                    created,
-                },
+                })),
                 0x0e13,
                 16,
             ),

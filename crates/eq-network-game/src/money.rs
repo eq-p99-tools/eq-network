@@ -521,6 +521,63 @@ fn eqmac_coins_at(profile: &[u8], start: usize) -> Result<Coins> {
     })
 }
 
+/// What the player does with coins. Each arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope. Moving and destroying coins grow stale with age; the banker's
+/// change and the group's shares never do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CoinCommand {
+    /// Move coins between the purse, the cursor, the bank and a trade window.
+    Move {
+        /// The move.
+        transfer: CoinTransfer,
+    },
+    /// Destroy coins of one kind from the cursor.
+    Destroy {
+        /// What is destroyed.
+        destroy: CoinDestroy,
+    },
+    /// Ask the banker nearest the player to change the purse's and the
+    /// bank's coins into the fewest coins of the largest kinds: the bank
+    /// window's Change button.
+    Change,
+    /// Share coins from the purse with the player's group: `/split`.
+    Split {
+        /// The coins to share, which leave the purse at once.
+        coins: crate::world::Coins,
+    },
+    /// Share the coins the player loots with their group, or stop:
+    /// `/autosplit`.
+    SetAutoSplit {
+        /// Whether looted coins are shared.
+        on: bool,
+    },
+}
+
+impl CoinCommand {
+    /// Whether the command grows stale with age. Every command is named, so
+    /// a new one must choose.
+    #[must_use]
+    pub const fn expires(&self) -> bool {
+        match self {
+            Self::Move { .. } | Self::Destroy { .. } => true,
+            Self::Change | Self::Split { .. } | Self::SetAutoSplit { .. } => false,
+        }
+    }
+
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Move { .. } => "MoveCoins",
+            Self::Destroy { .. } => "DestroyCoins",
+            Self::Change => "ChangeCoins",
+            Self::Split { .. } => "SplitCoins",
+            Self::SetAutoSplit { .. } => "SetAutoSplit",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

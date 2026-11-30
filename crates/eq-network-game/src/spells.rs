@@ -680,10 +680,19 @@ pub enum SpellbookCommand {
 
 impl SpellbookCommand {
     /// Whether the command grows stale with age: every one but the book's
-    /// options, which the session keeps whenever it hears them.
+    /// options, which the session keeps whenever it hears them. Every command
+    /// is named, so a new one must choose.
     #[must_use]
     pub const fn expires(&self) -> bool {
-        !matches!(self, Self::SetOptions { .. })
+        match self {
+            Self::Swap { .. }
+            | Self::Scribe { .. }
+            | Self::Delete { .. }
+            | Self::Forget { .. }
+            | Self::Memorize { .. }
+            | Self::Poll => true,
+            Self::SetOptions { .. } => false,
+        }
     }
 
     /// The command's name, without any payload, for diagnostics.
@@ -697,6 +706,77 @@ impl SpellbookCommand {
             Self::Memorize { .. } => "MemorizeSpell",
             Self::Poll => "PollSpellbook",
             Self::SetOptions { .. } => "SetBookOptions",
+        }
+    }
+}
+
+/// What the player casts or stops casting. Each arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope, and each grows stale with age.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CastCommand {
+    /// Cast a memorized spell; the server decides completion and resource use.
+    Spell {
+        /// Zero-based memorized slot, 0 through 7.
+        gem: u8,
+        /// Spell currently occupying the slot.
+        spell_id: u32,
+        /// Explicit target, scoped to this zone.
+        target_id: u16,
+    },
+    /// Request a manual stop of the current Bard song.
+    StopSong,
+    /// Titanium's `/stopcast` (0x46a75a, read R45): a Bard stops the song
+    /// as [`crate::spells::CastCommand::StopSong`] does; anyone else sends the empty
+    /// `OP_ManaChange`, and the cast ends when the server answers. The
+    /// program refuses a mounted player, which the session doesn't decode:
+    /// the host must refuse this for one (recording checklist 6.487).
+    Stop,
+    /// Use a discipline the server listed for the player (Titanium
+    /// 0x4bb39d, read R48): the ordinary cast with the discipline slot. The
+    /// host judges class, level and the spell's own refusals from its spell
+    /// data; the session refuses a spell the server didn't list, one whose
+    /// timer runs, and a timed self one while a discipline is active. On
+    /// TAKP and Quarm the session sends the servers' number for the spell
+    /// and class ([`crate::disciplines::eqmac`]) and refuses only a spell
+    /// with none; the timer and target fields are unused there.
+    Discipline {
+        /// The discipline's spell, which must be in the server's list.
+        spell_id: u32,
+        /// The reuse timer the spell names (its spell data's timer slot).
+        timer: u32,
+        /// The cast's target: the current target's spawn, or 0 with none,
+        /// for a self spell too (read R48b a).
+        target_id: u16,
+        /// Whether the spell has a duration and targets its caster: only
+        /// such a discipline is refused while one is active (0x4bb039,
+        /// read R48b b).
+        timed_self: bool,
+    },
+    /// Ask when a discipline may next be used: `EQMac`'s bare `/disc`
+    /// ([`crate::disciplines::eqmac::REUSE_QUESTION`]). The server answers
+    /// with a line; the session keeps no timer of its own.
+    AskDisciplineReuse,
+    /// Cast a Paladin or Shadow Knight class ability at the selected target.
+    KnightAbility {
+        /// Which class ability was selected.
+        ability: crate::knights::KnightAbility,
+        /// The settled target selection, including an explicit self target.
+        target: crate::targets::TargetState,
+    },
+}
+
+impl CastCommand {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Spell { .. } => "CastSpell",
+            Self::StopSong => "StopSong",
+            Self::Stop => "StopCasting",
+            Self::Discipline { .. } => "UseDiscipline",
+            Self::AskDisciplineReuse => "AskDisciplineReuse",
+            Self::KnightAbility { .. } => "UseKnightAbility",
         }
     }
 }

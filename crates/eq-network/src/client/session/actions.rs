@@ -9,9 +9,17 @@
 use super::{casting, ClientCommand, ClientEvent, Events};
 use anyhow::Result;
 use eq_network_game::bandolier::BandolierCommand;
+use eq_network_game::confirmations::ConsentCommand;
+use eq_network_game::confirmations::DuelCommand;
+use eq_network_game::exchange::TradeCommand;
+use eq_network_game::inspection::InspectCommand;
 use eq_network_game::loot::LootCommand;
+use eq_network_game::merchant::MerchantCommand;
+use eq_network_game::poisons::PoisonCommand;
 use eq_network_game::reports::ReportCommand;
+use eq_network_game::spells::CastCommand;
 use eq_network_game::spells::SpellbookCommand;
+use eq_network_game::tradeskills::ContainerCommand;
 use eq_network_game::{
     abilities::Ability,
     inventory::InventorySlot,
@@ -140,7 +148,7 @@ fn goes_during_song(command: &ClientCommand) -> bool {
         | ClientCommand::RangedAttack(_)
         // A gem click while singing stops the song and casts nothing
         // (0x4ecb56): the casting feature does that, so it must reach it.
-        | ClientCommand::CastSpell { .. }
+        | ClientCommand::Casting(Stamped { command: CastCommand::Spell { .. }, .. })
         // [I] The answer leaves the song alone; the request's own gate is
         // unread (R49-48 a, 6.542). A forget waits on no cast at all, only
         // on a pending request (R49-34 d).
@@ -155,10 +163,15 @@ fn touches_cursor_or_station(command: &ClientCommand) -> bool {
     };
     match command {
         ClientCommand::MoveInventory(request) => touches(request.from) || touches(request.to),
-        ClientCommand::Sell { slot, .. } => touches(InventorySlot(*slot)),
-        ClientCommand::Consume { slot, .. } | ClientCommand::ApplyPoison { slot, .. } => {
-            touches(*slot)
-        }
+        ClientCommand::Merchant(Stamped {
+            command: MerchantCommand::Sell { slot, .. },
+            ..
+        }) => touches(InventorySlot(*slot)),
+        ClientCommand::Consume { slot, .. }
+        | ClientCommand::Poison(Stamped {
+            command: PoisonCommand::Apply { slot, .. },
+            ..
+        }) => touches(*slot),
         ClientCommand::DestroyItem(_)
         | ClientCommand::DropItem(_)
         | ClientCommand::PickUp { .. }
@@ -170,9 +183,18 @@ fn touches_cursor_or_station(command: &ClientCommand) -> bool {
             command: LootCommand::Take { .. },
             ..
         })
-        | ClientCommand::Buy { .. }
-        | ClientCommand::AcceptTrade { .. }
-        | ClientCommand::Combine { .. } => true,
+        | ClientCommand::Merchant(Stamped {
+            command: MerchantCommand::Buy { .. },
+            ..
+        })
+        | ClientCommand::Trade(Stamped {
+            command: TradeCommand::Accept,
+            ..
+        })
+        | ClientCommand::Container(Stamped {
+            command: ContainerCommand::Combine { .. },
+            ..
+        }) => true,
         _ => false,
     }
 }
@@ -185,10 +207,8 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         Casting, CursorAndStation, GroundPickup, Inventory, PendingCast, Shopping, Spellbook,
     };
     match command {
-        ClientCommand::Shop { open: true, .. } => &[Shopping],
-        ClientCommand::CastSpell { .. }
-        | ClientCommand::UseKnightAbility { .. }
-        | ClientCommand::UseDiscipline { .. } => &[Casting],
+        ClientCommand::Merchant(Stamped { command: MerchantCommand::Shop { open: true, .. }, .. }) => &[Shopping],
+        ClientCommand::Casting(Stamped { command: CastCommand::Spell { .. } | CastCommand::KnightAbility { .. } | CastCommand::Discipline { .. }, .. }) => &[Casting],
         // `EQEmu` ignores a strike during a cast. A Bard's song holds
         // `Song` instead, which a strike passes (R49-21d).
         ClientCommand::UseAbility { ability, .. } => match ability {
@@ -228,15 +248,14 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // Give hands the trade slots over.
         ClientCommand::MoveInventory(_)
         | ClientCommand::DestroyItem(_)
-        | ClientCommand::Buy { .. }
-        | ClientCommand::Sell { .. }
+        | ClientCommand::Merchant(Stamped { command: MerchantCommand::Buy { .. } | MerchantCommand::Sell { .. }, .. })
         | ClientCommand::Consume { .. }
         // A poison put on is taken from the inventory by the server's record.
-        | ClientCommand::ApplyPoison { .. }
-        | ClientCommand::AcceptTrade { .. }
+        | ClientCommand::Poison(Stamped { command: PoisonCommand::Apply { .. }, .. })
+        | ClientCommand::Trade(Stamped { command: TradeCommand::Accept, .. })
         // A combine takes the container's contents and puts what was made
         // on the cursor.
-        | ClientCommand::Combine { .. } => &[Inventory],
+        | ClientCommand::Container(Stamped { command: ContainerCommand::Combine { .. }, .. }) => &[Inventory],
         ClientCommand::CancelBuff(_)
         | ClientCommand::SelectServer { .. }
         | ClientCommand::SelectCharacter { .. }
@@ -261,76 +280,57 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // A death holds nothing: whatever was under way ends with it.
         | ClientCommand::BledOut { .. }
         | ClientCommand::Looting(_)
-        | ClientCommand::Shop { .. }
+        | ClientCommand::Merchant(Stamped { command: MerchantCommand::Shop { .. }, .. })
         // Asking holds nothing, and closing a window must always be possible;
         // coins are not items.
-        | ClientCommand::OfferTrade { .. }
-        | ClientCommand::CancelTrade { .. }
-        | ClientCommand::SetPlayerTrade { .. }
-        | ClientCommand::MoveCoins { .. }
-        | ClientCommand::DestroyCoins { .. }
+        | ClientCommand::Trade(Stamped { command: TradeCommand::Offer { .. } | TradeCommand::Cancel | TradeCommand::SetPolicy { .. }, .. })
+        | ClientCommand::Coins(_)
         | ClientCommand::Jump { .. }
         // Damage done holds nothing back.
         | ClientCommand::EnvironmentalDamage { .. }
         | ClientCommand::LiquidDamage { .. }
         // Nor does dropping invisibility, which goes before the cast.
         | ClientCommand::DropInvisibility { .. }
-        | ClientCommand::StopSong { .. }
-        // Stopping a cast must work during one; a yell holds nothing.
-        | ClientCommand::StopCasting { .. }
+        // Stopping a cast must work during one, and asking about a
+        // discipline's reuse holds nothing: the server answers it.
+        | ClientCommand::Casting(Stamped { command: CastCommand::StopSong | CastCommand::Stop | CastCommand::AskDisciplineReuse, .. })
+        // A yell holds nothing.
         | ClientCommand::Social(_)
-        // Nor does a shield: the server keeps its recast. Nor does asking
-        // about a discipline's reuse, which the server answers.
+        // Nor does a shield: the server keeps its recast.
         | ClientCommand::Shield { .. }
-        | ClientCommand::AskDisciplineReuse { .. }
         // Nor does a weapon stance, one state bit.
         // Nor do the journal's requests: the journal paces its own.
         | ClientCommand::Task(_)
         // A challenge holds nothing; the duel feature paces it.
-        | ClientCommand::ChallengeDuel { .. }
-        | ClientCommand::DeclineDuel { .. }
+        | ClientCommand::Duel(_)
         // A report to the staff holds nothing back either.
         | ClientCommand::Report(_)
         | ClientCommand::AutoAttack { .. }
         | ClientCommand::SelectTarget { .. }
-        | ClientCommand::WhoAll { .. }
+        | ClientCommand::Who(_)
         | ClientCommand::Pet { .. }
         | ClientCommand::Training { .. }
         | ClientCommand::AnswerResurrection { .. }
-        | ClientCommand::AnswerSacrifice { .. }
-        | ClientCommand::AnswerTranslocate { .. }
-        | ClientCommand::AnswerDuel { .. }
+        | ClientCommand::Consent(_)
         | ClientCommand::RespondToPopup { .. }
-        | ClientCommand::InspectPlayer { .. }
-        | ClientCommand::InspectSpawn { .. }
-        | ClientCommand::SetInspectNote { .. }
+        | ClientCommand::Inspect(_)
         | ClientCommand::Group(_)
         | ClientCommand::Listing(_)
         | ClientCommand::LookForGroup { .. }
         | ClientCommand::ShowHelm { .. }
-        | ClientCommand::Surname { .. }
-        | ClientCommand::RequestTitles { .. }
-        | ClientCommand::SetTitle { .. }
+        | ClientCommand::Name(_)
         // The server judges an activation's cast in flight itself; the
         // program's own check is read R49-39b.
         | ClientCommand::Advancement(_)
-        | ClientCommand::BazaarSearch { .. }
-        | ClientCommand::BazaarWelcome { .. }
-        | ClientCommand::BrowseTrader { .. }
-        | ClientCommand::EndBrowse { .. }
+        | ClientCommand::Bazaar(_)
         | ClientCommand::Bandolier(Stamped { command: BandolierCommand::Clear { .. } | BandolierCommand::SetPotion { .. } | BandolierCommand::ClearPotion { .. }, .. })
-        | ClientCommand::WhoFriends { .. }
         | ClientCommand::Track { .. }
-        | ClientCommand::ChangeCoins { .. }
-        | ClientCommand::SplitCoins { .. }
-        | ClientCommand::SetAutoSplit { .. }
         | ClientCommand::Guild(_)
         | ClientCommand::Raid(_)
         | ClientCommand::ReadItem { .. }
         // Opening a container holds nothing, and closing one must always be
         // possible.
-        | ClientCommand::OpenContainer { .. }
-        | ClientCommand::CloseContainer { .. }
+        | ClientCommand::Container(Stamped { command: ContainerCommand::Open { .. } | ContainerCommand::Close { .. }, .. })
         | ClientCommand::PointPurchase { .. }
         | ClientCommand::Corpse(_)
         | ClientCommand::ConfigureMotion { .. }
@@ -339,7 +339,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::MovementPacketSnapshot { .. }
         | ClientCommand::DoorRadii { .. }
         | ClientCommand::AutoEat { .. }
-        | ClientCommand::PoisonWait { .. }
+        | ClientCommand::Poison(Stamped { command: PoisonCommand::Wait { .. }, .. })
         | ClientCommand::AnswerListPolls { .. }
         | ClientCommand::ChooseServerFilters { .. }
         | ClientCommand::SetServerFilters { .. }
@@ -436,9 +436,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
             session_id: Some(*session_id),
             reason: reason.into(),
         },
-        ClientCommand::CastSpell { .. }
-        | ClientCommand::UseKnightAbility { .. }
-        | ClientCommand::UseDiscipline { .. } => {
+        ClientCommand::Casting(Stamped { command: CastCommand::Spell { .. } | CastCommand::KnightAbility { .. } | CastCommand::Discipline { .. }, .. }) => {
             return casting::rejected(command, reason);
         }
         ClientCommand::Consider { .. }
@@ -480,52 +478,36 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
             update: None,
             error,
         },
-        ClientCommand::Buy { session_id, .. }
-        | ClientCommand::Sell { session_id, .. }
-        | ClientCommand::OfferTrade { session_id, .. }
-        | ClientCommand::AcceptTrade { session_id, .. }
-        | ClientCommand::MoveCoins { session_id, .. }
-        | ClientCommand::DestroyCoins { session_id, .. }
+        ClientCommand::Merchant(Stamped { stamp: Stamp { session_id, .. }, command: MerchantCommand::Buy { .. } | MerchantCommand::Sell { .. } })
+        | ClientCommand::Trade(Stamped { stamp: Stamp { session_id, .. }, command: TradeCommand::Offer { .. } | TradeCommand::Accept })
+        | ClientCommand::Coins(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Consume { session_id, .. }
-        | ClientCommand::ApplyPoison { session_id, .. }
+        | ClientCommand::Poison(Stamped { stamp: Stamp { session_id, .. }, command: PoisonCommand::Apply { .. } })
         | ClientCommand::ChatChannel { session_id, .. }
         | ClientCommand::UseAbility { session_id, .. }
         | ClientCommand::Pet { session_id, .. }
         | ClientCommand::Training { session_id, .. }
         | ClientCommand::AnswerResurrection { session_id, .. }
-        | ClientCommand::AnswerSacrifice { session_id, .. }
-        | ClientCommand::AnswerTranslocate { session_id, .. }
-        | ClientCommand::AnswerDuel { session_id, .. }
+        | ClientCommand::Consent(Stamped { stamp: Stamp { session_id, .. }, .. })
+        | ClientCommand::Duel(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::RespondToPopup { session_id, .. }
-        | ClientCommand::InspectPlayer { session_id, .. }
-        | ClientCommand::InspectSpawn { session_id, .. }
-        | ClientCommand::SetInspectNote { session_id, .. }
+        | ClientCommand::Inspect(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Group(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Listing(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::LookForGroup { session_id, .. }
         | ClientCommand::ShowHelm { session_id, .. }
         | ClientCommand::Social(Stamped { stamp: Stamp { session_id, .. }, .. })
-        | ClientCommand::Surname { session_id, .. }
-        | ClientCommand::RequestTitles { session_id }
-        | ClientCommand::SetTitle { session_id, .. }
+        | ClientCommand::Name(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Advancement(Stamped { stamp: Stamp { session_id, .. }, .. })
-        | ClientCommand::BazaarSearch { session_id, .. }
-        | ClientCommand::BazaarWelcome { session_id }
-        | ClientCommand::BrowseTrader { session_id, .. }
-        | ClientCommand::EndBrowse { session_id }
+        | ClientCommand::Bazaar(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Bandolier(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Shield { session_id, .. }
-        | ClientCommand::AskDisciplineReuse { session_id, .. }
+        | ClientCommand::Casting(Stamped { stamp: Stamp { session_id, .. }, command: CastCommand::AskDisciplineReuse })
         | ClientCommand::Task(Stamped { stamp: Stamp { session_id, .. }, .. })
-        | ClientCommand::ChallengeDuel { session_id, .. }
-        | ClientCommand::DeclineDuel { session_id, .. }
         | ClientCommand::Report(Stamped { stamp: Stamp { session_id, .. }, .. })
-        | ClientCommand::ChangeCoins { session_id, .. }
-        | ClientCommand::SplitCoins { session_id, .. }
-        | ClientCommand::SetAutoSplit { session_id, .. }
         | ClientCommand::Guild(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::ReadItem { session_id, .. }
-        | ClientCommand::Combine { session_id, .. }
+        | ClientCommand::Container(Stamped { stamp: Stamp { session_id, .. }, command: ContainerCommand::Combine { .. } })
         | ClientCommand::PointPurchase { session_id, .. }
         | ClientCommand::Corpse(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::CrossZoneLine { session_id, .. }
@@ -540,11 +522,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
             drop_id,
             ..
         }
-        | ClientCommand::OpenContainer {
-            session_id,
-            drop_id,
-            ..
-        } => WorldEvent::ObjectAction {
+        | ClientCommand::Container(Stamped { stamp: Stamp { session_id, .. }, command: ContainerCommand::Open { drop_id, .. } }) => WorldEvent::ObjectAction {
             session_id: *session_id,
             drop_id: *drop_id,
             error,
@@ -593,17 +571,14 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::SendChatInAdmission { .. }
         | ClientCommand::DepopLocalNpc { .. }
         | ClientCommand::InspectItem { .. }
-        | ClientCommand::Shop { .. }
-        | ClientCommand::CancelTrade { .. }
-        | ClientCommand::SetPlayerTrade { .. }
+        | ClientCommand::Merchant(Stamped { command: MerchantCommand::Shop { .. }, .. })
+        | ClientCommand::Trade(Stamped { command: TradeCommand::Cancel | TradeCommand::SetPolicy { .. }, .. })
         | ClientCommand::Jump { .. }
         | ClientCommand::EnvironmentalDamage { .. }
         | ClientCommand::LiquidDamage { .. }
         | ClientCommand::DropInvisibility { .. }
-        | ClientCommand::StopSong { .. }
-        | ClientCommand::StopCasting { .. }
-        | ClientCommand::WhoAll { .. }
-        | ClientCommand::WhoFriends { .. }
+        | ClientCommand::Casting(Stamped { command: CastCommand::StopSong | CastCommand::Stop, .. })
+        | ClientCommand::Who(_)
         | ClientCommand::Track { .. }
         | ClientCommand::ConfigureMotion { .. }
         | ClientCommand::SpeedInputs { .. }
@@ -611,10 +586,10 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::MovementPacketSnapshot { .. }
         | ClientCommand::DoorRadii { .. }
         | ClientCommand::AutoEat { .. }
-        | ClientCommand::PoisonWait { .. }
+        | ClientCommand::Poison(Stamped { command: PoisonCommand::Wait { .. }, .. })
         | ClientCommand::AnswerListPolls { .. }
         | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::SetOptions { .. } | SpellbookCommand::Poll, .. })
-        | ClientCommand::CloseContainer { .. }
+        | ClientCommand::Container(Stamped { command: ContainerCommand::Close { .. }, .. })
         // The host sends a death report on its own; nobody waits on it.
         | ClientCommand::BledOut { .. } => return None,
     })
@@ -629,17 +604,15 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
 )]
 fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<WorldEvent> {
     Some(match command {
-        ClientCommand::Buy { .. } | ClientCommand::Sell { .. } => {
-            WorldEvent::MerchantRefused { session_id, reason }
-        }
-        ClientCommand::OfferTrade { .. } | ClientCommand::AcceptTrade { .. } => {
-            WorldEvent::ExchangeRefused { session_id, reason }
-        }
-        ClientCommand::MoveCoins { .. }
-        | ClientCommand::DestroyCoins { .. }
-        | ClientCommand::ChangeCoins { .. }
-        | ClientCommand::SplitCoins { .. }
-        | ClientCommand::SetAutoSplit { .. } => WorldEvent::CoinsRefused {
+        ClientCommand::Merchant(Stamped {
+            command: MerchantCommand::Buy { .. } | MerchantCommand::Sell { .. },
+            ..
+        }) => WorldEvent::MerchantRefused { session_id, reason },
+        ClientCommand::Trade(Stamped {
+            command: TradeCommand::Offer { .. } | TradeCommand::Accept,
+            ..
+        }) => WorldEvent::ExchangeRefused { session_id, reason },
+        ClientCommand::Coins(_) => WorldEvent::CoinsRefused {
             session_id,
             reason,
             string_id: None,
@@ -654,7 +627,10 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             reason,
             string_id: None,
         },
-        ClientCommand::ApplyPoison { .. } => WorldEvent::ApplyPoisonRefused {
+        ClientCommand::Poison(Stamped {
+            command: PoisonCommand::Apply { .. },
+            ..
+        }) => WorldEvent::ApplyPoisonRefused {
             session_id,
             reason,
             string_id: None,
@@ -682,22 +658,30 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             session_id,
             reason,
         },
-        ClientCommand::AnswerSacrifice { .. } => {
-            WorldEvent::SacrificeRefused { session_id, reason }
-        }
-        ClientCommand::AnswerTranslocate { offer_id, .. } => WorldEvent::TranslocateRefused {
+        ClientCommand::Consent(Stamped {
+            command: ConsentCommand::Sacrifice { .. },
+            ..
+        }) => WorldEvent::SacrificeRefused { session_id, reason },
+        ClientCommand::Consent(Stamped {
+            command: ConsentCommand::Translocate { offer_id, .. },
+            ..
+        }) => WorldEvent::TranslocateRefused {
             offer_id: *offer_id,
             session_id,
             reason,
         },
-        ClientCommand::AnswerDuel { offer_id, .. } => WorldEvent::DuelRefused {
+        ClientCommand::Duel(Stamped {
+            command: DuelCommand::Answer { offer_id, .. },
+            ..
+        }) => WorldEvent::DuelRefused {
             offer_id: *offer_id,
             session_id,
             reason,
         },
-        ClientCommand::InspectPlayer { .. } | ClientCommand::InspectSpawn { .. } => {
-            WorldEvent::PlayerInspectionRefused { session_id, reason }
-        }
+        ClientCommand::Inspect(Stamped {
+            command: InspectCommand::Player { .. } | InspectCommand::Spawn { .. },
+            ..
+        }) => WorldEvent::PlayerInspectionRefused { session_id, reason },
         ClientCommand::Group(_) => WorldEvent::GroupRefused {
             session_id,
             reason,
@@ -735,13 +719,16 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             reason,
         },
         ClientCommand::Social(_)
-        | ClientCommand::Surname { .. }
-        | ClientCommand::RequestTitles { .. }
-        | ClientCommand::SetTitle { .. }
+        | ClientCommand::Name(_)
         | ClientCommand::Shield { .. }
-        | ClientCommand::AskDisciplineReuse { .. }
-        | ClientCommand::ChallengeDuel { .. }
-        | ClientCommand::DeclineDuel { .. } => WorldEvent::SocialRefused {
+        | ClientCommand::Casting(Stamped {
+            command: CastCommand::AskDisciplineReuse,
+            ..
+        })
+        | ClientCommand::Duel(Stamped {
+            command: DuelCommand::Challenge { .. } | DuelCommand::Decline,
+            ..
+        }) => WorldEvent::SocialRefused {
             session_id,
             reason,
             string_id: None,
@@ -760,13 +747,13 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             reason,
             refusal: None,
         },
-        ClientCommand::BazaarSearch { .. }
-        | ClientCommand::BazaarWelcome { .. }
-        | ClientCommand::BrowseTrader { .. }
-        | ClientCommand::EndBrowse { .. } => WorldEvent::BazaarRefused { session_id, reason },
+        ClientCommand::Bazaar(_) => WorldEvent::BazaarRefused { session_id, reason },
         ClientCommand::Bandolier(_) => WorldEvent::BandolierRefused { session_id, reason },
         ClientCommand::Task(_) => WorldEvent::TaskRefused { session_id, reason },
-        ClientCommand::Combine { .. } => WorldEvent::CombineRefused {
+        ClientCommand::Container(Stamped {
+            command: ContainerCommand::Combine { .. },
+            ..
+        }) => WorldEvent::CombineRefused {
             session_id,
             reason,
             string_id: None,
@@ -906,13 +893,17 @@ mod tests {
     }
 
     fn cast() -> ClientCommand {
-        ClientCommand::CastSpell {
-            session_id: 1,
-            gem: 0,
-            spell_id: 42,
-            target_id: 7,
-            created: Instant::now(),
-        }
+        ClientCommand::Casting(
+            Stamp {
+                session_id: 1,
+                created: Instant::now(),
+            }
+            .on(CastCommand::Spell {
+                gem: 0,
+                spell_id: 42,
+                target_id: 7,
+            }),
+        )
     }
 
     fn memorize() -> ClientCommand {

@@ -8,6 +8,7 @@ use super::{
 };
 use anyhow::Result;
 use eq_network_game::{message::Message, request::Request, world::WorldEvent};
+use eq_network_game::{stamp::Stamped, who::WhoCommand};
 use std::time::{Duration, Instant};
 
 /// Asks the world who is online.
@@ -19,7 +20,13 @@ impl Feature for Who {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(command, ClientCommand::WhoAll { .. })
+        matches!(
+            command,
+            ClientCommand::Who(Stamped {
+                command: WhoCommand::All { .. },
+                ..
+            })
+        )
     }
 
     fn handle(
@@ -28,7 +35,11 @@ impl Feature for Who {
         _world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let ClientCommand::WhoAll { filter, .. } = command else {
+        let ClientCommand::Who(Stamped {
+            command: WhoCommand::All { filter, .. },
+            ..
+        }) = command
+        else {
             return Ok(());
         };
         match out.encode(&Request::Who(filter.clone())) {
@@ -50,7 +61,13 @@ impl Feature for FriendsWho {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(command, ClientCommand::WhoFriends { .. })
+        matches!(
+            command,
+            ClientCommand::Who(Stamped {
+                command: WhoCommand::Friends { .. },
+                ..
+            })
+        )
     }
 
     fn handle(
@@ -59,7 +76,11 @@ impl Feature for FriendsWho {
         _world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let ClientCommand::WhoFriends { names, .. } = command else {
+        let ClientCommand::Who(Stamped {
+            command: WhoCommand::Friends { names, .. },
+            ..
+        }) = command
+        else {
             return Ok(());
         };
         match out.encode(&Request::WhoFriends(names.clone())) {
@@ -103,8 +124,14 @@ impl PacedWho {
         now: Instant,
     ) -> Result<()> {
         let request = match command {
-            ClientCommand::WhoAll { filter, .. } => Request::Who(filter.clone()),
-            ClientCommand::WhoFriends { names, .. } => Request::WhoFriends(names.clone()),
+            ClientCommand::Who(Stamped {
+                command: WhoCommand::All { filter, .. },
+                ..
+            }) => Request::Who(filter.clone()),
+            ClientCommand::Who(Stamped {
+                command: WhoCommand::Friends { names, .. },
+                ..
+            }) => Request::WhoFriends(names.clone()),
             _ => return Ok(()),
         };
         if let Some((sent, awaiting)) = self.last {
@@ -140,10 +167,7 @@ impl Feature for PacedWho {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(
-            command,
-            ClientCommand::WhoAll { .. } | ClientCommand::WhoFriends { .. }
-        )
+        matches!(command, ClientCommand::Who(_))
     }
 
     fn handle(
@@ -178,17 +202,19 @@ impl Feature for PacedWho {
 mod tests {
     use super::super::feature::testing;
     use super::*;
+    use eq_network_game::stamp::Stamp;
     use eq_network_game::who;
 
     #[test]
     fn who_all_asks_the_world_with_the_filter() {
         let mut world = World::new(5);
-        let ask = |text: &str| ClientCommand::WhoAll {
-            session_id: 5,
-            filter: who::WhoFilter {
-                text: text.into(),
-                ..who::WhoFilter::default()
-            },
+        let ask = |text: &str| {
+            ClientCommand::Who(Stamp::now(5).on(WhoCommand::All {
+                filter: who::WhoFilter {
+                    text: text.into(),
+                    ..who::WhoFilter::default()
+                },
+            }))
         };
         let outcome = testing::run(|out| Who.handle(&ask("qeynos"), &mut world, out));
         outcome.result.unwrap();
@@ -208,9 +234,10 @@ mod tests {
     #[test]
     fn friends_who_sends_the_list_and_drops_one_it_cannot_carry() {
         let mut world = World::new(5);
-        let ask = |names: &[&str]| ClientCommand::WhoFriends {
-            session_id: 5,
-            names: names.iter().map(|name| (*name).to_owned()).collect(),
+        let ask = |names: &[&str]| {
+            ClientCommand::Who(Stamp::now(5).on(WhoCommand::Friends {
+                names: names.iter().map(|name| (*name).to_owned()).collect(),
+            }))
         };
         let outcome =
             testing::run(|out| FriendsWho.handle(&ask(&["Alpha", "Beta"]), &mut world, out));
@@ -233,14 +260,12 @@ mod tests {
         let mut who = PacedWho::default();
         let start = Instant::now();
         let at = |millis| start + Duration::from_millis(millis);
-        let all = ClientCommand::WhoAll {
-            session_id: 5,
+        let all = ClientCommand::Who(Stamp::now(5).on(WhoCommand::All {
             filter: who::WhoFilter::default(),
-        };
-        let friends = ClientCommand::WhoFriends {
-            session_id: 5,
+        }));
+        let friends = ClientCommand::Who(Stamp::now(5).on(WhoCommand::Friends {
             names: vec!["Alpha".into()],
-        };
+        }));
         let ask = |who: &mut PacedWho, command: &ClientCommand, millis| {
             let outcome = testing::run_on(wire, |out| who.handle_at(command, out, at(millis)));
             outcome.result.unwrap();
@@ -278,10 +303,9 @@ mod tests {
         );
         // One that cannot be sent is refused and starts no wait.
         let mut who = PacedWho::default();
-        let long = ClientCommand::WhoFriends {
-            session_id: 5,
+        let long = ClientCommand::Who(Stamp::now(5).on(WhoCommand::Friends {
             names: vec!["x".repeat(65)],
-        };
+        }));
         let outcome = testing::run_on(wire, |out| who.handle_at(&long, out, start));
         outcome.result.unwrap();
         assert_eq!(outcome.sent, []);

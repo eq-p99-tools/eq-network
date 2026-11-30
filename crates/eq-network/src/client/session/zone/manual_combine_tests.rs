@@ -8,6 +8,7 @@ use eq_network_game::{
     tradeskills::{CombineUpdate, WORLD_CONTAINER},
     world::{Capability, WorldEvent},
 };
+use eq_network_game::{stamp::Stamp, stamp::Stamped, tradeskills::ContainerCommand};
 
 fn setup() -> (Features, World) {
     setup_in(5)
@@ -36,11 +37,13 @@ fn setup_in(session_id: u64) -> (Features, World) {
 }
 
 fn combine(slot: InventorySlot) -> ClientCommand {
-    ClientCommand::Combine {
-        session_id: 5,
-        container: slot,
-        created: Instant::now(),
-    }
+    ClientCommand::Container(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(ContainerCommand::Combine { container: slot }),
+    )
 }
 
 fn move_item(world: &World, from: i32, to: i32) -> ClientCommand {
@@ -79,16 +82,20 @@ fn p99_handles_carried_combines_and_refuses_missing_station_state() {
         .capabilities()
         .contains(&Capability::WorldContainers));
     for command in [
-        ClientCommand::OpenContainer {
-            session_id: 5,
-            drop_id: 71,
-            created: Instant::now(),
-        },
-        ClientCommand::CloseContainer {
-            session_id: 5,
-            drop_id: 42,
-            created: Instant::now(),
-        },
+        ClientCommand::Container(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(ContainerCommand::Open { drop_id: 71 }),
+        ),
+        ClientCommand::Container(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(ContainerCommand::Close { drop_id: 42 }),
+        ),
         combine(WORLD_CONTAINER),
     ] {
         assert_eq!(command.capability(), Some(Capability::WorldContainers));
@@ -96,7 +103,10 @@ fn p99_handles_carried_combines_and_refuses_missing_station_state() {
         assert!(outcome.result.unwrap());
         assert_eq!(outcome.sent, []);
         match command {
-            ClientCommand::OpenContainer { .. } => assert!(matches!(
+            ClientCommand::Container(Stamped {
+                command: ContainerCommand::Open { .. },
+                ..
+            }) => assert!(matches!(
                 outcome.events.first(),
                 Some(ClientEvent::World(WorldEvent::ObjectAction {
                     session_id: 5,
@@ -104,7 +114,10 @@ fn p99_handles_carried_combines_and_refuses_missing_station_state() {
                     error: Some(_),
                 }))
             )),
-            ClientCommand::Combine { .. } => assert!(matches!(
+            ClientCommand::Container(Stamped {
+                command: ContainerCommand::Combine { .. },
+                ..
+            }) => assert!(matches!(
                 outcome.events.first(),
                 Some(ClientEvent::World(WorldEvent::CombineRefused {
                     session_id: 5,
@@ -166,10 +179,14 @@ fn p99_forge_candidates_need_a_matching_server_forge_reply_before_combining() {
         objects::SPAWN_OPCODE,
         &object(b"OTHER_ACTORDEF"),
     );
-    let open = || ClientCommand::OpenContainer {
-        session_id: 5,
-        drop_id: 71,
-        created: Instant::now(),
+    let open = || {
+        ClientCommand::Container(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(ContainerCommand::Open { drop_id: 71 }),
+        )
     };
     let unknown = testing::run(|out| features.handle(&open(), &mut world, out));
     assert!(unknown.result.unwrap());
@@ -245,11 +262,13 @@ fn p99_forge_reset_leaves_only_the_cursor_and_station_held() {
     let wire = server.wire();
     let outcome = testing::run_on(wire, |out| -> Result<()> {
         hear(vec![object], &mut features, &mut world, out, true)?;
-        let open = ClientCommand::OpenContainer {
-            session_id: 5,
-            drop_id: 71,
-            created: Instant::now(),
-        };
+        let open = ClientCommand::Container(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(ContainerCommand::Open { drop_id: 71 }),
+        );
         apply_commands(&[open], &mut features, &mut world, out, true)?;
         hear(
             vec![
@@ -320,10 +339,14 @@ fn eqemu_ordered_reopen_fences_close_after_a_reset_with_or_without_combine_clear
         let (_, mut world) = setup();
         let (object, reply) = eqemu_forge();
         let reply = || Message::Event(WorldEvent::Objects(reply.clone()));
-        let open = || ClientCommand::OpenContainer {
-            session_id: 5,
-            drop_id: 71,
-            created: Instant::now(),
+        let open = || {
+            ClientCommand::Container(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(ContainerCommand::Open { drop_id: 71 }),
+            )
         };
         let clear = || Message::Event(WorldEvent::Inventory(InventoryUpdate::WorldEmptied));
         let content = || {
@@ -371,11 +394,13 @@ fn eqemu_ordered_reopen_fences_close_after_a_reset_with_or_without_combine_clear
             apply_commands(&[unrelated], &mut features, &mut world, out, true)?;
             assert!(world.inventory.items().contains_key(&InventorySlot(25)));
             features.handle(
-                &ClientCommand::CloseContainer {
-                    session_id: 5,
-                    drop_id: 71,
-                    created: Instant::now(),
-                },
+                &ClientCommand::Container(
+                    Stamp {
+                        session_id: 5,
+                        created: Instant::now(),
+                    }
+                    .on(ContainerCommand::Close { drop_id: 71 }),
+                ),
                 &mut world,
                 out,
             )?;
@@ -457,11 +482,13 @@ fn eqemu_ordinary_moves_settle_with_pending_or_blocked_station_custody() {
     let outcome = testing::run_on(wire, |out| -> Result<()> {
         hear(vec![object], &mut features, &mut world, out, true)?;
         apply_commands(
-            &[ClientCommand::OpenContainer {
-                session_id: 5,
-                drop_id: 71,
-                created: Instant::now(),
-            }],
+            &[ClientCommand::Container(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(ContainerCommand::Open { drop_id: 71 }),
+            )],
             &mut features,
             &mut world,
             out,
@@ -580,11 +607,13 @@ fn an_eqemu_combine_product_on_the_cursor_settles_ingredients_from_packs() {
     let outcome = testing::run_on(server.wire(), |out| -> Result<()> {
         hear(vec![object], &mut features, &mut world, out, true)?;
         apply_commands(
-            &[ClientCommand::OpenContainer {
-                session_id: 5,
-                drop_id: 71,
-                created: Instant::now(),
-            }],
+            &[ClientCommand::Container(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(ContainerCommand::Open { drop_id: 71 }),
+            )],
             &mut features,
             &mut world,
             out,
@@ -677,11 +706,13 @@ fn an_eqemu_pack_return_can_cover_the_station_cursor_route() {
     let outcome = testing::run_on(server.wire(), |out| -> Result<()> {
         hear(vec![object], &mut features, &mut world, out, true)?;
         apply_commands(
-            &[ClientCommand::OpenContainer {
-                session_id: 5,
-                drop_id: 71,
-                created: Instant::now(),
-            }],
+            &[ClientCommand::Container(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(ContainerCommand::Open { drop_id: 71 }),
+            )],
             &mut features,
             &mut world,
             out,
@@ -703,11 +734,13 @@ fn an_eqemu_pack_return_can_cover_the_station_cursor_route() {
             Err(WeightUnavailable::Prediction)
         );
         apply_commands(
-            &[ClientCommand::CloseContainer {
-                session_id: 5,
-                drop_id: 71,
-                created: Instant::now(),
-            }],
+            &[ClientCommand::Container(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(ContainerCommand::Close { drop_id: 71 }),
+            )],
             &mut features,
             &mut world,
             out,
@@ -748,11 +781,13 @@ fn an_unsolicited_station_open_retires_the_previous_empty_view() {
     let outcome = testing::run_on(server.wire(), |out| -> Result<()> {
         hear(vec![object], &mut features, &mut world, out, true)?;
         apply_commands(
-            &[ClientCommand::OpenContainer {
-                session_id: 5,
-                drop_id: 71,
-                created: Instant::now(),
-            }],
+            &[ClientCommand::Container(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(ContainerCommand::Open { drop_id: 71 }),
+            )],
             &mut features,
             &mut world,
             out,

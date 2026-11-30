@@ -7,6 +7,7 @@ use eq_network_game::{
     disciplines::{Active, TITANIUM_BUFF_SLOT},
     food::AutoEat,
 };
+use eq_network_game::{spells::CastCommand, stamp::Stamp};
 
 fn staged_discipline_input(faded: bool) -> Vec<Message> {
     let ordinary = Buff {
@@ -178,13 +179,13 @@ fn an_exact_empty_discipline_record_releases_the_slot_but_preserves_received_reu
             server.item_rules(),
         )
     };
-    let use_evasive = || ClientCommand::UseDiscipline {
-        session_id: 5,
-        spell_id: Discipline::Evasive.spell(),
-        timer: Discipline::Evasive.timer(),
-        target_id: 7,
-        timed_self: true,
-        created: Instant::now(),
+    let use_evasive = || {
+        ClientCommand::Casting(Stamp::now(5).on(CastCommand::Discipline {
+            spell_id: Discipline::Evasive.spell(),
+            timer: Discipline::Evasive.timer(),
+            target_id: 7,
+            timed_self: true,
+        }))
     };
     let output = testing::run_on(wire, |out| -> Result<()> {
         for messages in [

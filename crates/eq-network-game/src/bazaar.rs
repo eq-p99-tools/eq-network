@@ -510,6 +510,50 @@ fn word(body: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]])
 }
 
+/// What the player asks of the Bazaar. Each arrives under one
+/// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
+/// envelope, and none grows stale with age.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BazaarCommand {
+    /// Search the Bazaar for traders' items; the server answers with
+    /// [`BazaarEvent::Results`] when anything matched, then
+    /// [`BazaarEvent::SearchDone`]. Only in the Bazaar, and
+    /// one at a time.
+    Search {
+        /// What to look for.
+        criteria: BazaarCriteria,
+    },
+    /// Ask how many traders and items the Bazaar has; the server answers
+    /// with [`BazaarEvent::Welcome`].
+    Welcome,
+    /// Browse a trader's wares in the Bazaar: the server answers with
+    /// [`BazaarEvent::Admitted`] and, when approved, their
+    /// list as [`BazaarEvent::Listed`]. Only a player whose
+    /// trader sign is on, within reach, with no merchant or browse open,
+    /// one click at a time.
+    Browse {
+        /// The trader's spawn.
+        trader: u16,
+    },
+    /// End the browse of a trader; the session tells
+    /// [`BazaarEvent::BrowseEnded`] at once, as the server
+    /// answers nothing.
+    EndBrowse,
+}
+
+impl BazaarCommand {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Search { .. } => "BazaarSearch",
+            Self::Welcome => "BazaarWelcome",
+            Self::Browse { .. } => "BrowseTrader",
+            Self::EndBrowse => "EndBrowse",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

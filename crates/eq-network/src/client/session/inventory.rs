@@ -26,6 +26,8 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::{Context, Result};
+use eq_network_game::merchant::MerchantCommand;
+use eq_network_game::poisons::PoisonCommand;
 use eq_network_game::{bandolier::BandolierCommand, stamp::Stamped};
 use eq_network_game::{
     exchange::ExchangeUpdate,
@@ -43,6 +45,7 @@ use eq_network_game::{
     world::{SpawnKind, WorldEvent},
     zoning,
 };
+use eq_network_game::{money::CoinCommand, stamp::Stamp};
 use merchant::{MerchantTrades, OpenMerchant, Refusal};
 use std::time::{Duration, Instant};
 
@@ -791,14 +794,18 @@ impl Belongings {
         world: &World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let (ClientCommand::Buy {
-            merchant_id,
-            own_id,
-            ..
-        }
-        | ClientCommand::Sell {
-            merchant_id,
-            own_id,
+        let ClientCommand::Merchant(Stamped {
+            command:
+                MerchantCommand::Buy {
+                    merchant_id,
+                    own_id,
+                    ..
+                }
+                | MerchantCommand::Sell {
+                    merchant_id,
+                    own_id,
+                    ..
+                },
             ..
         }) = *command
         else {
@@ -833,31 +840,39 @@ impl Belongings {
             }
         }
         let refusal = match command {
-            ClientCommand::Buy { .. }
-                if self.rules == MoveRules::EqEmu
-                    && (!world.inventory.received()
-                        || world.inventory.stale()
-                        || world.inventory.items().contains_key(&InventorySlot::CURSOR)
-                        || world
-                            .inventory
-                            .prediction_origins()
-                            .any(|(slot, _)| slot == InventorySlot::CURSOR)) =>
+            ClientCommand::Merchant(Stamped {
+                command: MerchantCommand::Buy { .. },
+                ..
+            }) if self.rules == MoveRules::EqEmu
+                && (!world.inventory.received()
+                    || world.inventory.stale()
+                    || world.inventory.items().contains_key(&InventorySlot::CURSOR)
+                    || world
+                        .inventory
+                        .prediction_origins()
+                        .any(|(slot, _)| slot == InventorySlot::CURSOR)) =>
             {
                 Some("Keep a current inventory and an empty cursor for the purchase")
             }
-            ClientCommand::Buy { slot, quantity, .. }
-                if self.rules == MoveRules::EqEmu
-                    && !self.merchant.titanium_quantity_known(*slot, *quantity) =>
+            ClientCommand::Merchant(Stamped {
+                command: MerchantCommand::Buy { slot, quantity, .. },
+                ..
+            }) if self.rules == MoveRules::EqEmu
+                && !self.merchant.titanium_quantity_known(*slot, *quantity) =>
             {
                 Some("That purchase quantity is not available")
             }
-            ClientCommand::Buy { slot, quantity, .. } => self
+            ClientCommand::Merchant(Stamped {
+                command: MerchantCommand::Buy { slot, quantity, .. },
+                ..
+            }) => self
                 .merchant
                 .check_purchase(*slot, *quantity, world.coins.purse)
                 .err(),
-            ClientCommand::Sell { slot, quantity, .. } => {
-                Self::sale_refusal(world, InventorySlot(*slot), *quantity)
-            }
+            ClientCommand::Merchant(Stamped {
+                command: MerchantCommand::Sell { slot, quantity, .. },
+                ..
+            }) => Self::sale_refusal(world, InventorySlot(*slot), *quantity),
             _ => None,
         };
         if let Some(reason) = refusal {
@@ -882,7 +897,10 @@ impl Belongings {
             })
         };
         match command {
-            ClientCommand::Buy { slot, quantity, .. } => {
+            ClientCommand::Merchant(Stamped {
+                command: MerchantCommand::Buy { slot, quantity, .. },
+                ..
+            }) => {
                 if !self.merchant.quarm_quantity_known(*slot, *quantity) {
                     Some("That purchase quantity is not established by the stock")
                 } else if inventory.items().contains_key(&InventorySlot::CURSOR)
@@ -896,7 +914,10 @@ impl Belongings {
                     None
                 }
             }
-            ClientCommand::Sell { slot, quantity, .. } => {
+            ClientCommand::Merchant(Stamped {
+                command: MerchantCommand::Sell { slot, quantity, .. },
+                ..
+            }) => {
                 let slot = InventorySlot(*slot);
                 let valid = known(slot)
                     && inventory.items().get(&slot).is_some_and(|item| {
@@ -1021,11 +1042,10 @@ impl Belongings {
     /// coins to go into it, and a banker near for the bank.
     fn move_coins(command: &ClientCommand, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
         use eq_network_game::money::CoinPlace;
-        let ClientCommand::MoveCoins {
-            session_id,
-            transfer,
-            ..
-        } = command
+        let ClientCommand::Coins(Stamped {
+            stamp: Stamp { session_id, .. },
+            command: CoinCommand::Move { transfer, .. },
+        }) = command
         else {
             return Ok(());
         };
@@ -1078,11 +1098,10 @@ impl Belongings {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let ClientCommand::DestroyCoins {
-            session_id,
-            destroy,
-            ..
-        } = command
+        let ClientCommand::Coins(Stamped {
+            stamp: Stamp { session_id, .. },
+            command: CoinCommand::Destroy { destroy, .. },
+        }) = command
         else {
             return Ok(());
         };
@@ -1126,12 +1145,16 @@ impl Belongings {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let ClientCommand::Shop {
-            merchant_id,
-            own_id,
-            open,
+        let ClientCommand::Merchant(Stamped {
+            command:
+                MerchantCommand::Shop {
+                    merchant_id,
+                    own_id,
+                    open,
+                    ..
+                },
             ..
-        } = *command
+        }) = *command
         else {
             return Ok(());
         };
@@ -1307,21 +1330,27 @@ impl Feature for Belongings {
 
     fn owns(&self, command: &ClientCommand) -> bool {
         match command {
-            ClientCommand::MoveInventory(_)
-            | ClientCommand::ApplyPoison { .. }
-            | ClientCommand::PoisonWait { .. } => self.allows.items,
+            ClientCommand::MoveInventory(_) | ClientCommand::Poison(_) => self.allows.items,
             ClientCommand::DestroyItem(_) => self.allows.items && self.rules == MoveRules::EqEmu,
             ClientCommand::DropItem(_) => self.allows.ground_drop,
-            ClientCommand::MoveCoins { .. } => self.allows.coins,
-            ClientCommand::DestroyCoins { .. } => self.allows.coins && self.allows.destroying_coins,
-            ClientCommand::Shop { .. } | ClientCommand::Buy { .. } | ClientCommand::Sell { .. } => {
-                self.allows.merchants
-            }
+            ClientCommand::Coins(Stamped {
+                command: CoinCommand::Move { .. },
+                ..
+            }) => self.allows.coins,
+            ClientCommand::Coins(Stamped {
+                command: CoinCommand::Destroy { .. },
+                ..
+            }) => self.allows.coins && self.allows.destroying_coins,
+            ClientCommand::Merchant(_) => self.allows.merchants,
             ClientCommand::Consume { .. } | ClientCommand::AutoEat { .. } => self.allows.meals,
-            ClientCommand::SplitCoins { .. } | ClientCommand::SetAutoSplit { .. } => {
-                self.allows.splitting
-            }
-            ClientCommand::ChangeCoins { .. } => self.allows.banker_change,
+            ClientCommand::Coins(Stamped {
+                command: CoinCommand::Split { .. } | CoinCommand::SetAutoSplit { .. },
+                ..
+            }) => self.allows.splitting,
+            ClientCommand::Coins(Stamped {
+                command: CoinCommand::Change,
+                ..
+            }) => self.allows.banker_change,
             _ => false,
         }
     }
@@ -1339,26 +1368,44 @@ impl Feature for Belongings {
             ClientCommand::MoveInventory(request) => self.move_item(request, world, out),
             ClientCommand::DestroyItem(request) => self.destroy_item(request, world, out),
             ClientCommand::DropItem(request) => Self::drop_item(request, world, out),
-            ClientCommand::MoveCoins { .. } | ClientCommand::DestroyCoins { .. }
-                if self.sharing.changing() =>
-            {
+            ClientCommand::Coins(Stamped {
+                command: CoinCommand::Move { .. } | CoinCommand::Destroy { .. },
+                ..
+            }) if self.sharing.changing() => {
                 super::actions::refuse(command, "Wait for the banker's change.", out.log)
             }
-            ClientCommand::MoveCoins { .. } => Self::move_coins(command, world, out),
-            ClientCommand::DestroyCoins { .. } => Self::destroy_coins(command, world, out),
-            ClientCommand::SplitCoins { coins, .. } => {
-                self.sharing.split(command, *coins, world, out)
-            }
-            ClientCommand::SetAutoSplit { on, .. } => {
-                sharing::Sharing::auto_split(command, *on, world, out)
-            }
-            ClientCommand::ChangeCoins { .. } => self.sharing.change(command, world, out),
-            ClientCommand::Shop { .. } => self.shop(command, world, out),
+            ClientCommand::Coins(Stamped {
+                command: CoinCommand::Move { .. },
+                ..
+            }) => Self::move_coins(command, world, out),
+            ClientCommand::Coins(Stamped {
+                command: CoinCommand::Destroy { .. },
+                ..
+            }) => Self::destroy_coins(command, world, out),
+            ClientCommand::Coins(Stamped {
+                command: CoinCommand::Split { coins, .. },
+                ..
+            }) => self.sharing.split(command, *coins, world, out),
+            ClientCommand::Coins(Stamped {
+                command: CoinCommand::SetAutoSplit { on, .. },
+                ..
+            }) => sharing::Sharing::auto_split(command, *on, world, out),
+            ClientCommand::Coins(Stamped {
+                command: CoinCommand::Change,
+                ..
+            }) => self.sharing.change(command, world, out),
+            ClientCommand::Merchant(Stamped {
+                command: MerchantCommand::Shop { .. },
+                ..
+            }) => self.shop(command, world, out),
             ClientCommand::AutoEat { auto_eat, .. } => {
                 self.meals.choose(*auto_eat);
                 Ok(())
             }
-            ClientCommand::PoisonWait { total_ms, .. } => {
+            ClientCommand::Poison(Stamped {
+                command: PoisonCommand::Wait { total_ms, .. },
+                ..
+            }) => {
                 self.poisons.told(*total_ms);
                 Ok(())
             }
@@ -1374,9 +1421,10 @@ impl Feature for Belongings {
                 }
                 None => Ok(()),
             },
-            ClientCommand::ApplyPoison {
-                session_id, slot, ..
-            } => match self.poisons.apply(*slot, world, out)? {
+            ClientCommand::Poison(Stamped {
+                stamp: Stamp { session_id, .. },
+                command: PoisonCommand::Apply { slot, .. },
+            }) => match self.poisons.apply(*slot, world, out)? {
                 Some((reason, string_id)) => {
                     out.log
                         .send(ClientEvent::World(WorldEvent::ApplyPoisonRefused {
@@ -1603,6 +1651,8 @@ impl Belongings {
 mod tests {
     use super::super::{actions::Held, feature::testing};
     use super::*;
+    use eq_network_game::exchange::TradeCommand;
+    use eq_network_game::spells::CastCommand;
     use eq_network_game::stamp::Stamp;
     use eq_network_game::{
         food::Shortage,
@@ -1830,12 +1880,18 @@ mod tests {
         let mut merchant = testing::spawn(9, SpawnKind::Npc);
         merchant.position.x = 20.5;
         world.spawns.insert(merchant);
-        let shop = |open| ClientCommand::Shop {
-            session_id: 5,
-            merchant_id: 9,
-            own_id: 7,
-            open,
-            created: Instant::now(),
+        let shop = |open| {
+            ClientCommand::Merchant(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(MerchantCommand::Shop {
+                    merchant_id: 9,
+                    own_id: 7,
+                    open,
+                }),
+            )
         };
         let mut run = |wire, command: &ClientCommand, world: &mut World| {
             let outcome = testing::run_on(wire, |out| belongings.shop(command, world, out));
@@ -1874,13 +1930,17 @@ mod tests {
             .result
             .unwrap();
         assert!(world.saves.merchant_open);
-        let close = ClientCommand::Shop {
-            session_id: 5,
-            merchant_id: 9,
-            own_id: 7,
-            open: false,
-            created: Instant::now(),
-        };
+        let close = ClientCommand::Merchant(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(MerchantCommand::Shop {
+                merchant_id: 9,
+                own_id: 7,
+                open: false,
+            }),
+        );
         let outcome = testing::run(|out| belongings.handle(&close, &mut world, out));
         outcome.result.unwrap();
         assert!(!world.saves.merchant_open);
@@ -2056,10 +2116,14 @@ mod tests {
                 .capabilities()
                 .contains(&crate::world::Capability::ApplyingPoison));
             let (mut world, vial, _) = poisoned(&mut belongings, wire);
-            let apply = |slot| ClientCommand::ApplyPoison {
-                session_id: 5,
-                slot,
-                created: Instant::now(),
+            let apply = |slot| {
+                ClientCommand::Poison(
+                    Stamp {
+                        session_id: 5,
+                        created: Instant::now(),
+                    }
+                    .on(PoisonCommand::Apply { slot }),
+                )
             };
             assert!(belongings.owns(&apply(vial)));
             assert_eq!(
@@ -2150,10 +2214,14 @@ mod tests {
         vial: InventorySlot,
     ) {
         use eq_network_game::poisons;
-        let apply = |slot| ClientCommand::ApplyPoison {
-            session_id: 5,
-            slot,
-            created: Instant::now(),
+        let apply = |slot| {
+            ClientCommand::Poison(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(PoisonCommand::Apply { slot }),
+            )
         };
         let answer = |slot| {
             Message::Event(WorldEvent::PoisonAnswered(poisons::PoisonAnswer {
@@ -2192,11 +2260,13 @@ mod tests {
         let wire = &super::super::wire::Titanium;
         let mut belongings = Belongings::new(eq_network_game::food::AutoEat::default());
         let (mut world, vial, _) = poisoned(&mut belongings, wire);
-        let apply = ClientCommand::ApplyPoison {
-            session_id: 5,
-            slot: vial,
-            created: Instant::now(),
-        };
+        let apply = ClientCommand::Poison(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(PoisonCommand::Apply { slot: vial }),
+        );
         testing::run_on(wire, |out| belongings.handle(&apply, &mut world, out))
             .result
             .unwrap();
@@ -2236,11 +2306,13 @@ mod tests {
         let wire = &super::super::wire::Titanium;
         let mut belongings = Belongings::new(eq_network_game::food::AutoEat::default());
         let (mut world, vial, _) = poisoned(&mut belongings, wire);
-        let apply = ClientCommand::ApplyPoison {
-            session_id: 5,
-            slot: vial,
-            created: Instant::now(),
-        };
+        let apply = ClientCommand::Poison(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(PoisonCommand::Apply { slot: vial }),
+        );
         let stance = |world: &mut World, posture| {
             testing::run_on(wire, |out| world.posture.set(7, posture, out))
                 .result
@@ -2319,15 +2391,17 @@ mod tests {
     fn the_poison_wait_follows_the_hosts_effect_total_on_each_tick() {
         use std::time::Duration;
         let wire = &super::super::wire::Titanium;
-        let apply = ClientCommand::ApplyPoison {
-            session_id: 5,
-            slot: InventorySlot(25),
-            created: Instant::now(),
-        };
-        let wait = |total_ms| ClientCommand::PoisonWait {
-            session_id: 5,
-            total_ms,
-        };
+        let apply = ClientCommand::Poison(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(PoisonCommand::Apply {
+                slot: InventorySlot(25),
+            }),
+        );
+        let wait =
+            |total_ms| ClientCommand::Poison(Stamp::now(5).on(PoisonCommand::Wait { total_ms }));
         // Starts a poison with the host's total, then reports how many
         // requests each tick sends after the wait has run this long.
         let start = |total| {
@@ -2423,11 +2497,13 @@ mod tests {
         let wire = &super::super::wire::Titanium;
         let mut belongings = Belongings::new(eq_network_game::food::AutoEat::default());
         let (mut world, vial, _) = poisoned(&mut belongings, wire);
-        let apply = ClientCommand::ApplyPoison {
-            session_id: 5,
-            slot: vial,
-            created: Instant::now(),
-        };
+        let apply = ClientCommand::Poison(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(PoisonCommand::Apply { slot: vial }),
+        );
         testing::run_on(wire, |out| belongings.handle(&apply, &mut world, out))
             .result
             .unwrap();
@@ -2469,11 +2545,13 @@ mod tests {
         let refused = |belongings: &mut Belongings, world: &mut World, slot| {
             let outcome = testing::run_on(wire, |out| {
                 belongings.handle(
-                    &ClientCommand::ApplyPoison {
-                        session_id: 5,
-                        slot,
-                        created: Instant::now(),
-                    },
+                    &ClientCommand::Poison(
+                        Stamp {
+                            session_id: 5,
+                            created: Instant::now(),
+                        }
+                        .on(PoisonCommand::Apply { slot }),
+                    ),
                     world,
                     out,
                 )
@@ -2532,11 +2610,15 @@ mod tests {
     fn an_observer_applies_no_poison() {
         let mut belongings = Belongings::new(eq_network_game::food::AutoEat::default());
         belongings.allows = Allowances::default();
-        assert!(!belongings.owns(&ClientCommand::ApplyPoison {
-            session_id: 5,
-            slot: InventorySlot(22),
-            created: Instant::now(),
-        }));
+        assert!(!belongings.owns(&ClientCommand::Poison(
+            Stamp {
+                session_id: 5,
+                created: Instant::now()
+            }
+            .on(PoisonCommand::Apply {
+                slot: InventorySlot(22)
+            })
+        )));
     }
 
     #[test]
@@ -2811,13 +2893,19 @@ mod tests {
             matches!(&outcome.events[..], [ClientEvent::World(WorldEvent::Merchant(MerchantUpdate::Item(item)))] if item.price == 125)
         );
         let before = world.inventory.items().clone();
-        let buy = |quantity| ClientCommand::Buy {
-            session_id: 5,
-            merchant_id: 9,
-            own_id: 7,
-            slot: 3,
-            quantity,
-            created: Instant::now(),
+        let buy = |quantity| {
+            ClientCommand::Merchant(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(MerchantCommand::Buy {
+                    merchant_id: 9,
+                    own_id: 7,
+                    slot: 3,
+                    quantity,
+                }),
+            )
         };
         let outcome = testing::run_on(wire, |out| merchant.handle(&buy(2), &mut world, out));
         outcome.result.unwrap();
@@ -2877,14 +2965,18 @@ mod tests {
         testing::run_on(wire, |out| merchant.observe(&stock, &mut world, out))
             .result
             .unwrap();
-        let buy = ClientCommand::Buy {
-            session_id: 5,
-            merchant_id: 9,
-            own_id: 7,
-            slot: 3,
-            quantity: 1,
-            created: Instant::now(),
-        };
+        let buy = ClientCommand::Merchant(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(MerchantCommand::Buy {
+                merchant_id: 9,
+                own_id: 7,
+                slot: 3,
+                quantity: 1,
+            }),
+        );
         for update in [
             InventoryUpdate::Set(vec![item(30)]),
             InventoryUpdate::Snapshot((22..=29).map(item).collect()),
@@ -2923,14 +3015,18 @@ mod tests {
             rate: 1.25,
         }));
         merchant.explain(&mut opened, &world);
-        let sell = ClientCommand::Sell {
-            session_id: 5,
-            merchant_id: 9,
-            own_id: 7,
-            slot: 23,
-            quantity: 1,
-            created: Instant::now(),
-        };
+        let sell = ClientCommand::Merchant(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(MerchantCommand::Sell {
+                merchant_id: 9,
+                own_id: 7,
+                slot: 23,
+                quantity: 1,
+            }),
+        );
         let wire = &super::super::wire::EqMac;
         let outcome = testing::run_on(wire, |out| merchant.handle(&sell, &mut world, out));
         outcome.result.unwrap();
@@ -2974,14 +3070,18 @@ mod tests {
         }));
         merchant.explain(&mut opened, &world);
         let before = world.inventory.items().clone();
-        let sell = ClientCommand::Sell {
-            session_id: 5,
-            merchant_id: 9,
-            own_id: 7,
-            slot: 23,
-            quantity: 1,
-            created: Instant::now(),
-        };
+        let sell = ClientCommand::Merchant(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(MerchantCommand::Sell {
+                merchant_id: 9,
+                own_id: 7,
+                slot: 23,
+                quantity: 1,
+            }),
+        );
         let wire = &super::super::wire::EqMac;
         let outcome = testing::run_on(wire, |out| merchant.handle(&sell, &mut world, out));
         outcome.result.unwrap();
@@ -3054,14 +3154,18 @@ mod tests {
             ] if item.slot == 3
         ));
         // Two may cost up to 254: refused before anything goes out.
-        let buy = ClientCommand::Buy {
-            session_id: 5,
-            merchant_id: 9,
-            own_id: 7,
-            slot: 3,
-            quantity: 2,
-            created: Instant::now(),
-        };
+        let buy = ClientCommand::Merchant(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(MerchantCommand::Buy {
+                merchant_id: 9,
+                own_id: 7,
+                slot: 3,
+                quantity: 2,
+            }),
+        );
         let outcome = testing::run_on(eqmac, |out| belongings.handle(&buy, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(outcome.sent, []);
@@ -3122,14 +3226,18 @@ mod tests {
         testing::run(|out| belongings.observe(&worth(100), &mut world, out))
             .result
             .unwrap();
-        let sell = ClientCommand::Sell {
-            session_id: 5,
-            merchant_id: 9,
-            own_id: 7,
-            slot: 23,
-            quantity: 1,
-            created: Instant::now(),
-        };
+        let sell = ClientCommand::Merchant(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(MerchantCommand::Sell {
+                merchant_id: 9,
+                own_id: 7,
+                slot: 23,
+                quantity: 1,
+            }),
+        );
         let echo = |slot| {
             Message::Event(WorldEvent::Merchant(MerchantUpdate::Sold {
                 slot,
@@ -3194,14 +3302,18 @@ mod tests {
     fn a_sale_adds_its_price_to_the_purse_and_no_drop_is_never_offered() {
         let (mut belongings, mut world) = admitted();
         shopping_at(&mut belongings, &mut world);
-        let sale = ClientCommand::Sell {
-            session_id: 5,
-            merchant_id: 9,
-            own_id: 7,
-            slot: 22,
-            quantity: 1,
-            created: Instant::now(),
-        };
+        let sale = ClientCommand::Merchant(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(MerchantCommand::Sell {
+                merchant_id: 9,
+                own_id: 7,
+                slot: 22,
+                quantity: 1,
+            }),
+        );
         testing::run(|out| belongings.handle(&sale, &mut world, out))
             .result
             .unwrap();
@@ -3233,14 +3345,18 @@ mod tests {
         testing::run(|out| belongings.observe(&snapshot, &mut world, out))
             .result
             .unwrap();
-        let sell = ClientCommand::Sell {
-            session_id: 5,
-            merchant_id: 9,
-            own_id: 7,
-            slot: 23,
-            quantity: 1,
-            created: Instant::now(),
-        };
+        let sell = ClientCommand::Merchant(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(MerchantCommand::Sell {
+                merchant_id: 9,
+                own_id: 7,
+                slot: 23,
+                quantity: 1,
+            }),
+        );
         let outcome = testing::run(|out| belongings.handle(&sell, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(outcome.sent, []);
@@ -3277,14 +3393,18 @@ mod tests {
                 slot: InventorySlot(22),
                 created: Instant::now(),
             },
-            ClientCommand::Sell {
-                session_id: 5,
-                merchant_id: 9,
-                own_id: 7,
-                slot: 22,
-                quantity: 1,
-                created: Instant::now(),
-            },
+            ClientCommand::Merchant(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(MerchantCommand::Sell {
+                    merchant_id: 9,
+                    own_id: 7,
+                    slot: 22,
+                    quantity: 1,
+                }),
+            ),
         ] {
             assert!(belongings.owns(&command), "{command:?}");
         }
@@ -3513,14 +3633,18 @@ mod tests {
     fn a_sale_holds_the_inventory_until_the_merchant_echoes_it() {
         let (mut belongings, mut world) = admitted();
         shopping_at(&mut belongings, &mut world);
-        let sell = ClientCommand::Sell {
-            session_id: 5,
-            merchant_id: 9,
-            own_id: 7,
-            slot: 22,
-            quantity: 1,
-            created: Instant::now(),
-        };
+        let sell = ClientCommand::Merchant(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(MerchantCommand::Sell {
+                merchant_id: 9,
+                own_id: 7,
+                slot: 22,
+                quantity: 1,
+            }),
+        );
         let outcome = testing::run(|out| belongings.handle(&sell, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(outcome.sent.len(), 1);
@@ -3529,13 +3653,17 @@ mod tests {
             held.conflict(&sell),
             Some("Wait for the merchant to answer")
         );
-        let cast = ClientCommand::CastSpell {
-            session_id: 5,
-            gem: 0,
-            spell_id: 202,
-            target_id: 7,
-            created: Instant::now(),
-        };
+        let cast = ClientCommand::Casting(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(CastCommand::Spell {
+                gem: 0,
+                spell_id: 202,
+                target_id: 7,
+            }),
+        );
         assert_eq!(held.conflict(&cast), None);
         // The echo is the only notice that the item left.
         let echo = Message::Event(WorldEvent::Merchant(MerchantUpdate::Sold {
@@ -3558,14 +3686,18 @@ mod tests {
     fn an_unanswered_trade_reports_unknown_and_releases_the_inventory() {
         let (mut belongings, mut world) = admitted();
         shopping_at(&mut belongings, &mut world);
-        let buy = ClientCommand::Buy {
-            session_id: 5,
-            merchant_id: 9,
-            own_id: 7,
-            slot: 3,
-            quantity: 1,
-            created: Instant::now(),
-        };
+        let buy = ClientCommand::Merchant(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(MerchantCommand::Buy {
+                merchant_id: 9,
+                own_id: 7,
+                slot: 3,
+                quantity: 1,
+            }),
+        );
         testing::run(|out| belongings.handle(&buy, &mut world, out))
             .result
             .unwrap();
@@ -3591,14 +3723,18 @@ mod tests {
     fn a_late_sale_echo_never_removes_what_took_the_items_place() {
         let (mut belongings, mut world) = admitted();
         shopping_at(&mut belongings, &mut world);
-        let sell = ClientCommand::Sell {
-            session_id: 5,
-            merchant_id: 9,
-            own_id: 7,
-            slot: 22,
-            quantity: 1,
-            created: Instant::now(),
-        };
+        let sell = ClientCommand::Merchant(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(MerchantCommand::Sell {
+                merchant_id: 9,
+                own_id: 7,
+                slot: 22,
+                quantity: 1,
+            }),
+        );
         testing::run(|out| belongings.handle(&sell, &mut world, out))
             .result
             .unwrap();
@@ -3668,7 +3804,7 @@ mod tests {
         assert_eq!(outcome.sent.len(), 1);
         assert!(world.inventory.items().contains_key(&InventorySlot(3000)));
         // Closing the window empties the slots; the server sends the item back.
-        let close = ClientCommand::CancelTrade { session_id: 5 };
+        let close = ClientCommand::Trade(Stamp::now(5).on(TradeCommand::Cancel));
         let outcome = testing::run(|out| {
             super::super::exchange::Exchanges::default().handle(&close, &mut world, out)
         });
@@ -3718,16 +3854,22 @@ mod tests {
         testing::run(|out| belongings.observe(&purse, &mut world, out))
             .result
             .unwrap();
-        let move_coins = |from, to| ClientCommand::MoveCoins {
-            session_id: 5,
-            transfer: CoinTransfer {
-                from,
-                to,
-                coin: Coin::Gold,
-                into: Coin::Gold,
-                amount: 2,
-            },
-            created: Instant::now(),
+        let move_coins = |from, to| {
+            ClientCommand::Coins(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(CoinCommand::Move {
+                    transfer: CoinTransfer {
+                        from,
+                        to,
+                        coin: Coin::Gold,
+                        into: Coin::Gold,
+                        amount: 2,
+                    },
+                }),
+            )
         };
         (belongings, world, move_coins)
     }
@@ -3768,16 +3910,22 @@ mod tests {
         }
         // 11 gold from the purse into platinum on the cursor: TAKP takes 10
         // and adds 1.
-        let move_coins = |from, to| ClientCommand::MoveCoins {
-            session_id: 5,
-            transfer: CoinTransfer {
-                from,
-                to,
-                coin: Coin::Gold,
-                into: Coin::Platinum,
-                amount: 11,
-            },
-            created: Instant::now(),
+        let move_coins = |from, to| {
+            ClientCommand::Coins(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(CoinCommand::Move {
+                    transfer: CoinTransfer {
+                        from,
+                        to,
+                        coin: Coin::Gold,
+                        into: Coin::Platinum,
+                        amount: 11,
+                    },
+                }),
+            )
         };
         let outcome = testing::run_on(eqmac, |out| {
             belongings.handle(
@@ -3798,17 +3946,21 @@ mod tests {
         );
         assert_eq!(world.coins.cursor.platinum, 1);
         // Into the bank only beside a banker, which TAKP's spawns now name.
-        let to_bank = ClientCommand::MoveCoins {
-            session_id: 5,
-            transfer: CoinTransfer {
-                from: CoinPlace::Cursor,
-                to: CoinPlace::Bank,
-                coin: Coin::Platinum,
-                into: Coin::Platinum,
-                amount: 1,
-            },
-            created: Instant::now(),
-        };
+        let to_bank = ClientCommand::Coins(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(CoinCommand::Move {
+                transfer: CoinTransfer {
+                    from: CoinPlace::Cursor,
+                    to: CoinPlace::Bank,
+                    coin: Coin::Platinum,
+                    into: Coin::Platinum,
+                    amount: 1,
+                },
+            }),
+        );
         assert!(belongings.owns(&to_bank));
         let outcome = testing::run_on(eqmac, |out| belongings.handle(&to_bank, &mut world, out));
         assert_eq!(outcome.sent, []);
@@ -3879,10 +4031,16 @@ mod tests {
             gold: 2,
             ..Coins::default()
         };
-        let destroy = |coin, amount| ClientCommand::DestroyCoins {
-            session_id: 5,
-            destroy: CoinDestroy { coin, amount },
-            created: Instant::now(),
+        let destroy = |coin, amount| {
+            ClientCommand::Coins(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(CoinCommand::Destroy {
+                    destroy: CoinDestroy { coin, amount },
+                }),
+            )
         };
         let outcome = testing::run(|out| {
             belongings.handle(&destroy(Coin::Platinum, 3), &mut world, out)?;
@@ -3909,10 +4067,16 @@ mod tests {
         let (mut belongings, mut world, move_coins) = with_gold();
         let standard = belongings.allows;
         belongings.allows.destroying_coins = true;
-        let destroy = |coin, amount| ClientCommand::DestroyCoins {
-            session_id: 5,
-            destroy: CoinDestroy { coin, amount },
-            created: Instant::now(),
+        let destroy = |coin, amount| {
+            ClientCommand::Coins(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(CoinCommand::Destroy {
+                    destroy: CoinDestroy { coin, amount },
+                }),
+            )
         };
         // Two gold onto the cursor.
         testing::run(|out| {
@@ -3988,7 +4152,11 @@ mod tests {
         assert_eq!(world.coins.given.gold, 2);
         // Never more than a place holds: servers log that as a hack.
         let mut greedy = move_coins(CoinPlace::Purse, CoinPlace::Cursor);
-        if let ClientCommand::MoveCoins { transfer, .. } = &mut greedy {
+        if let ClientCommand::Coins(Stamped {
+            command: CoinCommand::Move { transfer, .. },
+            ..
+        }) = &mut greedy
+        {
             transfer.amount = 4;
         }
         let outcome = testing::run(|out| belongings.handle(&greedy, &mut world, out));
@@ -4034,7 +4202,7 @@ mod tests {
             .inventory
             .0
             .apply(InventoryUpdate::Set(vec![item(3000)]));
-        let cancel = ClientCommand::CancelTrade { session_id: 5 };
+        let cancel = ClientCommand::Trade(Stamp::now(5).on(TradeCommand::Cancel));
         let result = testing::run(|out| Exchanges::default().handle(&cancel, &mut world, out));
         result.result.unwrap();
         assert_eq!(result.sent.len(), 1);
@@ -4163,14 +4331,18 @@ mod tests {
                 ..
             }))]
         ));
-        let purchase = ClientCommand::Buy {
-            session_id: 5,
-            merchant_id: 9,
-            own_id: 7,
-            slot: 3,
-            quantity: 1,
-            created: Instant::now(),
-        };
+        let purchase = ClientCommand::Merchant(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(MerchantCommand::Buy {
+                merchant_id: 9,
+                own_id: 7,
+                slot: 3,
+                quantity: 1,
+            }),
+        );
         let sent = testing::run(|out| belongings.handle(&purchase, &mut world, out));
         sent.result.unwrap();
         assert_eq!(sent.sent.len(), 1);
@@ -4343,10 +4515,7 @@ mod tests {
         belongings.sharing = sharing::Sharing::eqmac();
         *world.grouped = true;
         world.coins.0.purse = Some(purse);
-        let command = ClientCommand::SplitCoins {
-            session_id: 5,
-            coins: asked,
-        };
+        let command = ClientCommand::Coins(Stamp::now(5).on(CoinCommand::Split { coins: asked }));
         let outcome = testing::run_on(&super::super::wire::EqMac, |out| {
             belongings.handle(&command, &mut world, out)
         });
@@ -4477,10 +4646,9 @@ mod tests {
     fn a_second_eqmac_split_waits_for_the_first_ones_answer() {
         let (mut belongings, mut world, sent) = eqmac_split(coins(0, 0, 0, 10), coins(0, 0, 0, 6));
         assert_eq!(sent.len(), 1);
-        let again = ClientCommand::SplitCoins {
-            session_id: 5,
+        let again = ClientCommand::Coins(Stamp::now(5).on(CoinCommand::Split {
             coins: coins(0, 0, 0, 1),
-        };
+        }));
         let outcome = testing::run_on(&super::super::wire::EqMac, |out| {
             belongings.handle(&again, &mut world, out)
         });
@@ -4518,13 +4686,12 @@ mod tests {
         let (mut belongings, mut world, _) = with_gold();
         belongings.allows.splitting = true;
         *world.grouped = true;
-        let split = ClientCommand::SplitCoins {
-            session_id: 5,
+        let split = ClientCommand::Coins(Stamp::now(5).on(CoinCommand::Split {
             coins: Coins {
                 gold: 1,
                 ..Coins::default()
             },
-        };
+        }));
         testing::run(|out| belongings.handle(&split, &mut world, out))
             .result
             .unwrap();
@@ -4554,12 +4721,13 @@ mod tests {
         assert!(belongings
             .capabilities()
             .contains(&crate::world::Capability::Splitting));
-        let split = |gold| ClientCommand::SplitCoins {
-            session_id: 5,
-            coins: Coins {
-                gold,
-                ..Coins::default()
-            },
+        let split = |gold| {
+            ClientCommand::Coins(Stamp::now(5).on(CoinCommand::Split {
+                coins: Coins {
+                    gold,
+                    ..Coins::default()
+                },
+            }))
         };
         let outcome = testing::run(|out| belongings.handle(&split(1), &mut world, out));
         outcome.result.unwrap();
@@ -4625,10 +4793,7 @@ mod tests {
             .events
             .iter()
             .any(|event| matches!(event, ClientEvent::World(WorldEvent::PurseUncertain { .. }))));
-        let auto = ClientCommand::SetAutoSplit {
-            session_id: 5,
-            on: true,
-        };
+        let auto = ClientCommand::Coins(Stamp::now(5).on(CoinCommand::SetAutoSplit { on: true }));
         assert!(belongings.owns(&auto));
         let outcome = testing::run(|out| belongings.handle(&auto, &mut world, out));
         outcome.result.unwrap();
@@ -4674,7 +4839,7 @@ mod tests {
         assert!(belongings
             .capabilities()
             .contains(&crate::world::Capability::BankerChange));
-        let change = ClientCommand::ChangeCoins { session_id: 5 };
+        let change = ClientCommand::Coins(Stamp::now(5).on(CoinCommand::Change));
         assert!(belongings.owns(&change));
         let outcome = testing::run(|out| belongings.handle(&change, &mut world, out));
         outcome.result.unwrap();
