@@ -455,3 +455,69 @@ fn counter_snapshot_requires_the_exact_live_admission_and_bypasses_motion_refres
         }
     }
 }
+
+#[test]
+fn ground_frames_keep_moving_after_a_speed_change_mid_session() {
+    // A run speed buff landing mid-session (Spirit of Wolf on a live run)
+    // once refused every later ground frame, so the player snapped back
+    // and stayed stuck until a relog.
+    let start = Instant::now();
+    let mut world = world(start, &Titanium);
+    let step = |world: &mut World, ms: u64, x: f32, speed: f32| {
+        let request = request(start, ms, x);
+        let output = testing::run(|out| {
+            Motion::step_with_ground(
+                request.as_ref(),
+                Some(GroundState::new([speed, 0.], true).unwrap()),
+                request.stamp.created,
+                world,
+                out,
+            )
+        });
+        output.result.unwrap();
+        received(&output.events)
+    };
+    assert!(step(&mut world, 100, 0.6, 6.)[0].2);
+    let mut faster = world.body.motion_mut().unwrap().calibration().unwrap();
+    faster.units_per_second = 9.;
+    world
+        .body
+        .motion_mut()
+        .unwrap()
+        .calibrate(faster, start + Duration::from_millis(125))
+        .unwrap();
+    // 25 ms at 6 and 25 ms at 9.
+    let mut x = 0.6 + 0.375;
+    assert!(step(&mut world, 150, x, 9.)[0].2);
+    for ms in (200..=3000).step_by(50) {
+        x += 0.45;
+        assert_eq!(
+            step(&mut world, ms, x, 9.),
+            [(
+                start + Duration::from_millis(ms),
+                Position {
+                    x,
+                    ..Position::default()
+                },
+                true
+            )]
+        );
+    }
+    // The buff fading is another change, measured the same way.
+    world
+        .body
+        .motion_mut()
+        .unwrap()
+        .calibrate(
+            MotionCalibration {
+                units_per_second: 6.,
+                ..faster
+            },
+            start + Duration::from_millis(3025),
+        )
+        .unwrap();
+    x += 0.225 + 0.15;
+    assert!(step(&mut world, 3050, x, 6.)[0].2);
+    x += 0.3;
+    assert!(step(&mut world, 3100, x, 6.)[0].2);
+}

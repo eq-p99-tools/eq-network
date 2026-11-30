@@ -291,25 +291,120 @@ fn ground_state_matches_the_legacy_float_interval_boundary_and_packet() {
     }
 }
 
+/// A frame's travel, velocity and animation as a ground sample, accepted
+/// or not, leaving everything unchanged when refused.
+fn ground(
+    owner: &mut MotionSession,
+    created: Instant,
+    x: f32,
+    velocity: f32,
+) -> Result<Option<PositionPacket>> {
+    let sample = request(created, x);
+    let before = (owner.position(), owner.sampled());
+    let mut sent = None;
+    let result = owner.try_send_ground_sample(
+        sample.as_ref(),
+        GroundState::new([velocity, 0.], true).unwrap(),
+        created,
+        |packet| {
+            sent = Some(*packet);
+            Ok(())
+        },
+    );
+    match result {
+        Ok(GroundSampleResult::Accepted) => {
+            assert_eq!(owner.position(), sample.command.position);
+            Ok(sent)
+        }
+        Ok(other) => panic!("unexpected {other:?}"),
+        Err(error) => {
+            assert_eq!((owner.position(), owner.sampled()), before);
+            Err(error)
+        }
+    }
+}
+
 #[test]
-fn ground_state_does_not_cross_calibration_or_correction_epochs() {
+fn ground_state_keeps_moving_across_a_speed_change_at_each_grant_s_own_speed() {
+    // A speed buff (6 to 12 units a second) granted in place halfway into
+    // the sample under way. The ground frames after it once all failed the
+    // same way, so no sample was ever accepted again and the player froze.
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let mut owner = setup(start);
+    let mut faster = owner.calibration().unwrap();
+    faster.units_per_second = 12.;
+    owner.calibrate(faster, at(50)).unwrap();
+    // 50 ms at 6 and 50 ms at 12: 0.9 at most, not 1.2 at the new speed.
+    assert!(ground(&mut owner, at(100), 0.95, 12.).is_err());
+    // The new grant caps the frame's own velocity.
+    assert!(ground(&mut owner, at(100), 0.9, 12.5).is_err());
+    let packet = ground(&mut owner, at(100), 0.9, 12.).unwrap().unwrap();
+    assert_eq!(packet.delta, [12. * 0.05, 0., 0.]);
+    assert_eq!(packet.animation, 12);
+    // Every later frame runs at the new speed alone, and no more.
+    let mut x = 0.9;
+    for ms in (150..=1000).step_by(50) {
+        assert!(ground(&mut owner, at(ms), x + 0.65, 12.).is_err());
+        x += 0.6;
+        ground(&mut owner, at(ms), x, 12.).unwrap();
+    }
+    // The buff fades: back to 6, measured the same way.
+    owner
+        .calibrate(setup(start).calibration().unwrap(), at(1020))
+        .unwrap();
+    // 20 ms more at 12 and 30 ms at 6.
+    assert!(ground(&mut owner, at(1050), x + 0.45, 6.).is_err());
+    assert!(ground(&mut owner, at(1050), x + 0.42, 6.5).is_err());
+    ground(&mut owner, at(1050), x + 0.42, 6.).unwrap();
+    assert!(ground(&mut owner, at(1100), x + 0.75, 6.).is_err());
+    ground(&mut owner, at(1100), x + 0.72, 6.).unwrap();
+}
+
+#[test]
+fn ground_state_slowed_in_place_caps_the_frame_at_the_slower_grant() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let mut owner = setup(start);
+    let mut snared = owner.calibration().unwrap();
+    snared.units_per_second = 3.;
+    owner.calibrate(snared, at(50)).unwrap();
+    // The frame is made under the snare: its velocity can't be the old one.
+    assert!(ground(&mut owner, at(100), 0.45, 6.).is_err());
+    // 50 ms at 6 and 50 ms at 3.
+    assert!(ground(&mut owner, at(100), 0.47, 3.).is_err());
+    ground(&mut owner, at(100), 0.45, 3.).unwrap();
+    assert!(ground(&mut owner, at(150), 0.62, 3.).is_err());
+    ground(&mut owner, at(150), 0.6, 3.).unwrap();
+}
+
+#[test]
+fn ground_state_rooted_and_freed_in_place_earns_nothing_while_rooted() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let mut owner = setup(start);
+    owner.root(at(50)).unwrap();
+    // What the 50 ms before the root earned, at no velocity.
+    assert!(ground(&mut owner, at(100), 0.3, 1.).is_err());
+    assert!(ground(&mut owner, at(100), 0.32, 0.).is_err());
+    ground(&mut owner, at(100), 0.3, 0.).unwrap();
+    // Rooted, a frame that stays put is taken; one that moves is not.
+    assert!(ground(&mut owner, at(150), 0.32, 0.).is_err());
+    ground(&mut owner, at(150), 0.3, 0.).unwrap();
+    // Freed 30 ms before the next frame: only those 30 ms earn.
+    owner
+        .calibrate(setup(start).calibration().unwrap(), at(170))
+        .unwrap();
+    assert!(ground(&mut owner, at(200), 0.3 + 0.22, 6.).is_err());
+    ground(&mut owner, at(200), 0.3 + 0.18, 6.).unwrap();
+    ground(&mut owner, at(250), 0.48 + 0.3, 6.).unwrap();
+}
+
+#[test]
+fn ground_state_does_not_cross_a_correction_epoch() {
     let start = Instant::now();
     let mut owner = setup(start);
-    let mut changed = owner.calibration().unwrap();
-    changed.units_per_second = 3.;
-    owner
-        .calibrate(changed, start + Duration::from_millis(50))
-        .unwrap();
-    let sample = request(start + Duration::from_millis(100), 0.1);
     let state = GroundState::new([1., 0.], true).unwrap();
-    assert!(owner
-        .try_send_ground_sample(sample.as_ref(), state, sample.stamp.created, |_| panic!(
-            "calibration seam"
-        ))
-        .is_err());
-    owner
-        .send_move_sample(sample.as_ref(), sample.stamp.created, |_| Ok(()))
-        .unwrap();
     let next = request(start + Duration::from_millis(200), 0.2);
     owner
         .try_send_ground_sample(next.as_ref(), state, next.stamp.created, |_| Ok(()))
@@ -319,7 +414,9 @@ fn ground_state_does_not_cross_calibration_or_correction_epochs() {
         ..Position::default()
     };
     let now = start + Duration::from_millis(250);
+    let mut changed = owner.calibration().unwrap();
     owner.correct(corrected, now).unwrap();
+    changed.units_per_second = 3.;
     owner.calibrate(changed, now).unwrap();
     assert!(owner
         .try_send_ground_sample(next.as_ref(), state, now, |_| panic!(
