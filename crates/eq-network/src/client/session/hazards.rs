@@ -14,6 +14,7 @@ use super::{
     posture, ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::{hazards::HazardCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{
     hazards::{self, Hazard, LiquidHazard},
     message::Message,
@@ -321,10 +322,7 @@ impl Feature for Hazards {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(
-            command,
-            ClientCommand::EnvironmentalDamage { .. } | ClientCommand::LiquidDamage { .. }
-        )
+        matches!(command, ClientCommand::Hazard(_))
     }
 
     fn handle(
@@ -334,25 +332,35 @@ impl Feature for Hazards {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         let (hazard, amount, safe_fall) = match *command {
-            ClientCommand::EnvironmentalDamage {
-                hazard: Hazard::Falling,
-                amount,
-                safe_fall,
+            ClientCommand::Hazard(Stamped {
+                command:
+                    HazardCommand::Environmental {
+                        hazard: Hazard::Falling,
+                        amount,
+                        safe_fall,
+                        ..
+                    },
                 ..
-            } => (Hazard::Falling, amount, safe_fall),
-            ClientCommand::EnvironmentalDamage { .. } => {
+            }) => (Hazard::Falling, amount, safe_fall),
+            ClientCommand::Hazard(Stamped {
+                command: HazardCommand::Environmental { .. },
+                ..
+            }) => {
                 return actions::refuse(
                     command,
                     "Only a completed fall is reported here; drowning, lava and cold go through LiquidDamage",
                     out.log,
                 );
             }
-            ClientCommand::LiquidDamage {
-                session_id,
-                hazard,
-                amount,
-                observation,
-            } => {
+            ClientCommand::Hazard(Stamped {
+                stamp: Stamp { session_id, .. },
+                command:
+                    HazardCommand::Liquid {
+                        hazard,
+                        amount,
+                        observation,
+                    },
+            }) => {
                 // The program's liquid routine reports one type per tick,
                 // whichever the feet stand in (read R49-3 a).
                 let (hazard, index) = match hazard {
@@ -459,12 +467,11 @@ mod tests {
     }
 
     fn report(hazard: Hazard, amount: u32) -> ClientCommand {
-        ClientCommand::EnvironmentalDamage {
-            session_id: 5,
+        ClientCommand::Hazard(Stamp::now(5).on(HazardCommand::Environmental {
             hazard,
             amount,
             safe_fall: false,
-        }
+        }))
     }
 
     #[test]
@@ -486,12 +493,11 @@ mod tests {
         let mut world = World::new(5);
         *world.inventory = inventory.into();
         let mut feature = Hazards::new(&[Hazard::Falling], false);
-        let command = ClientCommand::EnvironmentalDamage {
-            session_id: 5,
+        let command = ClientCommand::Hazard(Stamp::now(5).on(HazardCommand::Environmental {
             hazard: Hazard::Falling,
             amount: 160,
             safe_fall: true,
-        };
+        }));
         let reported = testing::run(|out| feature.handle(&command, &mut world, out));
         reported.result.unwrap();
         assert_eq!(
@@ -568,11 +574,12 @@ mod tests {
     fn safe_fall_is_announced_first_even_when_it_leaves_nothing() {
         let mut feature = Hazards::new(&[Hazard::Falling], false);
         let mut world = World::new(5);
-        let lessened = |amount| ClientCommand::EnvironmentalDamage {
-            session_id: 5,
-            hazard: Hazard::Falling,
-            amount,
-            safe_fall: true,
+        let lessened = |amount| {
+            ClientCommand::Hazard(Stamp::now(5).on(HazardCommand::Environmental {
+                hazard: Hazard::Falling,
+                amount,
+                safe_fall: true,
+            }))
         };
         let outcome = testing::run(|out| feature.handle(&lessened(40), &mut world, out));
         outcome.result.unwrap();

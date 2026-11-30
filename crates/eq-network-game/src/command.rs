@@ -8,6 +8,7 @@ use crate::confirmations::ConsentCommand;
 use crate::confirmations::DuelCommand;
 use crate::control::VitalsCommand;
 use crate::corpses::CorpseCommand;
+use crate::hazards::HazardCommand;
 use crate::inspection::InspectCommand;
 use crate::items::ItemCommand;
 use crate::loot::LootCommand;
@@ -182,34 +183,8 @@ pub enum GameCommand {
     Trade(crate::stamp::Stamped<crate::exchange::TradeCommand>),
     /// What the player asks of this feature, under one stamp.
     Coins(crate::stamp::Stamped<crate::money::CoinCommand>),
-    /// Report damage from a completed fall, as the host worked it
-    /// out. The server lowers the amount by its own reductions, such as the
-    /// fall damage reductions of spells, items and AAs, so the host leaves
-    /// those out. It never expires, since the damage was done.
-    EnvironmentalDamage {
-        /// Current zone admission.
-        session_id: u64,
-        /// What did it.
-        hazard: crate::hazards::Hazard,
-        /// How much, before the server's own reductions; none where Safe
-        /// Fall took it all.
-        amount: u32,
-        /// Whether the player's Safe Fall skill lessened a fall, which both
-        /// programs announce before the damage, even when nothing is left of
-        /// it ([`crate::hazards::safe_fall`]).
-        safe_fall: bool,
-    },
-    /// Report a fresh liquid tick from the current worker observation.
-    LiquidDamage {
-        /// Current zone admission.
-        session_id: u64,
-        /// Which local liquid calculation produced the amount.
-        hazard: crate::hazards::LiquidHazard,
-        /// Positive damage before server reductions.
-        amount: u32,
-        /// Session view used to calculate this tick.
-        observation: crate::hazards::LiquidObservation,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Hazard(crate::stamp::Stamped<crate::hazards::HazardCommand>),
     /// What the player asks of this feature, under one stamp.
     Food(crate::stamp::Stamped<crate::food::FoodCommand>),
     /// What the player asks of this feature, under one stamp.
@@ -406,8 +381,7 @@ impl GameCommand {
             Self::Merchant(stamped) => stamped.command.name(),
             Self::Trade(stamped) => stamped.command.name(),
             Self::Coins(stamped) => stamped.command.name(),
-            Self::EnvironmentalDamage { .. } => "EnvironmentalDamage",
-            Self::LiquidDamage { .. } => "LiquidDamage",
+            Self::Hazard(stamped) => stamped.command.name(),
             Self::Food(stamped) => stamped.command.name(),
             Self::Poison(stamped) => stamped.command.name(),
             Self::Motion(stamped) => stamped.command.name(),
@@ -527,8 +501,10 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::EnvironmentalDamage { session_id, .. }
-            | Self::LiquidDamage { session_id, .. }
+            | Self::Hazard(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Food(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -735,8 +711,14 @@ impl GameCommand {
                 command: PostureCommand::Jump { .. },
                 ..
             }) => Capability::Jumping,
-            Self::EnvironmentalDamage { .. } => Capability::EnvironmentalDamage,
-            Self::LiquidDamage { hazard, .. } => match hazard {
+            Self::Hazard(Stamped {
+                command: HazardCommand::Environmental { .. },
+                ..
+            }) => Capability::EnvironmentalDamage,
+            Self::Hazard(Stamped {
+                command: HazardCommand::Liquid { hazard, .. },
+                ..
+            }) => match hazard {
                 crate::hazards::LiquidHazard::Drowning => Capability::Drowning,
                 crate::hazards::LiquidHazard::Lava | crate::hazards::LiquidHazard::ZoneHeat => {
                     Capability::LavaHeat
@@ -1000,7 +982,10 @@ impl GameCommand {
             Self::Task(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Social(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Looting(stamped) => stale(stamped.command.expires(), stamped.stamp),
-            Self::LiquidDamage { observation, .. } => Some(observation.sampled_at),
+            Self::Hazard(Stamped {
+                command: HazardCommand::Liquid { observation, .. },
+                ..
+            }) => Some(observation.sampled_at),
             Self::SelectServer { .. }
             | Self::SelectCharacter { .. }
             | Self::ChooseServerFilters { .. }
@@ -1009,8 +994,10 @@ impl GameCommand {
             | Self::CreateCharacter { .. }
             | Self::SendChat(_)
             | Self::Setting(_)
-            | Self::EnvironmentalDamage { .. }
-            // The latest report stands however long it waited.
+            | Self::Hazard(Stamped {
+                command: HazardCommand::Environmental { .. },
+                ..
+            })
             | Self::Who(_)
             | Self::AnswerResurrection { .. }
             | Self::Consent(_)
@@ -1033,7 +1020,9 @@ impl GameCommand {
             Self::MoveInventory(request) => Some(request.created),
             Self::DestroyItem(request) => Some(request.created),
             Self::DropItem(request) => Some(request.created),
-            Self::Move(request) | Self::GroundFrame { request, .. } | Self::SwimFrame { request, .. } => Some(request.created),
+            Self::Move(request)
+            | Self::GroundFrame { request, .. }
+            | Self::SwimFrame { request, .. } => Some(request.created),
             Self::Spellbook(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::RespondToPopup { created, .. }
             | Self::BoatControl { created, .. }
@@ -1265,8 +1254,7 @@ pub fn encode(
             command: PostureCommand::Jump { .. } | PostureCommand::FeignLanded { .. },
             ..
         })
-        | GameCommand::EnvironmentalDamage { .. }
-        | GameCommand::LiquidDamage { .. }
+        | GameCommand::Hazard(_)
         | GameCommand::Motion(_)
         | GameCommand::Vitals(_)
         | GameCommand::Food(_)

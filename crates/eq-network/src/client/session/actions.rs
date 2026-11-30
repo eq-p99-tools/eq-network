@@ -16,6 +16,7 @@ use eq_network_game::confirmations::DuelCommand;
 use eq_network_game::doors::DoorCommand;
 use eq_network_game::exchange::TradeCommand;
 use eq_network_game::food::FoodCommand;
+use eq_network_game::hazards::HazardCommand;
 use eq_network_game::inspection::InspectCommand;
 use eq_network_game::items::ItemCommand;
 use eq_network_game::loot::LootCommand;
@@ -53,7 +54,10 @@ fn freshness(command: &ClientCommand) -> Duration {
             command: MotionCommand::Configure { .. },
             ..
         })
-        | ClientCommand::LiquidDamage { .. } => Duration::from_millis(250),
+        | ClientCommand::Hazard(Stamped {
+            command: HazardCommand::Liquid { .. },
+            ..
+        }) => Duration::from_millis(250),
         _ => Duration::from_secs(1),
     }
 }
@@ -305,8 +309,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Trade(Stamped { command: TradeCommand::Offer { .. } | TradeCommand::Cancel | TradeCommand::SetPolicy { .. }, .. })
         | ClientCommand::Coins(_)
         // Damage done holds nothing back.
-        | ClientCommand::EnvironmentalDamage { .. }
-        | ClientCommand::LiquidDamage { .. }
+        | ClientCommand::Hazard(_)
         // Nor does dropping invisibility, which goes before the cast.
         | ClientCommand::DropInvisibility { .. }
         // Stopping a cast must work during one, and asking about a
@@ -564,8 +567,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Item(Stamped { command: ItemCommand::InspectLink { .. }, .. })
         | ClientCommand::Merchant(Stamped { command: MerchantCommand::Shop { .. }, .. })
         | ClientCommand::Trade(Stamped { command: TradeCommand::Cancel | TradeCommand::SetPolicy { .. }, .. })
-        | ClientCommand::EnvironmentalDamage { .. }
-        | ClientCommand::LiquidDamage { .. }
+        | ClientCommand::Hazard(_)
         | ClientCommand::DropInvisibility { .. }
         | ClientCommand::Casting(Stamped { command: CastCommand::StopSong | CastCommand::Stop, .. })
         | ClientCommand::Who(_)

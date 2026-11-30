@@ -296,6 +296,50 @@ pub const fn safe_fall(titanium: bool) -> EncodedCommand {
     }
 }
 
+/// The damage the world did to the player, as the host worked it out. Each
+/// arrives under one [`Stamp`](crate::stamp::Stamp) in a
+/// [`Stamped`](crate::stamp::Stamped) envelope, and neither grows stale by its
+/// stamp: a fall's damage was done, and a liquid's is as old as its
+/// observation.
+#[derive(Clone, Debug, PartialEq)]
+pub enum HazardCommand {
+    /// Report damage from a completed fall, as the host worked it
+    /// out. The server lowers the amount by its own reductions, such as the
+    /// fall damage reductions of spells, items and AAs, so the host leaves
+    /// those out. It never expires, since the damage was done.
+    Environmental {
+        /// What did it.
+        hazard: Hazard,
+        /// How much, before the server's own reductions; none where Safe
+        /// Fall took it all.
+        amount: u32,
+        /// Whether the player's Safe Fall skill lessened a fall, which both
+        /// programs announce before the damage, even when nothing is left of
+        /// it ([`safe_fall`]).
+        safe_fall: bool,
+    },
+    /// Report a fresh liquid tick from the current worker observation.
+    Liquid {
+        /// Which local liquid calculation produced the amount.
+        hazard: LiquidHazard,
+        /// Positive damage before server reductions.
+        amount: u32,
+        /// Session view used to calculate this tick.
+        observation: LiquidObservation,
+    },
+}
+
+impl HazardCommand {
+    /// The command's name, without any payload, for diagnostics.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Environmental { .. } => "EnvironmentalDamage",
+            Self::Liquid { .. } => "LiquidDamage",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

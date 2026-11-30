@@ -1094,6 +1094,7 @@ mod tests {
     use eq_network_game::exchange::TradeCommand;
     use eq_network_game::food::FoodCommand;
     use eq_network_game::group::GroupCommand;
+    use eq_network_game::hazards::HazardCommand;
     use eq_network_game::inspection::InspectCommand;
     use eq_network_game::items::ItemCommand;
     use eq_network_game::listing::ListingCommand;
@@ -1550,7 +1551,10 @@ mod tests {
                     RaidCommand::Remove { .. } => 65,
                 }
             }
-            ClientCommand::EnvironmentalDamage { .. } => 66,
+            ClientCommand::Hazard(Stamped {
+                command: HazardCommand::Environmental { .. },
+                ..
+            }) => 66,
             ClientCommand::Vitals(Stamped {
                 command: VitalsCommand::BledOut,
                 ..
@@ -1610,7 +1614,10 @@ mod tests {
                 command: DoorCommand::Radii { .. },
                 ..
             }) => 150,
-            ClientCommand::LiquidDamage { .. } => 85,
+            ClientCommand::Hazard(Stamped {
+                command: HazardCommand::Liquid { .. },
+                ..
+            }) => 85,
             ClientCommand::RespondToPopup { .. } => 89,
             ClientCommand::Inspect(Stamped {
                 command: InspectCommand::Player { .. },
@@ -2587,14 +2594,12 @@ mod tests {
                 }
                 .on(ContainerCommand::Close { drop_id: 5 }),
             ),
-            ClientCommand::EnvironmentalDamage {
-                session_id,
+            ClientCommand::Hazard(Stamp::now(session_id).on(HazardCommand::Environmental {
                 hazard: eq_network_game::hazards::Hazard::Falling,
                 amount: 160,
                 safe_fall: false,
-            },
-            ClientCommand::LiquidDamage {
-                session_id,
+            })),
+            ClientCommand::Hazard(Stamp::now(session_id).on(HazardCommand::Liquid {
                 hazard: eq_network_game::hazards::LiquidHazard::Drowning,
                 amount: 13,
                 observation: eq_network_game::hazards::LiquidObservation {
@@ -2602,7 +2607,7 @@ mod tests {
                     position: eq_network_game::world::Position::default(),
                     sampled_at: created,
                 },
-            },
+            })),
             ClientCommand::RespondToPopup {
                 session_id,
                 serial: 1,
@@ -2727,8 +2732,7 @@ mod tests {
                     zone_id: 0,
                 }))?;
                 let commands = [LiquidHazard::Drowning, LiquidHazard::Lava].map(|hazard| {
-                    ClientCommand::LiquidDamage {
-                        session_id: 5,
+                    ClientCommand::Hazard(Stamp::now(5).on(HazardCommand::Liquid {
                         hazard,
                         amount: 13,
                         observation: LiquidObservation {
@@ -2736,7 +2740,7 @@ mod tests {
                             position,
                             sampled_at: Instant::now(),
                         },
-                    }
+                    }))
                 });
                 assert!(apply_commands(&commands, &mut features, &mut world, out, true)?.is_none());
                 Ok(())
@@ -2792,15 +2796,16 @@ mod tests {
                 spell_landing_flag: None,
                 zone_id: 0,
             }))?;
-            let liquid = |hazard, revision, position, sampled_at| ClientCommand::LiquidDamage {
-                session_id: 5,
-                hazard,
-                amount: 13,
-                observation: LiquidObservation {
-                    revision,
-                    position,
-                    sampled_at,
-                },
+            let liquid = |hazard, revision, position, sampled_at| {
+                ClientCommand::Hazard(Stamp::now(5).on(HazardCommand::Liquid {
+                    hazard,
+                    amount: 13,
+                    observation: LiquidObservation {
+                        revision,
+                        position,
+                        sampled_at,
+                    },
+                }))
             };
             let drown = LiquidHazard::Drowning;
             let lava = LiquidHazard::Lava;
@@ -2853,12 +2858,11 @@ mod tests {
                 liquid(lava, 2, origin, now),
                 current.clone(),
                 current,
-                ClientCommand::EnvironmentalDamage {
-                    session_id: 5,
+                ClientCommand::Hazard(Stamp::now(5).on(HazardCommand::Environmental {
                     hazard: Hazard::Falling,
                     amount: 160,
                     safe_fall: false,
-                },
+                })),
             ];
             assert!(apply_commands(&commands, &mut features, &mut world, out, true)?.is_none());
             Ok(expired.is_some())

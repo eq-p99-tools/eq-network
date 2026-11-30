@@ -2,6 +2,7 @@
 use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
+use eq_network_game::hazards::HazardCommand;
 use eq_network_game::items::ItemCommand;
 use eq_network_game::tradeskills::ContainerCommand;
 use eq_network_game::{exchange::TradeCommand, stamp::Stamp};
@@ -919,8 +920,7 @@ fn an_equip_invalidates_a_liquid_sample_at_the_same_position() {
             out,
             true,
         )?;
-        let old_heat = ClientCommand::LiquidDamage {
-            session_id: 5,
+        let old_heat = ClientCommand::Hazard(Stamp::now(5).on(HazardCommand::Liquid {
             hazard: LiquidHazard::Lava,
             amount: 19,
             observation: LiquidObservation {
@@ -928,7 +928,7 @@ fn an_equip_invalidates_a_liquid_sample_at_the_same_position() {
                 position,
                 sampled_at: Instant::now(),
             },
-        };
+        }));
         let equip = command(&world, cursor.0, worn.0, MoveQuantity::Whole);
         assert!(
             apply_commands(&[equip, old_heat], &mut features, &mut world, out, true)?.is_none()

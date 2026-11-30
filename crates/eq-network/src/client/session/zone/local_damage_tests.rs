@@ -6,6 +6,7 @@ use eq_network_game::{
     hazards::{self, Hazard, LiquidHazard, LiquidObservation},
     world::PostureState,
 };
+use eq_network_game::{hazards::HazardCommand, stamp::Stamp};
 
 fn fixture() -> (World, Features) {
     let mut config = ClientConfig::new("Example", "Fixture", "Local", "Tester");
@@ -49,26 +50,28 @@ fn enter(world: &World, features: &Features, out: &mut Out<'_, '_>) -> Result<()
 
 fn report(hazard: Hazard, session_id: u64) -> ClientCommand {
     match hazard {
-        Hazard::Falling => ClientCommand::EnvironmentalDamage {
-            session_id,
-            hazard,
-            amount: 13,
-            safe_fall: false,
-        },
-        Hazard::Drowning | Hazard::Lava => ClientCommand::LiquidDamage {
-            session_id,
-            hazard: if hazard == Hazard::Drowning {
-                LiquidHazard::Drowning
-            } else {
-                LiquidHazard::Lava
-            },
-            amount: 13,
-            observation: LiquidObservation {
-                revision: 0,
-                position: eq_network_game::world::Position::default(),
-                sampled_at: Instant::now(),
-            },
-        },
+        Hazard::Falling => {
+            ClientCommand::Hazard(Stamp::now(session_id).on(HazardCommand::Environmental {
+                hazard,
+                amount: 13,
+                safe_fall: false,
+            }))
+        }
+        Hazard::Drowning | Hazard::Lava => {
+            ClientCommand::Hazard(Stamp::now(session_id).on(HazardCommand::Liquid {
+                hazard: if hazard == Hazard::Drowning {
+                    LiquidHazard::Drowning
+                } else {
+                    LiquidHazard::Lava
+                },
+                amount: 13,
+                observation: LiquidObservation {
+                    revision: 0,
+                    position: eq_network_game::world::Position::default(),
+                    sampled_at: Instant::now(),
+                },
+            }))
+        }
         Hazard::Freezing | Hazard::ZoneHeat => {
             unreachable!("this fixture reports only fall, drowning and lava")
         }
