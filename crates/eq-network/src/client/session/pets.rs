@@ -12,6 +12,7 @@ use eq_network_game::{
     request::Request,
     world::{SpawnKind, WorldEvent},
 };
+use eq_network_game::{pets::PetRequest, stamp::Stamped};
 
 /// What lets this feature, and no other, write its part of the shared world.
 pub(super) struct Owner(());
@@ -88,7 +89,7 @@ impl Feature for Pets {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(command, ClientCommand::Pet { .. })
+        matches!(command, ClientCommand::Pet(_))
     }
 
     fn admitted(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
@@ -129,12 +130,16 @@ impl Feature for Pets {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let ClientCommand::Pet {
-            command: order,
-            pet,
-            target,
+        let ClientCommand::Pet(Stamped {
+            command:
+                PetRequest::Order {
+                    command: order,
+                    pet,
+                    target,
+                    ..
+                },
             ..
-        } = *command
+        }) = *command
         else {
             return Ok(());
         };

@@ -328,7 +328,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // A report to the staff holds nothing back either.
         | ClientCommand::Report(_)
         | ClientCommand::Who(_)
-        | ClientCommand::Pet { .. }
+        | ClientCommand::Pet(_)
         | ClientCommand::Skill(_)
         | ClientCommand::Answer(_)
         | ClientCommand::Consent(_)
@@ -492,7 +492,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Poison(Stamped { stamp: Stamp { session_id, .. }, command: PoisonCommand::Apply { .. } })
         | ClientCommand::Chat(Stamped { stamp: Stamp { session_id, .. }, command: ChatCommand::Channel { .. } })
         | ClientCommand::Skill(Stamped { stamp: Stamp { session_id, .. }, command: SkillCommand::Use { .. } | SkillCommand::Train { .. } })
-        | ClientCommand::Pet { session_id, .. }
+        | ClientCommand::Pet(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Answer(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Consent(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Duel(Stamped { stamp: Stamp { session_id, .. }, .. })
@@ -636,7 +636,7 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             string_id: None,
             arguments: Vec::new(),
         },
-        ClientCommand::Pet { .. } => WorldEvent::PetRefused {
+        ClientCommand::Pet(_) => WorldEvent::PetRefused {
             session_id,
             reason,
             string_id: None,

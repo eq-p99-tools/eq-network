@@ -1105,6 +1105,7 @@ mod tests {
     use eq_network_game::merchant::MerchantCommand;
     use eq_network_game::money::CoinCommand;
     use eq_network_game::names::NameCommand;
+    use eq_network_game::pets::PetRequest;
     use eq_network_game::poisons::PoisonCommand;
     use eq_network_game::reports::ReportCommand;
     use eq_network_game::settings::SettingCommand;
@@ -1461,7 +1462,7 @@ mod tests {
                 command: CorpseCommand::Drop { .. },
                 ..
             }) => 39,
-            ClientCommand::Pet { .. } => 40,
+            ClientCommand::Pet(_) => 40,
             ClientCommand::Food(Stamped {
                 command: FoodCommand::AutoEat { .. },
                 ..
@@ -2422,13 +2423,17 @@ mod tests {
             ClientCommand::Corpse(
                 Stamp::now(session_id).on(CorpseCommand::Drop { spawn_id: None }),
             ),
-            ClientCommand::Pet {
-                session_id,
-                command: eq_network_game::pets::PetCommand::Follow,
-                pet: None,
-                target: None,
-                created,
-            },
+            ClientCommand::Pet(
+                Stamp {
+                    session_id,
+                    created,
+                }
+                .on(PetRequest::Order {
+                    command: eq_network_game::pets::PetCommand::Follow,
+                    pet: None,
+                    target: None,
+                }),
+            ),
             ClientCommand::Skill(
                 Stamp {
                     session_id,

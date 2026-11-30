@@ -199,20 +199,8 @@ pub enum GameCommand {
     },
     /// What the player asks of this feature, under one stamp.
     Corpse(crate::stamp::Stamped<crate::corpses::CorpseCommand>),
-    /// Command the player's pet: `/pet`, or the pet window's buttons.
-    Pet {
-        /// Current zone admission.
-        session_id: u64,
-        /// The command.
-        command: crate::pets::PetCommand,
-        /// Current owned pet when the order is made. A targeted Leader
-        /// query can address another pet and does not require this.
-        pet: Option<crate::pets::PetIdentity>,
-        /// The authoritative target selection when the order is made.
-        target: Option<crate::targets::TargetState>,
-        /// When the host made the request.
-        created: std::time::Instant,
-    },
+    /// What the player asks of this feature, under one stamp.
+    Pet(crate::stamp::Stamped<crate::pets::PetRequest>),
     /// What the player asks of this feature, under one stamp.
     Answer(crate::stamp::Stamped<crate::confirmations::AnswerCommand>),
     /// What the player asks of this feature, under one stamp.
@@ -336,7 +324,7 @@ impl GameCommand {
             Self::Task(stamped) => stamped.command.name(),
             Self::PointPurchase { .. } => "PointPurchase",
             Self::Corpse(stamped) => stamped.command.name(),
-            Self::Pet { .. } => "Pet",
+            Self::Pet(stamped) => stamped.command.name(),
             Self::Answer(stamped) => stamped.command.name(),
             Self::Consent(stamped) => stamped.command.name(),
             Self::Duel(stamped) => stamped.command.name(),
@@ -484,7 +472,10 @@ impl GameCommand {
                 stamp: Stamp { session_id, .. },
                 ..
             })
-            | Self::Pet { session_id, .. }
+            | Self::Pet(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
             | Self::Answer(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
@@ -795,7 +786,7 @@ impl GameCommand {
                     | GuildCommand::Demote { .. },
                 ..
             }) => Capability::GuildManagement,
-            Self::Pet { .. } => Capability::Pets,
+            Self::Pet(_) => Capability::Pets,
             Self::Skill(Stamped {
                 command: SkillCommand::Train { .. },
                 ..
@@ -924,6 +915,7 @@ impl GameCommand {
     )]
     pub const fn created(&self) -> Option<std::time::Instant> {
         match self {
+            Self::Pet(stamped) => Some(stamped.stamp.created),
             Self::Boat(stamped) => Some(stamped.stamp.created),
             Self::Answer(stamped) => stale(stamped.command.expires(), stamped.stamp),
             Self::Skill(stamped) => stale(stamped.command.expires(), stamped.stamp),
@@ -990,7 +982,6 @@ impl GameCommand {
             | Self::GroundFrame { request, .. }
             | Self::SwimFrame { request, .. } => Some(request.created),
             Self::Spellbook(stamped) => stale(stamped.command.expires(), stamped.stamp),
-            Self::Pet { created, .. } => Some(*created),
         }
     }
 }
@@ -1245,7 +1236,7 @@ pub fn encode(
         | GameCommand::Social(_)
         | GameCommand::Task(_)
         | GameCommand::Who(_)
-        | GameCommand::Pet { .. }
+        | GameCommand::Pet(_)
         | GameCommand::Answer(_)
         | GameCommand::Consent(_)
         | GameCommand::Duel(_)
