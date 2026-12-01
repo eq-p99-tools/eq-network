@@ -27,6 +27,17 @@ pub(super) enum NotDone {
     Fatal(anyhow::Error),
 }
 
+impl NotDone {
+    /// What this comes to where nothing can hear a refusal: it ends the
+    /// session too.
+    pub(super) fn ends_session(self) -> anyhow::Error {
+        match self {
+            Self::Refused(refused) => refused.to_error(),
+            Self::Fatal(error) => error,
+        }
+    }
+}
+
 impl From<Refused> for NotDone {
     fn from(refused: Refused) -> Self {
         Self::Refused(refused)

@@ -13,7 +13,7 @@
 //! the existing paced stop to be submitted before the camp packet. Official
 //! stop/camp ordering is unverified; no rate, wire field or ACK is invented.
 use super::{
-    feature::{Feature, Handled, Out, World},
+    feature::{Feature, Handled, NotDone, Out, World},
     ClientCommand, ClientEvent, ZoneExit,
 };
 use anyhow::Result;
@@ -67,17 +67,15 @@ impl Camp {
     }
 
     /// Keep the intent local until this admission's existing stop has gone.
-    fn request(&mut self, now: Instant, world: &World, out: &mut Out<'_, '_>) -> Result<()> {
+    fn request(&mut self, now: Instant, world: &World, out: &mut Out<'_, '_>) -> Handled {
         if self.active() {
             return Ok(());
         }
         if world.body.stop_pending() == Some(true) {
             let Some(motion_context) = world.body.stop_context() else {
-                return out
-                    .log
-                    .send(ClientEvent::World(WorldEvent::Camp(CampStatus::Rejected(
-                        "Movement must settle before camping".into(),
-                    ))));
+                return Ok(out.log.send(ClientEvent::World(WorldEvent::Camp(
+                    CampStatus::Rejected("Movement must settle before camping".into()),
+                )))?);
             };
             self.phase = Phase::WaitingForStop {
                 session_id: world.session_id(),
@@ -92,12 +90,13 @@ impl Camp {
 
     /// Only successful local camp submission starts the countdown. An error
     /// leaves no deferred intent that a caller could accidentally replay.
-    fn submit(&mut self, now: Instant, out: &mut Out<'_, '_>) -> Result<()> {
+    fn submit(&mut self, now: Instant, out: &mut Out<'_, '_>) -> Handled {
         self.phase = Phase::Idle;
         out.request(&Request::Camp)?;
         self.start(now);
-        out.log
-            .send(ClientEvent::World(WorldEvent::Camp(CampStatus::Preparing)))
+        Ok(out
+            .log
+            .send(ClientEvent::World(WorldEvent::Camp(CampStatus::Preparing)))?)
     }
 
     /// A lost waiting context ends this local request, even before a camp
@@ -223,9 +222,7 @@ impl Feature for Camp {
             ClientCommand::Leave(Stamped {
                 stamp: Stamp { session_id, .. },
                 command: LeaveCommand::Camp,
-            }) if *session_id == world.session_id() => {
-                Ok(self.request(Instant::now(), world, out)?)
-            }
+            }) if *session_id == world.session_id() => self.request(Instant::now(), world, out),
             ClientCommand::Leave(Stamped {
                 stamp: Stamp { session_id, .. },
                 command: LeaveCommand::AtOnce,
@@ -388,7 +385,7 @@ impl Feature for Camp {
             }
             // Motion's timer runs before Camp's. A failed stop propagates
             // before this point and cannot advance the countdown.
-            self.submit(now, out)?;
+            self.submit(now, out).map_err(NotDone::ends_session)?;
         }
         if !self.logout_due(now) {
             if let Some(seconds_left) = self.countdown_due(now) {
@@ -398,7 +395,7 @@ impl Feature for Camp {
             }
         }
         if self.logout_due(now) {
-            out.request(&Request::Logout)?;
+            out.request_or_end(&Request::Logout)?;
             self.logout_sent(now);
             out.log
                 .send(ClientEvent::World(WorldEvent::Camp(CampStatus::LoggingOut)))?;

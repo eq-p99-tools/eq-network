@@ -324,17 +324,17 @@ impl Raids {
     }
 
     /// Leaves the player's raid.
-    fn leave(&self, command: &ClientCommand, out: &mut Out<'_, '_>) -> Result<()> {
+    fn leave(&self, out: &mut Out<'_, '_>) -> Handled {
         if self.raid.is_none() {
-            return actions::refuse(command, "You are in no raid.", out.log);
+            return Err(Refused::because("You are in no raid.").into());
         }
         out.request(&Request::RaidLeave)?;
-        said(RaidUpdate::Leaving, out)
+        Ok(said(RaidUpdate::Leaving, out)?)
     }
 
     /// Carries out a raid leader's command: locking, moving, handing on the
     /// lead or removing.
-    fn lead(&self, command: &ClientCommand, out: &mut Out<'_, '_>) -> Result<()> {
+    fn lead(&self, command: &ClientCommand, out: &mut Out<'_, '_>) -> Handled {
         let player = out.sender.name;
         let ClientCommand::Raid(stamped) = command else {
             return Ok(());
@@ -344,7 +344,7 @@ impl Raids {
         | RaidCommand::Remove { name } = &stamped.command
         {
             if name.trim().is_empty() {
-                return actions::refuse(command, "Choose a member of your raid first.", out.log);
+                return Err(Refused::because("Choose a member of your raid first.").into());
             }
         }
         let request = match &stamped.command {
@@ -354,7 +354,7 @@ impl Raids {
             RaidCommand::Move { name, group } => {
                 match self.led(player, "Only the raid's leader may move members.") {
                     Ok(raid) => match raid.member(name) {
-                        None => return not_in_raid(command, name, out),
+                        None => return Ok(not_in_raid(command, name, out)?),
                         Some(member) => moving(raid, member, *group),
                     },
                     Err(refusal) => Err(refusal),
@@ -363,7 +363,7 @@ impl Raids {
             RaidCommand::MakeLeader { name } => {
                 match self.led(player, "Only the raid's leader may hand on the lead.") {
                     Ok(raid) => match raid.member(name) {
-                        None => return not_in_raid(command, name, out),
+                        None => return Ok(not_in_raid(command, name, out)?),
                         Some(member) if member.name.eq_ignore_ascii_case(player) => {
                             Err(("You lead the raid already.", None))
                         }
@@ -375,7 +375,7 @@ impl Raids {
             RaidCommand::Remove { name } => {
                 match self.led(player, "Only the raid's leader may remove members.") {
                     Ok(raid) => match raid.member(name) {
-                        None => return not_in_raid(command, name, out),
+                        None => return Ok(not_in_raid(command, name, out)?),
                         Some(member) => Ok(Request::RaidRemove(member.name.clone())),
                     },
                     Err(refusal) => Err(refusal),
@@ -391,11 +391,11 @@ impl Raids {
             Ok(request) => {
                 out.request(&request)?;
                 match request {
-                    Request::RaidLock(locked) => said(RaidUpdate::Locking { locked }, out),
+                    Request::RaidLock(locked) => Ok(said(RaidUpdate::Locking { locked }, out)?),
                     _ => Ok(()),
                 }
             }
-            Err(refusal) => actions::refuse_officially(command, refusal, out.log),
+            Err(refusal) => Ok(actions::refuse_officially(command, refusal, out.log)?),
         }
     }
 }
@@ -491,7 +491,11 @@ impl Feature for Raids {
         }
         // The line the player sends reads as the line the server would pass
         // on: the same struct, under the player's name.
-        let packet = out.encode_command(command)?;
+        // A line this generation cannot carry is its owner's to refuse, and
+        // has no echo to record.
+        let Ok(packet) = out.encode_command(command) else {
+            return Ok(());
+        };
         if let Some(event) = out.wire.chat(packet.opcode, &packet.body, false)? {
             let zone = out.log.zone.clone();
             out.log.record(&zone, RecordEvent::Chat(event))?;
@@ -530,7 +534,9 @@ impl Feature for Raids {
                 let Some(inviter) = self.invitation.take() else {
                     return Err(Refused::because("No raid invitation is waiting.").into());
                 };
-                out.request(&Request::RaidAccept(inviter.clone()))?;
+                // The invitation is spent either way: the answer is the
+                // server's due.
+                out.request_or_end(&Request::RaidAccept(inviter.clone()))?;
                 Ok(said(RaidUpdate::Accepting { inviter }, out)?)
             }
             RaidCommand::Decline => {
@@ -540,9 +546,9 @@ impl Feature for Raids {
                 Ok(said(RaidUpdate::Declining { inviter }, out)?)
             }
             // Removing oneself is leaving.
-            RaidCommand::Leave => Ok(self.leave(command, out)?),
+            RaidCommand::Leave => Ok(self.leave(out)?),
             RaidCommand::Remove { name } if name.eq_ignore_ascii_case(player) => {
-                Ok(self.leave(command, out)?)
+                Ok(self.leave(out)?)
             }
             _ => Ok(self.lead(command, out)?),
         }

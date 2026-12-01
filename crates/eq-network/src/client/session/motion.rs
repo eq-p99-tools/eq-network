@@ -191,7 +191,7 @@ impl Body {
             .context("pad entry before movement admission")?
             .cross_pad(pad, created, Instant::now(), |sample| {
                 // Titanium's explicit entry report uses send mode 4 (0x48ab25–0x48ab37).
-                out.request(&Request::Position(*sample))
+                out.request_or_end(&Request::Position(*sample))
             })?;
         player.position = pad.landing();
         self.place(player.position);
@@ -341,7 +341,7 @@ impl Body {
     pub(super) fn heartbeat(&mut self, now: Instant, out: &mut Out<'_, '_>) -> Result<()> {
         if let Some(motion) = self.motion.as_mut() {
             motion.tick_sample(now, |sample| {
-                out.request_unreliable(&Request::Position(*sample))
+                out.request_unreliable_or_end(&Request::Position(*sample))
             })?;
             return Ok(());
         }
@@ -351,7 +351,7 @@ impl Body {
         {
             return Ok(());
         }
-        out.request_unreliable(&Request::Position(self.stationary))?;
+        out.request_unreliable_or_end(&Request::Position(self.stationary))?;
         self.stationary.sequence = self.stationary.sequence.wrapping_add(1);
         self.last_sent = now;
         Ok(())
@@ -1331,7 +1331,7 @@ impl Motion {
             .filter(|_| self.jumps)
             .ok_or_else(|| Refused::because("jumping is not enabled for this server"))
             .and_then(|motion| motion.check_jump().map_err(Refused::by_rule))
-            .and_then(|()| out.encode(&Request::Jump).map_err(Refused::by_rule));
+            .and_then(|()| out.encode(&Request::Jump));
         match jump {
             // A failed send ends the admission like any other.
             Ok(packet) => {

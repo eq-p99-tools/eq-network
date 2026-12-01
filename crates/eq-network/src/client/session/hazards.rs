@@ -246,7 +246,7 @@ impl Hazards {
         }
         // Both programs announce Safe Fall first, even when it left nothing.
         if safe_fall && hazard == Hazard::Falling {
-            out.request(&Request::SafeFall)?;
+            out.request_or_end(&Request::SafeFall)?;
             if amount == 0 {
                 return out
                     .log
@@ -300,9 +300,10 @@ impl Hazards {
             }
             // The host works the amount out; one the packet cannot carry is
             // not worth the session.
-            (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => {
-                out.log.diagnostic(format!("Damage not reported: {error}"))
-            }
+            (Err(refused), _, _) | (_, Err(refused), _) => out
+                .log
+                .diagnostic(format!("Damage not reported: {}", refused.reason())),
+            (_, _, Err(error)) => out.log.diagnostic(format!("Damage not reported: {error}")),
         }
     }
 }

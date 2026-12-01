@@ -316,7 +316,7 @@ impl Spellbook {
     }
 
     /// Deletes or swaps book entries at once.
-    fn edit(&mut self, command: &ClientCommand, out: &mut Out<'_, '_>) -> Result<()> {
+    fn edit(&mut self, command: &ClientCommand, out: &mut Out<'_, '_>) -> Handled {
         let status = match edit_request(command, self.book.as_ref(), self.pending.is_some()) {
             Ok(request) => {
                 out.request(&request)?;
@@ -325,16 +325,11 @@ impl Spellbook {
             }
             Err(refused) => BookActionStatus::Rejected(refused.reason().to_owned()),
         };
-        report(status, out)
+        Ok(report(status, out)?)
     }
 
     /// Requests a gem clear and holds the book until the matching update.
-    fn forget(
-        &mut self,
-        command: &ClientCommand,
-        world: &World,
-        out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    fn forget(&mut self, command: &ClientCommand, world: &World, out: &mut Out<'_, '_>) -> Handled {
         let ClientCommand::Spellbook(Stamped {
             command: SpellbookCommand::Forget { gem, spell_id, .. },
             ..
@@ -351,12 +346,13 @@ impl Spellbook {
             Ok(()) => {
                 out.request(&Request::Forget { gem, spell_id })?;
                 self.answers.sent(command, Instant::now());
-                report(BookActionStatus::Submitted, out)
+                Ok(report(BookActionStatus::Submitted, out)?)
             }
             Err(error) => {
                 report(BookActionStatus::Rejected(error.to_string()), out)?;
-                out.log
-                    .diagnostic(format!("Rejected forgetting spell: {error}"))
+                Ok(out
+                    .log
+                    .diagnostic(format!("Rejected forgetting spell: {error}"))?)
             }
         }
     }
@@ -380,7 +376,7 @@ impl Spellbook {
             .and_then(|book| pending.request(book, &world.inventory));
         match request {
             Ok(request) => {
-                out.request(&request)?;
+                out.request_or_end(&request)?;
                 self.answers.prepared_sent(&pending.intent, now);
                 self.consumption.sent(&pending.intent);
                 report(BookActionStatus::AwaitingReply, out)

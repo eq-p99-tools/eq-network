@@ -77,10 +77,13 @@ pub(super) fn rejected(command: &ClientCommand, reason: &str) -> Option<WorldEve
 fn submit(command: &ClientCommand, out: &mut Out<'_, '_>) -> Result<bool> {
     let packet = match out.encode_command(command) {
         Ok(packet) => packet,
-        Err(error) => {
+        Err(refused) => {
             actions::refuse(
                 command,
-                &format!("Rejected invalid outbound client command: {error}"),
+                &format!(
+                    "Rejected invalid outbound client command: {}",
+                    refused.reason()
+                ),
                 out.log,
             )?;
             return Ok(false);

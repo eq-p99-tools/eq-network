@@ -131,7 +131,8 @@ impl Feature for Resurrection {
         let Some(question) = self.pending.take(offer_id, world) else {
             return Err(Refused::because("That resurrection offer is no longer current.").into());
         };
-        out.request(&Request::AnswerResurrection {
+        // The question is spent either way: the answer is the server's due.
+        out.request_or_end(&Request::AnswerResurrection {
             offer: question.offer.clone(),
             accept,
         })?;
@@ -194,7 +195,7 @@ impl Feature for Resurrection {
             self.accepted = None;
         }
         if let Some(ConsentOffer { id, offer, .. }) = self.pending.elapsed(now, world, out)? {
-            out.request(&Request::AnswerResurrection {
+            out.request_or_end(&Request::AnswerResurrection {
                 offer,
                 accept: false,
             })?;

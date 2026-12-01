@@ -98,38 +98,67 @@ impl Out<'_, '_> {
     /// The packet for a request, in the server's client generation.
     ///
     /// # Errors
-    /// Refuses a request the generation cannot carry.
-    pub(super) fn encode(&self, request: &Request) -> Result<EncodedCommand> {
-        self.wire.encode(request, self.sender)
+    /// Refuses a request the generation cannot carry. Nothing was sent, so
+    /// this is never the end of the session.
+    pub(super) fn encode(&self, request: &Request) -> Result<EncodedCommand, Refused> {
+        self.wire
+            .encode(request, self.sender)
+            .map_err(Refused::by_rule)
     }
 
-    /// Asks the server for something, in the server's client generation.
+    /// Asks the server for something a command wants, in the server's
+    /// client generation.
     ///
     /// # Errors
-    /// Returns an error when the generation cannot carry the request or the
-    /// connection fails.
-    pub(super) fn request(&mut self, request: &Request) -> Result<()> {
+    /// Refuses a request the generation cannot carry; the session ends
+    /// when the connection fails.
+    pub(super) fn request(&mut self, request: &Request) -> Handled {
         let packet = self.encode(request)?;
         self.send(&packet)?;
-        if matches!(request, Request::Position(_)) {
-            self.log.movement_packets_sent = self.log.movement_packets_sent.saturating_add(1);
-        }
+        self.count(request);
         Ok(())
     }
 
-    /// Asks the server for something that may be lost, such as a position
-    /// the next one replaces.
+    /// Asks the server for something a command wants and that may be lost,
+    /// such as a position the next one replaces.
     ///
     /// # Errors
-    /// Returns an error when the generation cannot carry the request or the
-    /// connection fails.
-    pub(super) fn request_unreliable(&mut self, request: &Request) -> Result<()> {
+    /// Refuses a request the generation cannot carry; the session ends
+    /// when the connection fails.
+    pub(super) fn request_unreliable(&mut self, request: &Request) -> Handled {
         let packet = self.encode(request)?;
         self.send_unreliable(&packet)?;
+        self.count(request);
+        Ok(())
+    }
+
+    /// Asks the server for something where nothing can hear a refusal: on
+    /// the session's own account (an answer to its news, something a timer
+    /// came to), or in a step that commands and the session's own work
+    /// share.
+    ///
+    /// # Errors
+    /// The session ends when the generation cannot carry the request, as it
+    /// does when the connection fails: asking there for what the server
+    /// cannot be asked is a fault in this crate.
+    pub(super) fn request_or_end(&mut self, request: &Request) -> Result<()> {
+        self.request(request).map_err(NotDone::ends_session)
+    }
+
+    /// [`Self::request_or_end`] for something that may be lost.
+    ///
+    /// # Errors
+    /// As [`Self::request_or_end`].
+    pub(super) fn request_unreliable_or_end(&mut self, request: &Request) -> Result<()> {
+        self.request_unreliable(request)
+            .map_err(NotDone::ends_session)
+    }
+
+    /// Counts a position among the movement packets sent.
+    fn count(&mut self, request: &Request) {
         if matches!(request, Request::Position(_)) {
             self.log.movement_packets_sent = self.log.movement_packets_sent.saturating_add(1);
         }
-        Ok(())
     }
 
     /// Sends a packet that must arrive.
@@ -152,8 +181,11 @@ impl Out<'_, '_> {
     /// state, in the server's client generation.
     ///
     /// # Errors
-    /// Rejects a command the generation cannot represent.
-    pub(super) fn encode_command(&self, command: &ClientCommand) -> Result<EncodedCommand> {
+    /// Refuses a command the generation cannot represent.
+    pub(super) fn encode_command(
+        &self,
+        command: &ClientCommand,
+    ) -> Result<EncodedCommand, Refused> {
         self.encode(&Request::Command(command.clone()))
     }
 
@@ -168,9 +200,11 @@ impl Out<'_, '_> {
                 self.send(&packet)?;
                 Ok(true)
             }
-            Err(error) => {
-                self.log
-                    .diagnostic(format!("Rejected invalid outbound client command: {error}"))?;
+            Err(refused) => {
+                self.log.diagnostic(format!(
+                    "Rejected invalid outbound client command: {}",
+                    refused.reason()
+                ))?;
                 Ok(false)
             }
         }

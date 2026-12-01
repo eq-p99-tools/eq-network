@@ -117,7 +117,7 @@ impl Abilities {
             return Ok(());
         };
         for request in before {
-            out.request(request)?;
+            out.request_or_end(request)?;
         }
         if ability == Ability::Fishing {
             self.fishing_until = Some(now + FISHING_FLAG);

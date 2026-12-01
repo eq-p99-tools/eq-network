@@ -242,7 +242,7 @@ impl Feature for Respond {
     ) -> Result<()> {
         match self.0 {
             Some(reason) => Err(reason.into()),
-            None => out.request(&eq_network_game::request::Request::Logout),
+            None => out.request_or_end(&eq_network_game::request::Request::Logout),
         }
     }
 }

@@ -53,12 +53,12 @@ impl Tracking {
         now: Instant,
         world: &World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         // The window's rows are spawns the session knew when it listed them.
         let Some(spawn) = world.spawns.get(spawn_id) else {
-            return out.log.diagnostic(format!(
+            return Ok(out.log.diagnostic(format!(
                 "Track not sent: spawn {spawn_id} is not in the zone"
-            ));
+            ))?);
         };
         let name = spawn.name.clone();
         out.request(&Request::TrackSpawn(spawn_id))?;
@@ -67,13 +67,13 @@ impl Tracking {
             ends: now + tracking::FOLLOWED_FOR,
             reported: None,
         });
-        out.log.send(ClientEvent::World(WorldEvent::Tracking(
+        Ok(out.log.send(ClientEvent::World(WorldEvent::Tracking(
             TrackingUpdate::Following {
                 spawn_id,
                 string_id: lines::FOLLOWING,
                 arguments: vec![name],
             },
-        )))
+        )))?)
     }
 }
 

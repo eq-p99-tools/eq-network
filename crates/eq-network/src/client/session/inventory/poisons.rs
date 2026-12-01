@@ -173,7 +173,7 @@ impl Poisons {
             return Ok(());
         }
         self.starting = None;
-        out.request(&Request::ApplyPoison { slot })?;
+        out.request_or_end(&Request::ApplyPoison { slot })?;
         self.pending = Some(slot);
         Ok(())
     }

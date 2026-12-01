@@ -44,7 +44,7 @@
 use super::{actor, purse_uncertain, tell_coins};
 use crate::client::session::{
     actions,
-    feature::{Out, World},
+    feature::{Handled, Out, Refused, World},
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
@@ -208,17 +208,12 @@ impl Sharing {
     }
 
     /// Asks the banker nearest the player to change the coins.
-    pub(super) fn change(
-        &mut self,
-        command: &ClientCommand,
-        world: &World,
-        out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    pub(super) fn change(&mut self, world: &World, out: &mut Out<'_, '_>) -> Handled {
         if self.changing() {
-            return actions::refuse(command, "Wait for the banker's change.", out.log);
+            return Err(Refused::because("Wait for the banker's change.").into());
         }
         if !actor(world).is_some_and(|actor| actor.bank_access) {
-            return actions::refuse(command, "Stand near a banker to use the bank", out.log);
+            return Err(Refused::because("Stand near a banker to use the bank").into());
         }
         let packet = out.encode(&Request::ChangeCoins)?;
         out.send(&packet)?;

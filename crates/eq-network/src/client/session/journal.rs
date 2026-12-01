@@ -221,13 +221,13 @@ impl Feature for Journal {
         let Some(requests) = &mut self.requests else {
             return Ok(());
         };
-        Ok(requests.handle(
+        requests.handle(
             command,
             &self.entries,
             self.completed.as_deref(),
             world,
             out,
-        )?)
+        )
     }
 
     fn admit(&mut self, message: &Message, world: &mut World) -> Result<()> {

@@ -46,9 +46,9 @@ impl Feature for Who {
             Ok(request) => Ok(out.send(&request)?),
             // The host checks the text first; a request it let through
             // anyway is not worth the session.
-            Err(error) => Ok(out
+            Err(refused) => Ok(out
                 .log
-                .diagnostic(format!("Who request not sent: {error}"))?),
+                .diagnostic(format!("Who request not sent: {}", refused.reason()))?),
         }
     }
 }
@@ -89,9 +89,10 @@ impl Feature for FriendsWho {
             Ok(request) => Ok(out.send(&request)?),
             // The host keeps the list; one it let through that cannot be
             // sent is not worth the session.
-            Err(error) => Ok(out
-                .log
-                .diagnostic(format!("Friends who request not sent: {error}"))?),
+            Err(refused) => Ok(out.log.diagnostic(format!(
+                "Friends who request not sent: {}",
+                refused.reason()
+            ))?),
         }
     }
 }
@@ -151,9 +152,9 @@ impl PacedWho {
                 self.last = Some((now, true));
                 Ok(())
             }
-            Err(error) => actions::refuse(
+            Err(refused) => actions::refuse(
                 command,
-                &format!("That who query cannot be sent: {error}"),
+                &format!("That who query cannot be sent: {}", refused.reason()),
                 out.log,
             ),
         }

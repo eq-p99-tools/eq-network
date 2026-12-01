@@ -333,9 +333,14 @@ impl Feature for Doors {
         else {
             return Ok(());
         };
-        let (error, string_id) = match self.click(command, world, out.wire.reaches().doors) {
-            Ok(Some(request)) => {
-                out.request(&request)?;
+        // A click the generation cannot carry is answered as the door's
+        // own refusals are.
+        let clicked = self
+            .click(command, world, out.wire.reaches().doors)
+            .and_then(|request| request.map(|request| out.encode(&request)).transpose());
+        let (error, string_id) = match clicked {
+            Ok(Some(packet)) => {
+                out.send(&packet)?;
                 (None, None)
             }
             // Said nowhere and sent nowhere, as the program ignores it.
@@ -381,7 +386,7 @@ impl Feature for Doors {
             .collect();
         for id in due {
             self.return_clicks.remove(&id);
-            out.request(&Request::ReturnDoor(id))?;
+            out.request_or_end(&Request::ReturnDoor(id))?;
         }
         Ok(())
     }

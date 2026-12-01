@@ -161,22 +161,15 @@ impl Training {
     }
 
     /// Opens training with a guildmaster, leaving any other first on `EQEmu`.
-    fn open(
-        &mut self,
-        command: &ClientCommand,
-        trainer: u16,
-        world: &mut World,
-        out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    fn open(&mut self, trainer: u16, world: &mut World, out: &mut Out<'_, '_>) -> Handled {
         if let Err(reason) = Self::eligible(trainer, world) {
-            return actions::refuse(command, reason, out.log);
+            return Err(Refused::because(reason).into());
         }
         if self.retired_trainers.contains(&trainer) {
-            return actions::refuse(
-                command,
+            return Err(Refused::because(
                 "Re-enter the zone before asking this retired guildmaster again.",
-                out.log,
-            );
+            )
+            .into());
         }
         if self
             .trainer
@@ -186,10 +179,8 @@ impl Training {
             return Ok(());
         }
         if self.p99 && self.trainer.is_some() {
-            return actions::refuse(
-                command,
-                "Finish training with the current guildmaster first.",
-                out.log,
+            return Err(
+                Refused::because("Finish training with the current guildmaster first.").into(),
             );
         }
         if let Some(open) = self.trainer.take() {
@@ -197,9 +188,9 @@ impl Training {
                 self.retired_trainers.insert(open.spawn_id);
             }
             self.retire_eqemu_languages(world, None);
-            out.request(&Request::EndTraining(open.spawn_id))?;
+            out.request_or_end(&Request::EndTraining(open.spawn_id))?;
         }
-        out.request(&Request::OpenTraining(trainer))?;
+        out.request_or_end(&Request::OpenTraining(trainer))?;
         self.trainer = Some(Trainer {
             spawn_id: trainer,
             offer: None,
@@ -309,7 +300,7 @@ impl Training {
         world: &mut World,
         out: &mut Out<'_, '_>,
         now: Instant,
-    ) -> Result<()> {
+    ) -> Handled {
         if let (true, TrainingSubject::Language(language)) = (self.eqmac, subject) {
             return self.train_eqmac_language(command, language, world, out);
         }
@@ -340,18 +331,18 @@ impl Training {
                 } else {
                     Vec::new()
                 };
-                return out
-                    .log
-                    .send(ClientEvent::World(WorldEvent::TrainingAnswer(Admitted {
+                return Ok(out.log.send(ClientEvent::World(WorldEvent::TrainingAnswer(
+                    Admitted {
                         session_id: world.session_id(),
                         event: TrainingAnswer::Refused {
                             reason: reason.into(),
                             string_id,
                             arguments,
                         },
-                    })));
+                    },
+                )))?);
             }
-            Err(reason) => return actions::refuse(command, reason, out.log),
+            Err(reason) => return Err(Refused::because(reason).into()),
         };
         let skill = subject.update_id();
         match subject {
@@ -384,7 +375,7 @@ impl Training {
     }
 
     /// Leaves training; with none open there is nothing to leave.
-    fn end(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
+    fn end(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Handled {
         let Some(trainer) = self.trainer.take() else {
             return Ok(());
         };
@@ -402,9 +393,9 @@ impl Training {
             }
             self.retire_eqemu_languages(world, None);
         }
-        out.log.send(ClientEvent::World(WorldEvent::Training(
+        Ok(out.log.send(ClientEvent::World(WorldEvent::Training(
             TrainingUpdate::Ended,
-        )))
+        )))?)
     }
 
     /// Drops an offer when its trainer or zone is no longer current.
@@ -560,11 +551,16 @@ impl Training {
         language: u8,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let (trainer, from, cost) = match self.eqmac_language(language, world) {
             Ok(practice) => practice,
             Err((reason, line, arguments)) => {
-                return actions::refuse_naming(command, (reason, line), &arguments, out.log)
+                return Ok(actions::refuse_naming(
+                    command,
+                    (reason, line),
+                    &arguments,
+                    out.log,
+                )?)
             }
         };
         let subject = TrainingSubject::Language(language);
@@ -723,7 +719,7 @@ impl Feature for Training {
             return Ok(());
         };
         match *request {
-            TrainingRequest::Open { trainer } => Ok(self.open(command, trainer, world, out)?),
+            TrainingRequest::Open { trainer } => Ok(self.open(trainer, world, out)?),
             TrainingRequest::Train { skill } => Ok(self.train(
                 command,
                 TrainingSubject::Skill(skill),

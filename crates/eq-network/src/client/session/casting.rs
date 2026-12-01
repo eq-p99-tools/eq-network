@@ -605,7 +605,7 @@ impl Casting {
                 .log
                 .diagnostic("A song not of the class stops here only; nothing is sent".into());
         }
-        out.request(&Request::StopSong)?;
+        out.request_or_end(&Request::StopSong)?;
         self.song = None;
         self.item_cast = false;
         self.report_song_stopped(song, world, out)?;
@@ -638,7 +638,7 @@ impl Casting {
         if player.class == Some(BARD_CLASS) {
             return self.stop_song(world, out);
         }
-        out.request(&Request::StopSong)
+        out.request_or_end(&Request::StopSong)
     }
 
     /// The song a Bard is singing, under the Titanium program's rules
@@ -870,9 +870,12 @@ impl Casting {
                     });
                     return self.submitted(*spell_id, Source::Gem(*gem), world, out);
                 }
-                Err(error) => (
-                    error.to_string(),
-                    format!("Rejected invalid outbound client command: {error}"),
+                Err(refused) => (
+                    refused.reason().to_owned(),
+                    format!(
+                        "Rejected invalid outbound client command: {}",
+                        refused.reason()
+                    ),
                 ),
             }
         } else {
@@ -972,21 +975,19 @@ impl Casting {
                 let (slot, target_id) = (request.slot, request.target_id);
                 // A slot the packet cannot carry is refused as the item's
                 // own rules refuse.
-                let packet = out
-                    .encode(&if matches!(source, Source::Belt) {
-                        Request::CastBeltItem {
-                            spell_id,
-                            slot,
-                            target_id,
-                        }
-                    } else {
-                        Request::CastItem {
-                            spell_id,
-                            slot,
-                            target_id,
-                        }
-                    })
-                    .map_err(Refused::by_rule)?;
+                let packet = out.encode(&if matches!(source, Source::Belt) {
+                    Request::CastBeltItem {
+                        spell_id,
+                        slot,
+                        target_id,
+                    }
+                } else {
+                    Request::CastItem {
+                        spell_id,
+                        slot,
+                        target_id,
+                    }
+                })?;
                 Ok((spell_id, packet))
             });
         let refused = match prepared {
@@ -1425,15 +1426,15 @@ fn drop_invisibility(
     steps: &[eq_network_game::buffs::InvisibilityStep],
     out: &mut Out<'_, '_>,
 ) -> Result<()> {
-    let packets: Result<Vec<_>> = steps
+    let packets: Result<Vec<_>, Refused> = steps
         .iter()
         .map(|step| out.encode(&Request::DropInvisibility(*step)))
         .collect();
     match packets {
         Ok(packets) => packets.iter().try_for_each(|packet| out.send(packet)),
-        Err(error) => out
+        Err(refused) => out
             .log
-            .diagnostic(format!("Invisibility not dropped: {error}")),
+            .diagnostic(format!("Invisibility not dropped: {}", refused.reason())),
     }
 }
 

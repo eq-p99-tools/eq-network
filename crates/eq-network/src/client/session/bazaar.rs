@@ -258,14 +258,23 @@ impl Feature for Bazaar {
         {
             return Err(Refused::because("Wait a moment before searching again.").into());
         }
-        if let Err(error) = out.request(&request) {
-            return Err(Refused::because(format!("Cannot search: {error:#}.")).into());
-        }
+        send(&request, "search", out)?;
         self.asked = Some((asked, now));
         self.rows = 0;
         self.sent = Some(now);
         Ok(())
     }
+}
+
+/// Sends a request, refusing one the generation cannot carry in the
+/// session's words with the whole of the codec's reason. A connection that
+/// fails ends the session and is not a refusal.
+fn send(request: &Request, what: &str, out: &mut Out<'_, '_>) -> Handled {
+    let packet = out
+        .wire
+        .encode(request, out.sender)
+        .map_err(|error| Refused::because(format!("Cannot {what}: {error:#}.")))?;
+    Ok(out.send(&packet)?)
 }
 
 /// The length of the record a search's answer came in, in the generation's
@@ -524,7 +533,7 @@ impl Browsing {
     fn pay(&mut self, out: &mut Out<'_, '_>) -> Result<()> {
         for owed in std::mem::take(&mut self.owed) {
             match owed {
-                Owed::End(trader) => out.request(&Request::EndBrowse(trader))?,
+                Owed::End(trader) => out.request_or_end(&Request::EndBrowse(trader))?,
                 Owed::Ended(trader) => out.log.send(ClientEvent::World(WorldEvent::Bazaar(
                     BazaarEvent::BrowseEnded { trader },
                 )))?,
@@ -794,9 +803,7 @@ impl Feature for Browsing {
                 if let Some(reason) = self.refusal(*trader, world, out, now) {
                     return Err(Refused::because(reason).into());
                 }
-                if let Err(error) = out.request(&Request::BrowseTrader(*trader)) {
-                    return Err(Refused::because(format!("Cannot browse: {error:#}.")).into());
-                }
+                send(&Request::BrowseTrader(*trader), "browse", out)?;
                 self.click = Some((*trader, now));
                 self.clicked = Some(now);
                 self.lapsed.retain(|lapsed| lapsed != trader);

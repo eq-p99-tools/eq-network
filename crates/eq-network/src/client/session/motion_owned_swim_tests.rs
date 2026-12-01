@@ -218,7 +218,7 @@ fn owned_acceptance_and_held_samples_do_not_count_as_sent_packets() {
                     Some(&controls),
                     request.stamp.created,
                     |sample| {
-                        out.request_unreliable(&Request::Position(*sample))?;
+                        out.request_unreliable_or_end(&Request::Position(*sample))?;
                         callbacks += 1;
                         last_sequence = Some(sample.sequence);
                         Ok(())
@@ -292,7 +292,7 @@ fn owned_trial_send_failure_does_not_commit_or_increment_the_counter() {
                     request.as_ref(),
                     Some(&controls),
                     request.stamp.created,
-                    |sample| { failing.request_unreliable(&Request::Position(*sample)) }
+                    |sample| { failing.request_unreliable_or_end(&Request::Position(*sample)) }
                 )
                 .is_err());
             assert_eq!(failing.log.movement_packets_sent, 0);
@@ -304,7 +304,7 @@ fn owned_trial_send_failure_does_not_commit_or_increment_the_counter() {
                 request.as_ref(),
                 Some(&controls),
                 request.stamp.created,
-                |sample| out.request_unreliable(&Request::Position(*sample)),
+                |sample| out.request_unreliable_or_end(&Request::Position(*sample)),
             )
             .unwrap();
         assert_eq!(out.log.movement_packets_sent, 1);

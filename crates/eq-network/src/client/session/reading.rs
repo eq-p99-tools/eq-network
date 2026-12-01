@@ -78,7 +78,6 @@ impl Feature for Reading {
                 .current_book(&world.inventory)
                 .map_err(Refused::by_rule)?;
             out.encode(&Request::ReadBook(book.clone()))
-                .map_err(Refused::by_rule)
         };
         let packet = prepare()?;
         Ok(out.send(&packet)?)

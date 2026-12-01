@@ -466,3 +466,46 @@ fn a_refusal_answers_its_command_and_only_a_fatal_error_ends_the_batch() {
     assert_eq!(error.to_string(), "scripted connection failure");
     assert_eq!(outcome.sent, []);
 }
+
+/// The show-helm option is Titanium's; `EQMac`'s codec has no packet for it.
+#[test]
+fn a_request_the_generation_cannot_carry_refuses_its_command_and_the_batch_goes_on() {
+    let mut features = Features {
+        provided: vec![Box::new(super::super::listing::Helm), Box::new(Picky)],
+        choices: Vec::new(),
+        spell_landing_flag: None,
+        answers_list_polls: false,
+        dialect: eq_network_game::GameDialect::EqMac,
+        server_filters_at_once: false,
+        gameplay_departures: true,
+    };
+    let mut world = World::new(5);
+    *world.admitted.write(&super::OWNER) = Some(Instant::now());
+    world.player.admit(testing::player(7));
+    let helm = ClientCommand::Setting(
+        Stamp::now(5).on(eq_network_game::settings::SettingCommand::ShowHelm { show: true }),
+    );
+    let click = ClientCommand::Door(Stamp::now(5).on(DoorCommand::Click {
+        door_id: 2,
+        point: None,
+    }));
+    let outcome = testing::run_on(&super::super::wire::EqMac, |out| {
+        apply_commands(&[helm, click], &mut features, &mut world, out, true)
+    });
+    // The session goes on, and only the click behind the refusal went out.
+    assert!(matches!(outcome.result, Ok(None)));
+    assert_eq!(outcome.sent.len(), 1);
+    let [ClientEvent::World(WorldEvent::ListingAnswer(Admitted {
+        session_id: 5,
+        event:
+            eq_network_game::listing::ListingAnswer::Refused {
+                reason,
+                string_id: None,
+            },
+    })), ClientEvent::Diagnostic(noted)] = outcome.events.as_slice()
+    else {
+        panic!("the option should be refused once and noted once");
+    };
+    assert_eq!(reason, "the EQMac client cannot send ShowHelm(true) yet");
+    assert_eq!(noted, &format!("Rejected ShowHelm command: {reason}"));
+}

@@ -357,9 +357,10 @@ fn save_on_leaving(pending: &zoning::ZoneOffer, world: &mut World) -> Option<zon
 }
 
 /// Sends a request and says so: zoning's few packets are worth reading back
-/// in the session's diagnostics.
+/// in the session's diagnostics. They answer the server's own steps of a
+/// zone change, so one the generation cannot carry ends the session.
 fn noted(out: &mut Out<'_, '_>, request: &Request, what: &str) -> Result<()> {
-    let packet = out.encode(request)?;
+    let packet = out.encode(request).map_err(|refused| refused.to_error())?;
     out.send(&packet)?;
     out.log.diagnostic(format!(
         "Zoning: sent {what} (0x{:04x}, {} bytes)",
