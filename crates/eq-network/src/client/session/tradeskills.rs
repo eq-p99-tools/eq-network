@@ -17,7 +17,7 @@ use super::{
     objects::close_request,
     ClientCommand, ClientEvent,
 };
-use anyhow::{anyhow, ensure, Result};
+use anyhow::Result;
 use eq_network_game::tradeskills::CombineAnswer;
 use eq_network_game::{
     inventory::{InventoryMove, InventorySlot, InventoryUpdate, MoveQuantity},
@@ -141,7 +141,7 @@ impl OpenContainer {
         world: &World,
         created: Instant,
         reach: eq_network_game::reach::Reach,
-    ) -> Result<()> {
+    ) -> Result<(), Refused> {
         let Some(Container::Open {
             view,
             placement,
@@ -149,32 +149,30 @@ impl OpenContainer {
             ..
         }) = &self.0
         else {
-            return Err(anyhow!("No world container is open"));
+            return Err(Refused::because("No world container is open"));
         };
-        let (actor, position) = world
-            .player_at()
-            .ok_or_else(|| anyhow!("Player is unavailable"))?;
-        ensure!(
+        let (actor, position) = world.player_at().ok_or("Player is unavailable")?;
+        Refused::unless(
             world.is_player(actor) && u32::from(actor) == view.player_id,
-            "The container actor changed"
-        );
-        ensure!(
+            "The container actor changed",
+        )?;
+        Refused::unless(
             created >= *received && world.objects.placement(view.drop_id) == Some(*placement),
-            "The world container changed"
-        );
-        ensure!(
+            "The world container changed",
+        )?;
+        Refused::unless(
             world.body.stop_pending() != Some(true),
-            "Stop moving to use the world container"
-        );
+            "Stop moving to use the world container",
+        )?;
         let object = world
             .objects
             .entries()
             .get(&view.drop_id)
-            .ok_or_else(|| anyhow!("That container is no longer there"))?;
-        ensure!(
+            .ok_or("That container is no longer there")?;
+        Refused::unless(
             reach.admits(position, object.position),
-            "Too far away to use that container"
-        );
+            "Too far away to use that container",
+        )?;
         Ok(())
     }
 
@@ -184,7 +182,7 @@ impl OpenContainer {
         created: Instant,
         world: &World,
         reach: eq_network_game::reach::Reach,
-    ) -> Result<()> {
+    ) -> Result<(), Refused> {
         self.check_action(world, created, reach)?;
         if !matches!(
             self.0,
@@ -196,7 +194,7 @@ impl OpenContainer {
             return Ok(());
         }
         if request.to.is_world() {
-            ensure!(
+            Refused::unless(
                 request.from == InventorySlot::CURSOR
                     && request.quantity == MoveQuantity::Whole
                     && !world.inventory.items().contains_key(&request.to)
@@ -207,25 +205,25 @@ impl OpenContainer {
                         .is_some_and(|item| {
                             item.bag_slots == 0 && item.stack_count.is_none_or(|count| count == 1)
                         }),
-                "Put one whole item from the cursor into an empty forge slot; stacking and swaps are outside this workflow"
-            );
+                "Put one whole item from the cursor into an empty forge slot; stacking and swaps are outside this workflow",
+            )?;
         } else {
             // Titanium (0x51a9a8) places whole items using the visible cursor
             // and station slots before sending. The projection supplies the
             // ordinary move prerequisite, not a received item record.
-            ensure!(
+            Refused::unless(
                 world.inventory.projected_cursor_empty()
                     && world.coins.cursor.is_empty()
                     && world.exchange.is_none(),
-                "Empty the cursor before withdrawing from the forge"
-            );
+                "Empty the cursor before withdrawing from the forge",
+            )?;
             if request.from.is_world() {
-                ensure!(
+                Refused::unless(
                     request.to == InventorySlot::CURSOR
                         && request.quantity == MoveQuantity::Whole
                         && !world.inventory.items().contains_key(&InventorySlot::CURSOR),
-                    "Withdraw one whole forge item to an empty cursor; swaps are outside this workflow"
-                );
+                    "Withdraw one whole forge item to an empty cursor; swaps are outside this workflow",
+                )?;
             }
         }
         Ok(())
@@ -264,22 +262,22 @@ impl Tradeskills {
         world: &World,
         created: Instant,
         reach: eq_network_game::reach::Reach,
-    ) -> Result<()> {
+    ) -> Result<(), Refused> {
         world.container.check_action(world, created, reach)?;
-        ensure!(
+        Refused::unless(
             self.combining.is_none()
                 && !self.station_clear_pending
                 && self
                     .inventory_changed
                     .is_none_or(|changed| created >= changed),
-            "Wait for the current world container and inventory."
-        );
-        ensure!(
+            "Wait for the current world container and inventory.",
+        )?;
+        Refused::unless(
             world.inventory.received() && !world.inventory.stale(),
-            "The world container inventory is unavailable."
-        );
+            "The world container inventory is unavailable.",
+        )?;
         if self.scope == Scope::Forge {
-            station_ingredients(&world.inventory).map_err(|reason| anyhow!(reason))?;
+            station_ingredients(&world.inventory)?;
         }
         Ok(())
     }
@@ -552,11 +550,7 @@ impl Feature for Tradeskills {
             }
         }
         if container == WORLD_CONTAINER {
-            if let Err(error) =
-                self.check_station_combine(world, created, out.wire.reaches().objects)
-            {
-                return Err(Refused::because(error.to_string()).into());
-            }
+            self.check_station_combine(world, created, out.wire.reaches().objects)?;
         } else if !world
             .inventory
             .items()
@@ -772,57 +766,55 @@ fn open(
             Container::Closing { .. } => "wait for the previous station to clear",
             Container::Blocked => "the station changed. Re-enter the zone before opening a station",
         };
-        Err(anyhow!(reason))
+        Err(Refused::because(reason))
     } else {
         world
             .player_at()
-            .ok_or_else(|| anyhow!("player is unavailable"))
+            .ok_or_else(|| Refused::because("player is unavailable"))
             .and_then(|(spawn_id, position)| {
                 let placement = world
                     .objects
                     .placement(drop_id)
-                    .ok_or_else(|| anyhow!("that is no longer there"))?;
-                ensure!(created >= placement, "stale world container request");
-                ensure!(
+                    .ok_or("that is no longer there")?;
+                Refused::unless(created >= placement, "stale world container request")?;
+                Refused::unless(
                     world.body.stop_pending() != Some(true),
-                    "stop moving to open the world container"
-                );
-                ensure!(
+                    "stop moving to open the world container",
+                )?;
+                Refused::unless(
                     world.inventory.items().keys().all(|slot| !slot.is_world()),
-                    "wait for the previous container contents to update"
-                );
+                    "wait for the previous container contents to update",
+                )?;
                 if forge_only {
                     let object = world
                         .objects
                         .entries()
                         .get(&drop_id)
-                        .ok_or_else(|| anyhow!("that is no longer there"))?;
-                    ensure!(
+                        .ok_or("that is no longer there")?;
+                    Refused::unless(
                         object.is_forge_candidate(),
-                        "only an ordinary forge is available"
-                    );
-                    ensure!(
+                        "only an ordinary forge is available",
+                    )?;
+                    Refused::unless(
                         spawn_id != 0 && world.is_player(spawn_id),
-                        "player is unavailable"
-                    );
-                    ensure!(
+                        "player is unavailable",
+                    )?;
+                    Refused::unless(
                         out.wire.reaches().objects.admits(position, object.position),
-                        "too far away to use that"
-                    );
-                    ensure!(
+                        "too far away to use that",
+                    )?;
+                    Refused::unless(
                         world.inventory.projected_cursor_empty()
                             && !world.inventory.predicted()
                             && world.coins.cursor.is_empty()
                             && world.exchange.is_none(),
-                        "a forge click needs an empty cursor and no pending inventory moves"
-                    );
-                } else {
-                    world.objects.check_open(
-                        drop_id,
-                        spawn_id,
-                        position,
-                        out.wire.reaches().objects,
+                        "a forge click needs an empty cursor and no pending inventory moves",
                     )?;
+                } else {
+                    world
+                        .objects
+                        .check_open(drop_id, spawn_id, position, out.wire.reaches().objects)
+                        .map_err(Refused::by_rule)?;
                 }
                 Ok((spawn_id, placement))
             })
@@ -839,7 +831,7 @@ fn open(
             });
             None
         }
-        Err(error) => Some(error.to_string()),
+        Err(refused) => Some(refused.reason().to_owned()),
     };
     out.log
         .send(ClientEvent::World(WorldEvent::ObjectAnswer(Admitted {

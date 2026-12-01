@@ -25,7 +25,7 @@ use super::{
     feature::{Feature, Handled, Out, Refused, World},
     ClientCommand, ClientEvent,
 };
-use anyhow::{Context, Result};
+use anyhow::Result;
 use eq_network_game::food::FoodAnswer;
 use eq_network_game::food::FoodCommand;
 use eq_network_game::inventory::InventoryAnswer;
@@ -659,17 +659,25 @@ impl Belongings {
             Ok(())
         };
         let planned = station
-            .and_then(|()| self.moves.check(request))
+            .and_then(|()| self.moves.check(request).map_err(Refused::by_rule))
             .and_then(|()| {
                 actor(world)
-                    .context("Character equipment data is unavailable")
-                    .and_then(|actor| world.inventory.0.plan_move_for(self.rules, request, actor))
+                    .ok_or_else(|| Refused::because("Character equipment data is unavailable"))
+                    .and_then(|actor| {
+                        world
+                            .inventory
+                            .0
+                            .plan_move_for(self.rules, request, actor)
+                            .map_err(Refused::by_rule)
+                    })
                     .and_then(|update| {
-                        let packet = out.encode(&Request::MoveItem {
-                            from: request.from,
-                            to: request.to,
-                            quantity: request.quantity,
-                        })?;
+                        let packet = out
+                            .encode(&Request::MoveItem {
+                                from: request.from,
+                                to: request.to,
+                                quantity: request.quantity,
+                            })
+                            .map_err(Refused::by_rule)?;
                         Ok((update, packet))
                     })
             });
@@ -682,7 +690,7 @@ impl Belongings {
                 self.moves.accepted = request.sequence.map(|sequence| sequence.id);
                 Ok(update)
             }
-            Err(error) => Err(error),
+            Err(refused) => Err(refused),
         };
         let (update, error) = match result {
             Ok(update) => {
@@ -691,7 +699,7 @@ impl Belongings {
                 }
                 (Some(update), None)
             }
-            Err(error) => (None, Some(error.to_string())),
+            Err(refused) => (None, Some(refused.reason().to_owned())),
         };
         out.log
             .send(ClientEvent::World(WorldEvent::InventoryAnswer(Admitted {

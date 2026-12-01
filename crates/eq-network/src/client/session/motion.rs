@@ -1222,8 +1222,12 @@ impl Motion {
                     .write(&OWNER)
                     .motion
                     .as_mut()
-                    .ok_or_else(|| anyhow::anyhow!("The player cannot move yet"))
-                    .and_then(|motion| motion.set_options(*options, stamped.stamp.created));
+                    .ok_or_else(|| Refused::because("The player cannot move yet"))
+                    .and_then(|motion| {
+                        motion
+                            .set_options(*options, stamped.stamp.created)
+                            .map_err(Refused::by_rule)
+                    });
                 match result {
                     Ok(()) => {
                         out.log
@@ -1235,7 +1239,7 @@ impl Motion {
                                 },
                             })))
                     }
-                    Err(error) => super::actions::refuse(command, &error.to_string(), out.log),
+                    Err(refused) => super::actions::refuse(command, refused.reason(), out.log),
                 }
             }
             // Another admission's options are dropped, and the counter
@@ -1325,9 +1329,9 @@ impl Motion {
             .motion
             .as_ref()
             .filter(|_| self.jumps)
-            .ok_or_else(|| anyhow::anyhow!("jumping is not enabled for this server"))
-            .and_then(MotionSession::check_jump)
-            .and_then(|()| out.encode(&Request::Jump));
+            .ok_or_else(|| Refused::because("jumping is not enabled for this server"))
+            .and_then(|motion| motion.check_jump().map_err(Refused::by_rule))
+            .and_then(|()| out.encode(&Request::Jump).map_err(Refused::by_rule));
         match jump {
             // A failed send ends the admission like any other.
             Ok(packet) => {
@@ -1344,7 +1348,9 @@ impl Motion {
                 }
                 Ok(())
             }
-            Err(error) => out.log.diagnostic(format!("Rejected jump: {error}")),
+            Err(refused) => out
+                .log
+                .diagnostic(format!("Rejected jump: {}", refused.reason())),
         }
     }
 }

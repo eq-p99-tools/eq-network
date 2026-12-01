@@ -5,7 +5,7 @@ use super::{
     feature::{Feature, Handled, Out, Refused, World},
     ClientCommand,
 };
-use anyhow::{ensure, Result};
+use anyhow::Result;
 use eq_network_game::request::Request;
 use eq_network_game::{items::ItemCommand, stamp::Stamped};
 
@@ -49,16 +49,16 @@ impl Feature for Reading {
         else {
             return Ok(());
         };
-        let prepare = || -> Result<_> {
-            ensure!(
+        let prepare = || -> Result<_, Refused> {
+            Refused::unless(
                 world.inventory.received() && !world.inventory.stale(),
-                "Wait for current inventory before reading"
-            );
-            ensure!(
+                "Wait for current inventory before reading",
+            )?;
+            Refused::unless(
                 *revision == world.inventory.revision()
                     || world.inventory.prediction_origins().next().is_none(),
-                "Finish the pending item move before reading"
-            );
+                "Finish the pending item move before reading",
+            )?;
             let slot = selection.slot();
             let reads_anywhere = match out.wire.dialect() {
                 eq_network_game::GameDialect::Titanium => false,
@@ -66,21 +66,22 @@ impl Feature for Reading {
                 eq_network_game::GameDialect::Rof2 => false,
                 eq_network_game::GameDialect::EqMac => true,
             };
-            ensure!(
+            Refused::unless(
                 reads_anywhere
                     || slot.is_equipment()
                     || slot.is_carried()
                     || slot == eq_network_game::inventory::InventorySlot::CURSOR
                     || slot.is_in_cursor_bag(),
-                "Place the readable item in carried inventory"
-            );
-            let book = selection.current_book(&world.inventory)?;
+                "Place the readable item in carried inventory",
+            )?;
+            let book = selection
+                .current_book(&world.inventory)
+                .map_err(Refused::by_rule)?;
             out.encode(&Request::ReadBook(book.clone()))
+                .map_err(Refused::by_rule)
         };
-        match prepare() {
-            Ok(packet) => Ok(out.send(&packet)?),
-            Err(error) => Err(Refused::because(error.to_string()).into()),
-        }
+        let packet = prepare()?;
+        Ok(out.send(&packet)?)
     }
 }
 

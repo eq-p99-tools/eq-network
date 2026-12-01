@@ -5,10 +5,10 @@
 use super::{rejected, Casting, DisciplineUse, Source};
 use crate::client::session::{
     actions,
-    feature::{Out, World},
+    feature::{Out, Refused, World},
     ClientCommand, ClientEvent,
 };
-use anyhow::{ensure, Context, Result};
+use anyhow::Result;
 use eq_network_game::{disciplines::DisciplineAnswer, stamp::Admitted};
 use eq_network_game::{
     disciplines::{eqmac, titanium_cast, Active, Timers},
@@ -97,26 +97,26 @@ impl DisciplineState {
     /// A pending retry, an observed group wait, or, for a timed self
     /// discipline, an observed active one (0x4bb039, read R48b b) can refuse
     /// an otherwise eligible request.
-    fn check(&self, timer: u32, timed_self: bool, now: Instant) -> Result<()> {
-        ensure!(
+    fn check(&self, timer: u32, timed_self: bool, now: Instant) -> Result<(), Refused> {
+        Refused::unless(
             !(timed_self && matches!(self.active, Active::Titanium(_))),
-            "A discipline is already active"
-        );
-        ensure!(
+            "A discipline is already active",
+        )?;
+        Refused::unless(
             self.reuse
                 .remaining(timer, now)
                 .is_none_or(|wait| wait.is_zero()),
-            "The shared discipline timer is still running"
-        );
+            "The shared discipline timer is still running",
+        )?;
         self.retry_ready(now)
     }
 
     /// The local one-second guard between two tries.
-    fn retry_ready(&self, now: Instant) -> Result<()> {
-        ensure!(
+    fn retry_ready(&self, now: Instant) -> Result<(), Refused> {
+        Refused::unless(
             self.retry_at.is_none_or(|retry| now >= retry),
-            "Wait before trying a discipline again"
-        );
+            "Wait before trying a discipline again",
+        )?;
         Ok(())
     }
 }
@@ -137,26 +137,26 @@ impl Casting {
             return self.use_eqmac_discipline(command, spell_id, world, out);
         }
         let now = Instant::now();
-        let prepared = (|| {
-            ensure!(
+        let prepared = (|| -> Result<_, Refused> {
+            Refused::unless(
                 self.use_disciplines == DisciplineUse::Titanium,
-                "Disciplines are unavailable on this server"
-            );
-            let player = world.player.as_ref().context("Not in the zone yet")?;
+                "Disciplines are unavailable on this server",
+            )?;
+            let player = world.player.as_ref().ok_or("Not in the zone yet")?;
             let known = player
                 .disciplines
                 .as_deref()
-                .context("The server hasn't listed your disciplines")?;
-            ensure!(
+                .ok_or("The server hasn't listed your disciplines")?;
+            Refused::unless(
                 spell_id != 0 && known.contains(&spell_id),
-                "The discipline is unavailable to your character"
-            );
-            ensure!(
+                "The discipline is unavailable to your character",
+            )?;
+            Refused::unless(
                 !world.control.stunned(),
-                "Cannot use a discipline while stunned"
-            );
+                "Cannot use a discipline while stunned",
+            )?;
             self.disciplines.check(timer, timed_self, now)?;
-            titanium_cast(spell_id, target_id)
+            titanium_cast(spell_id, target_id).map_err(Refused::by_rule)
         })();
         match prepared {
             Ok(packet) => {
@@ -164,7 +164,7 @@ impl Casting {
                 self.disciplines.retry_at = Some(now + RETRY_DELAY);
                 self.submitted(spell_id, Source::Discipline, world, out)
             }
-            Err(error) => refused(command, &error, out),
+            Err(reason) => refused(command, &reason, out),
         }
     }
 
@@ -181,12 +181,12 @@ impl Casting {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         let now = Instant::now();
-        let prepared = (|| {
-            let player = world.player.as_ref().context("Not in the zone yet")?;
+        let prepared = (|| -> Result<_, Refused> {
+            let player = world.player.as_ref().ok_or("Not in the zone yet")?;
             let number = player
                 .class
                 .and_then(|class| eqmac::number(spell_id, class))
-                .context("The discipline is unavailable to your character")?;
+                .ok_or("The discipline is unavailable to your character")?;
             self.disciplines.retry_ready(now)?;
             Ok(eqmac::encode(number))
         })();
@@ -196,7 +196,7 @@ impl Casting {
                 self.disciplines.retry_at = Some(now + RETRY_DELAY);
                 Ok(())
             }
-            Err(error) => refused(command, &error, out),
+            Err(reason) => refused(command, &reason, out),
         }
     }
 
@@ -215,8 +215,8 @@ impl Casting {
             );
         }
         let now = Instant::now();
-        if let Err(error) = self.disciplines.retry_ready(now) {
-            return actions::refuse(command, &error.to_string(), out.log);
+        if let Err(refused) = self.disciplines.retry_ready(now) {
+            return actions::refuse(command, refused.reason(), out.log);
         }
         out.send(&eqmac::encode(eqmac::REUSE_QUESTION))?;
         self.disciplines.retry_at = Some(now + RETRY_DELAY);
@@ -225,12 +225,12 @@ impl Casting {
 }
 
 /// Tells the host why a discipline was not sent.
-fn refused(command: &ClientCommand, error: &anyhow::Error, out: &mut Out<'_, '_>) -> Result<()> {
-    let reason = error.to_string();
-    if let Some(event) = rejected(command, &reason) {
+fn refused(command: &ClientCommand, refused: &Refused, out: &mut Out<'_, '_>) -> Result<()> {
+    let reason = refused.reason();
+    if let Some(event) = rejected(command, reason) {
         out.log.send(ClientEvent::World(event))?;
     }
-    out.log.diagnostic(reason)
+    out.log.diagnostic(reason.to_owned())
 }
 
 #[cfg(test)]

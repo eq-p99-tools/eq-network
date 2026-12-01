@@ -1,9 +1,9 @@
 //! `EQEmu`'s echoed vessel acquire/release contract, separate from steering.
 use super::{
-    feature::{Feature, Handled, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     ClientCommand, ClientEvent,
 };
-use anyhow::{ensure, Result};
+use anyhow::Result;
 use eq_network_game::{boats::BoatAnswer, stamp::Admitted};
 use eq_network_game::{boats::BoatCommand, stamp::Stamp};
 use eq_network_game::{
@@ -103,60 +103,61 @@ impl Boats {
                     },
                 }
         });
-        let check = || -> Result<Vessel> {
-            ensure!(
+        let check = || -> Result<Vessel, Refused> {
+            Refused::unless(
                 resend
-                    || self.control.as_ref().is_none_or(|control| !matches!(
-                        control.state(),
-                        ControlState::Acquiring { .. }
-                            | ControlState::Acquired(_)
-                            | ControlState::Releasing(_)
-                    )),
-                "a boat control request is already active"
-            );
+                    || self.control.as_ref().is_none_or(|control| {
+                        !matches!(
+                            control.state(),
+                            ControlState::Acquiring { .. }
+                                | ControlState::Acquired(_)
+                                | ControlState::Releasing(_)
+                        )
+                    }),
+                "a boat control request is already active",
+            )?;
             let report = world
                 .carriers
                 .latest(sample.spawn_id)
-                .ok_or_else(|| anyhow::anyhow!("the supporting boat is unavailable"))?;
-            ensure!(
+                .ok_or("the supporting boat is unavailable")?;
+            Refused::unless(
                 report.sample().incarnation == sample.incarnation
                     && world.carriers.pose(sample, created).is_some(),
-                "the supporting boat report is stale"
-            );
-            ensure!(
-                world
-                    .body
-                    .carrier_support()
-                    .is_some_and(|accepted| accepted.spawn_id == sample.spawn_id
-                        && accepted.incarnation == sample.incarnation),
-                "the boat is not the rider's accepted support"
-            );
+                "the supporting boat report is stale",
+            )?;
+            Refused::unless(
+                world.body.carrier_support().is_some_and(|accepted| {
+                    accepted.spawn_id == sample.spawn_id
+                        && accepted.incarnation == sample.incarnation
+                }),
+                "the boat is not the rider's accepted support",
+            )?;
             let spawn = world
                 .spawns
                 .get(sample.spawn_id)
-                .ok_or_else(|| anyhow::anyhow!("the supporting spawn is unavailable"))?;
+                .ok_or("the supporting spawn is unavailable")?;
             // Native Titanium's interaction path selects NPC race 141.
             // EQEmu also accepts 502, which this client cannot floor-link yet.
-            ensure!(
+            Refused::unless(
                 spawn.kind == SpawnKind::Npc && spawn.race == 141,
-                "this vessel's Titanium control path is not supported"
-            );
-            ensure!(
+                "this vessel's Titanium control path is not supported",
+            )?;
+            Refused::unless(
                 world.body.position() == Some(position),
-                "the rider position changed before boat acquisition"
-            );
+                "the rider position changed before boat acquisition",
+            )?;
             let vessel = Vessel {
                 spawn_id: sample.spawn_id,
                 incarnation: sample.incarnation,
             };
-            ensure!(
+            Refused::unless(
                 resend
                     || self
                         .control
                         .as_ref()
                         .is_none_or(|control| control.may_acquire(vessel)),
-                "the earlier boat acquire is unresolved; release and observe its echo before retrying"
-            );
+                "the earlier boat acquire is unresolved; release and observe its echo before retrying",
+            )?;
             Ok(vessel)
         };
         match check() {
@@ -167,9 +168,9 @@ impl Boats {
                 intent: Intent::Acquire,
             }),
             Ok(vessel) => self.send(vessel, Intent::Acquire, Instant::now(), world, out),
-            Err(error) => out
+            Err(refused) => out
                 .log
-                .diagnostic(format!("Rejected boat acquisition: {error}")),
+                .diagnostic(format!("Rejected boat acquisition: {}", refused.reason())),
         }
     }
 

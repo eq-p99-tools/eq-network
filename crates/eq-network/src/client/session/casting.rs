@@ -2,10 +2,10 @@
 //! until the server answers it.
 use super::{
     actions::Resource,
-    feature::{Feature, Handled, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     ClientCommand, ClientEvent,
 };
-use anyhow::{Context, Result};
+use anyhow::Result;
 use eq_network_game::buffs::BuffCommand;
 use eq_network_game::inventory::InventoryAnswer;
 use eq_network_game::inventory::InventoryCommand;
@@ -962,7 +962,7 @@ impl Casting {
         let prepared = world
             .player
             .as_ref()
-            .context("Character level is unavailable")
+            .ok_or_else(|| Refused::because("Character level is unavailable"))
             .and_then(|player| {
                 world
                     .inventory
@@ -970,22 +970,26 @@ impl Casting {
             })
             .and_then(|spell_id| {
                 let (slot, target_id) = (request.slot, request.target_id);
-                let packet = out.encode(&if matches!(source, Source::Belt) {
-                    Request::CastBeltItem {
-                        spell_id,
-                        slot,
-                        target_id,
-                    }
-                } else {
-                    Request::CastItem {
-                        spell_id,
-                        slot,
-                        target_id,
-                    }
-                })?;
+                // A slot the packet cannot carry is refused as the item's
+                // own rules refuse.
+                let packet = out
+                    .encode(&if matches!(source, Source::Belt) {
+                        Request::CastBeltItem {
+                            spell_id,
+                            slot,
+                            target_id,
+                        }
+                    } else {
+                        Request::CastItem {
+                            spell_id,
+                            slot,
+                            target_id,
+                        }
+                    })
+                    .map_err(Refused::by_rule)?;
                 Ok((spell_id, packet))
             });
-        let error = match prepared {
+        let refused = match prepared {
             Ok((spell_id, packet)) => {
                 out.send(&packet)?;
                 if let Some(item) = item.as_ref().filter(|_| program_lines) {
@@ -1010,19 +1014,18 @@ impl Casting {
                 self.submitted(spell_id, source, world, out)?;
                 None
             }
-            Err(error) => Some(error),
+            Err(refused) => Some(refused),
         };
         // Titanium's own line for a refusal its cast start says (read
         // R49-34 e 8).
-        let string_id = error
+        let string_id = refused
             .as_ref()
-            .and_then(|error| error.downcast_ref::<eq_network_game::inventory::ItemRefusal>())
-            .filter(|_| program_lines)
-            .map(|refusal| refusal.string_id);
+            .and_then(Refused::official)
+            .filter(|_| program_lines);
         out.log.send(item_use_answer(
             session_id,
             request.request_id,
-            error.map(|error| error.to_string()),
+            refused.map(|refused| refused.reason().to_owned()),
             string_id,
         ))
     }

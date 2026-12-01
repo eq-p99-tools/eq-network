@@ -15,7 +15,7 @@
 //! `Handle_OP_DeleteSpawn`); TAKP holds the move until the spawn leaves
 //! (`zone/zoning.cpp` `HandleZoneTransferResponse`).
 use super::{
-    feature::{Feature, Handled, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     motion, zoning, ClientCommand, ClientEvent, ConnectionStage, ConnectionState, ZoneExit,
 };
 use anyhow::{bail, ensure, Context, Result};
@@ -98,7 +98,11 @@ impl Transfers {
     }
 
     /// The transfer for crossing a zone line where the player stands.
-    fn zone_line(&self, command: &ClientCommand, world: &World) -> Result<zoning::BoundaryRoute> {
+    fn zone_line(
+        &self,
+        command: &ClientCommand,
+        world: &World,
+    ) -> Result<zoning::BoundaryRoute, Refused> {
         let ClientCommand::Zoning(Stamped {
             stamp: Stamp { created, .. },
             command:
@@ -111,37 +115,37 @@ impl Transfers {
         else {
             unreachable!("only zone-line crossings cross zone lines");
         };
-        ensure!(
+        Refused::unless(
             world.body.position() == Some(*position),
-            "zone-line position is no longer current"
-        );
-        ensure!(world.zone.0 != 0, "zone identity is unavailable");
-        let crossing = self.points.crossing(destination, *position, *world.zone)?;
+            "zone-line position is no longer current",
+        )?;
+        Refused::unless(world.zone.0 != 0, "zone identity is unavailable")?;
+        let crossing = self
+            .points
+            .crossing(destination, *position, *world.zone)
+            .map_err(Refused::by_rule)?;
         if matches!(crossing, zoning::BoundaryRoute::SameZone(_)) {
             let boundaries = world
                 .pad_boundaries()
-                .context("same-zone boundary needs a server relocation")?;
-            ensure!(
+                .ok_or("same-zone boundary needs a server relocation")?;
+            Refused::unless(
                 world.ready() && !world.lifecycle.blocks_motion() && world.player.is_some(),
-                "pad entry outside active admission"
-            );
+                "pad entry outside active admission",
+            )?;
             if let Some(reason) = world.control.input_refusal(*created) {
-                bail!("{reason}");
+                return Err(Refused::because(reason));
             }
-            let approach = world
-                .body
-                .pad_approach(*created)
-                .context("stale pad entry")?;
-            ensure!(
+            let approach = world.body.pad_approach(*created).ok_or("stale pad entry")?;
+            Refused::unless(
                 boundaries
                     .entered(&world.zone_name, approach, *position)
                     .as_ref()
                     == Some(destination),
-                "no matching pad entrance in the installed zone"
-            );
+                "no matching pad entrance in the installed zone",
+            )?;
             if let Some(reason) = super::actions::stale(command, world.session_id(), Instant::now())
             {
-                bail!("{reason}");
+                return Err(Refused::because(reason));
             }
         }
         Ok(crossing)
@@ -415,19 +419,14 @@ impl Feature for Transfers {
             command: ZoningCommand::FinishLocalPad { revision, step },
         }) = command
         {
-            let completion = (|| {
-                ensure!(
-                    world.ready() && !world.lifecycle.blocks_motion(),
-                    "pad completion outside active admission"
-                );
-                world.finish_pad(*session_id, *revision, *step, *created)
-            })();
-            match completion {
-                Ok(completed) => {
-                    world.happened(Message::Event(WorldEvent::LocalPadCompleted(completed)));
-                }
-                Err(error) => super::actions::refuse(command, &error.to_string(), out.log)?,
-            }
+            Refused::unless(
+                world.ready() && !world.lifecycle.blocks_motion(),
+                "pad completion outside active admission",
+            )?;
+            let completed = world
+                .finish_pad(*session_id, *revision, *step, *created)
+                .map_err(Refused::by_rule)?;
+            world.happened(Message::Event(WorldEvent::LocalPadCompleted(completed)));
             return Ok(());
         }
         let ClientCommand::Zoning(Stamped {
@@ -454,14 +453,15 @@ impl Feature for Transfers {
                 // As for a relocation: the motion feature hears it next.
                 world.happened(Message::Event(WorldEvent::LocalPadCrossed(crossing)));
             }
-            Err(error) => out
-                .log
-                .send(ClientEvent::World(WorldEvent::ZoningAnswer(Admitted {
-                    session_id: *session_id,
-                    event: ZoningAnswer::LineRejected {
-                        reason: error.to_string(),
-                    },
-                })))?,
+            Err(refused) => {
+                out.log
+                    .send(ClientEvent::World(WorldEvent::ZoningAnswer(Admitted {
+                        session_id: *session_id,
+                        event: ZoningAnswer::LineRejected {
+                            reason: refused.reason().to_owned(),
+                        },
+                    })))?;
+            }
         }
         Ok(())
     }

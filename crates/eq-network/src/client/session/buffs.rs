@@ -58,33 +58,36 @@ impl Buffs {
         &self,
         request: &Request,
         world: &World,
-    ) -> Result<(EncodedCommand, Option<EncodedCommand>)> {
-        anyhow::ensure!(
+    ) -> Result<(EncodedCommand, Option<EncodedCommand>), Refused> {
+        Refused::unless(
             self.pending.is_none(),
-            "Wait for the buff cancellation observation"
-        );
-        request.check(self.revision, self.slots.as_ref())?;
+            "Wait for the buff cancellation observation",
+        )?;
+        request
+            .check(self.revision, self.slots.as_ref())
+            .map_err(Refused::by_rule)?;
         let own = world
             .player
             .as_ref()
             .map(|player| player.spawn_id)
-            .ok_or_else(|| anyhow::anyhow!("The player is unavailable"))?;
+            .ok_or("The player is unavailable")?;
         if self.p99 {
-            let [fade, clear] = cancel::project1999_packets(own, request.slot, request.spell_id)?;
+            let [fade, clear] = cancel::project1999_packets(own, request.slot, request.spell_id)
+                .map_err(Refused::by_rule)?;
             Ok((fade, Some(clear)))
         } else {
             let buff = request
                 .record(self.slots.as_ref())
-                .ok_or_else(|| anyhow::anyhow!("The selected buff slot is unavailable"))?;
+                .ok_or("The selected buff slot is unavailable")?;
             let packet = if self.eqmac {
                 // The Titanium program's slot model is not the Mac one's.
-                anyhow::ensure!(
+                Refused::unless(
                     matches!(request.placement, cancel::Placement::Received),
-                    "The selected buff slot is unavailable"
-                );
-                cancel::eqmac_packet(own, request.slot, buff)?
+                    "The selected buff slot is unavailable",
+                )?;
+                cancel::eqmac_packet(own, request.slot, buff).map_err(Refused::by_rule)?
             } else {
-                cancel::titanium_packet(own, request.slot, buff)?
+                cancel::titanium_packet(own, request.slot, buff).map_err(Refused::by_rule)?
             };
             Ok((packet, None))
         }
@@ -229,10 +232,7 @@ impl Feature for Buffs {
             return Ok(());
         };
         let session_id = stamp.session_id;
-        let (first, second) = match self.cancellation_packets(request, world) {
-            Ok(packets) => packets,
-            Err(error) => return Err(Refused::because(error.to_string()).into()),
-        };
+        let (first, second) = self.cancellation_packets(request, world)?;
         out.send(&first)?;
         self.pending = Some((session_id, request.clone(), Instant::now()));
         if let Err(error) = second.map_or(Ok(()), |packet| out.send(&packet)) {
