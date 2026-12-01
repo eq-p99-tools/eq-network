@@ -134,6 +134,20 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
         (**self).receive()
     }
 
+    // Every method the trait gives a default is passed on too: the zone
+    // loop holds its connection in a box, and a default taken here would
+    // hide what the session inside can do.
+    fn receive_until(
+        &mut self,
+        deadline: std::time::Instant,
+    ) -> anyhow::Result<Option<Application>> {
+        (**self).receive_until(deadline)
+    }
+
+    fn waker(&mut self) -> Option<Waker> {
+        (**self).waker()
+    }
+
     fn close(&mut self) -> anyhow::Result<()> {
         (**self).close()
     }
@@ -204,6 +218,61 @@ mod tests {
         fn last_received_seconds(&self) -> u64 {
             0
         }
+    }
+
+    /// A transport that tells which of the trait's waits it was asked for.
+    #[derive(Default)]
+    struct Waits {
+        until: Vec<std::time::Instant>,
+        plain: usize,
+        asked_for_a_waker: usize,
+    }
+
+    impl Transport for Waits {
+        fn send(&mut self, _opcode: u16, _body: &[u8]) -> anyhow::Result<()> {
+            Ok(())
+        }
+
+        fn receive(&mut self) -> anyhow::Result<Option<Application>> {
+            self.plain += 1;
+            Ok(None)
+        }
+
+        fn receive_until(
+            &mut self,
+            deadline: std::time::Instant,
+        ) -> anyhow::Result<Option<Application>> {
+            self.until.push(deadline);
+            Ok(None)
+        }
+
+        fn waker(&mut self) -> Option<Waker> {
+            self.asked_for_a_waker += 1;
+            None
+        }
+
+        fn close(&mut self) -> anyhow::Result<()> {
+            Ok(())
+        }
+
+        fn last_received_seconds(&self) -> u64 {
+            0
+        }
+    }
+
+    /// What the zone loop does with the connection it holds.
+    fn wait(session: &mut impl Transport, deadline: std::time::Instant) {
+        assert!(session.waker().is_none());
+        assert!(session.receive_until(deadline).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_box_passes_the_wait_to_a_deadline_and_the_waker_to_what_it_holds() {
+        let deadline = std::time::Instant::now();
+        let mut boxed = Box::new(Waits::default());
+        wait(&mut boxed, deadline);
+        assert_eq!(boxed.until, [deadline]);
+        assert_eq!((boxed.plain, boxed.asked_for_a_waker), (0, 1));
     }
 
     #[test]
