@@ -106,7 +106,9 @@ impl StackWeightBound {
             {
                 return None;
             }
-        } else if previous.len() != 1 || next.len() != 1 || !same_definition(first, next[0]) {
+        } else if previous.len() != 1
+            || !matches!(next.as_slice(), [only] if same_definition(first, only))
+        {
             // Inter-family swaps and bulk projections are outside this proof.
             return None;
         }

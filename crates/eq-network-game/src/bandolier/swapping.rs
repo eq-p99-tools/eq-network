@@ -95,7 +95,13 @@ pub fn swap(set: &BandolierSet, inventory: &Inventory) -> Result<Vec<InventoryIt
     }
     let mut found: [Option<InventoryItem>; SET_ITEMS] = Default::default();
     // Pass 1: take each named item out, so the worn ones have room to go back.
-    for (place, named) in set.items.iter().enumerate() {
+    for (((place, named), weapon), found) in set
+        .items
+        .iter()
+        .enumerate()
+        .zip(WEAPON_SLOTS)
+        .zip(&mut found)
+    {
         let Some(named) = named else { continue };
         if let Some(slot) = find(&items, named.item_id)? {
             let mut item = items.remove(&slot).ok_or(UNKNOWN)?;
@@ -109,17 +115,16 @@ pub fn swap(set: &BandolierSet, inventory: &Inventory) -> Result<Vec<InventoryIt
                     }
                 }
             }
-            found[place] = Some(item);
-        } else if let Some(worn) = items.remove(&WEAPON_SLOTS[place].0) {
+            *found = Some(item);
+        } else if let Some(worn) = items.remove(&weapon.0) {
             give_back(&mut items, worn)?;
         }
     }
     // Pass 2: put each found item in place, and give back what it replaces
     // or what a set's empty place leaves.
-    for (place, named) in set.items.iter().enumerate() {
-        let weapon = WEAPON_SLOTS[place];
+    for ((named, weapon), found) in set.items.iter().zip(WEAPON_SLOTS).zip(&mut found) {
         if named.is_some() {
-            if let Some(mut item) = found[place].take() {
+            if let Some(mut item) = found.take() {
                 let replaced = items.remove(&weapon.0);
                 item.slot = weapon;
                 items.insert(weapon.0, item);

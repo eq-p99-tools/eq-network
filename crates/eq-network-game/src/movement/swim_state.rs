@@ -568,7 +568,11 @@ impl Owner {
                 let before = known.origin();
                 let (next, frame) = known.frame(swim.set_for(piece.kind), input, seconds)?;
                 path.add(before, frame.origin, frame.raw);
-                let moved = std::array::from_fn(|axis| frame.origin[axis] - before[axis]);
+                let moved = [
+                    frame.origin[0] - before[0],
+                    frame.origin[1] - before[1],
+                    frame.origin[2] - before[2],
+                ];
                 velocity = next.velocity();
                 *known = next;
                 moved

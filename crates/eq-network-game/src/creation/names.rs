@@ -102,6 +102,11 @@ pub fn local(race: u32, gender: u32) -> Result<String> {
     local_with(race, gender, &mut rand::thread_rng())
 }
 
+/// Entry `index` of a table of sounds, or nothing past its end.
+fn pick<'a>(sounds: &[&'a str], index: usize) -> &'a str {
+    sounds.get(index).copied().unwrap_or_default()
+}
+
 fn local_with(race: u32, gender: u32, rng: &mut impl rand::Rng) -> Result<String> {
     // Race families select sounds rather than a list of complete names.
     const FAMILIES: [&[&str]; 6] = [
@@ -140,17 +145,20 @@ fn local_with(race: u32, gender: u32, rng: &mut impl rand::Rng) -> Result<String
         .iter()
         .find(|(id, _)| *id == race)
         .map_or(0, |(_, f)| *f);
-    let sounds = FAMILIES[family];
+    let sounds = FAMILIES.get(family).context("unknown name family")?;
     let vowels = ["a", "e", "i", "o", "u"];
     let endings = [["n", "r", "s", "th", "m"], ["a", "e", "ia", "is", "yn"]];
     let mut name = String::new();
     for _ in 0..rng.gen_range(2..=3) {
-        name.push_str(sounds[rng.gen_range(0..sounds.len())]);
+        name.push_str(pick(sounds, rng.gen_range(0..sounds.len())));
         if !name.ends_with(['a', 'e', 'i', 'o', 'u']) {
-            name.push_str(vowels[rng.gen_range(0..vowels.len())]);
+            name.push_str(pick(&vowels, rng.gen_range(0..vowels.len())));
         }
     }
-    name.push_str(endings[usize::try_from(gender)?][rng.gen_range(0..5)]);
+    let endings = endings
+        .get(usize::try_from(gender)?)
+        .context("unknown name gender")?;
+    name.push_str(pick(endings, rng.gen_range(0..5)));
     name.truncate(15);
     name[..1].make_ascii_uppercase();
     Ok(name)

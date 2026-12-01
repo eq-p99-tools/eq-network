@@ -231,9 +231,11 @@ impl Inventory {
                 .iter()
                 .find(|slot| !self.items.contains_key(slot) && next.contains_key(slot));
             from.zip(to).and_then(|(&from, &to)| {
-                let item = &self.items[&from];
-                (item.stack_count.is_none() && item.bag_slots == 0 && same_item(item, &next[&to]))
-                    .then_some((to, self.relocations.get(&from).copied().unwrap_or(from)))
+                let item = self.items.get(&from)?;
+                (item.stack_count.is_none()
+                    && item.bag_slots == 0
+                    && same_item(item, next.get(&to)?))
+                .then_some((to, self.relocations.get(&from).copied().unwrap_or(from)))
             })
         } else {
             None

@@ -22,7 +22,7 @@
 //! 6.510). That includes whether it checks the profile's checksum, gems 9 to
 //! 12, the appearance and `/who` fields, a spawn's motion deltas, and what
 //! it does with a record the encoder rewrote for a body type of 66 and up.
-use crate::read::{between, half, rest, word};
+use crate::read::{between, byte, half, rest, word};
 use crate::world::{
     profile_heading, BaseAttributes, PlayerState, Position, PostureState, SpawnKind, SpawnState,
 };
@@ -99,7 +99,7 @@ impl<'a> Cursor<'a> {
             .checked_add(length)
             .filter(|end| *end <= self.body.len())
             .with_context(|| format!("truncated RoF2 {}", self.what))?;
-        let bytes = &self.body[self.at..end];
+        let bytes = between(self.body, self.at, end)?;
         self.at = end;
         Ok(bytes)
     }
@@ -109,7 +109,7 @@ impl<'a> Cursor<'a> {
     }
 
     fn byte(&mut self) -> Result<u8> {
-        Ok(self.take(1)?[0])
+        Ok(byte(self.take(1)?, 0)?)
     }
 
     fn short(&mut self) -> Result<u16> {
@@ -149,13 +149,13 @@ impl<'a> Cursor<'a> {
 
     /// A NUL-terminated string that ends, NUL and all, within `field` bytes.
     fn string(&mut self, field: usize) -> Result<&'a [u8]> {
-        let rest = &self.body[self.at..];
+        let rest = rest(self.body, self.at)?;
         let end = rest
             .iter()
             .take(field)
             .position(|byte| *byte == 0)
             .with_context(|| format!("unterminated RoF2 {} string", self.what))?;
-        let text = &rest[..end];
+        let text = between(rest, 0, end)?;
         self.at += end + 1;
         Ok(text)
     }
@@ -667,7 +667,8 @@ mod packed {
 
 /// A field's bits, unsigned.
 fn bits(words: &[u32; 5], field: Field) -> u32 {
-    (words[field.word] >> field.shift) & ((1 << field.width) - 1)
+    let word = words.get(field.word).copied().unwrap_or_default();
+    (word >> field.shift) & ((1 << field.width) - 1)
 }
 
 /// A field's bits as a two's complement value.
@@ -955,10 +956,12 @@ pub fn player(profile_body: &[u8], spawn_body: &[u8], revolution: f32) -> Result
         mana: profile.mana,
         endurance: Some(profile.endurance),
         memorized_spells: std::array::from_fn(|index| {
-            let id = profile.gems[index];
+            let id = profile.gems.get(index).copied()?;
             (id != u32::MAX && id != 0xffff && id != 0).then_some(id)
         }),
-        spell_refresh_ms: Some(std::array::from_fn(|index| profile.refresh[index])),
+        spell_refresh_ms: Some(std::array::from_fn(|index| {
+            profile.refresh.get(index).copied().unwrap_or_default()
+        })),
         size: spawn.size,
         walk_speed: spawn.walk_speed,
         run_speed: spawn.run_speed,

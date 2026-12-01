@@ -201,8 +201,10 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<Table>, DecodeError> {
     let Some(kind) = Kind::from_opcode(opcode) else {
         return Ok(None);
     };
-    let count = body.get(..4).ok_or(DecodeError::MissingCount)?;
-    let count = u32::from_le_bytes(count.try_into().map_err(|_| DecodeError::MissingCount)?);
+    let (count, entries) = body
+        .split_first_chunk::<4>()
+        .ok_or(DecodeError::MissingCount)?;
+    let count = u32::from_le_bytes(*count);
     let expected = usize::try_from(count)
         .ok()
         .and_then(|count| count.checked_mul(kind.width()))
@@ -214,39 +216,39 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<Table>, DecodeError> {
             actual: body.len(),
         });
     }
-    let id = |bytes: &[u8], entry, role| {
-        let value = u16::from_le_bytes([bytes[0], bytes[1]]);
+    let id = |bytes: [u8; 2], entry, role| {
+        let value = u16::from_le_bytes(bytes);
         SpellId::new(value).ok_or(DecodeError::InvalidId { entry, role, value })
     };
+    // The length check above makes these whole: one of them holds every entry.
+    let pairs = entries.as_chunks::<2>().0;
+    let quads = entries.as_chunks::<4>().0;
     // Check every index before allocating the output, including a bad suffix.
-    for (entry, bytes) in body[4..].chunks_exact(kind.width()).enumerate() {
-        match kind {
-            Kind::Registration => {
-                id(bytes, entry, IdRole::Source)?;
+    match kind {
+        Kind::Registration => {
+            for (entry, source) in pairs.iter().enumerate() {
+                id(*source, entry, IdRole::Source)?;
             }
-            Kind::Replay => {
-                id(&bytes[..2], entry, IdRole::Destination)?;
-                id(&bytes[2..], entry, IdRole::Source)?;
+        }
+        Kind::Replay => {
+            for (entry, [d0, d1, s0, s1]) in quads.iter().enumerate() {
+                id([*d0, *d1], entry, IdRole::Destination)?;
+                id([*s0, *s1], entry, IdRole::Source)?;
             }
         }
     }
     // The immutable body has passed both complete-shape and domain checks.
-    let validated_id = |bytes: &[u8]| SpellId(u16::from_le_bytes([bytes[0], bytes[1]]));
+    let validated_id = |bytes: [u8; 2]| SpellId(u16::from_le_bytes(bytes));
     Ok(Some(match kind {
-        Kind::Registration => Table::Registration(
-            body[4..]
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|bytes| validated_id(bytes))
-                .collect(),
-        ),
+        Kind::Registration => {
+            Table::Registration(pairs.iter().map(|bytes| validated_id(*bytes)).collect())
+        }
         Kind::Replay => Table::Replay(
-            body[4..]
-                .as_chunks::<4>()
-                .0
+            quads
                 .iter()
-                .map(|bytes| Assignment::new(validated_id(&bytes[..2]), validated_id(&bytes[2..])))
+                .map(|[d0, d1, s0, s1]| {
+                    Assignment::new(validated_id([*d0, *d1]), validated_id([*s0, *s1]))
+                })
                 .collect(),
         ),
     }))

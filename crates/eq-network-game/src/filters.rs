@@ -20,7 +20,7 @@
 //! its default is the packet this library sent before, byte for byte.
 
 use crate::{command::EncodedCommand, GameDialect};
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -416,7 +416,9 @@ fn words(filters: &ServerFilters, dialect: GameDialect) -> Result<Vec<u32>> {
                 category.key()
             );
         };
-        words[index] = *value;
+        *words
+            .get_mut(index)
+            .context("filter word outside its packet")? = *value;
     }
     Ok(words)
 }

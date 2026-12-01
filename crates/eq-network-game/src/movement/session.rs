@@ -1793,8 +1793,9 @@ impl MotionSession {
                 airborne.map_or(0.0, |speed| speed * velocity_scale)
             },
         ]);
-        let moving = displacement[..if swimming { 3 } else { 2 }]
+        let moving = displacement
             .iter()
+            .take(if swimming { 3 } else { 2 })
             .any(|d| d.abs() > f32::EPSILON);
         let (delta, animation, moving) = if let Some(state) = state {
             state.check(at_created.speed * run_speed_multiplier.factor())?;
@@ -1840,8 +1841,13 @@ impl MotionSession {
                 let points = path.points();
                 let same_place = |a: Position, b: Position| (a.x, a.y, a.z) == (b.x, b.y, b.z);
                 ensure!(
-                    same_place(points[0].position, self.position)
-                        && same_place(points[points.len() - 1].position, request.position),
+                    points
+                        .first()
+                        .zip(points.last())
+                        .is_some_and(|(first, last)| {
+                            same_place(first.position, self.position)
+                                && same_place(last.position, request.position)
+                        }),
                     "movement history path endpoints do not match"
                 );
                 ensure!(
@@ -1869,10 +1875,10 @@ impl MotionSession {
                         .map_err(|reason| anyhow::anyhow!("movement history vertex: {reason}"))?;
                 }
                 let across: f32 = points
-                    .windows(2)
-                    .map(|pair| {
-                        (pair[1].position.x - pair[0].position.x)
-                            .hypot(pair[1].position.y - pair[0].position.y)
+                    .iter()
+                    .zip(points.iter().skip(1))
+                    .map(|(from, to)| {
+                        (to.position.x - from.position.x).hypot(to.position.y - from.position.y)
                     })
                     .sum();
                 ensure!(

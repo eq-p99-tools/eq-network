@@ -242,9 +242,10 @@ where
         .into_iter()
         .filter_map(|(id, name)| {
             let name = cleaned(name);
-            (name.len() >= saved.len()
-                && name.as_bytes()[..saved.len()].eq_ignore_ascii_case(saved.as_bytes()))
-            .then_some((name.len(), id))
+            name.as_bytes()
+                .get(..saved.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(saved.as_bytes()))
+                .then_some((name.len(), id))
         })
         .min_by_key(|(length, _)| *length)
         .map(|(_, id)| id)

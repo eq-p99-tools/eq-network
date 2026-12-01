@@ -273,7 +273,7 @@ impl TranslocateOffer {
     ) -> Option<ZoneOffer> {
         if word(&self.body, COMPLETE).ok()? != 0
             || word(&completed.body, COMPLETE).ok()? != 1
-            || self.body[..COMPLETE] != completed.body[..COMPLETE]
+            || self.body.get(..COMPLETE) != completed.body.get(..COMPLETE)
             || self.zone_id == 0
             || current_zone.0 == 0
             || !heading.is_finite()

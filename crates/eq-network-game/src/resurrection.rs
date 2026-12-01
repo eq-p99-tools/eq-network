@@ -143,7 +143,7 @@ impl ResurrectionOffer {
             && completed.body.len() == LENGTH
             && word(&self.body, ACTION).ok()? == 0
             && word(&completed.body, ACTION).ok()? == 1
-            && self.body[..ACTION] == completed.body[..ACTION]
+            && self.body.get(..ACTION) == completed.body.get(..ACTION)
             && self.zone_id != 0)
             .then_some(crate::zoning::ZoneOffer {
                 zone_id: self.zone_id,

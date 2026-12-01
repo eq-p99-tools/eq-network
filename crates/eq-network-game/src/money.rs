@@ -364,7 +364,7 @@ impl Wallet {
             *purse.of_mut(coin) = 0;
             if pile > owed {
                 let mut change = pile - owed;
-                for smaller in SMALLEST_FIRST[..=index].iter().rev() {
+                for smaller in SMALLEST_FIRST.iter().take(index + 1).rev() {
                     let worth = u64::from(smaller.copper());
                     let count = u32::try_from(change / worth).unwrap_or(u32::MAX);
                     *purse.of_mut(*smaller) = purse.of(*smaller).saturating_add(count);

@@ -173,8 +173,8 @@ pub fn titanium_close(
         body[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
     }
     let name = name.as_bytes();
-    let length = name.len().min(63);
-    body[28..28 + length].copy_from_slice(&name[..length]);
+    let name = name.get(..63).unwrap_or(name);
+    body[28..28 + name.len()].copy_from_slice(name);
     EncodedCommand {
         opcode: CONTAINER_OPCODE,
         body,

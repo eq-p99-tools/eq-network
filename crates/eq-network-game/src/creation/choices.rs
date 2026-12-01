@@ -193,6 +193,7 @@ impl Rules {
         if !self.races(expansions).iter().any(|(id, _)| *id == race) {
             return Vec::new();
         }
+        let offered = CLASSES_BY_RACE.get(index).copied().unwrap_or_default();
         CLASSES
             .iter()
             .copied()
@@ -209,7 +210,7 @@ impl Rules {
                     16 => Some(7),
                     _ => None,
                 };
-                era && CLASSES_BY_RACE[index] & (1 << (class - 1)) != 0
+                era && offered & (1 << (class - 1)) != 0
                     && expansion.is_none_or(|n| expansions.is_none_or(|e| e.includes(n)))
             })
             .collect()
@@ -222,7 +223,11 @@ impl Rules {
             return Vec::new();
         }
         let mask = match race {
-            1..=12 => WORSHIP[(race - 1) as usize][(class - 1) as usize],
+            1..=12 => WORSHIP
+                .get((race - 1) as usize)
+                .and_then(|row| row.get((class - 1) as usize))
+                .copied()
+                .unwrap_or_default(),
             128 => 1 << 3,
             130 => {
                 if pvp == 4 {
