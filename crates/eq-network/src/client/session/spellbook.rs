@@ -11,10 +11,10 @@ mod edits;
 
 use super::{
     actions::Resource,
-    feature::{Feature, Handled, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     ClientCommand, ClientEvent,
 };
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{Context, Result};
 use consumption::ScribeConsumption;
 use edits::BookEdits;
 use eq_network_game::command::PostureCommand;
@@ -116,15 +116,20 @@ impl PendingBookAction {
 }
 
 /// A book entry deleted, or two swapped, checked against the book as it is.
-fn edit_request(command: &ClientCommand, book: Option<&SpellBook>, busy: bool) -> Result<Request> {
-    ensure!(!busy, "book edit is busy");
-    let book = book.context("spellbook unavailable")?;
+fn edit_request(
+    command: &ClientCommand,
+    book: Option<&SpellBook>,
+    busy: bool,
+) -> Result<Request, Refused> {
+    Refused::unless(!busy, "book edit is busy")?;
+    let book = book.ok_or("spellbook unavailable")?;
     Ok(match *command {
         ClientCommand::Spellbook(Stamped {
             command: SpellbookCommand::Delete { slot, spell_id, .. },
             ..
         }) => {
-            book.check_delete(slot, spell_id)?;
+            book.check_delete(slot, spell_id)
+                .map_err(Refused::by_rule)?;
             Request::DeleteSpell { slot }
         }
         ClientCommand::Spellbook(Stamped {
@@ -138,10 +143,11 @@ fn edit_request(command: &ClientCommand, book: Option<&SpellBook>, busy: bool) -
                 },
             ..
         }) => {
-            book.check_swap(from, to, from_spell, to_spell)?;
+            book.check_swap(from, to, from_spell, to_spell)
+                .map_err(Refused::by_rule)?;
             Request::SwapSpells { from, to }
         }
-        _ => bail!("not a spellbook edit"),
+        _ => return Err(Refused::because("not a spellbook edit")),
     })
 }
 
@@ -317,7 +323,7 @@ impl Spellbook {
                 self.answers.sent(command, Instant::now());
                 BookActionStatus::AwaitingReply
             }
-            Err(error) => BookActionStatus::Rejected(error.to_string()),
+            Err(refused) => BookActionStatus::Rejected(refused.reason().to_owned()),
         };
         report(status, out)
     }

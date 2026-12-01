@@ -46,8 +46,20 @@ impl Refused {
     /// command. This crate reads and decides and reaches no connection, so
     /// an error from a rule it applies to a command is a refusal.
     #[must_use]
-    pub fn by_rule(error: &anyhow::Error) -> Self {
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "by value, so that `map_err(Refused::by_rule)` is the whole classification"
+    )]
+    pub fn by_rule(error: anyhow::Error) -> Self {
         Self::because(error.to_string())
+    }
+
+    /// The refusal's words as an error, for a function that reports a
+    /// refusal and a failure through the one `anyhow::Result` it returns.
+    /// It is a method and not a `From`, so that `?` alone never does this.
+    #[must_use]
+    pub fn to_error(&self) -> anyhow::Error {
+        anyhow::Error::msg(self.reason.clone())
     }
 
     /// Names the official client's string for the refusal, where it has

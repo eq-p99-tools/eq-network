@@ -3,10 +3,10 @@
 //! feature's to open and close; one that opens for this player without being
 //! asked for is closed again, so the server does not keep it in use.
 use super::{
-    feature::{Feature, Handled, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     ClientCommand, ClientEvent,
 };
-use anyhow::{anyhow, ensure, Result};
+use anyhow::{anyhow, Result};
 use eq_network_game::{
     inventory::{Inventory, InventorySlot, InventoryUpdate},
     message::Message,
@@ -158,12 +158,10 @@ impl ZoneObjects {
     }
 
     /// A host request names the current placement, not an earlier use of its ID.
-    fn check_current(&self, drop_id: u32, created: Instant) -> Result<()> {
-        ensure!(self.pickup.is_none(), "wait for the ground pickup result");
-        let placed = self
-            .placement(drop_id)
-            .ok_or_else(|| anyhow!("that is no longer there"))?;
-        ensure!(created >= placed, "stale ground object request");
+    fn check_current(&self, drop_id: u32, created: Instant) -> Result<(), Refused> {
+        Refused::unless(self.pickup.is_none(), "wait for the ground pickup result")?;
+        let placed = self.placement(drop_id).ok_or("that is no longer there")?;
+        Refused::unless(created >= placed, "stale ground object request")?;
         Ok(())
     }
 
@@ -322,7 +320,7 @@ impl Feature for GroundObjects {
                     self.results.sent(*drop_id, player_id, Instant::now());
                 None
             }
-            Err(error) => Some(error.to_string()),
+            Err(refused) => Some(refused.reason().to_owned()),
         };
         Ok(out
             .log
@@ -388,17 +386,19 @@ fn pickup(
     player: Option<(u16, Position)>,
     inventory: &Inventory,
     reach: eq_network_game::reach::Reach,
-) -> Result<Request> {
-    ensure!(
+) -> Result<Request, Refused> {
+    Refused::unless(
         inventory.received() && !inventory.stale(),
-        "the inventory is not loaded"
-    );
-    ensure!(
+        "the inventory is not loaded",
+    )?;
+    Refused::unless(
         !inventory.items().contains_key(&CURSOR),
-        "put down the item on your cursor first"
-    );
-    let (spawn_id, position) = player.ok_or_else(|| anyhow!("player is unavailable"))?;
-    objects.check_pickup(drop_id, spawn_id, position, reach)?;
+        "put down the item on your cursor first",
+    )?;
+    let (spawn_id, position) = player.ok_or("player is unavailable")?;
+    objects
+        .check_pickup(drop_id, spawn_id, position, reach)
+        .map_err(Refused::by_rule)?;
     Ok(Request::PickUp(drop_id))
 }
 
@@ -478,7 +478,8 @@ mod tests {
         let error = |player, inventory: &Inventory| {
             pickup(&objects, 71, player, inventory, REACH)
                 .unwrap_err()
-                .to_string()
+                .reason()
+                .to_owned()
         };
         assert_eq!(
             error(player, &loaded(true)),

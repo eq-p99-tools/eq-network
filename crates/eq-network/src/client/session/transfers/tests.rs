@@ -804,7 +804,8 @@ fn zone_lines_are_crossed_from_where_the_player_stands() {
         transfers
             .zone_line(&command, world)
             .unwrap_err()
-            .to_string()
+            .reason()
+            .to_owned()
     };
     let moved = "zone-line position is no longer current";
     assert_eq!(error(&world, cross(5, here, now)), moved);

@@ -1,10 +1,10 @@
 //! Class ability validation and received ability-slot recovery.
 use super::{rejected, Casting, Source};
 use crate::client::session::{
-    feature::{Out, World},
+    feature::{Out, Refused, World},
     ClientCommand, ClientEvent,
 };
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::Result;
 use eq_network_game::knights::KnightAnswer;
 use eq_network_game::{
     knights::{titanium_cast, KnightAbility, ReuseSource},
@@ -95,11 +95,11 @@ impl Reuse {
     /// The long hold, kept only where the host's data has no recast for
     /// the special: the press waits out the server's reuse in this
     /// library's words, as before (6.626).
-    fn check(&self, now: Instant, recast_known: bool) -> Result<()> {
-        ensure!(
+    fn check(&self, now: Instant, recast_known: bool) -> Result<(), Refused> {
+        Refused::unless(
             recast_known || self.ready.is_none_or(|(ready, _)| now >= ready),
-            "Ability recovery time not yet met"
-        );
+            "Ability recovery time not yet met",
+        )?;
         Ok(())
     }
 }
@@ -107,32 +107,34 @@ impl Reuse {
 /// Validate the settled target revision and current incarnation immediately
 /// before sending. A Paladin may select themself. A Shadow Knight cannot use
 /// Harm Touch on themself.
-fn aim(ability: KnightAbility, target: TargetState, world: &World) -> Result<u16> {
-    let player = world.player.as_ref().context("Not in the zone yet")?;
-    ensure!(
+fn aim(ability: KnightAbility, target: TargetState, world: &World) -> Result<u16, Refused> {
+    let player = world.player.as_ref().ok_or("Not in the zone yet")?;
+    Refused::unless(
         KnightAbility::for_player(player.class, player.level) == Some(ability),
-        "Your class does not have that ability"
-    );
-    ensure!(
+        "Your class does not have that ability",
+    )?;
+    Refused::unless(
         !world.control.stunned(),
-        "Cannot use that ability while stunned"
-    );
-    ensure!(
+        "Cannot use that ability while stunned",
+    )?;
+    Refused::unless(
         target.available && target == world.target.state(),
-        "Target changed or is not ready"
-    );
-    let id = target.spawn_id.context("Select a target for that first")?;
+        "Target changed or is not ready",
+    )?;
+    let id = target.spawn_id.ok_or("Select a target for that first")?;
     if id == player.spawn_id {
-        ensure!(
+        Refused::unless(
             ability == KnightAbility::LayOnHands,
-            "Harm Touch requires another target"
-        );
+            "Harm Touch requires another target",
+        )?;
     } else if !world
         .spawns
         .visible(id)
         .is_some_and(|spawn| matches!(spawn.kind, SpawnKind::Player | SpawnKind::Npc))
     {
-        bail!("That target is no longer available for the ability");
+        return Err(Refused::because(
+            "That target is no longer available for the ability",
+        ));
     }
     Ok(id)
 }
@@ -217,10 +219,10 @@ impl Casting {
         let checked = self
             .knights
             .as_ref()
-            .context("Knight abilities are unavailable on this server")
+            .ok_or_else(|| Refused::because("Knight abilities are unavailable on this server"))
             .and_then(|reuse| reuse.check(now, recast_known))
             .and_then(|()| aim(ability, target, world))
-            .and_then(|id| titanium_cast(ability, id));
+            .and_then(|id| titanium_cast(ability, id).map_err(Refused::by_rule));
         match checked {
             Ok(packet) => {
                 out.send(&packet)?;
@@ -230,12 +232,12 @@ impl Casting {
                 self.report_knight_reuse(now, world, out)?;
                 self.submitted(ability.spell(), Source::Knight(ability), world, out)
             }
-            Err(error) => {
-                let reason = error.to_string();
-                if let Some(event) = rejected(command, &reason) {
+            Err(refused) => {
+                let reason = refused.reason();
+                if let Some(event) = rejected(command, reason) {
                     out.log.send(ClientEvent::World(event))?;
                 }
-                out.log.diagnostic(reason)
+                out.log.diagnostic(reason.to_owned())
             }
         }
     }

@@ -1,31 +1,26 @@
 //! Click-cast metadata from Titanium's serialized item definition.
 use crate::{
     command::EncodedCommand,
+    refusal::Refused,
     spells::{BELT_CAST_SLOT, ITEM_CAST_SLOT},
 };
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result};
 use serde::Serialize;
 
 /// Titanium `OP_CastSpell`, which also casts an item's click effect.
 pub const CAST_OPCODE: u16 = 0x304b;
 
-/// An item use refused where the Titanium program's cast start says its own
-/// line (0x411f3d's item path, read R49-34 e 8): these words, and the line.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ItemRefusal {
-    /// This library's words, where the installation lacks the line.
-    pub words: &'static str,
-    /// The program's line (`eqstr_us.txt`).
-    pub string_id: u32,
-}
-
-impl std::fmt::Display for ItemRefusal {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.words)
+/// Refuses an item use in the Titanium program's own line unless the
+/// condition holds, where its cast start says one (0x411f3d's item path,
+/// read R49-34 e 8): this library's words, for an installation that lacks
+/// the line, and the line (`eqstr_us.txt`).
+fn program_line(condition: bool, words: &str, string_id: u32) -> Result<(), Refused> {
+    if condition {
+        Ok(())
+    } else {
+        Err(Refused::because(words).officially(string_id))
     }
 }
-
-impl std::error::Error for ItemRefusal {}
 
 /// The program's line for a level below the item's (colour 0xd).
 pub const ITEM_LEVEL_LINE: u32 = 0x88;
@@ -179,14 +174,17 @@ impl super::Inventory {
     /// `target_available` must come from the controller's current zone spawn state.
     ///
     /// # Errors
-    /// Rejects unavailable targets and invalid inventory.
+    /// Rejects unavailable targets and invalid inventory, in the words
+    /// [`Self::check_item_use`] refuses them with.
     pub fn prepare_item_cast(
         &self,
         request: &ItemUse,
         level: u8,
         target_available: bool,
     ) -> Result<(u32, EncodedCommand)> {
-        let spell_id = self.check_item_use(request, level, target_available)?;
+        let spell_id = self
+            .check_item_use(request, level, target_available)
+            .map_err(|refused| refused.to_error())?;
         Ok((
             spell_id,
             titanium_item_cast(spell_id, request.slot, request.target_id)?,
@@ -197,14 +195,15 @@ impl super::Inventory {
     /// [`Self::prepare_item_cast`] does, and returns the effect's spell.
     ///
     /// # Errors
-    /// Rejects unavailable targets and invalid inventory.
+    /// Refuses unavailable targets and invalid inventory; where the
+    /// Titanium program says a line of its own, the refusal names it.
     pub fn check_item_use(
         &self,
         request: &ItemUse,
         level: u8,
         target_available: bool,
-    ) -> Result<u32> {
-        ensure!(target_available, "Item-use target is unavailable");
+    ) -> Result<u32, Refused> {
+        Refused::unless(target_available, "Item-use target is unavailable")?;
         self.check_item_cast(request.revision, request.slot, level, request.target_id)
     }
 
@@ -220,7 +219,9 @@ impl super::Inventory {
         level: u8,
         target_id: u16,
     ) -> Result<[u8; 20]> {
-        let spell_id = self.check_item_cast(revision, slot, level, target_id)?;
+        let spell_id = self
+            .check_item_cast(revision, slot, level, target_id)
+            .map_err(|refused| refused.to_error())?;
         titanium_item_cast_body(ITEM_CAST_SLOT, spell_id, slot, target_id)
     }
 
@@ -228,78 +229,70 @@ impl super::Inventory {
     /// returns the effect's spell.
     ///
     /// # Errors
-    /// Rejects stale state, unsupported slots/categories, insufficient level or depleted charges.
+    /// Refuses stale state, unsupported slots/categories, insufficient level or depleted charges.
     pub fn check_item_cast(
         &self,
         revision: u64,
         slot: super::InventorySlot,
         level: u8,
         target_id: u16,
-    ) -> Result<u32> {
-        ensure!(
+    ) -> Result<u32, Refused> {
+        Refused::unless(
             self.received && !self.stale(),
-            "Wait for current inventory contents"
-        );
-        ensure!(
+            "Wait for current inventory contents",
+        )?;
+        Refused::unless(
             revision == self.revision,
-            "Inventory changed; select the item again"
-        );
+            "Inventory changed; select the item again",
+        )?;
         // Titanium's AllowClickCastFromBag is false; bank and cursor are not ordinary click slots.
-        ensure!(
+        Refused::unless(
             (0..=29).contains(&slot.0),
-            "Place the item in equipment or a main inventory slot"
-        );
-        ensure!(target_id != 0, "Item casting requires a target");
-        ensure!(
+            "Place the item in equipment or a main inventory slot",
+        )?;
+        Refused::unless(target_id != 0, "Item casting requires a target")?;
+        Refused::unless(
             !self.bandage_stock_uncertain(slot),
-            "Wait for current stock in the affected bandage slot"
-        );
-        let item = self.items.get(&slot).context("The item slot is empty")?;
+            "Wait for current stock in the affected bandage slot",
+        )?;
+        let item = self.items.get(&slot).ok_or("The item slot is empty")?;
         let effect = item
             .activation
             .effect
             .as_ref()
-            .context("The item has no click effect")?;
-        ensure!(
+            .ok_or("The item has no click effect")?;
+        Refused::unless(
             !matches!(effect.spell_id, 0 | 0xffff | u32::MAX),
-            "Invalid item spell ID"
-        );
-        ensure!(
+            "Invalid item spell ID",
+        )?;
+        Refused::unless(
             !matches!(effect.kind, ClickKind::Unknown(_)),
-            "Unsupported item click category"
-        );
+            "Unsupported item click category",
+        )?;
         // The program's item path in its order: the level, then a worn-only
         // effect not worn (read R49-34 e 8).
-        ensure!(
+        program_line(
             level >= effect.required_level,
-            ItemRefusal {
-                words: "Level is too low for this item effect",
-                string_id: ITEM_LEVEL_LINE,
-            }
-        );
-        ensure!(
+            "Level is too low for this item effect",
+            ITEM_LEVEL_LINE,
+        )?;
+        program_line(
             effect.kind != ClickKind::Equipped || slot.0 <= 21,
-            ItemRefusal {
-                words: "Equip this item before using it",
-                string_id: ITEM_NOT_WORN_LINE,
-            }
-        );
-        ensure!(item.charges >= -1, "Unknown item charge state");
-        ensure!(item.stack_count != Some(0), "The item stack is empty");
-        ensure!(
+            "Equip this item before using it",
+            ITEM_NOT_WORN_LINE,
+        )?;
+        Refused::unless(item.charges >= -1, "Unknown item charge state")?;
+        Refused::unless(item.stack_count != Some(0), "The item stack is empty")?;
+        program_line(
             item.activation.maximum_charges <= 0 || item.charges != 0,
-            ItemRefusal {
-                words: "The item has no charges remaining",
-                string_id: ITEM_NO_CHARGES_LINE,
-            }
-        );
-        ensure!(
+            "The item has no charges remaining",
+            ITEM_NO_CHARGES_LINE,
+        )?;
+        program_line(
             effect.kind != ClickKind::Expendable || item.stack_count.is_some() || item.charges != 0,
-            ItemRefusal {
-                words: "The expendable item has no charges remaining",
-                string_id: ITEM_NO_CHARGES_LINE,
-            }
-        );
+            "The expendable item has no charges remaining",
+            ITEM_NO_CHARGES_LINE,
+        )?;
         Ok(effect.spell_id)
     }
 }
