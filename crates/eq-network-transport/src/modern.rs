@@ -1,11 +1,14 @@
 use crate::combined;
+use crate::inbox::{timed_out, Arrival, Inbox, Waker};
 use anyhow::{bail, ensure, Result};
 use std::{
     cell::Cell,
     collections::{HashMap, VecDeque},
-    io,
     net::{SocketAddr, UdpSocket},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
     time::{Duration, Instant},
 };
 
@@ -14,6 +17,8 @@ pub use termination::SessionTermination;
 
 const MAX_APPLICATION: usize = 16 * 1024 * 1024;
 const WINDOW: u16 = 2048;
+/// How long a read of the socket waits for a datagram.
+const READ_TIMEOUT: Duration = Duration::from_millis(50);
 
 /// A fully reassembled application packet from an EQ UDP session.
 #[derive(Debug)]
@@ -45,6 +50,12 @@ enum OpcodeWidth {
 /// belong to this socket and are discarded on world/zone transitions.
 pub struct Session {
     socket: UdpSocket,
+    /// One datagram's room, kept for the session: a receive reads into it
+    /// and nothing reads past the length the socket gave.
+    receive_buffer: Vec<u8>,
+    /// The socket's datagrams, once a thread reads them for the session.
+    /// Until then the session reads the socket itself.
+    inbox: Option<Arc<Inbox>>,
     id: u32,
     crc_seed: u32,
     crc_bytes: usize,
@@ -149,7 +160,7 @@ impl Session {
             "[::]:0"
         })?;
         socket.connect(address)?;
-        socket.set_read_timeout(Some(Duration::from_millis(50)))?;
+        socket.set_read_timeout(Some(READ_TIMEOUT))?;
         let id = rand::random::<u32>();
         let mut request = vec![0, 1];
         request.extend_from_slice(&2u32.to_be_bytes());
@@ -219,6 +230,8 @@ impl Session {
                 received_count: 1,
                 closed: false,
                 termination: None,
+                receive_buffer: buffer,
+                inbox: None,
             });
         }
     }
@@ -336,6 +349,41 @@ impl Session {
     /// Returns an error for malformed packets, protocol-limit violations,
     /// timeouts, or UDP socket failures.
     pub fn receive(&mut self) -> Result<Option<Application>> {
+        self.turn(None)
+    }
+
+    /// Like [`Self::receive`], but waits for a datagram until `deadline`
+    /// and not for the socket's read timeout, and a [`Waker`] from
+    /// [`Self::waker`] ends the wait early. From its first use a thread of
+    /// the session's own reads the socket.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for malformed packets, protocol-limit violations,
+    /// timeouts, or UDP socket failures.
+    pub fn receive_until(&mut self, deadline: Instant) -> Result<Option<Application>> {
+        self.turn(Some(deadline))
+    }
+
+    /// A handle that ends a wait in [`Self::receive_until`] early, from any
+    /// thread. `None` where the socket cannot be read by a thread of its
+    /// own, and then no wait can be ended early.
+    pub fn waker(&mut self) -> Option<Waker> {
+        self.inbox().map(Waker::new)
+    }
+
+    /// The inbox, started at its first use. `None` where it cannot start.
+    fn inbox(&mut self) -> Option<&Arc<Inbox>> {
+        if self.inbox.is_none() {
+            self.inbox = Inbox::start(&self.socket).ok();
+        }
+        self.inbox.as_ref()
+    }
+
+    /// One turn of the session: what is due is sent, then at most one
+    /// datagram is handled. With a deadline the wait for it ends there or
+    /// at a wake; without one it ends at the socket's read timeout.
+    fn turn(&mut self, deadline: Option<Instant>) -> Result<Option<Application>> {
         if self.termination.is_some() {
             return self.received();
         }
@@ -379,34 +427,59 @@ impl Session {
             self.stats_request = Some((token, Instant::now()));
             self.next_stats = Instant::now() + Duration::from_secs(30);
         }
-        let mut packet = vec![0; 65536];
-        match self.socket.recv(&mut packet) {
-            Ok(n) => {
-                self.received_count += 1;
-                if packet[..n].starts_with(&[0, 0x1d]) {
-                    if SessionTermination::out_of_session(&packet[..n]) {
-                        self.terminate(SessionTermination::OutOfSession);
-                        self.open()?;
-                    }
-                    return Ok(None);
-                }
-                if n < 2 + self.crc_bytes {
-                    return Ok(None);
-                }
-                if packet[..2] == [0, 2] {
-                    return Ok(None);
-                }
-                let end = n - self.crc_bytes;
-                let expected = checksum(self.crc_seed, &packet[..end]).to_be_bytes();
-                if packet[end..n] != expected[4 - self.crc_bytes..] {
-                    return Ok(None);
-                }
-                if self.process(&packet[..end], false, 0)? && !self.closed {
-                    self.last_receive = Instant::now();
-                }
+        if deadline.is_some() {
+            self.inbox();
+        }
+        if let Some(inbox) = &self.inbox {
+            // Once a thread reads the socket, every datagram comes from it.
+            let deadline = deadline.unwrap_or_else(|| Instant::now() + READ_TIMEOUT);
+            return match inbox.wait(deadline) {
+                Arrival::Datagram(datagram) => self.accept(&datagram),
+                Arrival::Failed(error) => Err(error.into()),
+                Arrival::Nothing => self.received(),
+            };
+        }
+        // The buffer leaves the session for the read, so the handlers below
+        // can borrow the session while they read the datagram.
+        let mut packet = std::mem::take(&mut self.receive_buffer);
+        let result = self.receive_into(&mut packet);
+        self.receive_buffer = packet;
+        result
+    }
+
+    /// Reads at most one datagram into `packet` and handles it.
+    fn receive_into(&mut self, packet: &mut [u8]) -> Result<Option<Application>> {
+        match self.socket.recv(packet) {
+            Ok(n) => self.accept(&packet[..n]),
+            Err(e) if timed_out(&e) => self.received(),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Handles one datagram from the server.
+    fn accept(&mut self, packet: &[u8]) -> Result<Option<Application>> {
+        let n = packet.len();
+        self.received_count += 1;
+        if packet.starts_with(&[0, 0x1d]) {
+            if SessionTermination::out_of_session(packet) {
+                self.terminate(SessionTermination::OutOfSession);
+                self.open()?;
             }
-            Err(e) if timed_out(&e) => (),
-            Err(e) => return Err(e.into()),
+            return Ok(None);
+        }
+        if n < 2 + self.crc_bytes {
+            return Ok(None);
+        }
+        if packet[..2] == [0, 2] {
+            return Ok(None);
+        }
+        let end = n - self.crc_bytes;
+        let expected = checksum(self.crc_seed, &packet[..end]).to_be_bytes();
+        if packet[end..n] != expected[4 - self.crc_bytes..] {
+            return Ok(None);
+        }
+        if self.process(&packet[..end], false, 0)? && !self.closed {
+            self.last_receive = Instant::now();
         }
         self.received()
     }
@@ -690,20 +763,12 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         let _ = self.close();
+        if let Some(inbox) = &self.inbox {
+            inbox.close();
+        }
     }
 }
 
-/// Whether a read only ran out of time. On Windows, std's sockets are
-/// overlapped and the read timeout is `SO_RCVTIMEO`, which leaves a socket
-/// whose read timed out in an indeterminate state: the cancelled read can
-/// come back as `ERROR_IO_PENDING` (997) or `ERROR_OPERATION_ABORTED` (995)
-/// instead of `WSAETIMEDOUT`, and it is still only a timeout.
-fn timed_out(e: &io::Error) -> bool {
-    matches!(
-        e.kind(),
-        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-    ) || (cfg!(windows) && matches!(e.raw_os_error(), Some(997 | 995)))
-}
 fn be32(b: &[u8]) -> u32 {
     u32::from_be_bytes(b.try_into().unwrap())
 }
@@ -718,16 +783,6 @@ fn checksum(seed: u32, packet: &[u8]) -> u32 {
 mod tests {
     use super::*;
 
-    #[test]
-    #[cfg(windows)]
-    fn a_cancelled_overlapped_read_is_a_timeout() {
-        for code in [997, 995] {
-            assert!(timed_out(&io::Error::from_raw_os_error(code)));
-        }
-        // A reset connection is not.
-        assert!(!timed_out(&io::Error::from_raw_os_error(10054)));
-    }
-
     pub(super) fn session() -> (Session, UdpSocket) {
         let peer = UdpSocket::bind("127.0.0.1:0").unwrap();
         let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -738,6 +793,8 @@ mod tests {
         (
             Session {
                 socket,
+                receive_buffer: vec![0; 65536],
+                inbox: None,
                 id: 7,
                 crc_seed: 0x1122_3344,
                 crc_bytes: 2,
@@ -960,3 +1017,6 @@ mod tests {
 
 #[cfg(test)]
 mod termination_tests;
+
+#[cfg(test)]
+mod waiting_tests;

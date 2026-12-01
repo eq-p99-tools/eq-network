@@ -219,6 +219,32 @@ the session read from the server for that admission, such as the task journal
 and a zone's line table. The envelope says only which admission they belong
 to.
 
+## Waking the zone session for a command
+
+The zone session takes the host's commands and serves its timers once a
+turn. A turn ends when a packet arrives, when the host wakes the session, or
+after 50 ms, whichever is first. A host that wants its commands taken at once
+gives `Client::with_wake` a `client::Wake` and either calls `Wake::wake`
+after queueing a command or sends through a `client::CommandSender`, which
+wraps the queue's `SyncSender` with the same `try_send` and `send` and wakes
+after each. A wake outside a zone session does nothing: the login, world and
+character stages read the queue as before.
+
+A host without a wake keeps the earlier pacing, where a command waits for
+the next packet or for at most 50 ms. Either way the order of commands and
+the 64 taken per turn do not change.
+
+From its first wait a zone session's connection has a thread of its own
+(`eq-udp-receive`) that reads the socket, so the session can wait for a
+packet, a wake or a deadline together. `eq_network_transport::Transport`
+gains `receive_until(deadline)` and `waker()` for this, both with defaults
+that keep a transport's old behaviour. The login, world and chat connections
+do not start that thread.
+
+The session's 30-second diagnostic tells how the loop was paced: the gaps
+between turns, a bound on how long commands waited, and how fast wakes were
+answered.
+
 ## Incoming player trade and automatic corpse consent
 
 The host includes a character's incoming trade setting in `SelectCharacter`.

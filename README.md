@@ -178,6 +178,11 @@ server's (`WorldEvent::ServerSelection`, answered with
 character from the world's (`WorldEvent::CharacterSelection`, answered with
 `ClientCommand::SelectCharacter`) when it names none.
 
+In a zone the session takes commands once a turn, and a turn ends at the next
+packet or after 50 ms. A consumer that sends through a `CommandSender`, made
+with the `Wake` it gave `Client::with_wake`, ends that wait as it sends, so
+the session takes each command at once.
+
 ```rust,no_run
 use eq_network::client::{
     CancellationToken, Client, ClientConfig, ClientIdentity, RunOptions,
