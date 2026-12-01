@@ -357,7 +357,7 @@ impl Feature for GroundObjects {
             && !world.container.expects(view.drop_id)
             && !world.container.represents(view)
         {
-            out.request(&close_request(view))?;
+            out.request_or_end(&close_request(view))?;
             out.log.diagnostic(format!(
                 "Closed world container {}, which opened unasked",
                 view.drop_id

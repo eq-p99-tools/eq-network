@@ -67,7 +67,7 @@ impl Boats {
         if intent == Intent::Release {
             self.control(world.session_id()).cancel();
         }
-        out.request(&Request::ControlBoat {
+        out.request_or_end(&Request::ControlBoat {
             spawn_id: vessel.spawn_id,
             intent,
         })?;
@@ -163,7 +163,7 @@ impl Boats {
         match check() {
             // The same take once more: its pending entry, deadline and
             // fence stay the first one's, so clicks never extend the wait.
-            Ok(vessel) if resend => out.request(&Request::ControlBoat {
+            Ok(vessel) if resend => out.request_or_end(&Request::ControlBoat {
                 spawn_id: vessel.spawn_id,
                 intent: Intent::Acquire,
             }),

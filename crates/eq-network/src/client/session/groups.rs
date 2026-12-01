@@ -189,7 +189,7 @@ impl Groups {
         }
     }
 
-    fn answer(&mut self, accept: bool, out: &mut Out<'_, '_>) -> Result<()> {
+    fn answer(&mut self, accept: bool, out: &mut Out<'_, '_>) -> Handled {
         let Some(invitation) = &self.invitation else {
             return Ok(());
         };
@@ -220,7 +220,7 @@ impl Groups {
         } else {
             GroupUpdate::Declining { inviter }
         };
-        out.log.send(ClientEvent::World(WorldEvent::Group(sent)))
+        Ok(out.log.send(ClientEvent::World(WorldEvent::Group(sent)))?)
     }
 }
 
@@ -363,7 +363,7 @@ impl Feature for Groups {
     ) -> Result<()> {
         if let Some((inviter, reason)) = self.rejected.take() {
             if self.native {
-                out.request(&Request::TitaniumGroup(TitaniumRequest::Refuse {
+                out.request_or_end(&Request::TitaniumGroup(TitaniumRequest::Refuse {
                     inviter,
                     reason,
                 }))?;

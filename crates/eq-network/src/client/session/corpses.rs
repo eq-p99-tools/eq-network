@@ -227,7 +227,7 @@ fn send(
     let request = request(&stamped.command, world, official)?;
     // A name the packet cannot carry is refused as the feature's own
     // reasons are.
-    let packet = out.encode(&request).map_err(Refused::by_rule)?;
+    let packet = out.encode(&request)?;
     out.send(&packet)?;
     Ok(true)
 }

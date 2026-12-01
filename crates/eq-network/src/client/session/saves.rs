@@ -100,7 +100,7 @@ pub(super) fn event(world: &World, reason: u8, out: &mut Out<'_, '_>) -> Result<
         // frame the program's spawn place is in is unread.
         vehicle: world.vehicle.clone(),
     };
-    out.request(&Request::EventSave { save, reason })
+    out.request_or_end(&Request::EventSave { save, reason })
 }
 
 /// What the Titanium program does as a spell takes hold on the player, when

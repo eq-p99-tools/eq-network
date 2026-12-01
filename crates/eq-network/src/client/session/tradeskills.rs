@@ -417,7 +417,7 @@ impl Tradeskills {
             });
         } else {
             if same_placement {
-                out.request(&close_request(view))?;
+                out.request_or_end(&close_request(view))?;
                 world.container.write(&OWNER).0 = Some(OpenContainer::closing(view, false));
             } else {
                 self.block_station(world, out)?;
@@ -510,14 +510,14 @@ impl Feature for Tradeskills {
                 command: ContainerCommand::Open { drop_id, .. },
             }) => {
                 let ordered_reopen = self.scope == Scope::All && self.combining.is_none();
-                return Ok(open(
+                return open(
                     drop_id,
                     created,
                     self.scope == Scope::Forge,
                     ordered_reopen,
                     world,
                     out,
-                )?);
+                );
             }
             ClientCommand::Container(Stamped {
                 stamp: Stamp { created, .. },
@@ -744,7 +744,7 @@ fn open(
     ordered_reopen: bool,
     world: &mut World,
     out: &mut Out<'_, '_>,
-) -> Result<()> {
+) -> Handled {
     // EQEmu queues close returns and the final clear before handling a later
     // click, and queues the new open reply before its contents. While waiting
     // for that reply, all untagged station records are still fenced.
@@ -833,11 +833,12 @@ fn open(
         }
         Err(refused) => Some(refused.reason().to_owned()),
     };
-    out.log
+    Ok(out
+        .log
         .send(ClientEvent::World(WorldEvent::ObjectAnswer(Admitted {
             session_id: world.session_id(),
             event: ObjectAnswer::Action { drop_id, error },
-        })))
+        })))?)
 }
 
 fn station_ingredients(
@@ -899,7 +900,7 @@ fn keep_in_reach(
 fn close(world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
     match &mut world.container.write(&OWNER).0 {
         Some(Container::Open { view, .. }) => {
-            out.request(&close_request(view))?;
+            out.request_or_end(&close_request(view))?;
             world.container.write(&OWNER).0 = Some(OpenContainer::closing(view, true));
         }
         Some(Container::Asked { retired, .. }) => {

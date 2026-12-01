@@ -30,12 +30,10 @@
 //! floor (inferred); `EQEmu` rate-limits `/tasktimers` itself.
 
 use super::super::{
-    actions,
-    feature::{Out, World},
+    feature::{Handled, Out, Refused, World},
     ClientCommand,
 };
 use super::Entry;
-use anyhow::Result;
 use eq_network_game::tasks::TaskCommand;
 use eq_network_game::{
     request::Request,
@@ -79,34 +77,28 @@ impl Requests {
         completed: Option<&[CompletedTask]>,
         world: &World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let now = Instant::now();
         let ClientCommand::Task(stamped) = command else {
             return Ok(());
         };
         match stamped.command {
-            TaskCommand::Accept { task_id, .. } => {
-                self.accept(command, task_id, entries, world, out)
-            }
+            TaskCommand::Accept { task_id, .. } => self.accept(task_id, entries, world, out),
             TaskCommand::DeclineAll => {
                 if self.offer.take().is_none() {
-                    return actions::refuse(command, "No task is offered.", out.log);
+                    return Err(Refused::because("No task is offered.").into());
                 }
                 Ok(())
             }
             TaskCommand::Cancel { at, .. } => {
                 if at.slot >= at.kind.slots() {
-                    return actions::refuse(command, "That journal slot doesn't exist.", out.log);
+                    return Err(Refused::because("That journal slot doesn't exist.").into());
                 }
                 if !entries.contains_key(&at) {
-                    return actions::refuse(command, "That journal slot is empty.", out.log);
+                    return Err(Refused::because("That journal slot is empty.").into());
                 }
                 if self.cancelling.contains(&at) {
-                    return actions::refuse(
-                        command,
-                        "That task is already being cancelled.",
-                        out.log,
-                    );
+                    return Err(Refused::because("That task is already being cancelled.").into());
                 }
                 out.request(&Request::CancelTask(at))?;
                 self.cancelling.insert(at);
@@ -115,14 +107,10 @@ impl Requests {
             TaskCommand::AskHistory { index, .. } => {
                 let listed = completed.map_or(0, <[CompletedTask]>::len);
                 if usize::try_from(index).map_or(true, |index| index >= listed) {
-                    return actions::refuse(command, "No finished task is listed there.", out.log);
+                    return Err(Refused::because("No finished task is listed there.").into());
                 }
                 if too_soon(self.history_sent, now) {
-                    return actions::refuse(
-                        command,
-                        "You just asked for a task's history.",
-                        out.log,
-                    );
+                    return Err(Refused::because("You just asked for a task's history.").into());
                 }
                 out.request(&Request::TaskHistory(index))?;
                 self.history_sent = Some(now);
@@ -130,11 +118,7 @@ impl Requests {
             }
             TaskCommand::ListTimers => {
                 if too_soon(self.timers_sent, now) {
-                    return actions::refuse(
-                        command,
-                        "You just asked for your task timers.",
-                        out.log,
-                    );
+                    return Err(Refused::because("You just asked for your task timers.").into());
                 }
                 out.request(&Request::TaskTimers)?;
                 self.timers_sent = Some(now);
@@ -145,23 +129,22 @@ impl Requests {
 
     fn accept(
         &mut self,
-        command: &ClientCommand,
         task_id: u32,
         entries: &HashMap<TaskSlot, Entry>,
         world: &World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let Some(offer) = &self.offer else {
-            return actions::refuse(command, "No task is offered.", out.log);
+            return Err(Refused::because("No task is offered.").into());
         };
         if task_id == 0 || !offer.tasks.iter().any(|task| task.task_id == task_id) {
-            return actions::refuse(command, "That task isn't offered.", out.log);
+            return Err(Refused::because("That task isn't offered.").into());
         }
         if entries
             .values()
             .any(|entry| entry.description.task_id == task_id)
         {
-            return actions::refuse(command, "You already have that task.", out.log);
+            return Err(Refused::because("You already have that task.").into());
         }
         let giver = u16::try_from(offer.giver)
             .ok()
@@ -174,20 +157,18 @@ impl Requests {
             });
         let Some(giver) = giver else {
             self.offer = None;
-            return actions::refuse(
-                command,
-                "The one who offered that task is no longer here.",
-                out.log,
+            return Err(
+                Refused::because("The one who offered that task is no longer here.").into(),
             );
         };
-        let kind = offer.kind;
-        // EQEmu clears its offers on any acceptance, taken or not.
-        self.offer = None;
-        out.request(&Request::AcceptTask {
-            kind,
+        let packet = out.encode(&Request::AcceptTask {
+            kind: offer.kind,
             task_id,
             giver,
-        })
+        })?;
+        // EQEmu clears its offers on any acceptance, taken or not.
+        self.offer = None;
+        Ok(out.send(&packet)?)
     }
 }
 

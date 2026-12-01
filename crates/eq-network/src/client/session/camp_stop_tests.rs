@@ -126,7 +126,7 @@ fn move_owner(
         .motion_mut()
         .unwrap()
         .send_move_sample(stamp.on(request), now, |sample| {
-            out.request_unreliable(&Request::Position(*sample))
+            out.request_unreliable_or_end(&Request::Position(*sample))
         })
 }
 
@@ -273,7 +273,7 @@ fn current_ground_glide_finishes_camping_without_a_special_endpoint_report() {
                 request.as_ref(),
                 state,
                 request.stamp.created,
-                |p| out.request_unreliable(&Request::Position(*p)),
+                |p| out.request_unreliable_or_end(&Request::Position(*p)),
             )?;
             if admitted == GroundSampleResult::WaitingForInterval {
                 owner.observe_ground_input(

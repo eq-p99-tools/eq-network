@@ -308,7 +308,7 @@ impl OwnPosture {
         if self.posture == Some(PostureState::Lying) {
             return Ok(());
         }
-        out.request(&Request::FeignDeathPosture)?;
+        out.request_or_end(&Request::FeignDeathPosture)?;
         self.posture = Some(PostureState::Lying);
         self.changes += 1;
         self.stand_owed = false;
@@ -404,7 +404,7 @@ impl OwnPosture {
         if unchanged && out.wire.dialect().skips_unchanged_posture() {
             return Ok(());
         }
-        out.request(&Request::Posture(posture))?;
+        out.request_or_end(&Request::Posture(posture))?;
         self.sent(spawn_id, posture, out.log)
     }
 

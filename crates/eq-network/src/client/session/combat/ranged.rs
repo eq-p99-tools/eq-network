@@ -1,5 +1,5 @@
 use super::{ClientCommand, World};
-use crate::client::session::feature::Out;
+use crate::client::session::feature::{NotDone, Out};
 use anyhow::Result;
 use eq_network_game::{
     abilities::player_size,
@@ -49,7 +49,7 @@ impl Shots {
         world: &World,
         out: &mut Out<'_, '_>,
         now: Instant,
-    ) -> Result<bool> {
+    ) -> Result<bool, NotDone> {
         let target_id = match self.aim(attack, world, now) {
             Ok(id) => id,
             Err(reason) => {

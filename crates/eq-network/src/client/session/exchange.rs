@@ -125,7 +125,7 @@ impl Exchanges {
         world: &mut World,
         out: &mut Out<'_, '_>,
         now: Instant,
-    ) -> Result<()> {
+    ) -> Handled {
         let check = || -> std::result::Result<Partner, &'static str> {
             if world.exchange.is_some() {
                 return Err("Close the open trade first");
@@ -155,7 +155,7 @@ impl Exchanges {
         };
         let partner = match check() {
             Ok(checked) => checked,
-            Err(reason) => return refused(session_id, reason, out),
+            Err(reason) => return Ok(refused(session_id, reason, out)?),
         };
         out.request(&Request::Trade(with_id))?;
         world.exchange.write(&OWNER).0 = Some(Exchange {
@@ -196,7 +196,7 @@ impl Exchanges {
                 out,
             );
         }
-        out.request(&Request::AcceptTrade {
+        out.request_or_end(&Request::AcceptTrade {
             with: exchange.with,
         })?;
         world.exchange.write(&OWNER).0 = Some(Exchange {
@@ -213,7 +213,7 @@ impl Exchanges {
         let (Some(exchange), true) = (**world.exchange, admitted) else {
             return Ok(());
         };
-        out.request(&Request::CancelTrade {
+        out.request_or_end(&Request::CancelTrade {
             with: exchange.with,
         })?;
         world.exchange.write(&OWNER).0 = None;
@@ -233,7 +233,7 @@ impl Exchanges {
                 .diagnostic(format!("Spawn {from} asked to trade before admission"));
         };
         let refusal = trade_refusal(world, with);
-        out.request(&Request::AnswerTrade {
+        out.request_or_end(&Request::AnswerTrade {
             asker: from,
             refusal,
         })?;
@@ -265,7 +265,7 @@ impl Exchanges {
         let answers =
             exchange.partner == Partner::Player || out.wire.window_closes().cancel_for_any_partner;
         if answers && admitted {
-            out.request(&Request::CancelTrade {
+            out.request_or_end(&Request::CancelTrade {
                 with: exchange.with,
             })?;
         }

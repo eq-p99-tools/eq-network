@@ -671,13 +671,11 @@ impl Belongings {
                             .map_err(Refused::by_rule)
                     })
                     .and_then(|update| {
-                        let packet = out
-                            .encode(&Request::MoveItem {
-                                from: request.from,
-                                to: request.to,
-                                quantity: request.quantity,
-                            })
-                            .map_err(Refused::by_rule)?;
+                        let packet = out.encode(&Request::MoveItem {
+                            from: request.from,
+                            to: request.to,
+                            quantity: request.quantity,
+                        })?;
                         Ok((update, packet))
                     })
             });
@@ -726,6 +724,7 @@ impl Belongings {
         let planned = world
             .inventory
             .plan_destroy(self.rules, request)
+            .map_err(Refused::by_rule)
             .and_then(|update| Ok((update, out.encode(&Request::DestroyCursor)?)));
         let (update, error) = match planned {
             Ok((update, packet)) => {
@@ -736,7 +735,7 @@ impl Belongings {
                 }
                 (Some(update), None)
             }
-            Err(error) => (None, Some(error.to_string())),
+            Err(refused) => (None, Some(refused.reason().to_owned())),
         };
         out.log
             .send(ClientEvent::World(WorldEvent::InventoryAnswer(Admitted {
@@ -757,8 +756,8 @@ impl Belongings {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let planned: Result<_> = (|| {
-            anyhow::ensure!(
+        let planned: Result<_, Refused> = (|| {
+            Refused::unless(
                 world.local_eqemu()
                     && world.ready()
                     && !world.lifecycle.blocks_motion()
@@ -767,13 +766,16 @@ impl Belongings {
                     && world
                         .player_at()
                         .is_some_and(|(actor, _)| actor == request.own_id),
-                "That cursor drop needs a current local EQEmu admission and actor"
-            );
-            anyhow::ensure!(
+                "That cursor drop needs a current local EQEmu admission and actor",
+            )?;
+            Refused::unless(
                 world.coins.carried_coin_count().is_some(),
-                "A cursor drop needs current carried coin information"
-            );
-            world.inventory.plan_ground_drop(request)?;
+                "A cursor drop needs current carried coin information",
+            )?;
+            world
+                .inventory
+                .plan_ground_drop(request)
+                .map_err(Refused::by_rule)?;
             Ok((
                 InventoryUpdate::GroundDropProjected(request.into()),
                 out.encode(&Request::DropCursor)?,
@@ -802,7 +804,7 @@ impl Belongings {
                 world.inventory.write(&OWNER).0.apply(update.clone());
                 (Some(update), None)
             }
-            Err(error) => (None, Some(error.to_string())),
+            Err(refused) => (None, Some(refused.reason().to_owned())),
         };
         out.log
             .send(ClientEvent::World(WorldEvent::InventoryAnswer(Admitted {
@@ -1100,7 +1102,7 @@ impl Belongings {
                 .map_err(str::to_owned)
                 .and_then(|()| {
                     out.encode(&Request::MoveCoins(*transfer))
-                        .map_err(|error| error.to_string())
+                        .map_err(|refused| refused.reason().to_owned())
                 }) {
                 Ok(packet) => {
                     out.send(&packet)?;
@@ -1147,7 +1149,7 @@ impl Belongings {
                 .map_err(str::to_owned)
                 .and_then(|()| {
                     out.encode(&Request::DestroyCoins(*destroy))
-                        .map_err(|error| error.to_string())
+                        .map_err(|refused| refused.reason().to_owned())
                 }) {
                 Ok(packet) => {
                     out.send(&packet)?;
@@ -1449,7 +1451,7 @@ impl Feature for Belongings {
             ClientCommand::Coins(Stamped {
                 command: CoinCommand::Change,
                 ..
-            }) => Ok(self.sharing.change(command, world, out)?),
+            }) => Ok(self.sharing.change(world, out)?),
             ClientCommand::Merchant(Stamped {
                 command: MerchantCommand::Shop { .. },
                 ..

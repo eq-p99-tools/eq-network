@@ -119,7 +119,7 @@ impl ProgramDuel {
                 self.incoming
             };
             if opponent != Some(from) {
-                out.request(&Request::AutoDeclineDuel {
+                out.request_or_end(&Request::AutoDeclineDuel {
                     challenger: from,
                     reason: DuelAutoDecline::Dueling,
                 })?;
@@ -140,7 +140,7 @@ impl ProgramDuel {
                 self.ask(from, world, out)
             }
             (None, Some(waiting)) if waiting == from => Ok(()),
-            _ => out.request(&Request::AutoDeclineDuel {
+            _ => out.request_or_end(&Request::AutoDeclineDuel {
                 challenger: from,
                 reason: DuelAutoDecline::Considering,
             }),
@@ -208,7 +208,7 @@ impl ProgramDuel {
             Some(_) => Self::news(out, DuelNews::ConsideringAnother),
             None => {
                 // A second challenge replaces the first, with no test.
-                out.request(&Request::DuelRequest { other: target })?;
+                out.request_or_end(&Request::DuelRequest { other: target })?;
                 self.outgoing = Some(target);
                 Self::news(out, DuelNews::Challenging { target })
             }
@@ -218,8 +218,8 @@ impl ProgramDuel {
     /// Accepts the waiting challenge: `OP_RequestDuel`, then
     /// `OP_DuelAccept`, each naming the challenger, then the player.
     fn accept(&mut self, challenger: u16, out: &mut Out<'_, '_>) -> Result<()> {
-        out.request(&Request::DuelRequest { other: challenger })?;
-        out.request(&Request::AnswerDuel {
+        out.request_or_end(&Request::DuelRequest { other: challenger })?;
+        out.request_or_end(&Request::AnswerDuel {
             challenger,
             accept: true,
         })?;
@@ -274,7 +274,7 @@ impl ProgramDuel {
         let Some(challenger) = self.incoming.take() else {
             return Self::news(out, DuelNews::NothingToDecline);
         };
-        out.request(&Request::AnswerDuel {
+        out.request_or_end(&Request::AnswerDuel {
             challenger,
             accept: false,
         })?;
@@ -297,7 +297,7 @@ impl ProgramDuel {
         }
         let by_player = u16::try_from(killer).is_ok_and(|killer| world.is_player(killer));
         let news = if by_player && self.active {
-            out.request(&Request::DuelOver { opponent: dead })?;
+            out.request_or_end(&Request::DuelOver { opponent: dead })?;
             DuelNews::Won { over: dead }
         } else {
             DuelNews::Ended { opponent: dead }
@@ -332,7 +332,7 @@ impl ProgramDuel {
             return Ok(());
         }
         let news = if self.active {
-            out.request(&Request::DuelOver { opponent: spawn })?;
+            out.request_or_end(&Request::DuelOver { opponent: spawn })?;
             DuelNews::Forfeited { opponent: spawn }
         } else {
             DuelNews::Lapsed { target: spawn }

@@ -258,7 +258,7 @@ impl Feature for Helm {
         else {
             return Ok(());
         };
-        Ok(out.request(&Request::ShowHelm(show))?)
+        out.request(&Request::ShowHelm(show))
     }
 }
 

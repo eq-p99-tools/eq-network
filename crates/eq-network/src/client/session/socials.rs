@@ -9,7 +9,6 @@
 //! read R45) sends an empty `OP_YellForHelp` with no target or posture
 //! test, and the server passes it on to the players near.
 use super::{
-    actions,
     feature::{Feature, Handled, Out, Refused, World},
     ClientCommand,
 };
@@ -94,12 +93,7 @@ impl Socials {
     /// `/sheathe` or `/aggressive`: the program flips the stance's bit in the
     /// player's state word and sends `OP_PlayerStateAdd` or
     /// `OP_PlayerStateRemove` with it, and shows no line (R49-6n).
-    fn toggle_stance(
-        &mut self,
-        stance: Stance,
-        world: &World,
-        out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    fn toggle_stance(&mut self, stance: Stance, world: &World, out: &mut Out<'_, '_>) -> Handled {
         let states = self
             .stances
             .or_else(|| {
@@ -244,8 +238,8 @@ impl Feature for Socials {
             // still (0x49e0c1, read R47); the host checks the stillness, and
             // the session sends nothing for a player it knows isn't standing.
             SocialCommand::Animate { animation, .. } => Ok(animate(*animation, world, out)?),
-            SocialCommand::Emote { text, .. } => Ok(self.emote(command, text, out)?),
-            SocialCommand::SocialEmote { text, .. } => Ok(self.social_emote(command, text, out)?),
+            SocialCommand::Emote { text, .. } => Ok(self.emote(text, out)?),
+            SocialCommand::SocialEmote { text, .. } => Ok(self.social_emote(text, out)?),
             SocialCommand::Assist { spawn_id, .. } => {
                 if world.own_spawn == Some(*spawn_id) {
                     return Err(Refused::because("You cannot take your own target.")
@@ -253,10 +247,10 @@ impl Feature for Socials {
                         .into());
                 }
                 if self.eqmac {
-                    return Ok(self.eqmac_assist(command, *spawn_id, out)?);
+                    return self.eqmac_assist(*spawn_id, out);
                 }
                 if !self.project1999 {
-                    return Ok(out.request(&Request::Assist(*spawn_id))?);
+                    return out.request(&Request::Assist(*spawn_id));
                 }
                 if let Some(pending) = &self.assist {
                     let reason = if pending.sent.elapsed() < ASSIST_SELECTION {
@@ -291,42 +285,40 @@ impl Feature for Socials {
 
 /// Sends an emote's animation, unless the player has no spawn or is known
 /// not to stand.
-fn animate(animation: u8, world: &World, out: &mut Out<'_, '_>) -> Result<()> {
+fn animate(animation: u8, world: &World, out: &mut Out<'_, '_>) -> Handled {
     if world.own_spawn.is_none()
         || world
             .posture
             .current()
             .is_some_and(|posture| posture != PostureState::Standing)
     {
-        return out
+        return Ok(out
             .log
-            .diagnostic("An emote's animation needs the player standing".into());
+            .diagnostic("An emote's animation needs the player standing".into())?);
     }
     out.request(&Request::EmoteAnimation(animation))
 }
 
 impl Socials {
     /// An ordinary `/emote`, which the player hears as the others do.
-    fn emote(&self, command: &ClientCommand, text: &str, out: &mut Out<'_, '_>) -> Result<()> {
+    fn emote(&self, text: &str, out: &mut Out<'_, '_>) -> Handled {
         let text = text.trim();
         if text.is_empty() {
-            return actions::refuse(command, "Say what you do.", out.log);
+            return Err(Refused::because("Say what you do.").into());
         }
         if text.len() >= socials::EMOTE_LONGEST {
-            return actions::refuse(command, "That emote is too long.", out.log);
+            return Err(Refused::because("That emote is too long.").into());
         }
         if self.project1999 {
             let Ok(packet) = socials::project1999_emote(text) else {
-                return actions::refuse(
-                    command,
-                    "That emote is too long or contains invalid text.",
-                    out.log,
+                return Err(
+                    Refused::because("That emote is too long or contains invalid text.").into(),
                 );
             };
             out.send(&packet)?;
             let event = socials::local_emote(out.sender.name, text);
             let zone = out.log.zone.clone();
-            return out.log.record(&zone, RecordEvent::Chat(event));
+            return Ok(out.log.record(&zone, RecordEvent::Chat(event))?);
         }
         out.request(&Request::Emote(text.to_owned()))?;
         // The player hears their emote as the others do: the
@@ -351,17 +343,12 @@ impl Socials {
 
     /// Asks TAKP or Quarm to assist, one assist at a time until its answer
     /// or [`EQMAC_ASSIST_WAIT`].
-    fn eqmac_assist(
-        &mut self,
-        command: &ClientCommand,
-        spawn_id: u16,
-        out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    fn eqmac_assist(&mut self, spawn_id: u16, out: &mut Out<'_, '_>) -> Handled {
         if self
             .eqmac_assist
             .is_some_and(|sent| sent.elapsed() < EQMAC_ASSIST_WAIT)
         {
-            return actions::refuse(command, "Wait for the previous assist reply.", out.log);
+            return Err(Refused::because("Wait for the previous assist reply.").into());
         }
         out.request(&Request::Assist(spawn_id))?;
         self.eqmac_assist = Some(Instant::now());
@@ -370,29 +357,22 @@ impl Socials {
 
     /// A social emote's own line is the client's to print, so nothing is
     /// echoed; its text goes as the program built it.
-    fn social_emote(
-        &self,
-        command: &ClientCommand,
-        text: &str,
-        out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    fn social_emote(&self, text: &str, out: &mut Out<'_, '_>) -> Handled {
         if text.trim().is_empty() {
-            return actions::refuse(command, "Say what you do.", out.log);
+            return Err(Refused::because("Say what you do.").into());
         }
         if text.len() >= socials::EMOTE_LONGEST {
-            return actions::refuse(command, "That emote is too long.", out.log);
+            return Err(Refused::because("That emote is too long.").into());
         }
         if self.project1999 {
             // Its sender puts the space after the name back itself.
             let words = text.strip_prefix(' ').unwrap_or(text);
             let Ok(packet) = socials::project1999_emote(words) else {
-                return actions::refuse(
-                    command,
-                    "That emote is too long or contains invalid text.",
-                    out.log,
+                return Err(
+                    Refused::because("That emote is too long or contains invalid text.").into(),
                 );
             };
-            return out.send(&packet);
+            return Ok(out.send(&packet)?);
         }
         out.request(&Request::SocialEmote(text.to_owned()))
     }

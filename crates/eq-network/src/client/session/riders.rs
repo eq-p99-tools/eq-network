@@ -332,7 +332,7 @@ impl Riders {
         }
         match self.dialect {
             GameDialect::Titanium | GameDialect::Rof2 => {
-                out.request(&Request::VehicleMissing(name.clone()))?;
+                out.request_or_end(&Request::VehicleMissing(name.clone()))?;
             }
             // The Mac-era program sends nothing and waits (0x53df6e state
             // 5; read 9c).
@@ -477,12 +477,12 @@ impl Riders {
         if let Some(name) = Self::boat_underfoot(world) {
             *world.vehicle.write(&OWNER) = Some(name.clone());
             if !world.riding.aboard.swap(true, Ordering::Relaxed) {
-                out.request(&Request::BoardBoat(name))?;
+                out.request_or_end(&Request::BoardBoat(name))?;
             }
         } else if world.body.unlinked_samples() >= UNLINKED_TICKS {
             world.forget_vehicle();
             if world.riding.aboard.swap(false, Ordering::Relaxed) {
-                out.request_unreliable(&Request::LeaveBoat)?;
+                out.request_unreliable_or_end(&Request::LeaveBoat)?;
             }
         }
         Ok(())
@@ -495,7 +495,7 @@ impl Riders {
             self.unlinked = 0;
             *world.vehicle.write(&OWNER) = Some(name.clone());
             if !world.riding.aboard.swap(true, Ordering::Relaxed) {
-                out.request(&Request::BoardBoat(name))?;
+                out.request_or_end(&Request::BoardBoat(name))?;
             }
             return Ok(());
         }
@@ -503,7 +503,7 @@ impl Riders {
         if self.unlinked >= UNLINKED_TICKS {
             world.forget_vehicle();
             if world.riding.aboard.swap(false, Ordering::Relaxed) {
-                out.request(&Request::LeaveBoat)?;
+                out.request_or_end(&Request::LeaveBoat)?;
             }
         }
         Ok(())

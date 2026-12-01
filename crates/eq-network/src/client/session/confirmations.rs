@@ -191,7 +191,8 @@ impl Feature for Sacrifice {
         let Some(offer) = self.offer.take() else {
             return Err(Refused::because("No sacrifice is waiting for an answer.").into());
         };
-        Ok(out.request(&Request::AnswerSacrifice { offer, accept })?)
+        // The offer is spent either way: the answer is the server's due.
+        Ok(out.request_or_end(&Request::AnswerSacrifice { offer, accept })?)
     }
 
     fn observe(
@@ -292,7 +293,8 @@ impl Feature for Translocate {
         let Some(question) = self.pending.take(offer_id, world) else {
             return Err(Refused::because("That translocate offer is no longer current.").into());
         };
-        out.request(&Request::AnswerTranslocate {
+        // The question is spent either way: the answer is the server's due.
+        out.request_or_end(&Request::AnswerTranslocate {
             offer: question.offer.clone(),
             accept,
         })?;
@@ -351,7 +353,7 @@ impl Feature for Translocate {
             self.accepted = None;
         }
         if let Some(ConsentOffer { id, offer, .. }) = self.pending.elapsed(now, world, out)? {
-            out.request(&Request::AnswerTranslocate {
+            out.request_or_end(&Request::AnswerTranslocate {
                 offer,
                 accept: false,
             })?;

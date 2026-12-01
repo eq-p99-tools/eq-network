@@ -193,9 +193,9 @@ impl Feature for Pets {
                 return Err(Refused::because("That target is unavailable for pet attack").into());
             }
         }
-        Ok(out.request(&Request::Pet {
+        out.request(&Request::Pet {
             command: order,
             target,
-        })?)
+        })
     }
 }

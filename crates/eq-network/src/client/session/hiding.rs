@@ -32,9 +32,10 @@ impl Feature for HideAnswer {
         // known; an answer that cannot be made all the same is only noted.
         match out.encode(&Request::Unhide) {
             Ok(packet) => out.send(&packet),
-            Err(error) => out
-                .log
-                .diagnostic(format!("Did not answer the end of hiding: {error}")),
+            Err(refused) => out.log.diagnostic(format!(
+                "Did not answer the end of hiding: {}",
+                refused.reason()
+            )),
         }
     }
 }

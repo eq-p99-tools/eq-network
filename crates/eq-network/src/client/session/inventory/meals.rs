@@ -175,7 +175,7 @@ impl Meals {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        out.request(&Request::Consume {
+        out.request_or_end(&Request::Consume {
             slot,
             meal,
             by_hand,

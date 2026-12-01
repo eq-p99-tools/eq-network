@@ -476,7 +476,7 @@ impl Abilities {
         out: &mut Out<'_, '_>,
         now: Instant,
     ) -> Result<()> {
-        out.request(request)?;
+        out.request_or_end(request)?;
         let reuse = ability.reuse(out.wire.dialect());
         if let Some(recovery) = ability.recovery() {
             self.ready.insert(recovery, now + reuse);

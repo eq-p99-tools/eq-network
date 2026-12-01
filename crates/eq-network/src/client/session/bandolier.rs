@@ -25,7 +25,7 @@
 //! rows 1 to 4 and read R49-45 d for the swap).
 use super::{
     actions,
-    feature::{Feature, Handled, Out, Refused, World},
+    feature::{Feature, Handled, NotDone, Out, Refused, World},
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
@@ -167,7 +167,7 @@ impl Bandolier {
         sets: &mut Sets,
         world: &World,
         out: &mut Out<'_, '_>,
-    ) -> Result<bool> {
+    ) -> Result<bool, NotDone> {
         if let Err(error) = bandolier::save(set, name) {
             return refused(command, &format!("Choose {error}."), out);
         }
@@ -209,7 +209,7 @@ impl Bandolier {
         merchant: Option<u16>,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<bool> {
+    ) -> Result<bool, NotDone> {
         if let Err(error) = bandolier::swap_to(set) {
             return refused(command, &format!("Choose {error}."), out);
         }
@@ -249,7 +249,7 @@ impl Bandolier {
         set: u8,
         sets: &mut Sets,
         out: &mut Out<'_, '_>,
-    ) -> Result<bool> {
+    ) -> Result<bool, NotDone> {
         if let Err(error) = bandolier::clear(set) {
             return refused(command, &format!("Choose {error}."), out);
         }
@@ -270,7 +270,7 @@ impl Bandolier {
         belt: &mut Belt,
         world: &World,
         out: &mut Out<'_, '_>,
-    ) -> Result<bool> {
+    ) -> Result<bool, NotDone> {
         if let Err(error) = bandolier::set_belt(slot, item_id) {
             return refused(command, &format!("Choose {error}."), out);
         }
@@ -306,7 +306,7 @@ impl Bandolier {
         slot: u8,
         belt: &mut Belt,
         out: &mut Out<'_, '_>,
-    ) -> Result<bool> {
+    ) -> Result<bool, NotDone> {
         let Some(held) = belt.get_mut(usize::from(slot)) else {
             return refused(command, "Choose a belt slot from 1 to 4.", out);
         };
@@ -332,7 +332,7 @@ fn belt_item(item: &InventoryItem) -> BeltItem {
 }
 
 /// Refuses in the session's words; nothing was sent.
-fn refused(command: &ClientCommand, reason: &str, out: &mut Out<'_, '_>) -> Result<bool> {
+fn refused(command: &ClientCommand, reason: &str, out: &mut Out<'_, '_>) -> Result<bool, NotDone> {
     actions::refuse(command, reason, out.log)?;
     Ok(false)
 }
