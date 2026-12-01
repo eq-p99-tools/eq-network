@@ -191,12 +191,11 @@ fn valid_session_keys_and_malformed_responses_are_not_bad_passwords() {
     body[0] = 3;
     body[5] = 2;
     body.extend(des_encrypt(&clear, DesKeyIv::default()));
-    let credentials = login_credentials(&body).unwrap();
+    let credentials = login_credentials(&body).unwrap().unwrap();
     assert_eq!(credentials.account, "12345");
     assert_eq!(&credentials.key, b"EXAMPLEKEY");
     for length in [0, 10, 18, 26] {
-        let error = login_credentials(&body[..length]).err().unwrap();
-        assert!(!error.is::<LoginError>());
+        assert!(login_credentials(&body[..length]).is_err());
     }
 }
 
@@ -209,17 +208,15 @@ fn eqemus_refusal_reads_as_a_wrong_account_or_password() {
     body[0] = 3;
     body[5] = 2;
     body.extend(des_encrypt(&clear, DesKeyIv::default()));
-    let error = login_credentials(&body).err().unwrap();
     assert!(matches!(
-        error.downcast_ref::<LoginError>(),
-        Some(LoginError::InvalidCredentials)
+        login_credentials(&body),
+        Ok(Err(LoginError::InvalidCredentials))
     ));
     // Another refusal is still only a rejection.
     clear[1..5].copy_from_slice(&106u32.to_le_bytes());
     body.truncate(10);
     body.extend(des_encrypt(&clear, DesKeyIv::default()));
-    let error = login_credentials(&body).err().unwrap();
-    assert!(!error.is::<LoginError>());
+    assert!(login_credentials(&body).is_err());
 }
 
 /// The server's side of the transport, for a login over a real socket.

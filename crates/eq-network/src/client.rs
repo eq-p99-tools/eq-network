@@ -54,6 +54,7 @@ use crate::{
 use anyhow::{ensure, Context, Result};
 use eq_network_game::GameDialect;
 use eq_network_game::{movement::MotionAnswer, stamp::Admitted};
+use eq_network_transport::modern::SessionTermination;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
@@ -441,8 +442,61 @@ impl From<Arc<AtomicBool>> for CancellationToken {
     }
 }
 
+/// Why a run ended without finishing: what [`Client::run`] and
+/// [`Client::run_with_commands`] return. A host matches on it to choose its
+/// words, or whether to log in again, and never has to downcast or read a
+/// sentence. Every variant's `Display` is free of credentials.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum RunError {
+    /// The login server confirmed a rejection that reconnecting cannot
+    /// resolve. It is never retried.
+    #[error(transparent)]
+    Login(LoginError),
+    /// The zone handshake completed, but the player snapshot could not be
+    /// decoded. It is never retried.
+    #[error(transparent)]
+    PlayerAdmission(PlayerAdmissionError),
+    /// The host's event handler returned this error. The run ends without
+    /// reconnecting and without calling the handler again.
+    #[error("deliver client event: {0}")]
+    Handler(#[source] anyhow::Error),
+    /// The server ended the modern session, and reconnecting is off or its
+    /// attempts are spent.
+    #[error(transparent)]
+    Terminated(SessionTermination),
+    /// The connection, the protocol or the run's configuration failed, and
+    /// reconnecting is off or its attempts are spent. Its words say how.
+    #[error(transparent)]
+    Failed(anyhow::Error),
+}
+
+impl RunError {
+    /// Sorts the one error the session's inside carries into what the host
+    /// is told. This is the only place the crate asks an error what it is
+    /// on the host's behalf.
+    fn of(error: anyhow::Error) -> Self {
+        let error = match error.downcast::<EventDeliveryError>() {
+            Ok(delivery) => return Self::Handler(delivery.0),
+            Err(error) => error,
+        };
+        let error = match error.downcast::<LoginError>() {
+            Ok(login) => return Self::Login(login),
+            Err(error) => error,
+        };
+        let error = match error.downcast::<PlayerAdmissionError>() {
+            Ok(admission) => return Self::PlayerAdmission(admission),
+            Err(error) => error,
+        };
+        match error.downcast::<SessionTermination>() {
+            Ok(termination) => Self::Terminated(termination),
+            Err(error) => Self::Failed(error),
+        }
+    }
+}
+
 /// A confirmed login rejection that cannot be resolved by reconnecting.
-/// Hosts can downcast the error returned by `Client::run` to present a specific message.
+/// [`Client::run`] returns it as [`RunError::Login`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum LoginError {
@@ -461,7 +515,8 @@ impl fmt::Display for LoginError {
 impl std::error::Error for LoginError {}
 
 /// The zone handshake completed, but the player snapshot could not be decoded.
-/// Returned by [`Client::run_with_commands`] before gameplay can begin.
+/// [`Client::run_with_commands`] returns it as [`RunError::PlayerAdmission`]
+/// before gameplay can begin.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PlayerAdmissionError;
 
@@ -899,7 +954,7 @@ impl Client {
 
     /// Connect and deliver events synchronously until completion or cancellation.
     /// Run on a worker thread and keep the handler fast (typically enqueue events).
-    /// A confirmed credential rejection returns `LoginError` without reconnecting.
+    /// A confirmed credential rejection returns [`RunError::Login`] without reconnecting.
     /// A handler error terminates the run, without reconnecting or invoking it again.
     /// If a zone handshake completes without a usable player snapshot, the
     /// run can continue receiving records with [`ConnectionStage::Recording`].
@@ -908,15 +963,19 @@ impl Client {
     ///
     /// # Errors
     ///
-    /// Returns a [`LoginError`] for rejected credentials and otherwise returns
-    /// transport, protocol, cancellation, or event-handler errors.
+    /// Returns [`RunError::Login`] for rejected credentials,
+    /// [`RunError::Handler`] with the handler's own error,
+    /// [`RunError::Terminated`] when the server ended the session, and
+    /// [`RunError::Failed`] for the connection, the protocol or the run's
+    /// configuration.
     pub fn run(
         &self,
         cancel: &CancellationToken,
         options: RunOptions,
         mut handler: impl FnMut(ClientEvent) -> Result<()>,
-    ) -> Result<()> {
+    ) -> Result<(), RunError> {
         self.run_inner(cancel, options, None, &mut handler)
+            .map_err(RunError::of)
     }
 
     /// Connect and process commands from a nonblocking host-owned queue.
@@ -934,18 +993,19 @@ impl Client {
     ///
     /// # Errors
     ///
-    /// Returns a [`LoginError`] for rejected credentials or a
-    /// [`PlayerAdmissionError`] if the zone handshake completed without a usable
-    /// player snapshot. Neither is retried. Also returns transport, protocol,
-    /// cancellation, command, or event-handler errors.
+    /// Returns [`RunError::Login`] for rejected credentials or
+    /// [`RunError::PlayerAdmission`] if the zone handshake completed without
+    /// a usable player snapshot. Neither is retried. The others are as
+    /// [`Self::run`] returns them.
     pub fn run_with_commands(
         &self,
         cancel: &CancellationToken,
         options: RunOptions,
         commands: &Receiver<ClientCommand>,
         mut handler: impl FnMut(ClientEvent) -> Result<()>,
-    ) -> Result<()> {
+    ) -> Result<(), RunError> {
         self.run_inner(cancel, options, Some(commands), &mut handler)
+            .map_err(RunError::of)
     }
 
     fn run_inner(

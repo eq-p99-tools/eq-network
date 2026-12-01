@@ -207,12 +207,14 @@ fn exchange(
                 sent_credentials = true;
             }
             LoginOpcode::Accepted => {
+                // The first `?` is a reply that could not be read, the
+                // second the account's refusal.
                 credentials = Some(read_reply(
                     "login reply",
                     &packet,
                     login_credentials(&packet.body),
                     log,
-                )?);
+                )??);
                 log.send(ClientEvent::Progress(ConnectionStage::SelectingServer))?;
                 let mut request = vec![0; 10];
                 request[0] = 4;
@@ -266,9 +268,10 @@ fn exchange(
 
 /// What the login server answered, or, when it could not be read, the
 /// error that ends the attempt, counted first as a gap. A refused account
-/// is no gap: the session reads that answer. The error is the reader's own
-/// fixed words, which name no account, password, key or world, and the
-/// gap holds no body (the login stage is never sampled).
+/// is no gap and no error here: the session read that answer, and its
+/// reader returns it as one ([`login_credentials`]). The error is the
+/// reader's own fixed words, which name no account, password, key or
+/// world, and the gap holds no body (the login stage is never sampled).
 ///
 /// # Errors
 /// Returns the reader's error, or an error when the host's event handler
@@ -281,7 +284,6 @@ pub(super) fn read_reply<T>(
 ) -> Result<T> {
     match read {
         Ok(read) => Ok(read),
-        Err(error) if error.downcast_ref::<LoginError>().is_some() => Err(error),
         Err(error) => {
             log.gap(
                 packet.opcode,
@@ -497,14 +499,18 @@ const BAD_CREDENTIALS_STRING: u32 = 105;
 
 /// Use the SSO crate's failure signature before parsing the successful session key.
 /// `EQEmu`'s own refusal, success 0 with error string 105, also reads as a
-/// wrong account or password, so the player is told so.
-fn login_credentials(body: &[u8]) -> Result<Credentials> {
+/// wrong account or password, so the player is told so. A refusal is the
+/// reply read, not a failure to read it: it is the inner result.
+///
+/// # Errors
+/// Returns an error when the reply cannot be read.
+fn login_credentials(body: &[u8]) -> Result<std::result::Result<Credentials, LoginError>> {
     // The SSO crate reads the reply behind Titanium's opcode, whichever
     // generation's login server sent it: the body is the same.
     let mut application = 0x17u16.to_le_bytes().to_vec();
     application.extend_from_slice(body);
     if is_bad_password_login_result(&application, DesKeyIv::default()) {
-        return Err(LoginError::InvalidCredentials.into());
+        return Ok(Err(LoginError::InvalidCredentials));
     }
     ensure!(body.len() >= 34, "invalid login response");
     let ciphertext = &body[10..];
@@ -514,7 +520,7 @@ fn login_credentials(body: &[u8]) -> Result<Credentials> {
     )?);
     ensure!(clear.len() >= 23, "invalid login response");
     if clear[0] == 0 && le32(&clear[1..5]) == BAD_CREDENTIALS_STRING {
-        return Err(LoginError::InvalidCredentials.into());
+        return Ok(Err(LoginError::InvalidCredentials));
     }
     let account = le32(&clear[8..12]);
     ensure!(
@@ -524,10 +530,10 @@ fn login_credentials(body: &[u8]) -> Result<Credentials> {
     let key = cstr(&clear[12..23])
         .try_into()
         .context("invalid login session key")?;
-    Ok(Credentials {
+    Ok(Ok(Credentials {
         account: account.to_string(),
         key,
-    })
+    }))
 }
 
 #[cfg(test)]

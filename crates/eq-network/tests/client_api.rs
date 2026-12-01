@@ -3,7 +3,7 @@ use anyhow::{bail, Result};
 use eq_network::chat::OutboundChat;
 use eq_network::client::{
     CancellationToken, Client, ClientCommand, ClientConfig, ClientEvent, ClientIdentity,
-    ConnectionStage, ConnectionState, LoginError, RunOptions, ServerProtocol,
+    ConnectionStage, ConnectionState, LoginError, RunError, RunOptions, ServerProtocol,
 };
 use eq_network_game::{spells::CastCommand, stamp::Stamp};
 use std::{
@@ -129,7 +129,31 @@ fn handler_failure_is_returned_without_reconnecting_or_calling_it_again() {
         })
         .unwrap_err();
     assert_eq!(calls, 1);
-    assert!(error.to_string().contains("UI event receiver closed"));
+    assert_eq!(
+        error.to_string(),
+        "deliver client event: UI event receiver closed"
+    );
+    // The host gets its own error back, by its kind and not by its words.
+    let RunError::Handler(own) = error else {
+        panic!("a handler failure should be returned as one");
+    };
+    assert_eq!(own.to_string(), "UI event receiver closed");
+}
+
+#[test]
+fn a_run_that_cannot_start_as_configured_fails_in_its_own_words() {
+    let mut settings = config(1);
+    settings.character.clear();
+    let error = client(settings)
+        .run(&CancellationToken::default(), RunOptions::default(), |_| {
+            Ok(())
+        })
+        .unwrap_err();
+    assert!(matches!(error, RunError::Failed(_)));
+    assert_eq!(
+        error.to_string(),
+        "interactive character selection requires a command receiver"
+    );
 }
 
 #[test]
@@ -308,10 +332,10 @@ fn explicit_peer_termination_obeys_the_configured_fresh_login_policy() {
                     ]
                 );
             } else {
-                assert_eq!(
-                    outcome.unwrap_err().downcast_ref::<SessionTermination>(),
-                    Some(&expected)
-                );
+                let RunError::Terminated(termination) = outcome.unwrap_err() else {
+                    panic!("the server's termination should be returned as one");
+                };
+                assert_eq!(termination, expected);
                 assert_eq!(
                     states,
                     [ConnectionState::Connecting, ConnectionState::Disconnected]
@@ -428,10 +452,10 @@ fn a_user_can_start_a_fresh_attempt_after_explicit_termination() {
         worker.join().unwrap();
         let (returned, outcome, run) = completed.unwrap();
         engine = returned;
-        assert_eq!(
-            outcome.unwrap_err().downcast_ref::<SessionTermination>(),
-            Some(&SessionTermination::PeerDisconnected { reason: None })
-        );
+        assert!(matches!(
+            outcome.unwrap_err(),
+            RunError::Terminated(SessionTermination::PeerDisconnected { reason: None })
+        ));
         runs.push(run.unwrap());
     }
     assert_ne!(runs[0], runs[1]);
@@ -534,10 +558,11 @@ fn rejected_credentials_close_login_and_never_enter_the_retry_loop() {
         let (outcome, retries, stages) =
             outcome.expect("credential rejection must end immediately");
         let error = outcome.unwrap_err();
-        assert_eq!(
-            error.downcast_ref::<LoginError>(),
-            Some(&LoginError::InvalidCredentials)
-        );
+        assert!(matches!(
+            error,
+            RunError::Login(LoginError::InvalidCredentials)
+        ));
+        assert_eq!(error.to_string(), "Login account or password was rejected");
         assert_eq!(retries, 0);
         assert_eq!(
             stages,
