@@ -433,10 +433,14 @@ fn run_connected(
     let repeats_position = offered.contains(&Capability::Moving);
     let mut pacing = pacing::Pacing::default();
     // The host's wake ends this connection's waits for as long as it runs.
-    let _woken = config
-        .wake
-        .as_ref()
-        .map(|wake| wake.attach(session.waker()));
+    let waker = session.waker();
+    if config.wake.is_some() && waker.is_none() {
+        log.diagnostic(
+            "Zone loop: this connection cannot be woken, so a command waits for a packet or the turn's end"
+                .to_owned(),
+        )?;
+    }
+    let _woken = config.wake.as_ref().map(|wake| wake.attach(waker));
     loop {
         if stop.is_cancelled() || duration.is_some_and(|limit| connected.elapsed() >= limit) {
             session.close()?;

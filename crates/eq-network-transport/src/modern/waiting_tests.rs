@@ -65,6 +65,28 @@ fn a_wake_ends_the_wait_long_before_the_deadline() {
     waking.join().unwrap();
 }
 
+/// The zone loop holds its connection boxed, behind the trait.
+#[test]
+fn a_wake_ends_the_wait_of_a_boxed_session_too() {
+    fn waker_of(session: &mut impl crate::Transport) -> Option<crate::Waker> {
+        session.waker()
+    }
+    fn wait(session: &mut impl crate::Transport, deadline: Instant) -> bool {
+        session.receive_until(deadline).unwrap().is_none()
+    }
+    let (session, _peer) = session();
+    let mut boxed: Box<dyn crate::Transport> = Box::new(session);
+    let waker = waker_of(&mut boxed).expect("a boxed session gives its waker");
+    let began = Instant::now();
+    let waking = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(20));
+        waker.wake();
+    });
+    assert!(wait(&mut boxed, far()));
+    assert!(began.elapsed() < PROMPT);
+    waking.join().unwrap();
+}
+
 #[test]
 fn the_wait_ends_at_its_deadline_when_nothing_arrives() {
     let (mut session, _peer) = session();
