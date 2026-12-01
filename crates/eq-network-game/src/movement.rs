@@ -1070,9 +1070,9 @@ impl MovementGuard {
             arc.velocity.advance(frame, granted, gravity);
             let ([x, y], vertical) = arc.velocity.travel(frame);
             horizontal += x.hypot(y);
-            for (axis, step) in [x, y, vertical].into_iter().enumerate() {
-                lower[axis] += step.min(0.0);
-                upper[axis] += step.max(0.0);
+            for ((lower, upper), step) in lower.iter_mut().zip(&mut upper).zip([x, y, vertical]) {
+                *lower += step.min(0.0);
+                *upper += step.max(0.0);
             }
             frame.stop(&mut arc.velocity);
         }
@@ -1087,9 +1087,10 @@ impl MovementGuard {
                 && u128::from(millis) <= available
                 && u128::from(arc.spent) <= SHORELINE_COOLDOWN.as_millis()
                 && displacement[0].hypot(displacement[1]) <= horizontal + 0.01
-                && displacement.iter().enumerate().all(|(axis, value)| {
-                    (lower[axis] - 0.01..=upper[axis] + 0.01).contains(value)
-                }),
+                && displacement
+                    .iter()
+                    .zip(lower.iter().zip(&upper))
+                    .all(|(value, (lower, upper))| (lower - 0.01..=upper + 0.01).contains(value)),
             "shoreline proposal exceeds its frame budget"
         );
         let wire = if trace.finish {

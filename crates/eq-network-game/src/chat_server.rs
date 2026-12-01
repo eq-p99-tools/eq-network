@@ -321,7 +321,7 @@ impl Strings<'_> {
             "a chat server string is missing"
         );
         ensure!(end <= MAX_TEXT, "a chat server string is too long");
-        let text = String::from_utf8_lossy(&self.0[..end]).into_owned();
+        let text = String::from_utf8_lossy(self.0.get(..end).unwrap_or_default()).into_owned();
         self.0 = self.0.get(end + 1..).unwrap_or_default();
         Ok(text)
     }

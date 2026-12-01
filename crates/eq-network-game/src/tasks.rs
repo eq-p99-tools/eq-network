@@ -23,7 +23,7 @@
 //! description's item link. What the official program does with each field
 //! is unread (read R49-38): the names here are `EQEmu`'s.
 
-use crate::read::{between, word};
+use crate::read::{between, byte, rest, word};
 use anyhow::{bail, ensure, Context, Result};
 use serde::Serialize;
 
@@ -271,13 +271,13 @@ impl<'a> Cursor<'a> {
             .checked_add(length)
             .filter(|end| *end <= self.body.len())
             .with_context(|| format!("{what} past the record's end"))?;
-        let bytes = &self.body[self.at..end];
+        let bytes = between(self.body, self.at, end)?;
         self.at = end;
         Ok(bytes)
     }
 
     fn byte(&mut self, what: &str) -> Result<u8> {
-        Ok(self.take(1, what)?[0])
+        Ok(byte(self.take(1, what)?, 0)?)
     }
 
     fn word(&mut self, what: &str) -> Result<u32> {
@@ -298,14 +298,14 @@ impl<'a> Cursor<'a> {
     }
 
     fn string(&mut self, longest: usize, what: &str) -> Result<String> {
-        let rest = &self.body[self.at..];
+        let rest = rest(self.body, self.at)?;
         let end = rest
             .iter()
             .take(longest.saturating_add(1))
             .position(|byte| *byte == 0)
             .with_context(|| format!("{what} without its end within its length"))?;
         self.at += end + 1;
-        Ok(String::from_utf8_lossy(&rest[..end]).into_owned())
+        Ok(String::from_utf8_lossy(between(rest, 0, end)?).into_owned())
     }
 
     fn end(&self, what: &str) -> Result<()> {

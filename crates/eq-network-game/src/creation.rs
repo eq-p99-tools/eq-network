@@ -141,8 +141,8 @@ pub fn base_stats(race: u32, class: u32) -> Option<([u32; 7], u32)> {
     let race = BASE_RACE.get(race_index(race)?)?;
     let class = BASE_CLASS.get(usize::try_from(class.checked_sub(1)?).ok()?)?;
     let mut stats = [0; 7];
-    for (index, stat) in stats.iter_mut().enumerate() {
-        *stat = race[index] + class[index];
+    for ((stat, race), class) in stats.iter_mut().zip(race).zip(class) {
+        *stat = race + class;
     }
     Some((stats, class[7]))
 }
@@ -317,16 +317,17 @@ impl NewCharacter {
         put(5428, &[appearance::wire_face(self)]);
         // The record keeps STR, STA, CHA, DEX, INT, AGI and WIS in that
         // order; this one's stats run STR, STA, AGI, DEX, WIS, INT, CHA.
+        let [strength, stamina, agility, dexterity, wisdom, intelligence, charisma] = self.stats;
         for (offset, stat) in [
-            (160, 0),
-            (162, 1),
-            (164, 6),
-            (166, 3),
-            (168, 5),
-            (170, 2),
-            (172, 4),
+            (160, strength),
+            (162, stamina),
+            (164, charisma),
+            (166, dexterity),
+            (168, intelligence),
+            (170, agility),
+            (172, wisdom),
         ] {
-            put(offset, &u16::try_from(self.stats[stat])?.to_le_bytes());
+            put(offset, &u16::try_from(stat)?.to_le_bytes());
         }
         // y, x and z; the heading after them stays 0.
         for offset in [2900, 2904, 2908] {

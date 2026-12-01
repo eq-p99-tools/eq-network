@@ -313,7 +313,7 @@ pub fn is_item_packet(opcode: u16, body: &[u8]) -> bool {
 #[must_use]
 pub fn view_serial(body: &[u8]) -> Option<u32> {
     let rest = body.strip_prefix(&ITEM_PACKET_KIND.to_le_bytes()[..])?;
-    let header = &rest[..rest.len().min(128)];
+    let header = rest.get(..128).unwrap_or(rest);
     let text = std::str::from_utf8(header)
         .or_else(|error| std::str::from_utf8(header.get(..error.valid_up_to()).unwrap_or_default()))
         .ok()?;

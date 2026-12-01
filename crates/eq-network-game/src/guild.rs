@@ -461,8 +461,8 @@ impl Fields<'_> {
             .iter()
             .position(|byte| *byte == 0)
             .context("guild member list ends inside a name or note")?;
-        let text = String::from_utf8_lossy(&self.0[..end]).into_owned();
-        self.0 = &self.0[end + 1..];
+        let text = String::from_utf8_lossy(between(self.0, 0, end)?).into_owned();
+        self.0 = rest(self.0, end + 1)?;
         Ok(text)
     }
 

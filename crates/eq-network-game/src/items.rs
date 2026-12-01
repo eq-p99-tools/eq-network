@@ -181,8 +181,11 @@ pub const EQMAC_LINK_OPCODE: u16 = 0x6442;
 pub fn eqmac_request(link: &str) -> Result<[u8; 66]> {
     ensure!(
         link.len() == 7
-            && link.as_bytes()[0].is_ascii_hexdigit()
-            && link.as_bytes()[1..].iter().all(u8::is_ascii_digit),
+            && link
+                .bytes()
+                .next()
+                .is_some_and(|byte| byte.is_ascii_hexdigit())
+            && link.bytes().skip(1).all(|byte| byte.is_ascii_digit()),
         "invalid EQMac item link"
     );
     let id: u16 = link[1..].parse().context("invalid EQMac item link")?;
@@ -271,11 +274,24 @@ pub fn response(body: &[u8]) -> Result<ItemDetails> {
     definition(&fields)
 }
 
+/// Field `index` of an item's split text.
+///
+/// # Errors
+/// Rejects a list that ends before the field.
+pub(crate) fn field<'a>(fields: &[&'a str], index: usize) -> Result<&'a str> {
+    fields
+        .get(index)
+        .copied()
+        .context("truncated Titanium item fields")
+}
+
 /// Projects shared Titanium static fields for both link views and inventory instances.
 pub(crate) fn definition(fields: &[&str]) -> Result<ItemDetails> {
     ensure!(fields.len() >= 159, "truncated Titanium item fields");
-    let uint =
-        |index: usize| -> Result<u32> { fields[index].parse().context("invalid item number") };
+    let uint = |index: usize| -> Result<u32> {
+        field(fields, index)?.parse().context("invalid item number")
+    };
+    let (name, lore) = (field(fields, 1)?, field(fields, 2)?);
     let mut flags = Vec::new();
     for (index, zero, name) in [
         (6, true, "NO RENT"),
@@ -286,7 +302,7 @@ pub(crate) fn definition(fields: &[&str]) -> Result<ItemDetails> {
             flags.push(name.into());
         }
     }
-    if fields[2].starts_with('*') {
+    if lore.starts_with('*') {
         flags.push("LORE".into());
     }
     let mut stats = Vec::new();
@@ -320,7 +336,7 @@ pub(crate) fn definition(fields: &[&str]) -> Result<ItemDetails> {
         (149, "Focus spell"),
         (154, "Scroll spell"),
     ] {
-        let value: i32 = fields[index].parse().context("invalid item stat")?;
+        let value: i32 = field(fields, index)?.parse().context("invalid item stat")?;
         if value != 0 && !(index >= 134 && value == -1) {
             stats.push(ItemStat {
                 label: label.into(),
@@ -329,14 +345,14 @@ pub(crate) fn definition(fields: &[&str]) -> Result<ItemDetails> {
         }
     }
     let id = uint(4)?;
-    ensure!(id != 0 && !fields[1].is_empty(), "missing item identity");
+    ensure!(id != 0 && !name.is_empty(), "missing item identity");
     Ok(ItemDetails {
-        base_held_model: base_held_model(fields[3]),
+        base_held_model: base_held_model(field(fields, 3)?),
         equipment: Some(equipment_rules(fields)?),
         bonuses: Some(bonuses(fields)?),
         id,
-        name: fields[1].into(),
-        lore: fields[2].into(),
+        name: name.into(),
+        lore: lore.into(),
         weight_tenths: uint(5)?,
         slots: uint(9)?,
         classes: uint(52)?,
@@ -360,11 +376,13 @@ fn base_held_model(value: &str) -> Option<NonZeroU16> {
 /// Reads passive-effect metadata without interpreting its server-specific activation rules.
 fn equipment_rules(fields: &[&str]) -> Result<EquipmentRules> {
     let value = |index: usize| {
-        fields[index]
+        field(fields, index)?
             .parse::<u32>()
             .context("invalid equipment rule")
     };
-    let spell = fields[144].parse::<i32>().context("invalid worn spell")?;
+    let spell = field(fields, 144)?
+        .parse::<i32>()
+        .context("invalid worn spell")?;
     ensure!(spell >= -1, "invalid worn spell sentinel");
     // Validate all supplied numeric fields even when the spell sentinel denotes no effect.
     let effect_type = value(145)?;
@@ -388,7 +406,11 @@ fn equipment_rules(fields: &[&str]) -> Result<EquipmentRules> {
 
 /// Decodes modifiers independently of display labels, preserving zero and penalties.
 fn bonuses(fields: &[&str]) -> Result<ItemBonuses> {
-    let value = |index: usize| fields[index].parse::<i32>().context("invalid item bonus");
+    let value = |index: usize| {
+        field(fields, index)?
+            .parse::<i32>()
+            .context("invalid item bonus")
+    };
     Ok(ItemBonuses {
         strength: value(21)?,
         stamina: value(22)?,

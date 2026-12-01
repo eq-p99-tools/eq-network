@@ -76,7 +76,10 @@ pub fn offer(service: ChatService, body: &[u8]) -> Result<ChatServer> {
         .iter()
         .rposition(|&byte| byte == b'.')
         .context("chat server offer names no world")?;
-    let (world, character) = (&login[..dot], &login[dot + 1..]);
+    let (world, character) = (
+        crate::read::between(login, 0, dot)?,
+        crate::read::rest(login, dot + 1)?,
+    );
     ensure!(
         [world, character]
             .iter()

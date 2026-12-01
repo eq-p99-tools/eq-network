@@ -19,6 +19,7 @@ use super::{
 };
 use crate::command::EncodedCommand;
 use crate::items::{EquipmentRules, ItemBonuses, ItemDetails, ItemStat, WornEffect};
+use crate::read::{self, Short};
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use std::collections::BTreeMap;
 
@@ -172,7 +173,7 @@ pub fn decode_with(opcode: u16, body: &[u8], rules: ItemRules) -> Result<Option<
             // cursor here. Moves name the same place as 4000 to 4009.
             ensure!(body.len() == RECORD, "invalid EQMac item length");
             let record = Record(body);
-            let place = record.short(184);
+            let place = record.short(184)?;
             ensure!((0..=9).contains(&place), "invalid world container place");
             let slot = InventorySlot(4000 + i32::from(place));
             Ok(Some(InventoryUpdate::Set(vec![item_at_for(
@@ -182,7 +183,7 @@ pub fn decode_with(opcode: u16, body: &[u8], rules: ItemRules) -> Result<Option<
         CLEAR_OBJECT_OPCODE => {
             // Both servers set `Clear` to 1; the Mac struct names no place.
             ensure!(
-                body.len() == 8 && body[0] != 0,
+                body.len() == 8 && read::byte(body, 0)? != 0,
                 "invalid EQMac world container clear"
             );
             Ok(Some(InventoryUpdate::WorldEmptied))
@@ -250,9 +251,11 @@ fn inventory(body: &[u8], rules: ItemRules) -> Result<Vec<InventoryItem>> {
         return Ok(Vec::new());
     }
     ensure!(body.len() > 2, "truncated EQMac inventory");
-    let data =
-        miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&body[2..], MAX_ITEMS * TAGGED)
-            .map_err(|_| anyhow!("invalid or oversized EQMac inventory"))?;
+    let data = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(
+        read::rest(body, 2)?,
+        MAX_ITEMS * TAGGED,
+    )
+    .map_err(|_| anyhow!("invalid or oversized EQMac inventory"))?;
     let (records, rest) = data.as_chunks::<TAGGED>();
     ensure!(rest.is_empty(), "partial EQMac inventory record");
     let items = records
@@ -307,7 +310,7 @@ pub(crate) fn merchant_stock(
 ) -> Result<Vec<(InventoryItem, u32, u32)>> {
     ensure!(body.len() > 2, "truncated EQMac merchant list");
     let data = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(
-        &body[2..],
+        read::rest(body, 2)?,
         MERCHANT_ITEMS * TAGGED,
     )
     .map_err(|_| anyhow!("invalid or oversized EQMac merchant list"))?;
@@ -318,13 +321,13 @@ pub(crate) fn merchant_stock(
         .map(|tagged| {
             let record = Record(&tagged[2..]);
             ensure!(
-                i16::from_le_bytes([tagged[0], tagged[1]]) == record.short(178),
+                i16::from_le_bytes([tagged[0], tagged[1]]) == record.short(178)?,
                 "EQMac merchant record tagged for another class"
             );
             let place =
-                u32::try_from(record.short(184)).context("negative EQMac merchant place")?;
+                u32::try_from(record.short(184)?).context("negative EQMac merchant place")?;
             let price =
-                u32::try_from(record.signed_word(192)).context("negative EQMac merchant price")?;
+                u32::try_from(record.signed_word(192)?).context("negative EQMac merchant price")?;
             let item = item_at_for(&record, InventorySlot(i32::try_from(place)?), rules)?;
             Ok((item, place, price))
         })
@@ -346,7 +349,7 @@ pub(crate) fn trade_view(
 ) -> Result<Option<(u8, InventoryItem)>> {
     ensure!(record.len() == RECORD, "invalid EQMac item length");
     let record = Record(record);
-    let Some(index) = place(record.short(184)) else {
+    let Some(index) = place(record.short(184)?) else {
         return Ok(None);
     };
     let slot = InventorySlot(crate::exchange::THEIR_FIRST_SLOT + i32::from(index));
@@ -360,7 +363,7 @@ fn single(body: &[u8], rules: ItemRules) -> Result<InventoryItem> {
 
 /// An item record as an item in the slot it names.
 fn item(record: &Record<'_>, rules: ItemRules) -> Result<InventoryItem> {
-    let slot = InventorySlot::from_eqmac(i32::from(record.short(184)))
+    let slot = InventorySlot::from_eqmac(i32::from(record.short(184)?))
         .context("unknown EQMac inventory slot")?;
     super::eqmac_record_at(record.0, slot, rules)
 }
@@ -395,24 +398,24 @@ fn item_at_for(
     let details = definition(record)?;
     let common = class == Class::Common;
     let container = class == Class::Container;
-    let item_type = if common { record.byte(253) } else { 0 };
+    let item_type = if common { record.byte(253)? } else { 0 };
     let maximum_charges = if common {
-        i32::from(record.signed_byte(246))
+        i32::from(record.signed_byte(246)?)
     } else {
         0
     };
     let stack_capacity = common && maximum_charges > 0 && STACKING_TYPES.contains(&item_type);
     let stackable = match rules {
         ItemRules::Takp => stack_capacity,
-        ItemRules::Quarm if common => record.byte(276) == 1,
+        ItemRules::Quarm if common => record.byte(276)? == 1,
         ItemRules::Quarm => false,
     };
     // A stack's quantity where anything else keeps its charges (-1 for
     // unlimited).
-    let charges = i32::from(record.signed_byte(278));
-    let bag_slots = if container { record.byte(269) } else { 0 };
+    let charges = i32::from(record.signed_byte(278)?);
+    let bag_slots = if container { record.byte(269)? } else { 0 };
     ensure!(bag_slots <= 10, "too many bag slots");
-    let effect = Effect::of(record);
+    let effect = Effect::of(record)?;
     let click = match effect.spell(&[1, 3, 4, 5]) {
         Some(spell_id) => Some(ClickEffect {
             spell_id: u32::from(spell_id),
@@ -421,7 +424,7 @@ fn item_at_for(
             // where that is zero, so the level a click needs is not known.
             required_level: 0,
             effect_level: effect.level,
-            cast_time_ms: u32::try_from(record.signed_word(292))
+            cast_time_ms: u32::try_from(record.signed_word(292)?)
                 .context("invalid EQMac cast time")?,
             // `MacItem` leaves the recast time out.
             recast_delay_seconds: 0,
@@ -437,27 +440,31 @@ fn item_at_for(
         },
         scroll_spell: effect.spell(&[7]).map(u32::from),
         book: crate::books::Book::from_eqmac_item(
-            record.short(178),
-            record.byte(228),
-            &record.text(231, 30),
+            record.short(178)?,
+            record.byte(228)?,
+            &record.text(231, 30)?,
         ),
         rules: ItemPlacement {
             titanium_item_class: None,
             titanium_link_hash: None,
             titanium_light: None,
             ground_drop_serial: None,
-            eqmac: common.then(|| EqMacItemRules {
-                stack_flag: EqMacStackFlag::of(record.byte(276)),
-                gm_flag: record.signed_byte(247),
-            }),
+            eqmac: if common {
+                Some(EqMacItemRules {
+                    stack_flag: EqMacStackFlag::of(record.byte(276)?),
+                    gm_flag: record.signed_byte(247)?,
+                })
+            } else {
+                None
+            },
             stack_size: if stack_capacity { STACK } else { 1 },
-            size: record.byte(177),
-            bag_size: if container { record.byte(271) } else { 0 },
-            bag_type: if container { record.byte(268) } else { 0 },
-            bag_weight_reduction: if container { record.byte(272) } else { 0 },
+            size: record.byte(177)?,
+            bag_size: if container { record.byte(271)? } else { 0 },
+            bag_type: if container { record.byte(268)? } else { 0 },
+            bag_weight_reduction: if container { record.byte(272)? } else { 0 },
             item_type,
             potion_belt: false,
-            deity_mask: record.word(348),
+            deity_mask: record.word(348)?,
         },
         slot,
         details,
@@ -480,20 +487,20 @@ fn definition(record: &Record<'_>) -> Result<ItemDetails> {
         record,
         common: record.class()? == Class::Common,
     };
-    let id = u32::try_from(record.short(180))
+    let id = u32::try_from(record.short(180)?)
         .ok()
         .filter(|id| *id != 0)
         .context("missing EQMac item ID")?;
-    let name = record.text(0, 64);
+    let name = record.text(0, 64)?;
     ensure!(!name.is_empty(), "missing EQMac item name");
-    let lore = record.text(64, 80);
-    let effect = Effect::of(record);
+    let lore = record.text(64, 80)?;
+    let effect = Effect::of(record)?;
     Ok(ItemDetails {
         base_held_model: None,
         equipment: Some(EquipmentRules {
-            required_level: u32::try_from(record.short(352))
+            required_level: u32::try_from(record.short(352)?)
                 .context("invalid EQMac required level")?,
-            recommended_level: u32::from(record.byte(324)),
+            recommended_level: u32::from(record.byte(324)?),
             // TAKP applies worn effects for common items alone
             // (`Client::AddItemBonuses`).
             worn: effect
@@ -507,87 +514,87 @@ fn definition(record: &Record<'_>) -> Result<ItemDetails> {
                 }),
         }),
         bonuses: Some(ItemBonuses {
-            strength: middle.signed(228),
-            stamina: middle.signed(229),
+            strength: middle.signed(228)?,
+            stamina: middle.signed(229)?,
             fire_resistance: None,
             cold_resistance: None,
-            agility: middle.signed(233),
-            dexterity: middle.signed(231),
-            charisma: middle.signed(230),
-            intelligence: middle.signed(232),
-            wisdom: middle.signed(234),
-            hit_points: middle.short(240),
-            mana: middle.short(242),
+            agility: middle.signed(233)?,
+            dexterity: middle.signed(231)?,
+            charisma: middle.signed(230)?,
+            intelligence: middle.signed(232)?,
+            wisdom: middle.signed(234)?,
+            hit_points: middle.short(240)?,
+            mana: middle.short(242)?,
             // `EQMac` has no endurance.
             endurance: 0,
         }),
         id,
         name,
-        flags: flags(&middle, &lore),
+        flags: flags(&middle, &lore)?,
         lore,
-        weight_tenths: u32::from(record.byte(174)),
-        slots: record.word(188),
+        weight_tenths: u32::from(record.byte(174)?),
+        slots: record.word(188)?,
         classes: if middle.common {
-            record.word(268)
+            record.word(268)?
         } else {
             u32::MAX
         },
         races: if middle.common {
-            record.word(272)
+            record.word(272)?
         } else {
             u32::MAX
         },
-        stats: statistics(&middle, &effect),
-        price: Some(u32::try_from(record.signed_word(192)).context("invalid EQMac item price")?),
-        icon: Some(u32::from(record.unsigned_short(182))),
+        stats: statistics(&middle, &effect)?,
+        price: Some(u32::try_from(record.signed_word(192)?).context("invalid EQMac item price")?),
+        icon: Some(u32::from(record.unsigned_short(182)?)),
     })
 }
 
 /// The item's flags, in Titanium's order.
-fn flags(middle: &Middle<'_, '_>, lore: &str) -> Vec<String> {
+fn flags(middle: &Middle<'_, '_>, lore: &str) -> Result<Vec<String>, Short> {
     let record = middle.record;
-    [
-        (record.byte(175) == 0, "NO RENT"),
-        (record.byte(176) == 0, "NO DROP"),
-        (middle.common && record.byte(254) != 0, "MAGIC"),
+    Ok([
+        (record.byte(175)? == 0, "NO RENT"),
+        (record.byte(176)? == 0, "NO DROP"),
+        (middle.common && record.byte(254)? != 0, "MAGIC"),
         (lore.starts_with('*'), "LORE"),
     ]
     .into_iter()
     .filter(|(set, _)| *set)
     .map(|(_, flag)| flag.to_owned())
-    .collect()
+    .collect())
 }
 
 /// The item's statistics that are not zero, labelled and ordered as
 /// Titanium's are.
-fn statistics(middle: &Middle<'_, '_>, effect: &Effect) -> Vec<ItemStat> {
+fn statistics(middle: &Middle<'_, '_>, effect: &Effect) -> Result<Vec<ItemStat>, Short> {
     let record = middle.record;
     let spell = |kinds: &[i8]| effect.spell(kinds).map_or(0, i32::from);
-    [
-        ("Cold", middle.signed(237)),
-        ("Disease", middle.signed(238)),
-        ("Poison", middle.signed(239)),
-        ("Magic resist", middle.signed(235)),
-        ("Fire", middle.signed(236)),
-        ("STR", middle.signed(228)),
-        ("STA", middle.signed(229)),
-        ("AGI", middle.signed(233)),
-        ("DEX", middle.signed(231)),
-        ("CHA", middle.signed(230)),
-        ("INT", middle.signed(232)),
-        ("WIS", middle.signed(234)),
-        ("HP", middle.short(240)),
-        ("Mana", middle.short(242)),
-        ("AC", middle.short(244)),
-        ("Required level", i32::from(record.short(352))),
-        ("Delay", middle.unsigned(249)),
-        ("Recommended level", i32::from(record.byte(324))),
-        ("Range", middle.unsigned(252)),
-        ("Damage", middle.unsigned(250)),
+    Ok([
+        ("Cold", middle.signed(237)?),
+        ("Disease", middle.signed(238)?),
+        ("Poison", middle.signed(239)?),
+        ("Magic resist", middle.signed(235)?),
+        ("Fire", middle.signed(236)?),
+        ("STR", middle.signed(228)?),
+        ("STA", middle.signed(229)?),
+        ("AGI", middle.signed(233)?),
+        ("DEX", middle.signed(231)?),
+        ("CHA", middle.signed(230)?),
+        ("INT", middle.signed(232)?),
+        ("WIS", middle.signed(234)?),
+        ("HP", middle.short(240)?),
+        ("Mana", middle.short(242)?),
+        ("AC", middle.short(244)?),
+        ("Required level", i32::from(record.short(352)?)),
+        ("Delay", middle.unsigned(249)?),
+        ("Recommended level", i32::from(record.byte(324)?)),
+        ("Range", middle.unsigned(252)?),
+        ("Damage", middle.unsigned(250)?),
         ("Click spell", spell(&[1, 3, 4, 5])),
         ("Proc spell", spell(&[0])),
         ("Worn spell", spell(&[2])),
-        ("Focus spell", i32::from(record.short(358)).max(0)),
+        ("Focus spell", i32::from(record.short(358)?).max(0)),
         ("Scroll spell", spell(&[7])),
     ]
     .into_iter()
@@ -596,7 +603,7 @@ fn statistics(middle: &Middle<'_, '_>, effect: &Effect) -> Vec<ItemStat> {
         label: label.into(),
         value,
     })
-    .collect()
+    .collect())
 }
 
 /// The middle of a record, which holds a common item's statistics and
@@ -608,26 +615,26 @@ struct Middle<'r, 'a> {
 }
 
 impl Middle<'_, '_> {
-    fn signed(&self, at: usize) -> i32 {
-        if self.common {
-            i32::from(self.record.signed_byte(at))
+    fn signed(&self, at: usize) -> Result<i32, Short> {
+        Ok(if self.common {
+            i32::from(self.record.signed_byte(at)?)
         } else {
             0
-        }
+        })
     }
-    fn unsigned(&self, at: usize) -> i32 {
-        if self.common {
-            i32::from(self.record.byte(at))
+    fn unsigned(&self, at: usize) -> Result<i32, Short> {
+        Ok(if self.common {
+            i32::from(self.record.byte(at)?)
         } else {
             0
-        }
+        })
     }
-    fn short(&self, at: usize) -> i32 {
-        if self.common {
-            i32::from(self.record.short(at))
+    fn short(&self, at: usize) -> Result<i32, Short> {
+        Ok(if self.common {
+            i32::from(self.record.short(at)?)
         } else {
             0
-        }
+        })
     }
 }
 
@@ -667,12 +674,12 @@ struct Effect {
 }
 
 impl Effect {
-    fn of(record: &Record<'_>) -> Self {
-        Self {
-            spell: record.unsigned_short(280),
-            kind: record.signed_byte(279),
-            level: record.byte(277),
-        }
+    fn of(record: &Record<'_>) -> Result<Self, Short> {
+        Ok(Self {
+            spell: record.unsigned_short(280)?,
+            kind: record.signed_byte(279)?,
+            level: record.byte(277)?,
+        })
     }
 
     /// The spell, when the effect is one of these types.
@@ -685,40 +692,30 @@ impl Effect {
 struct Record<'a>(&'a [u8]);
 
 impl Record<'_> {
-    fn byte(&self, at: usize) -> u8 {
-        self.0[at]
+    fn byte(&self, at: usize) -> Result<u8, Short> {
+        read::byte(self.0, at)
     }
-    fn signed_byte(&self, at: usize) -> i8 {
-        i8::from_le_bytes([self.0[at]])
+    fn signed_byte(&self, at: usize) -> Result<i8, Short> {
+        Ok(i8::from_le_bytes([read::byte(self.0, at)?]))
     }
-    fn short(&self, at: usize) -> i16 {
-        i16::from_le_bytes([self.0[at], self.0[at + 1]])
+    fn short(&self, at: usize) -> Result<i16, Short> {
+        read::signed_half(self.0, at)
     }
-    fn unsigned_short(&self, at: usize) -> u16 {
-        u16::from_le_bytes([self.0[at], self.0[at + 1]])
+    fn unsigned_short(&self, at: usize) -> Result<u16, Short> {
+        read::half(self.0, at)
     }
-    fn word(&self, at: usize) -> u32 {
-        u32::from_le_bytes(
-            self.0[at..at + 4]
-                .try_into()
-                .expect("record length checked"),
-        )
+    fn word(&self, at: usize) -> Result<u32, Short> {
+        read::word(self.0, at)
     }
-    fn signed_word(&self, at: usize) -> i32 {
-        i32::from_le_bytes(
-            self.0[at..at + 4]
-                .try_into()
-                .expect("record length checked"),
-        )
+    fn signed_word(&self, at: usize) -> Result<i32, Short> {
+        read::signed_word(self.0, at)
     }
     /// A text field, up to its first NUL.
-    fn text(&self, at: usize, length: usize) -> String {
-        let field = &self.0[at..at + length];
-        let end = field.iter().position(|b| *b == 0).unwrap_or(length);
-        String::from_utf8_lossy(&field[..end]).into_owned()
+    fn text(&self, at: usize, length: usize) -> Result<String, Short> {
+        read::text(self.0, at, length)
     }
     fn class(&self) -> Result<Class> {
-        Ok(match self.short(178) {
+        Ok(match self.short(178)? {
             0 => Class::Common,
             1 => Class::Container,
             2 => Class::Book,

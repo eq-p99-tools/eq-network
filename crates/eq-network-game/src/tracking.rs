@@ -173,11 +173,18 @@ pub fn titanium_bearing(from: Position, to: Position, name: &str) -> (u32, Vec<S
         .iter()
         .take_while(|&&edge| angle >= edge)
         .count();
-    let string_id = lines::BEARINGS[band];
+    let string_id = lines::BEARINGS
+        .get(band)
+        .copied()
+        .unwrap_or(lines::BEARINGS[4]);
     let mut arguments = vec![name.to_owned()];
     if (1..=3).contains(&band) {
         // Under half a turn on, the way the heading grows: the left.
-        let side = lines::SIDES[usize::from(off < 256.0)];
+        let side = if off < 256.0 {
+            lines::SIDES[1]
+        } else {
+            lines::SIDES[0]
+        };
         arguments.push(side.to_string());
     }
     (string_id, arguments)

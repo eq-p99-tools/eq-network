@@ -331,11 +331,8 @@ pub fn titanium_guilds(body: &[u8]) -> Result<Vec<(u32, String)>> {
         .chunks(GUILD_NAME_LENGTH)
         .zip(0u32..)
         .filter_map(|(name, number)| {
-            let end = name
-                .iter()
-                .position(|byte| *byte == 0)
-                .unwrap_or(name.len());
-            (end > 0).then(|| (number, String::from_utf8_lossy(&name[..end]).into_owned()))
+            let name = crate::read::until_nul(name);
+            (!name.is_empty()).then(|| (number, String::from_utf8_lossy(name).into_owned()))
         })
         .collect())
 }

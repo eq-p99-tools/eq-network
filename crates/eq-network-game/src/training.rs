@@ -116,7 +116,8 @@ pub fn titanium_language_trainable(language: u8, race: u32, class: Option<u32>, 
     let Some(minimum) = column.and_then(|column| {
         LANGUAGE_LEVELS
             .get(usize::from(language))
-            .map(|row| row[column])
+            .and_then(|row| row.get(column))
+            .copied()
     }) else {
         return false;
     };
@@ -166,7 +167,7 @@ impl LanguageLevels {
     #[must_use]
     pub fn minimum(&self, language: u8, race: u32) -> Option<u32> {
         let column = EQMAC_TABLE_RACES.iter().position(|known| *known == race)?;
-        Some(self.0.get(usize::from(language))?[column])
+        self.0.get(usize::from(language))?.get(column).copied()
     }
 }
 

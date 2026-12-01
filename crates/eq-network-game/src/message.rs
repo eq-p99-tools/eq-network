@@ -368,13 +368,14 @@ pub fn titanium(opcode: u16, body: &[u8]) -> Vec<Message> {
         LOGOUT_REPLY_OPCODE => Message::LoggedOut,
         // EQEmu's TRADESKILL_NOCOMBINE (zone/string_ids.h) accompanies
         // the early return that sends a reset without a station clear.
-        0x673c if body.len() == 12 && body[..4] == 334_u32.to_le_bytes() => {
+        0x673c if body.len() == 12 && body.starts_with(&334_u32.to_le_bytes()) => {
             Message::TradeskillNoRecipe
         }
         // EQEmu's SPELL_LEVEL_TO_LOW (zone/string_ids.h), a formatted
         // message with the level and spell name as its arguments.
         crate::spells::TITANIUM_FORMATTED_OPCODE
-            if body.len() >= 12 && body[4..8] == crate::spells::LEVEL_REFUSAL.to_le_bytes() =>
+            if body.len() >= 12
+                && crate::read::word(body, 4) == Ok(crate::spells::LEVEL_REFUSAL) =>
         {
             Message::BookLevelRefused {
                 arguments: crate::chat::parse_for(

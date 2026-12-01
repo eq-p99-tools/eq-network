@@ -30,7 +30,10 @@ impl MovementPath {
             (2..=8).contains(&points.len()),
             "invalid movement path length"
         );
-        ensure!(points[0].elapsed.is_zero(), "movement path has no start");
+        ensure!(
+            points.first().is_some_and(|point| point.elapsed.is_zero()),
+            "movement path has no start"
+        );
         ensure!(
             points
                 .iter()
@@ -39,8 +42,9 @@ impl MovementPath {
         );
         ensure!(
             points
-                .windows(2)
-                .all(|pair| pair[0].elapsed < pair[1].elapsed),
+                .iter()
+                .zip(points.iter().skip(1))
+                .all(|(from, to)| from.elapsed < to.elapsed),
             "unordered movement path"
         );
         ensure!(
@@ -68,14 +72,11 @@ impl MovementPath {
     /// outside their interval. No new arc or minimum airborne hold is fitted.
     #[must_use]
     pub fn at(&self, elapsed: Duration) -> Position {
-        for pair in self.0.windows(2) {
-            if elapsed <= pair[1].elapsed {
-                let share = elapsed.saturating_sub(pair[0].elapsed).as_secs_f32()
-                    / pair[1]
-                        .elapsed
-                        .saturating_sub(pair[0].elapsed)
-                        .as_secs_f32();
-                let (a, b) = (pair[0].position, pair[1].position);
+        for (from, to) in self.0.iter().zip(self.0.iter().skip(1)) {
+            if elapsed <= to.elapsed {
+                let share = elapsed.saturating_sub(from.elapsed).as_secs_f32()
+                    / to.elapsed.saturating_sub(from.elapsed).as_secs_f32();
+                let (a, b) = (from.position, to.position);
                 return Position {
                     x: a.x + (b.x - a.x) * share,
                     y: a.y + (b.y - a.y) * share,

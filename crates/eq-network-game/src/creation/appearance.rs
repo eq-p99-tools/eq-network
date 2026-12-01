@@ -149,7 +149,9 @@ impl AppearanceRules {
         use rand::Rng;
         let mut rng = rand::thread_rng();
         for (feature, values) in self.fields() {
-            feature.set(c, values[rng.gen_range(0..values.len())]);
+            if let Some(value) = values.get(rng.gen_range(0..values.len())) {
+                feature.set(c, *value);
+            }
         }
         self.reconcile(c);
     }
@@ -166,7 +168,9 @@ impl AppearanceRules {
             } else {
                 (index + values.len() - 1) % values.len()
             };
-            feature.set(c, values[index]);
+            if let Some(value) = values.get(index) {
+                feature.set(c, *value);
+            }
         }
     }
 }

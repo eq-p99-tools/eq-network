@@ -265,20 +265,28 @@ impl Appearance {
 
     /// The material or held model number in one slot.
     #[must_use]
-    pub const fn material(&self, slot: TextureSlot) -> u32 {
-        self.materials[slot.index()]
+    pub fn material(&self, slot: TextureSlot) -> u32 {
+        self.materials
+            .get(slot.index())
+            .copied()
+            .unwrap_or_default()
     }
 
     /// The tint on one slot, if any.
     #[must_use]
-    pub const fn tint(&self, slot: TextureSlot) -> Option<[u8; 3]> {
-        self.tints[slot.index()]
+    pub fn tint(&self, slot: TextureSlot) -> Option<[u8; 3]> {
+        self.tints.get(slot.index()).copied().flatten()
     }
 
     /// Applies one slot's change.
     pub fn apply(&mut self, change: &WearChange) {
-        self.materials[change.slot.index()] = change.material;
-        self.tints[change.slot.index()] = change.tint;
+        let index = change.slot.index();
+        if let Some(material) = self.materials.get_mut(index) {
+            *material = change.material;
+        }
+        if let Some(tint) = self.tints.get_mut(index) {
+            *tint = change.tint;
+        }
     }
 
     /// Keeps what an appearance update changes here: an illusion's face

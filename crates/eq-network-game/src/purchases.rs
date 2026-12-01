@@ -266,9 +266,9 @@ pub fn titanium(opcode: u16, body: &[u8]) -> Option<Message> {
         ADVENTURE_CATALOG => return Some(Message::Catalog(catalog(body))),
         ADVENTURE_POINTS => {
             let points = (body.len() == 140).then(|| {
-                AdventurePoints(std::array::from_fn(|index| {
-                    word(body, [0, 56, 76, 96, 116, 136][index]).unwrap_or_default()
-                }))
+                AdventurePoints(
+                    [0, 56, 76, 96, 116, 136].map(|at| word(body, at).unwrap_or_default()),
+                )
             });
             Update::AdventurePoints(points)
         }

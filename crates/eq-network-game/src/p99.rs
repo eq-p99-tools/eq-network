@@ -131,7 +131,7 @@ impl WorldCodec {
         let mut header = handoff.to_vec();
         header[130..].fill(0);
         let seed = packet_digest(0x61b6, &header)?;
-        let mut manifest = handoff[130..].to_vec();
+        let mut manifest = crate::read::rest(handoff, 130)?.to_vec();
         decode(&mut manifest, &self.key, &seed);
         Ok(manifest)
     }
@@ -204,8 +204,8 @@ pub fn decode(body: &mut [u8], key: &[u8; 16], seed: &[u8; 16]) {
 /// Returns an error when the session key is empty.
 pub fn session_xor(body: &mut [u8], session_key: &[u8]) -> Result<()> {
     ensure!(!session_key.is_empty(), "missing login session key");
-    for (index, byte) in body.iter_mut().enumerate() {
-        *byte = xor_nonzero(*byte, session_key[index % session_key.len()]);
+    for (byte, key) in body.iter_mut().zip(session_key.iter().cycle()) {
+        *byte = xor_nonzero(*byte, *key);
     }
     Ok(())
 }

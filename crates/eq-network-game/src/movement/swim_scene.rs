@@ -160,7 +160,8 @@ impl SwimSceneMotion {
             "unknown resulting swim scene phase"
         );
         let raw = [horizontal[0], horizontal[1], vertical];
-        let mut target = std::array::from_fn(|axis| self.origin[axis] + raw[axis]);
+        let [x, y, z] = self.origin;
+        let mut target = [x + raw[0], y + raw[1], z + raw[2]];
         let mut floor_snap = false;
         if let Some(floor) = self.floor {
             if target[2] - self.scene.0.step_height() < floor {
@@ -249,7 +250,11 @@ impl PathBudget {
         }
     }
     pub fn add(&mut self, from: [f32; 3], to: [f32; 3], raw: [f32; 3]) {
-        let d: [f64; 3] = std::array::from_fn(|axis| f64::from(to[axis]) - f64::from(from[axis]));
+        let d: [f64; 3] = [
+            f64::from(to[0]) - f64::from(from[0]),
+            f64::from(to[1]) - f64::from(from[1]),
+            f64::from(to[2]) - f64::from(from[2]),
+        ];
         let flat = d[0].hypot(d[1]);
         self.horizontal += flat;
         self.earned_horizontal += f64::from(raw[0]).hypot(f64::from(raw[1]));

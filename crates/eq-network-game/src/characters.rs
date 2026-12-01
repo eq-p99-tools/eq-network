@@ -1,6 +1,6 @@
 //! Character-select lists contain fixed name slots, not searchable packet text.
 use crate::appearance::{Appearance, TextureSlot};
-use crate::read::{between, byte, each, half, rest, word};
+use crate::read::{between, byte, each, half, rest, span, word, Short};
 use crate::GameDialect;
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
@@ -97,7 +97,7 @@ pub fn decode(dialect: GameDialect, body: &[u8]) -> Result<Vec<CharacterChoice>>
         if end == 0 {
             continue;
         }
-        let name = &field[..end];
+        let name = between(field, 0, end)?;
         if name == b"<none>" {
             continue;
         }
@@ -120,9 +120,9 @@ pub fn decode(dialect: GameDialect, body: &[u8]) -> Result<Vec<CharacterChoice>>
         choices.push(CharacterChoice {
             slot: u8::try_from(index)?,
             name,
-            level: Some(record.byte(layout.level)),
-            zone_id: Some(record.word(layout.zone)),
-            look: Some(record.look()),
+            level: Some(record.byte(layout.level)?),
+            zone_id: Some(record.word(layout.zone)?),
+            look: Some(record.look()?),
         });
     }
     Ok(choices)
@@ -331,67 +331,73 @@ struct Record<'a> {
 }
 
 impl Record<'_> {
-    fn byte(&self, array: usize) -> u8 {
-        self.body[array + self.index]
+    fn byte(&self, array: usize) -> Result<u8, Short> {
+        byte(self.body, array + self.index)
     }
 
-    fn word(&self, array: usize) -> u32 {
-        self.at(array + self.index * 4, 4)
+    fn word(&self, array: usize) -> Result<u32, Short> {
+        word(self.body, array + self.index * 4)
     }
 
     /// A little-endian value of `width` bytes at `offset`.
-    fn at(&self, offset: usize, width: usize) -> u32 {
-        self.body[offset..offset + width]
+    fn at(&self, offset: usize, width: usize) -> Result<u32, Short> {
+        Ok(span(self.body, offset, width)?
             .iter()
             .rev()
-            .fold(0, |value, byte| value << 8 | u32::from(*byte))
+            .fold(0, |value, byte| value << 8 | u32::from(*byte)))
     }
 
     /// Entry `slot` of this character's nine-entry array of words.
-    fn nine(&self, array: usize, slot: usize) -> u32 {
-        self.at(array + (self.index * 9 + slot) * 4, 4)
+    fn nine(&self, array: usize, slot: usize) -> Result<u32, Short> {
+        word(self.body, array + (self.index * 9 + slot) * 4)
     }
 
-    fn look(&self) -> CharacterLook {
+    /// The flag in `array`, false where the layout has no such array.
+    fn flag(&self, array: Option<usize>) -> Result<bool, Short> {
+        array.map_or(Ok(false), |array| Ok(self.byte(array)? != 0))
+    }
+
+    fn look(&self) -> Result<CharacterLook, Short> {
         let layout = self.layout;
-        let materials = std::array::from_fn(|slot| {
+        let materials = each(|slot| {
             match TextureSlot::from_index(slot) {
                 // The held items' model numbers, as spawn records carry them.
                 Some(TextureSlot::Primary) => self.word(layout.primary),
                 Some(TextureSlot::Secondary) => self.word(layout.secondary),
                 _ => self.nine(layout.textures, slot),
             }
-        });
-        let tints = std::array::from_fn(|slot| {
-            let [blue, green, red, used] = self.nine(layout.tints, slot).to_le_bytes();
-            (used != 0).then_some([red, green, blue])
-        });
-        CharacterLook {
+        })?;
+        let tints = each(|slot| {
+            let [blue, green, red, used] = self.nine(layout.tints, slot)?.to_le_bytes();
+            Ok((used != 0).then_some([red, green, blue]))
+        })?;
+        let [left, right] = layout.eyes;
+        Ok(CharacterLook {
             race: self.at(
                 layout.race + self.index * layout.race_width,
                 layout.race_width,
-            ),
-            gender: self.byte(layout.gender),
-            class: self.byte(layout.class),
+            )?,
+            gender: self.byte(layout.gender)?,
+            class: self.byte(layout.class)?,
             deity: self.at(
                 layout.deity + self.index * layout.deity_width,
                 layout.deity_width,
-            ),
+            )?,
             appearance: Appearance {
                 materials,
                 tints,
-                face: self.byte(layout.face),
-                hair_style: self.byte(layout.hair_style),
-                hair_color: self.byte(layout.hair_color),
-                beard: self.byte(layout.beard),
-                beard_color: self.byte(layout.beard_color),
+                face: self.byte(layout.face)?,
+                hair_style: self.byte(layout.hair_style)?,
+                hair_color: self.byte(layout.hair_color)?,
+                beard: self.byte(layout.beard)?,
+                beard_color: self.byte(layout.beard_color)?,
                 show_helm: true,
                 ..Appearance::default()
             },
-            eye_colors: layout.eyes.map(|array| self.byte(array)),
-            go_home: layout.go_home.is_some_and(|array| self.byte(array) != 0),
-            tutorial: layout.tutorial.is_some_and(|array| self.byte(array) != 0),
-        }
+            eye_colors: [self.byte(left)?, self.byte(right)?],
+            go_home: self.flag(layout.go_home)?,
+            tutorial: self.flag(layout.tutorial)?,
+        })
     }
 }
 

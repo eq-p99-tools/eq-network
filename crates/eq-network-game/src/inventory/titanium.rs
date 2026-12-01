@@ -21,18 +21,19 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<InventoryUpdate>> {
                 return Ok(None);
             }
             let mut items = parse(rest(body, 4)?)?;
-            ensure!(!items.is_empty(), "empty item update");
+            let root = items.first().context("empty item update")?.slot;
             if kind == 0x6b {
                 // What an opened world container holds: Titanium numbers its
                 // ten places 0 to 9 here, and 4000 to 4009 in moves.
-                let index = items[0].slot.0;
+                let index = root.0;
                 ensure!((0..=9).contains(&index), "invalid world container place");
                 items.truncate(1);
-                items[0].slot = InventorySlot(4000 + index);
+                for item in &mut items {
+                    item.slot = InventorySlot(4000 + index);
+                }
                 return Ok(Some(InventoryUpdate::Set(items)));
             }
             // One root item and optional bag contents, not another bulk snapshot.
-            let root = items[0].slot;
             ensure!(
                 items
                     .iter()
@@ -152,9 +153,9 @@ impl<'a> Parser<'a> {
         if depth > 0 {
             self.take(&wrapper)?;
         }
-        let mut header = Vec::with_capacity(11);
-        for _ in 0..11 {
-            header.push(self.field()?);
+        let mut header = [""; 11];
+        for field in &mut header {
+            *field = self.field()?;
         }
         self.take(&quote)?;
         let end = self
@@ -165,17 +166,19 @@ impl<'a> Parser<'a> {
         self.text = &self.text[end..];
         self.take(&quote)?;
         let details = crate::items::definition(&fields)?;
+        let field = |index: usize| crate::items::field(&fields, index);
         let number =
-            |i: usize| -> Result<u32> { fields[i].parse().context("invalid inventory number") };
+            |i: usize| -> Result<u32> { field(i)?.parse().context("invalid inventory number") };
+        let class = field(0)?;
         let bag_slots = u8::try_from(number(97)?).context("invalid bag size")?;
         ensure!(bag_slots <= 10, "too many bag slots");
         let serialized_slot: i32 = header[2].parse().context("invalid inventory slot")?;
         let slot = location.unwrap_or(InventorySlot(serialized_slot));
         // SerializeItem supplies the serial and attuned flag in the instance
         // header. The static NoDrop byte is nonzero for droppable items.
-        let ground_drop_serial = (fields[0] == "0"
+        let ground_drop_serial = (class == "0"
             && bag_slots == 0
-            && fields[7].parse::<u8>().is_ok_and(|flag| flag > 0)
+            && field(7)?.parse::<u8>().is_ok_and(|flag| flag > 0)
             && header[9] == "0")
             .then(|| header[6].parse().ok())
             .flatten();
@@ -183,18 +186,18 @@ impl<'a> Parser<'a> {
         self.items.push(InventoryItem {
             activation: super::ItemActivation::decode(&fields, header[7])?,
             scroll_spell: {
-                let id = fields[154].parse::<i64>().context("invalid scroll spell")?;
+                let id = field(154)?.parse::<i64>().context("invalid scroll spell")?;
                 u32::try_from(id)
                     .ok()
                     .filter(|id| !matches!(*id, 0 | 0xffff | u32::MAX))
             },
-            book: crate::books::Book::from_titanium_item(fields[0], fields[100], fields[102])?,
+            book: crate::books::Book::from_titanium_item(class, field(100)?, field(102)?)?,
             rules: ItemPlacement {
-                titanium_item_class: fields[0].parse().ok(),
+                titanium_item_class: class.parse().ok(),
                 titanium_link_hash: None,
                 // Titanium item fields: class 0 (common), Light at index 43.
-                titanium_light: match fields[0] {
-                    "0" => fields[43].parse().ok(),
+                titanium_light: match class {
+                    "0" => field(43)?.parse().ok(),
                     "1" | "2" => Some(0),
                     _ => None,
                 },
@@ -226,7 +229,7 @@ impl<'a> Parser<'a> {
             (depth, &quote),
             slot,
             (item_index, bag_slots),
-            fields[0] == "0",
+            class == "0",
             augment,
         )?;
         if depth > 0 {
@@ -235,8 +238,11 @@ impl<'a> Parser<'a> {
             self.take("\0")?;
         }
         let empty_children = self.items.len() == item_index + 1 && !augmented;
-        self.items[item_index].rules.titanium_link_hash =
-            crate::items::owned::hash(&header, &fields, empty_children);
+        self.items
+            .get_mut(item_index)
+            .context("item not read")?
+            .rules
+            .titanium_link_hash = crate::items::owned::hash(&header, &fields, empty_children);
         Ok(())
     }
 
@@ -268,7 +274,11 @@ impl<'a> Parser<'a> {
                     );
                     self.item(depth + 1, Some(slot), true)?;
                     let socketed = self.items.pop().context("augment not read")?;
-                    self.items[item_index].augments[socket] = Some(socketed.details.id);
+                    *self
+                        .items
+                        .get_mut(item_index)
+                        .and_then(|item| item.augments.get_mut(socket))
+                        .context("augment outside its sockets")? = Some(socketed.details.id);
                     augmented = true;
                 } else {
                     ensure!(index < bag_slots, "item outside container capacity");

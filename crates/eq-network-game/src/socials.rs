@@ -474,7 +474,7 @@ pub fn emote(text: &str) -> Result<EncodedCommand> {
 /// Rejects an empty emote, one the server would cut, and one with a NUL.
 pub fn eqmac_emote(text: &str) -> Result<EncodedCommand> {
     let titanium = emote(text)?;
-    Ok(eqmac_body(0, &titanium.body[4..]))
+    Ok(eqmac_body(0, titanium.body.get(4..).unwrap_or_default()))
 }
 
 /// `EQMac`'s social emote: the word 0xffff, as Titanium's social emote
@@ -486,7 +486,10 @@ pub fn eqmac_emote(text: &str) -> Result<EncodedCommand> {
 /// a NUL.
 pub fn eqmac_social_emote(text: &str) -> Result<EncodedCommand> {
     let titanium = social_emote(text)?;
-    Ok(eqmac_body(u16::MAX, &titanium.body[4..]))
+    Ok(eqmac_body(
+        u16::MAX,
+        titanium.body.get(4..).unwrap_or_default(),
+    ))
 }
 
 fn eqmac_body(word: u16, text: &[u8]) -> EncodedCommand {
@@ -502,7 +505,10 @@ fn eqmac_body(word: u16, text: &[u8]) -> EncodedCommand {
 /// the name and the text (TAKP's and Quarm's `Handle_OP_Emote`).
 #[must_use]
 pub fn eqmac_heard_emote(name: &str, text: &str) -> Vec<u8> {
-    heard_emote(name, text)[2..].to_vec()
+    heard_emote(name, text)
+        .get(2..)
+        .unwrap_or_default()
+        .to_vec()
 }
 
 /// `EQMac`'s `/yell` (6.604 E2): `OP_YellForHelp`, empty. TAKP's and

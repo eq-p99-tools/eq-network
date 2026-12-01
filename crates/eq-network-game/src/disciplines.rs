@@ -31,7 +31,7 @@ pub mod eqmac;
 
 use crate::read::byte;
 use crate::{buffs::BuffUpdate, command::EncodedCommand, spells, world::WorldEvent};
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context, Result};
 use serde::Serialize;
 use std::{
     collections::BTreeMap,
@@ -281,13 +281,12 @@ pub fn eqmac_change(body: &[u8]) -> Result<Option<u8>> {
 /// The record's 32-bit fields, for a record of exactly `N` of them.
 fn words<const N: usize>(body: &[u8], what: &str) -> Result<[u32; N]> {
     let (fields, rest) = body.as_chunks::<4>();
-    ensure!(
-        fields.len() == N && rest.is_empty(),
-        "invalid {what} length"
-    );
-    Ok(std::array::from_fn(|index| {
-        u32::from_le_bytes(fields[index])
-    }))
+    let fields: [[u8; 4]; N] = fields
+        .try_into()
+        .ok()
+        .filter(|_| rest.is_empty())
+        .with_context(|| format!("invalid {what} length"))?;
+    Ok(fields.map(u32::from_le_bytes))
 }
 
 /// What the session tells of the player's running discipline, for one

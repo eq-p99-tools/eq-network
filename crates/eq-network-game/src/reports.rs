@@ -349,8 +349,8 @@ fn put(body: &mut [u8], at: usize, field: usize, text: &str) -> Result<(), Repor
 /// Writes a name, cut to its field, as the servers' `strncpy` does.
 fn put_name(body: &mut [u8], at: usize, name: &str) {
     let name = name.as_bytes();
-    let length = name.len().min(NAME_FIELD - 1);
-    body[at..at + length].copy_from_slice(&name[..length]);
+    let name = name.get(..NAME_FIELD - 1).unwrap_or(name);
+    body[at..at + name.len()].copy_from_slice(name);
 }
 
 /// A petition: the text and its NUL.

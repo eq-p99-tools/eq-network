@@ -196,16 +196,17 @@ pub fn pet_buffs(body: &[u8]) -> Result<PetBuffs> {
     let mut at = 11;
     for _ in 0..count {
         let entry = Entry::read(body, at)?;
-        let slot = usize::try_from(entry.slot)
+        let (taken, place) = usize::try_from(entry.slot)
             .ok()
-            .filter(|slot| *slot < BUFF_SLOTS && !named[*slot])
+            .and_then(|slot| named.get_mut(slot).zip(slots.get_mut(slot)))
+            .filter(|(taken, _)| !**taken)
             .context("invalid RoF2 pet buffs slot")?;
         ensure!(
             entry.spell_id != 0 && entry.hits == 0 && entry.name.is_empty(),
             "invalid RoF2 pet buffs entry"
         );
-        named[slot] = true;
-        slots[slot] = (entry.spell_id != u32::MAX).then_some(PetBuff {
+        *taken = true;
+        *place = (entry.spell_id != u32::MAX).then_some(PetBuff {
             spell_id: entry.spell_id,
             ticks: entry.ticks,
         });

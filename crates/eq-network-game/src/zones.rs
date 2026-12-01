@@ -536,7 +536,8 @@ pub fn short_name(number: u32) -> Option<&'static str> {
     ZONES
         .binary_search_by_key(&number, |(zone, _, _)| *zone)
         .ok()
-        .map(|index| ZONES[index].1)
+        .and_then(|index| ZONES.get(index))
+        .map(|zone| zone.1)
 }
 
 /// A zone's number, by its short name in any case.
