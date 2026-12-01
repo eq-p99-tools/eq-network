@@ -40,6 +40,10 @@ const ANY: i16 = -1;
 /// # Errors
 /// Rejects text longer than [`MAX_TEXT`] bytes or holding a NUL, and a
 /// race number past 16 bits.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the text is checked against its field, and the rest are constant offsets, inside the buffer this function sized"
+)]
 pub fn request(filter: &WhoFilter) -> Result<EncodedCommand> {
     let text = filter.text.as_bytes();
     ensure!(

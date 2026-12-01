@@ -156,6 +156,10 @@ impl ContainerView {
 /// container's own record with `open` cleared, which `EQEmu` answers by
 /// closing it (`Object::Close`).
 #[must_use]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "constant offsets, and the name is cut to its field, inside the buffer this function sized"
+)]
 pub fn titanium_close(
     player_id: u32,
     drop_id: u32,
@@ -298,6 +302,10 @@ impl Objects {
 
 /// Titanium's `OP_ClickObject` picking an item up, already checked.
 #[must_use]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset is a constant inside the buffer this function sized"
+)]
 pub fn titanium_pickup(drop_id: u32, player_id: u16) -> EncodedCommand {
     let mut body = vec![0; 8];
     body[..4].copy_from_slice(&drop_id.to_le_bytes());

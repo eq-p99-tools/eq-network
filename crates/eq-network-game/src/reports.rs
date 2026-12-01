@@ -338,6 +338,10 @@ fn checked(text: &str, longest: usize) -> Result<&str, ReportError> {
 }
 
 /// Writes text into a NUL-ended field, which must hold it.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the text is checked against its field, which each caller places inside its record"
+)]
 fn put(body: &mut [u8], at: usize, field: usize, text: &str) -> Result<(), ReportError> {
     if text.len() >= field {
         return Err(ReportError::TooLong { longest: field - 1 });
@@ -347,6 +351,10 @@ fn put(body: &mut [u8], at: usize, field: usize, text: &str) -> Result<(), Repor
 }
 
 /// Writes a name, cut to its field, as the servers' `strncpy` does.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the name is cut to its field, which each caller places inside its record"
+)]
 fn put_name(body: &mut [u8], at: usize, name: &str) {
     let name = name.as_bytes();
     let name = name.get(..NAME_FIELD - 1).unwrap_or(name);
@@ -376,6 +384,10 @@ pub fn petition(dialect: GameDialect, text: &str) -> Result<EncodedCommand, Repo
 /// # Errors
 /// Refuses an empty or over-long text, one holding a NUL, and a generation
 /// not built yet.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset is a constant inside the buffer this function sized"
+)]
 pub fn bug(
     dialect: GameDialect,
     reporter: &str,
@@ -451,6 +463,10 @@ pub fn bug(
 /// # Errors
 /// Refuses an empty or over-long text, one holding a NUL, and a generation
 /// not built yet.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset is a constant inside the buffer this function sized"
+)]
 pub fn feedback(
     dialect: GameDialect,
     name: &str,

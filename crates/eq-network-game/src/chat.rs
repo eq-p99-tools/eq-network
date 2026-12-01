@@ -382,6 +382,10 @@ pub fn encode_outbound_for(
 ///
 /// Returns an error when the sender, recipient, or message cannot be represented
 /// by the selected client packet layout.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the buffer is sized from the text, and both names are checked against their 64-byte fields"
+)]
 pub fn encode_outbound_in(
     protocol: GameDialect,
     message: &OutboundChat,

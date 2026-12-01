@@ -377,6 +377,10 @@ pub const fn returns_by_click(door: &Door) -> bool {
 /// names no player and skips the reach check; the door then moves only on the
 /// server's action, as for a player's click (0x4906c5, read R1c).
 #[must_use]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset is a constant inside the buffer this function sized"
+)]
 pub fn return_click(id: u8) -> EncodedCommand {
     let mut body = vec![0; 16];
     body[0] = id;

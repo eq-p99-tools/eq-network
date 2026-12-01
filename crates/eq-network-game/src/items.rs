@@ -147,6 +147,10 @@ impl ItemDetails {
 ///
 /// # Errors
 /// Rejects malformed links and the reserved quest say-link ID, which can send chat.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "seven words at constant offsets inside the 44 bytes this function sized"
+)]
 pub fn request(link: &str) -> Result<[u8; 44]> {
     ensure!(
         link.len() == 45 && link.bytes().all(|b| b.is_ascii_hexdigit()),

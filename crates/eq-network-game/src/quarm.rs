@@ -231,6 +231,10 @@ fn decoded_bind(data: &[u8]) -> Result<crate::zoning::BindPoint> {
 ///
 /// # Errors
 /// Rejects a name its field cannot hold.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the length checks above keep each text inside the buffer this function sized"
+)]
 pub fn zone_change(character: &str, zone_id: u16, reason: u32) -> Result<EncodedCommand> {
     ensure!(
         !character.is_empty() && character.len() < 64 && !character.contains('\0'),
@@ -312,6 +316,10 @@ const BLED_OUT_TYPE: u8 = 23;
 ///
 /// # Errors
 /// Rejects a report without the player's spawn.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset is a constant inside the buffer this function sized"
+)]
 pub fn bled_out(spawn_id: u16, level: u8) -> Result<EncodedCommand> {
     ensure!(spawn_id != 0, "a death report needs the player's spawn");
     let mut body = vec![0; 20];

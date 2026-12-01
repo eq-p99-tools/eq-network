@@ -11,6 +11,10 @@ pub const OPCODE: u16 = 0x23d4;
 ///
 /// # Errors
 /// Rejects non-player races and genders.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset is a constant inside the buffer this function sized"
+)]
 pub fn request(race: u32, gender: u32) -> Result<EncodedCommand> {
     ensure!(
         matches!(race, 1..=12 | 128 | 130 | 330) && gender <= 1,

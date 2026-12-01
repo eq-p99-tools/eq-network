@@ -187,6 +187,10 @@ pub struct RangedAttack {
 
 /// Titanium's 12-byte combat ability record for the ranged slot, matching
 /// `EQEmu`'s `CombatAbility_Struct` and `Client::OPCombatAbility`.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset is a constant inside the buffer this function sized"
+)]
 pub(crate) fn titanium(target_id: u16, kind: RangedKind) -> anyhow::Result<EncodedCommand> {
     anyhow::ensure!(target_id != 0, "a ranged attack requires a target");
     let mut body = vec![0; 12];

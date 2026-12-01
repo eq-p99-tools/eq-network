@@ -83,6 +83,10 @@ pub const POTION: u8 = 21;
 /// # Errors
 /// Refuses a set past 3, and a name that is empty, longer than 31 bytes
 /// or not printable ASCII: the server copies it unbounded (`strcpy`).
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the length checks above keep each text inside the buffer this function sized"
+)]
 pub fn save(set: u8, name: &str) -> Result<[u8; LENGTH]> {
     check_set(set)?;
     ensure!(

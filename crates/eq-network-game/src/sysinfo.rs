@@ -128,6 +128,10 @@ impl SysInfo {
     /// [`RECORD_BYTES`] bytes, laid out as the captures show. Everything
     /// not written below goes out zero, as in both captures.
     #[must_use]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "every offset is a constant inside the buffer this function sized"
+    )]
     pub fn encode(&self) -> EncodedCommand {
         let mut body = vec![0; RECORD_BYTES];
         body[..20].clone_from_slice(&by_words(&ENGINE_VERSION));
@@ -205,6 +209,10 @@ fn put_cuts(body: &mut [u8], at: usize, field: usize, text: &str) {
 /// Writes a string into a fixed, zero-filled field of `room` bytes, cut to
 /// fill it with no terminator where it is that long, never inside a
 /// character.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the text is cut to `room`, which each caller places inside the record"
+)]
 fn put_cut(body: &mut [u8], at: usize, room: usize, text: &str) {
     let mut take = text.len().min(room);
     while take > 0 && !text.is_char_boundary(take) {

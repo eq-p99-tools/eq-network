@@ -295,6 +295,10 @@ pub(crate) fn appearance(kind: u16, value: u32) -> Result<Option<ListingChange>>
 /// at 8 left 0 and the word at 12 set to 100 (inferred: levels 0 to 100),
 /// with no filter and no comment.
 #[must_use]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset is a constant inside the buffer this function sized"
+)]
 pub fn titanium_looking(on: bool) -> EncodedCommand {
     let mut body = vec![0; LFG_COMMAND_LENGTH];
     body[4] = u8::from(on);

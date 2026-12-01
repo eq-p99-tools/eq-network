@@ -101,6 +101,10 @@ pub fn titanium_request(target: u16, player: u16) -> Result<EncodedCommand> {
 ///
 /// # Errors
 /// Both spawn IDs and bounded NUL-free text are required.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the length checks above keep each text inside the buffer this function sized"
+)]
 pub fn titanium_reply(inspector: u16, own: u16, name: &str, note: &str) -> Result<EncodedCommand> {
     ensure!(inspector != 0 && own != 0, "invalid inspection spawn");
     ensure!(
@@ -160,6 +164,10 @@ pub mod eqmac {
     ///
     /// # Errors
     /// Refuses a zero spawn on either side, or other than 22 places.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the places are counted above, and each name and the text are cut to their fields"
+    )]
     pub fn answer(
         requester: u16,
         own: u16,

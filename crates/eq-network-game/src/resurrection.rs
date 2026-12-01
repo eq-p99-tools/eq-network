@@ -172,7 +172,10 @@ pub fn eqmac_answer(offer: &ResurrectionOffer, accept: bool) -> EncodedCommand {
 
 fn answer(opcode: u16, offer: &ResurrectionOffer, accept: bool) -> EncodedCommand {
     let mut body = offer.body.clone();
-    body[ACTION..ACTION + 4].copy_from_slice(&u32::from(accept).to_le_bytes());
+    // A decoded offer always holds the field: its length was checked.
+    if let Some(field) = body.get_mut(ACTION..ACTION + 4) {
+        field.copy_from_slice(&u32::from(accept).to_le_bytes());
+    }
     EncodedCommand { opcode, body }
 }
 

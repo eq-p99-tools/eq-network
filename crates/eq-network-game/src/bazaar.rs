@@ -121,6 +121,10 @@ pub struct BazaarCriteria {
 /// ASCII, a price or level whose least is past its most, a price of 0
 /// platinum (the server's "no bound"), a price the server's copper cannot
 /// hold, and a level of 0 or past 100.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "check_name_and_prices keeps the name shorter than its field"
+)]
 pub fn search(criteria: &BazaarCriteria) -> Result<Vec<u8>> {
     check_name_and_prices(criteria)?;
     for level in [criteria.min_level, criteria.max_level]
@@ -201,6 +205,10 @@ pub(crate) fn check_name_and_prices(criteria: &BazaarCriteria) -> Result<()> {
 /// length. `EQEmu` reads only the action; the length is the welcome's
 /// record (inferred, R49-42a).
 #[must_use]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset is a constant inside the buffer this function sized"
+)]
 pub fn welcome() -> Vec<u8> {
     let mut body = vec![0; WELCOME_LENGTH];
     body[..4].copy_from_slice(&WELCOME.to_le_bytes());

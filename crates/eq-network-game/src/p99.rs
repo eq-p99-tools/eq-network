@@ -47,6 +47,10 @@ impl WorldCodec {
     ///
     /// Returns an error when the challenge is malformed or contains unsupported
     /// public-key values.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the encrypted integer is checked against its 256-byte field in the buffer this function sized"
+    )]
     pub fn approve(&mut self, challenge: &[u8]) -> Result<Vec<u8>> {
         ensure!(
             challenge.len() == 544,
@@ -87,6 +91,10 @@ impl WorldCodec {
     /// # Errors
     ///
     /// Returns an error unless `body` has the 272-byte approval layout.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the length check above covers every offset"
+    )]
     pub fn encode_approval(&mut self, body: &mut [u8]) -> Result<()> {
         ensure!(body.len() == 272, "invalid approval response size");
         body[..9].fill(0);
@@ -129,7 +137,10 @@ impl WorldCodec {
     pub fn zone_manifest(&self, handoff: &[u8]) -> Result<Vec<u8>> {
         ensure!(handoff.len() > 130, "zone handoff has no file manifest");
         let mut header = handoff.to_vec();
-        header[130..].fill(0);
+        header
+            .get_mut(130..)
+            .context("zone handoff has no file manifest")?
+            .fill(0);
         let seed = packet_digest(0x61b6, &header)?;
         let mut manifest = crate::read::rest(handoff, 130)?.to_vec();
         decode(&mut manifest, &self.key, &seed);
@@ -174,6 +185,10 @@ const fn xor_nonzero(value: u8, key: u8) -> u8 {
 ///
 /// The first byte is unchanged. Each lane remembers the next nonzero plaintext
 /// byte, starting at the end of the body with the supplied 16-byte state.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`i` is below the body's length, and a lane is below 16, the length of the key and of the rolling state"
+)]
 pub fn encode(body: &mut [u8], key: &[u8; 16], seed: &[u8; 16]) {
     let mut rolling = *seed;
     for i in (1..body.len()).rev() {
@@ -186,6 +201,10 @@ pub fn encode(body: &mut [u8], key: &[u8; 16], seed: &[u8; 16]) {
 }
 
 /// Reverse the application codec, retaining the exact original bytes.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`i` is below the body's length, and a lane is below 16, the length of the key and of the rolling state"
+)]
 pub fn decode(body: &mut [u8], key: &[u8; 16], seed: &[u8; 16]) {
     let mut rolling = *seed;
     for i in (1..body.len()).rev() {

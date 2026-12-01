@@ -122,6 +122,10 @@ fn text(field: &[u8]) -> String {
     String::from_utf8_lossy(crate::read::until_nul(field)).into_owned()
 }
 
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the length checks above keep each text inside the buffer this function sized"
+)]
 fn name_field(name: &str) -> Result<[u8; NAME_FIELD]> {
     ensure!(
         !name.is_empty() && name.len() < NAME_FIELD && !name.contains('\0'),

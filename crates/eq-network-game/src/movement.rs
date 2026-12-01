@@ -383,6 +383,10 @@ impl PositionPacket {
     /// # Errors
     /// Rejects invalid IDs, non-finite coordinates, and out-of-range animation.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // Explicit masks and bounded heading.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "every offset is a constant inside the buffer this function sized"
+    )]
     pub fn encode(self) -> Result<[u8; 36]> {
         self.check()?;
         let mut body = [0; 36];

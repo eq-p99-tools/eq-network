@@ -483,6 +483,10 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<TrainingUpdate>> {
 /// Encodes asking a guildmaster to train: the guildmaster's and the player's
 /// spawns, and room for the answer.
 #[must_use]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset is a constant inside the buffer this function sized"
+)]
 pub fn titanium_open(trainer: u16, player: u16) -> EncodedCommand {
     let mut body = vec![0; OFFER_LENGTH];
     body[..4].copy_from_slice(&u32::from(trainer).to_le_bytes());
@@ -529,6 +533,10 @@ pub fn titanium_reply(body: &[u8]) -> Result<TrainingReply> {
 /// guildmaster's and the player's spawns as 16-bit IDs, and room for the
 /// answer. Both servers drop any other length.
 #[must_use]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset is a constant inside the buffer this function sized"
+)]
 pub fn eqmac_open(trainer: u16, player: u16) -> EncodedCommand {
     let mut body = vec![0; EQMAC_OFFER_LENGTH];
     body[..2].copy_from_slice(&trainer.to_le_bytes());
@@ -618,6 +626,10 @@ pub fn titanium_train(trainer: u16, skill: u32) -> Result<EncodedCommand> {
 ///
 /// # Errors
 /// Rejects ordinary skill IDs outside 0..100 and language IDs outside 0..26.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset is a constant inside the buffer this function sized"
+)]
 pub fn titanium_practice(trainer: u16, subject: TrainingSubject) -> Result<EncodedCommand> {
     let (bank, id) = match subject {
         TrainingSubject::Skill(skill) => {
@@ -645,6 +657,10 @@ pub fn titanium_practice(trainer: u16, subject: TrainingSubject) -> Result<Encod
 ///
 /// # Errors
 /// As [`titanium_practice`].
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the Titanium body it rewrites is 12 bytes"
+)]
 pub fn eqmac_practice(
     trainer: u16,
     player: u16,
@@ -659,6 +675,10 @@ pub fn eqmac_practice(
 /// Encodes leaving training on TAKP and Quarm: the guildmaster's and the
 /// player's spawns as 16-bit IDs.
 #[must_use]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset is a constant inside the buffer this function sized"
+)]
 pub fn eqmac_end(trainer: u16, player: u16) -> EncodedCommand {
     let mut body = vec![0; 4];
     body[..2].copy_from_slice(&trainer.to_le_bytes());
@@ -671,6 +691,10 @@ pub fn eqmac_end(trainer: u16, player: u16) -> EncodedCommand {
 
 /// Encodes leaving training with a guildmaster.
 #[must_use]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset is a constant inside the buffer this function sized"
+)]
 pub fn titanium_end(trainer: u16, player: u16) -> EncodedCommand {
     let mut body = vec![0; 8];
     body[..4].copy_from_slice(&u32::from(trainer).to_le_bytes());

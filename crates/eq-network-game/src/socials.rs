@@ -446,6 +446,10 @@ pub fn titanium_emote_animation(own: u16, animation: u8) -> Result<EncodedComman
 ///
 /// # Errors
 /// Rejects an empty emote, one the server would cut, and one with a NUL.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the length checks above keep each text inside the buffer this function sized"
+)]
 pub fn emote(text: &str) -> Result<EncodedCommand> {
     ensure!(!text.trim().is_empty(), "an emote needs words");
     ensure!(
@@ -529,6 +533,10 @@ pub fn eqmac_yell() -> EncodedCommand {
 /// # Errors
 /// Rejects an emote with no words, one the server would cut, and one with
 /// a NUL.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the length checks above keep each text inside the buffer this function sized"
+)]
 pub fn social_emote(text: &str) -> Result<EncodedCommand> {
     ensure!(!text.trim().is_empty(), "an emote needs words");
     ensure!(
