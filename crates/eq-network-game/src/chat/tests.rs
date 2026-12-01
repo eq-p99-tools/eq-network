@@ -312,7 +312,7 @@ fn titanium_server_messages_keep_their_message_type() {
     for word in [0u32, 1234, 289] {
         formatted.extend_from_slice(&word.to_le_bytes());
     }
-    formatted.extend_from_slice(b"Sword  ");
+    formatted.extend_from_slice(b"Sword\0\0");
     let event = parse_for(GameDialect::Titanium, 0x5a48, &formatted, false)
         .unwrap()
         .unwrap();
@@ -337,9 +337,9 @@ fn titanium_server_messages_keep_their_message_type() {
     let mut special = vec![0, 0, 0];
     special.extend_from_slice(&256u32.to_le_bytes());
     special.extend_from_slice(&0u32.to_le_bytes());
-    special.extend_from_slice(b"Synthetic sayer ");
+    special.extend_from_slice(b"Synthetic sayer\0");
     special.extend_from_slice(&[0; 12]);
-    special.extend_from_slice(b"Hello there ");
+    special.extend_from_slice(b"Hello there\0");
     let event = parse_for(GameDialect::Titanium, 0x2372, &special, false)
         .unwrap()
         .unwrap();
