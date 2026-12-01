@@ -2,6 +2,7 @@
 
 pub mod eqmac;
 pub mod titanium;
+use crate::read::{between, byte, half, word};
 use crate::{command::EncodedCommand, world::Position};
 use anyhow::{ensure, Result};
 use serde::Serialize;
@@ -387,10 +388,7 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<DoorUpdate>> {
             Ok(Some(DoorUpdate::RemoveAll))
         }
         0x700d => door_move(body).map(Some),
-        0x4c24 => door_table(body, TITANIUM_RECORD, |record| {
-            Ok(u16::from_le_bytes([record[52], record[53]]))
-        })
-        .map(Some),
+        0x4c24 => door_table(body, TITANIUM_RECORD, |record| Ok(half(record, 52)?)).map(Some),
         _ => Ok(None),
     }
 }
@@ -405,8 +403,8 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<DoorUpdate>> {
 pub(crate) fn door_move(body: &[u8]) -> Result<DoorUpdate> {
     ensure!(body.len() == 2, "invalid door movement length");
     Ok(DoorUpdate::Move {
-        id: body[0],
-        action: body[1],
+        id: byte(body, 0)?,
+        action: byte(body, 1)?,
     })
 }
 
@@ -430,19 +428,11 @@ pub(crate) fn door_table(
     let mut ids = std::collections::BTreeSet::new();
     let mut doors = Vec::with_capacity(body.len() / record_length);
     for record in body.chunks_exact(record_length) {
-        let word = |offset| {
-            u32::from_le_bytes([
-                record[offset],
-                record[offset + 1],
-                record[offset + 2],
-                record[offset + 3],
-            ])
-        };
         let position = Position {
-            x: f32::from_bits(word(36)),
-            y: f32::from_bits(word(32)),
-            z: f32::from_bits(word(40)),
-            heading: f32::from_bits(word(44)),
+            x: f32::from_bits(word(record, 36)?),
+            y: f32::from_bits(word(record, 32)?),
+            z: f32::from_bits(word(record, 40)?),
+            heading: f32::from_bits(word(record, 44)?),
         };
         ensure!(
             [position.x, position.y, position.z, position.heading]
@@ -450,20 +440,23 @@ pub(crate) fn door_table(
                 .all(|v| v.is_finite()),
             "non-finite door placement"
         );
-        let id = record[60];
+        let id = byte(record, 60)?;
         ensure!(id == STATIC_ID || ids.insert(id), "duplicate door ID");
-        let end = record[..32].iter().position(|b| *b == 0).unwrap_or(32);
+        let end = between(record, 0, 32)?
+            .iter()
+            .position(|b| *b == 0)
+            .unwrap_or(32);
         let size = size(record)?;
         doors.push(Door {
             id,
-            model: String::from_utf8_lossy(&record[..end]).into_owned(),
+            model: String::from_utf8_lossy(between(record, 0, end)?).into_owned(),
             position,
-            incline: word(48),
+            incline: word(record, 48)?,
             size,
-            open_type: record[61],
-            state_at_spawn: record[62],
-            invert_state: record[63],
-            parameter: word(64),
+            open_type: byte(record, 61)?,
+            state_at_spawn: byte(record, 62)?,
+            invert_state: byte(record, 63)?,
+            parameter: word(record, 64)?,
             action: None,
         });
     }

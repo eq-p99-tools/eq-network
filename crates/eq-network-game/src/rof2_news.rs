@@ -123,7 +123,7 @@ pub fn damage(body: &[u8]) -> Result<Damage> {
         spell_id,
         word(body, 9)?.cast_signed(),
         crate::combat::push(body, 13)?,
-    ))
+    )?)
 }
 
 /// The answer to a consider: `ENCODE(OP_Consider)` writes the player, the

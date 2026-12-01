@@ -7,6 +7,7 @@
 //! owner consumes the separate item packets; no item is synthesized here.
 
 use super::{ContainerView, GroundObject, ObjectUpdate};
+use crate::read::{between, byte, half, word};
 use crate::{command::EncodedCommand, world::Position};
 use anyhow::{ensure, Result};
 
@@ -61,27 +62,19 @@ pub fn pickup(drop_id: u32, player_id: u16) -> EncodedCommand {
 /// Rejects wrong lengths, reserved object IDs, nonfinite placement and empty
 /// or non-ASCII model names. A refusal's `u32::MAX` is never an object ID.
 pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<ObjectUpdate>> {
-    let word = |offset: usize| {
-        u32::from_le_bytes([
-            body[offset],
-            body[offset + 1],
-            body[offset + 2],
-            body[offset + 3],
-        ])
-    };
     Ok(Some(match opcode {
         SPAWN_OPCODE => {
             ensure!(body.len() == 222, "invalid EQMac ground object length");
-            let drop_id = word(12);
+            let drop_id = word(body, 12)?;
             ensure!(
                 drop_id != 0 && drop_id != u32::MAX,
                 "EQMac ground object without an ID"
             );
             let position = Position {
-                heading: f32::from_bits(word(140)),
-                z: f32::from_bits(word(144)),
-                x: f32::from_bits(word(148)),
-                y: f32::from_bits(word(152)),
+                heading: f32::from_bits(word(body, 140)?),
+                z: f32::from_bits(word(body, 144)?),
+                x: f32::from_bits(word(body, 148)?),
+                y: f32::from_bits(word(body, 152)?),
             };
             ensure!(
                 [position.x, position.y, position.z, position.heading]
@@ -89,19 +82,19 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<ObjectUpdate>> {
                     .all(|value| value.is_finite()),
                 "non-finite EQMac ground object placement"
             );
-            let model = super::text(&body[156..172])
+            let model = super::text(between(body, 156, 172)?)
                 .ok_or_else(|| anyhow::anyhow!("invalid EQMac ground object model"))?;
             ObjectUpdate::Spawn(GroundObject {
                 drop_id,
                 model,
                 position,
-                object_type: word(212),
+                object_type: word(body, 212)?,
             })
         }
         CLICK_OPCODE => {
             ensure!(body.len() == 8, "invalid EQMac object click length");
-            let drop_id = word(0);
-            let player_id = word(4);
+            let drop_id = word(body, 0)?;
+            let player_id = word(body, 4)?;
             if drop_id == u32::MAX {
                 ObjectUpdate::Kept { player_id }
             } else {
@@ -127,24 +120,16 @@ fn container(body: &[u8]) -> Result<ContainerView> {
         body.len() == ACTION_LENGTH,
         "invalid EQMac container answer length"
     );
-    let word = |offset: usize| {
-        u32::from_le_bytes([
-            body[offset],
-            body[offset + 1],
-            body[offset + 2],
-            body[offset + 3],
-        ])
-    };
-    ensure!(body[8] <= 1, "unknown EQMac container answer state");
-    ensure!(body[12] == PLACES, "unknown EQMac container size");
-    let drop_id = word(4);
+    ensure!(byte(body, 8)? <= 1, "unknown EQMac container answer state");
+    ensure!(byte(body, 12)? == PLACES, "unknown EQMac container size");
+    let drop_id = word(body, 4)?;
     ensure!(drop_id != 0, "EQMac container answer without an ID");
     Ok(ContainerView {
-        player_id: word(0),
+        player_id: word(body, 0)?,
         drop_id,
-        open: body[8] == 1,
-        object_type: u32::from(body[10]),
-        icon: u32::from(u16::from_le_bytes([body[16], body[17]])),
+        open: byte(body, 8)? == 1,
+        object_type: u32::from(byte(body, 10)?),
+        icon: u32::from(half(body, 16)?),
         name: String::new(),
     })
 }

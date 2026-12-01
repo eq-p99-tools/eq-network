@@ -3,6 +3,7 @@
 //! Layouts follow `EQEmu`'s Titanium `Object_Struct` (`OP_GroundSpawn`),
 //! `ClickObject_Struct` (`OP_ClickObject`) and `ClickObjectAck_Struct`
 //! (`OP_ClickObjectAction`); `zone/object.cpp` decides what a click does.
+use crate::read::{between, word};
 use crate::{command::EncodedCommand, world::Position};
 use anyhow::{anyhow, ensure, Result};
 use serde::Serialize;
@@ -313,25 +314,17 @@ pub fn titanium_pickup(drop_id: u32, player_id: u16) -> EncodedCommand {
 /// Rejects wrong lengths, zero object IDs, non-finite placements and model
 /// names that are empty or not plain ASCII.
 pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<ObjectUpdate>> {
-    let word = |offset: usize| {
-        u32::from_le_bytes([
-            body[offset],
-            body[offset + 1],
-            body[offset + 2],
-            body[offset + 3],
-        ])
-    };
     match opcode {
         SPAWN_OPCODE => {
             // EQEmu sizes the packet by the model name's length; P99 sends 92.
             ensure!(body.len() >= SPAWN_LENGTH, "truncated ground object");
-            let drop_id = word(12);
+            let drop_id = word(body, 12)?;
             ensure!(drop_id != 0, "ground object without an ID");
             let position = Position {
-                x: f32::from_bits(word(36)),
-                y: f32::from_bits(word(40)),
-                z: f32::from_bits(word(32)),
-                heading: f32::from_bits(word(28)),
+                x: f32::from_bits(word(body, 36)?),
+                y: f32::from_bits(word(body, 40)?),
+                z: f32::from_bits(word(body, 32)?),
+                heading: f32::from_bits(word(body, 28)?),
             };
             ensure!(
                 [position.x, position.y, position.z, position.heading]
@@ -339,13 +332,13 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<ObjectUpdate>> {
                     .all(|value| value.is_finite()),
                 "non-finite ground object placement"
             );
-            let model =
-                text(&body[44..76]).ok_or_else(|| anyhow!("invalid ground object model"))?;
+            let model = text(between(body, 44, 76)?)
+                .ok_or_else(|| anyhow!("invalid ground object model"))?;
             Ok(Some(ObjectUpdate::Spawn(GroundObject {
                 drop_id,
                 model,
                 position,
-                object_type: word(80),
+                object_type: word(body, 80)?,
             })))
         }
         CLICK_OPCODE => click(body).map(Some),
@@ -355,13 +348,13 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<ObjectUpdate>> {
                 "invalid container answer length"
             );
             Ok(Some(ObjectUpdate::Container(ContainerView {
-                player_id: word(0),
-                drop_id: word(4),
-                open: word(8) != 0,
-                object_type: word(12),
-                icon: word(20),
+                player_id: word(body, 0)?,
+                drop_id: word(body, 4)?,
+                open: word(body, 8)? != 0,
+                object_type: word(body, 12)?,
+                icon: word(body, 20)?,
                 // A display name; an unreadable one is shown as nothing.
-                name: text(&body[28..92]).unwrap_or_default(),
+                name: text(between(body, 28, 92)?).unwrap_or_default(),
             })))
         }
         _ => Ok(None),
@@ -376,15 +369,7 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<ObjectUpdate>> {
 /// Rejects any length other than 8.
 pub(crate) fn click(body: &[u8]) -> Result<ObjectUpdate> {
     ensure!(body.len() == 8, "invalid object click length");
-    let word = |offset: usize| {
-        u32::from_le_bytes([
-            body[offset],
-            body[offset + 1],
-            body[offset + 2],
-            body[offset + 3],
-        ])
-    };
-    let (drop_id, player_id) = (word(0), word(4));
+    let (drop_id, player_id) = (word(body, 0)?, word(body, 4)?);
     Ok(if drop_id == 0 {
         ObjectUpdate::Kept { player_id }
     } else {
@@ -402,7 +387,7 @@ pub(crate) fn text(field: &[u8]) -> Option<String> {
         .iter()
         .position(|byte| *byte == 0)
         .unwrap_or(field.len());
-    let name = &field[..end];
+    let name = between(field, 0, end).ok()?;
     (name.iter().any(u8::is_ascii_graphic)
         && name
             .iter()

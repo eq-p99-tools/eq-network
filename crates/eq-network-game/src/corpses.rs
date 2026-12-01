@@ -13,6 +13,7 @@
 //! `Handle_OP_CorpseDrop` and `OPGMSummon` (`zone/attack.cpp`,
 //! `zone/client_packet.cpp`, `zone/client_process.cpp`) for the rules.
 use crate::command::EncodedCommand;
+use crate::read::{between, byte, each, float, half, word};
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
 
@@ -118,11 +119,7 @@ pub struct Consent {
 }
 
 fn text(field: &[u8]) -> String {
-    let end = field
-        .iter()
-        .position(|byte| *byte == 0)
-        .unwrap_or(field.len());
-    String::from_utf8_lossy(&field[..end]).into_owned()
+    String::from_utf8_lossy(crate::read::until_nul(field)).into_owned()
 }
 
 fn name_field(name: &str) -> Result<[u8; NAME_FIELD]> {
@@ -271,10 +268,10 @@ pub fn quarm_drop(corpse: Option<&str>, dragger: &str) -> Result<EncodedCommand>
 pub fn decode_consent(body: &[u8]) -> Result<Consent> {
     ensure!(body.len() == 161, "invalid consent answer length");
     Ok(Consent {
-        granted: text(&body[..64]),
-        owner: text(&body[64..128]),
-        given: body[128] != 0,
-        zone: text(&body[129..161]),
+        granted: text(between(body, 0, 64)?),
+        owner: text(between(body, 64, 128)?),
+        given: byte(body, 128)? != 0,
+        zone: text(between(body, 129, 161)?),
     })
 }
 
@@ -289,12 +286,11 @@ pub fn decode_consent(body: &[u8]) -> Result<Consent> {
 /// place that is not finite.
 pub fn became_corpse(body: &[u8]) -> Result<(u16, [f32; 3])> {
     ensure!(body.len() == 16, "invalid corpse length");
-    let word = |at: usize| u32::from_le_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]]);
-    let spawn_id = u16::try_from(word(0))
+    let spawn_id = u16::try_from(word(body, 0)?)
         .ok()
         .filter(|&id| id != 0)
         .context("corpse of no spawn")?;
-    let [y, x, z] = [4, 8, 12].map(|at| f32::from_bits(word(at)));
+    let [y, x, z] = each(|index| float(body, 4 + index * 4))?;
     ensure!(
         [x, y, z].iter().all(|value| value.is_finite()),
         "corpse at no place"
@@ -313,10 +309,9 @@ pub fn became_corpse(body: &[u8]) -> Result<(u16, [f32; 3])> {
 /// and a place that is not finite.
 pub fn eqmac_position(body: &[u8]) -> Result<(u16, [f32; 3])> {
     ensure!(body.len() == 16, "invalid EQMac corpse position length");
-    let spawn_id = u16::from_le_bytes([body[0], body[1]]);
+    let spawn_id = half(body, 0)?;
     ensure!(spawn_id != 0, "corpse position of no spawn");
-    let [y, x, z] = [4, 8, 12]
-        .map(|at| f32::from_le_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]]));
+    let [y, x, z] = each(|index| float(body, 4 + index * 4))?;
     ensure!(
         [x, y, z].iter().all(|value| value.is_finite()),
         "corpse at no place"

@@ -26,6 +26,7 @@
 //! official Titanium client's `eqgame.exe` read statically on 10-30, report
 //! `titanium-program-p0-time-20261030T2051`; checklist items 1.2 and
 //! 6.115).
+use crate::read::{byte, each, float, half, word, Short};
 use anyhow::{ensure, Result};
 use serde::Serialize;
 
@@ -88,10 +89,7 @@ impl GameTime {
 /// Rejects a malformed length.
 pub fn decode(body: &[u8]) -> Result<GameTime> {
     ensure!(body.len() == 8, "invalid time of day length");
-    Ok(read(
-        body,
-        u32::from_le_bytes([body[4], body[5], body[6], body[7]]),
-    ))
+    Ok(read(body, word(body, 4)?)?)
 }
 
 /// Decodes `EQMac`'s `OP_TimeOfDay`, which keeps the year in 16 bits (TAKP
@@ -104,26 +102,23 @@ pub fn decode(body: &[u8]) -> Result<GameTime> {
 /// Rejects a malformed length.
 pub fn decode_eqmac(body: &[u8]) -> Result<GameTime> {
     ensure!(body.len() == 6, "invalid EQMac time of day length");
-    Ok(read(
-        body,
-        u32::from(u16::from_le_bytes([body[4], body[5]])),
-    ))
+    Ok(read(body, u32::from(half(body, 4)?))?)
 }
 
 /// The hour, minute, day and month that open both layouts, and the year;
 /// the hour counted from the day's start, as both generations keep it.
-fn read(body: &[u8], year: u32) -> GameTime {
-    GameTime {
-        hour: (body[0] % 24 + 23) % 24,
-        minute: body[1] % 60,
-        day: body[2].clamp(1, 28),
-        month: body[3].clamp(1, 12),
+fn read(body: &[u8], year: u32) -> Result<GameTime, Short> {
+    Ok(GameTime {
+        hour: (byte(body, 0)? % 24 + 23) % 24,
+        minute: byte(body, 1)? % 60,
+        day: byte(body, 2)?.clamp(1, 28),
+        month: byte(body, 3)?.clamp(1, 12),
         year,
-    }
+    })
 }
 
 /// One of a zone's fog settings.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
 pub struct Fog {
     /// Red, green and blue.
     pub color: [u8; 3],
@@ -150,31 +145,30 @@ pub struct ZoneSky {
 #[must_use]
 pub fn titanium_zone_sky(new_zone: &[u8]) -> Option<ZoneSky> {
     let header = new_zone.get(..475)?;
-    let float = |offset: usize| {
-        let value = f32::from_le_bytes([
-            header[offset],
-            header[offset + 1],
-            header[offset + 2],
-            header[offset + 3],
-        ]);
-        if value.is_finite() {
-            value.max(0.0)
-        } else {
-            0.0
-        }
+    let distance = |offset: usize| {
+        float(header, offset).map(|value| {
+            if value.is_finite() {
+                value.max(0.0)
+            } else {
+                0.0
+            }
+        })
     };
     Some(ZoneSky {
-        sky: header[474],
-        time_type: header[424],
-        fog: std::array::from_fn(|index| Fog {
-            color: [
-                header[375 + index],
-                header[379 + index],
-                header[383 + index],
-            ],
-            near: float(388 + index * 4),
-            far: float(404 + index * 4),
-        }),
+        sky: byte(header, 474).ok()?,
+        time_type: byte(header, 424).ok()?,
+        fog: each(|index| {
+            Ok(Fog {
+                color: [
+                    byte(header, 375 + index)?,
+                    byte(header, 379 + index)?,
+                    byte(header, 383 + index)?,
+                ],
+                near: distance(388 + index * 4)?,
+                far: distance(404 + index * 4)?,
+            })
+        })
+        .ok()?,
     })
 }
 
@@ -221,15 +215,7 @@ pub enum Weather {
 /// Rejects any length but 8.
 pub fn weather(body: &[u8]) -> Result<Weather> {
     ensure!(body.len() == 8, "invalid weather length");
-    let word = |offset: usize| {
-        u32::from_le_bytes([
-            body[offset],
-            body[offset + 1],
-            body[offset + 2],
-            body[offset + 3],
-        ])
-    };
-    Ok(match (word(0), word(4)) {
+    Ok(match (word(body, 0)?, word(body, 4)?) {
         (_, 0) => Weather::Clear,
         (0, intensity) => Weather::Rain { intensity },
         (1, intensity) => Weather::Snow { intensity },
