@@ -15,8 +15,7 @@
 //! R11). `/guildmotd` with nothing, or with 512 bytes or more, sends an
 //! empty message, as the program does.
 use super::{
-    actions,
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     ClientCommand,
 };
 use anyhow::Result;
@@ -331,22 +330,22 @@ impl Feature for Guilds {
         self.transferring(world);
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let ClientCommand::Guild(stamped) = command else {
             return Ok(());
         };
         self.membership(world);
         match self.request(&stamped.command, world) {
             Ok(request) => match out.encode(&request) {
-                Ok(packet) => out.send(&packet),
-                Err(_) => actions::refuse(command, "That guild request cannot be sent.", out.log),
+                Ok(packet) => Ok(out.send(&packet)?),
+                Err(_) => Err(Refused::because("That guild request cannot be sent.").into()),
             },
-            Err(official) => actions::refuse_officially(command, official, out.log),
+            Err((reason, official)) => Err(Refused::because(reason).officially(official).into()),
         }
     }
 

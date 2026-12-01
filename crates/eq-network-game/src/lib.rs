@@ -134,6 +134,9 @@ pub mod raid;
 pub mod reach;
 /// One bounds-checked reader of a record's fields, for every decoder.
 pub mod read;
+/// A command that may not be carried out, and why: what a rule answers
+/// instead of an error.
+pub mod refusal;
 /// Reports to the server's staff: petitions, bug reports and feedback.
 pub mod reports;
 /// Being resurrected: the offer and the player's answer.

@@ -15,8 +15,7 @@
 //! - The local refusals cite no string numbers there, which are
 //!   Titanium's.
 use super::{
-    actions,
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, NotDone, Out, Refused, World},
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
@@ -74,16 +73,6 @@ const INVALID_NAME: u32 = 397;
 /// Its string refusing a consent to the player themselves.
 const YOURSELF: u32 = 399;
 
-/// Why a command is not sent: this library's words, and the official
-/// client's string where it refuses in its own.
-struct Refused(String, Option<u32>);
-
-impl From<&str> for Refused {
-    fn from(reason: &str) -> Self {
-        Self(reason.into(), None)
-    }
-}
-
 /// The request a command makes, or why it is not sent; `official` cites the
 /// official client's strings, which are Titanium's.
 fn request(command: &CorpseCommand, world: &World, official: bool) -> Result<Request, Refused> {
@@ -108,16 +97,13 @@ fn request(command: &CorpseCommand, world: &World, official: bool) -> Result<Req
         // Names the official client will not send, which it refuses in its
         // own words (eqstr 397 and 399).
         CorpseCommand::Consent { name, .. } if name.trim().is_empty() => {
-            return Err(Refused(
-                "That is not a name you can consent".into(),
-                cite(INVALID_NAME),
-            ));
+            return Err(Refused::because("That is not a name you can consent")
+                .officially(cite(INVALID_NAME)));
         }
         CorpseCommand::Consent { name, .. } if name.eq_ignore_ascii_case(&player.name) => {
-            return Err(Refused(
-                "You do not need to consent yourself".into(),
-                cite(YOURSELF),
-            ));
+            return Err(
+                Refused::because("You do not need to consent yourself").officially(cite(YOURSELF))
+            );
         }
         CorpseCommand::Consent { name, given, .. } => Request::Consent {
             name: name.trim().into(),
@@ -162,12 +148,12 @@ impl Feature for Corpses {
             )
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let ClientCommand::Corpse(stamped) = command else {
             return Ok(());
         };
@@ -178,10 +164,8 @@ impl Feature for Corpses {
                 .as_mut()
                 .filter(|_| session_id == world.session_id() && world.player.as_ref().is_some());
             let Some(sent) = sent else {
-                return actions::refuse(
-                    command,
-                    "Auto consent is unavailable on this zone visit",
-                    out.log,
+                return Err(
+                    Refused::because("Auto consent is unavailable on this zone visit").into(),
                 );
             };
             if sent[audience.index()] == Some(enabled) {
@@ -189,12 +173,12 @@ impl Feature for Corpses {
             }
             out.request(&Request::CorpseAutoConsent { audience, enabled })?;
             sent[audience.index()] = Some(enabled);
-            return out
+            return Ok(out
                 .log
                 .send(ClientEvent::World(WorldEvent::CorpseAnswer(Admitted {
                     session_id,
                     event: CorpseAnswer::AutoConsentSent { audience, enabled },
-                })));
+                })))?);
         }
         if let Some(eqmac) = &mut self.eqmac {
             let refusal = match stamped.command {
@@ -207,16 +191,16 @@ impl Feature for Corpses {
                 _ => None,
             };
             if let Some(reason) = refusal {
-                return actions::refuse(command, reason, out.log);
+                return Err(Refused::because(reason).into());
             }
             if matches!(stamped.command, CorpseCommand::Summon { .. }) {
                 if eqmac
                     .last_summon
                     .is_some_and(|last| last.elapsed() < EQMAC_SUMMON_FLOOR)
                 {
-                    return out.log.diagnostic(
+                    return Ok(out.log.diagnostic(
                         "Corpse summon withheld: the last went under 250 ms ago".into(),
-                    );
+                    )?);
                 }
                 if send(command, world, false, out)? {
                     eqmac.last_summon = Some(Instant::now());
@@ -229,28 +213,25 @@ impl Feature for Corpses {
     }
 }
 
-/// Sends the command's request, or refuses it; true when sent.
+/// Sends the command's request; true when sent, and false for a command
+/// that is not a corpse's.
 fn send(
     command: &ClientCommand,
     world: &World,
     official: bool,
     out: &mut Out<'_, '_>,
-) -> Result<bool> {
-    // A name the packet cannot carry is refused as the feature's own
-    // reasons are.
+) -> Result<bool, NotDone> {
     let ClientCommand::Corpse(stamped) = command else {
         return Ok(false);
     };
-    let packet = request(&stamped.command, world, official).and_then(|request| {
-        out.encode(&request)
-            .map_err(|error| Refused(error.to_string(), None))
-    });
-    match packet {
-        Ok(packet) => out.send(&packet).map(|()| true),
-        Err(Refused(reason, official)) => {
-            actions::refuse_officially(command, (&reason, official), out.log).map(|()| false)
-        }
-    }
+    let request = request(&stamped.command, world, official)?;
+    // A name the packet cannot carry is refused as the feature's own
+    // reasons are.
+    let packet = out
+        .encode(&request)
+        .map_err(|error| Refused::by_rule(&error))?;
+    out.send(&packet)?;
+    Ok(true)
 }
 
 #[cfg(test)]

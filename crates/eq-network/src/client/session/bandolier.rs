@@ -25,7 +25,7 @@
 //! rows 1 to 4 and read R49-45 d for the swap).
 use super::{
     actions,
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
@@ -382,24 +382,24 @@ impl Feature for Bandolier {
         }
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let ClientCommand::Bandolier(stamped) = command else {
             return Ok(());
         };
         let now = Instant::now();
         let Known::Read { sets, belt } = &mut self.known else {
-            return actions::refuse(command, UNKNOWN, out.log);
+            return Err(Refused::because(UNKNOWN).into());
         };
         if self
             .sent
             .is_some_and(|sent| now.saturating_duration_since(sent) < FLOOR)
         {
-            return actions::refuse(command, "You just changed your bandolier.", out.log);
+            return Err(Refused::because("You just changed your bandolier.").into());
         }
         if let BandolierCommand::Swap { set, .. } = &stamped.command {
             if Self::swap(command, *set, sets, self.merchant, world, out)? {

@@ -22,7 +22,7 @@
 //! mailbox (reviewer C2).
 
 use super::{
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     ClientCommand,
 };
 use crate::{
@@ -582,12 +582,12 @@ impl Feature for Channels {
         )
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
-        out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+        _out: &mut Out<'_, '_>,
+    ) -> Handled {
         let ClientCommand::Chat(Stamped {
             stamp: Stamp { session_id, .. },
             command: ChatCommand::Channel { text, .. },
@@ -596,11 +596,7 @@ impl Feature for Channels {
             return Ok(());
         };
         if *session_id != world.session_id() {
-            return super::actions::refuse(
-                command,
-                "That was meant for an earlier zone visit",
-                out.log,
-            );
+            return Err(Refused::because("That was meant for an earlier zone visit").into());
         }
         // Only what a host asked for is paced; the link's own login is not,
         // and a command the link refuses is not counted.
@@ -611,8 +607,8 @@ impl Feature for Channels {
             || self.link.send(text),
         ) {
             Ok(Ok(())) => Ok(()),
-            Ok(Err(reason)) => super::actions::refuse(command, reason, out.log),
-            Err(paced) => super::actions::refuse(command, &paced.reason(), out.log),
+            Ok(Err(reason)) => Err(Refused::because(reason).into()),
+            Err(paced) => Err(Refused::because(paced.reason()).into()),
         }
     }
 

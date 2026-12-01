@@ -12,7 +12,7 @@ mod self_bandage;
 
 use super::{
     actions::Resource,
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, World},
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
@@ -584,12 +584,12 @@ impl Feature for Abilities {
         self.admit(message, world)
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let ClientCommand::Skill(Stamped {
             stamp: Stamp { session_id, .. },
             command:
@@ -604,12 +604,12 @@ impl Feature for Abilities {
             return Ok(());
         };
         if session_id != world.session_id() {
-            return refuse(
+            return Ok(refuse(
                 session_id,
                 ability,
                 "Ability belongs to another admission".into(),
                 out,
-            );
+            )?);
         }
         let stale = |target: eq_network_game::targets::TargetState| {
             !target.available || target != world.target.state()
@@ -618,12 +618,12 @@ impl Feature for Abilities {
         if ((ability.at_target() || ability == Ability::BindWound) && target.is_none_or(stale))
             || (ability.asks() && target.is_some_and(stale))
         {
-            return refuse(
+            return Ok(refuse(
                 session_id,
                 ability,
                 "Target changed or is not ready; choose it again".into(),
                 out,
-            );
+            )?);
         }
         let titanium = match out.wire.dialect() {
             GameDialect::Titanium => true,
@@ -631,15 +631,15 @@ impl Feature for Abilities {
             GameDialect::EqMac | GameDialect::Rof2 => false,
         };
         if titanium && class_tools::checks(ability) {
-            return self.use_class_tool(
+            return Ok(self.use_class_tool(
                 (session_id, ability),
                 in_liquid,
                 world,
                 out,
                 Instant::now(),
-            );
+            )?);
         }
-        self.use_ability((session_id, ability), world, out, Instant::now())
+        Ok(self.use_ability((session_id, ability), world, out, Instant::now())?)
     }
 }
 

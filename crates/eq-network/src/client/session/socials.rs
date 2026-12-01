@@ -10,7 +10,7 @@
 //! test, and the server passes it on to the players near.
 use super::{
     actions,
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     ClientCommand,
 };
 use crate::client::RecordEvent;
@@ -214,12 +214,12 @@ impl Feature for Socials {
         }
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let ClientCommand::Social(stamped) = command else {
             return Ok(());
         };
@@ -228,39 +228,35 @@ impl Feature for Socials {
                 let (mut low, mut high) = (*low, *high);
                 if self.bounded_rolls() {
                     if low.max(high) > P99_ROLL_MAX {
-                        return actions::refuse(
-                            command,
-                            "Use dice endpoints from 0 to 32000.",
-                            out.log,
-                        );
+                        return Err(Refused::because("Use dice endpoints from 0 to 32000.").into());
                     }
                     if low > high {
                         std::mem::swap(&mut low, &mut high);
                     }
                 }
-                out.request(&Request::Random { low, high })
+                Ok(out.request(&Request::Random { low, high })?)
             }
-            SocialCommand::YellForHelp => out.request(&Request::YellForHelp),
-            SocialCommand::ToggleStance { stance, .. } => self.toggle_stance(*stance, world, out),
+            SocialCommand::YellForHelp => Ok(out.request(&Request::YellForHelp)?),
+            SocialCommand::ToggleStance { stance, .. } => {
+                Ok(self.toggle_stance(*stance, world, out)?)
+            }
             // The program sends the animation only while the player stands
             // still (0x49e0c1, read R47); the host checks the stillness, and
             // the session sends nothing for a player it knows isn't standing.
-            SocialCommand::Animate { animation, .. } => animate(*animation, world, out),
-            SocialCommand::Emote { text, .. } => self.emote(command, text, out),
-            SocialCommand::SocialEmote { text, .. } => self.social_emote(command, text, out),
+            SocialCommand::Animate { animation, .. } => Ok(animate(*animation, world, out)?),
+            SocialCommand::Emote { text, .. } => Ok(self.emote(command, text, out)?),
+            SocialCommand::SocialEmote { text, .. } => Ok(self.social_emote(command, text, out)?),
             SocialCommand::Assist { spawn_id, .. } => {
                 if world.own_spawn == Some(*spawn_id) {
-                    return actions::refuse_officially(
-                        command,
-                        ("You cannot take your own target.", Some(ASSIST_SELF)),
-                        out.log,
-                    );
+                    return Err(Refused::because("You cannot take your own target.")
+                        .officially(ASSIST_SELF)
+                        .into());
                 }
                 if self.eqmac {
-                    return self.eqmac_assist(command, *spawn_id, out);
+                    return Ok(self.eqmac_assist(command, *spawn_id, out)?);
                 }
                 if !self.project1999 {
-                    return out.request(&Request::Assist(*spawn_id));
+                    return Ok(out.request(&Request::Assist(*spawn_id))?);
                 }
                 if let Some(pending) = &self.assist {
                     let reason = if pending.sent.elapsed() < ASSIST_SELECTION {
@@ -268,7 +264,7 @@ impl Feature for Socials {
                     } else {
                         "The previous assist is unanswered. Wait for its reply or re-enter the zone."
                     };
-                    return actions::refuse(command, reason, out.log);
+                    return Err(Refused::because(reason).into());
                 }
                 if world.visible_spawn(*spawn_id).is_none_or(|spawn| {
                     !matches!(
@@ -276,10 +272,8 @@ impl Feature for Socials {
                         crate::world::SpawnKind::Player | crate::world::SpawnKind::Npc
                     )
                 }) {
-                    return actions::refuse(
-                        command,
-                        "Choose a nearby player or creature to assist.",
-                        out.log,
+                    return Err(
+                        Refused::because("Choose a nearby player or creature to assist.").into(),
                     );
                 }
                 out.request(&Request::Assist(*spawn_id))?;
@@ -453,12 +447,12 @@ impl Feature for Surnames {
         )
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let ClientCommand::Name(Stamped {
             command: NameCommand::SetSurname { surname, .. },
             ..
@@ -472,12 +466,12 @@ impl Feature for Surnames {
                 .bytes()
                 .all(|byte| byte.is_ascii_graphic() || byte == b' ')
         {
-            return actions::refuse(command, "A surname is plain text.", out.log);
+            return Err(Refused::because("A surname is plain text.").into());
         }
         if surname.len() >= eq_network_game::names::SURNAME_FIELD
             || (self.eqmac && surname.len() > EQMAC_SURNAME_LONGEST)
         {
-            return actions::refuse(command, "That surname is too long.", out.log);
+            return Err(Refused::because("That surname is too long.").into());
         }
         if self.eqmac
             && world
@@ -485,7 +479,7 @@ impl Feature for Surnames {
                 .as_ref()
                 .is_none_or(|player| player.level < EQMAC_SURNAME_LEVEL)
         {
-            return actions::refuse(command, "You must be level 20 to take a surname.", out.log);
+            return Err(Refused::because("You must be level 20 to take a surname.").into());
         }
         out.request(&Request::Surname(surname.clone()))?;
         Ok(())
@@ -584,19 +578,19 @@ impl Feature for Titles {
         Ok(())
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         _world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         match command {
             ClientCommand::Name(Stamped {
                 command: NameCommand::RequestTitles,
                 ..
             }) => {
                 if self.waiting() || self.settling() {
-                    return actions::refuse(command, "Wait for the list of titles.", out.log);
+                    return Err(Refused::because("Wait for the list of titles.").into());
                 }
                 out.request(&Request::RequestTitles)?;
                 self.asked = Some(Instant::now());
@@ -627,18 +621,13 @@ impl Feature for Titles {
                     .chosen
                     .is_some_and(|chosen| chosen.elapsed() < TITLES_SETTLING)
                 {
-                    return actions::refuse(
-                        command,
-                        "Wait a moment before choosing again.",
-                        out.log,
-                    );
+                    return Err(Refused::because("Wait a moment before choosing again.").into());
                 }
                 if *title_id != 0 && !listed {
-                    return actions::refuse(
-                        command,
+                    return Err(Refused::because(
                         "Choose a title from the latest list, of a kind it has.",
-                        out.log,
-                    );
+                    )
+                    .into());
                 }
                 out.request(&Request::SetTitle {
                     title_id: *title_id,

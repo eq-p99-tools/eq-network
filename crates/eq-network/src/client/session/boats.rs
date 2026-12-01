@@ -1,6 +1,6 @@
 //! `EQEmu`'s echoed vessel acquire/release contract, separate from steering.
 use super::{
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, World},
     ClientCommand, ClientEvent,
 };
 use anyhow::{ensure, Result};
@@ -192,12 +192,12 @@ impl Feature for Boats {
         matches!(command, ClientCommand::Boat(_))
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let ClientCommand::Boat(Stamped {
             stamp: Stamp { created, .. },
             command: BoatCommand::Control { request, .. },
@@ -207,9 +207,9 @@ impl Feature for Boats {
         };
         match *request {
             BoatRequest::Acquire { support, position } => {
-                self.acquire(support, position, *created, world, out)
+                Ok(self.acquire(support, position, *created, world, out)?)
             }
-            BoatRequest::Release => self.release(world, out),
+            BoatRequest::Release => Ok(self.release(world, out)?),
             BoatRequest::Support(sample) => {
                 let support = sample.and_then(|sample| {
                     world

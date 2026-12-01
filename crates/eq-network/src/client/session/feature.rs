@@ -38,6 +38,8 @@ use eq_network_game::{stamp::Admitted, zoning::ZoningAnswer};
 use eq_network_transport::Transport;
 use std::time::Instant;
 
+pub(super) use super::refusal::{Handled, NotDone, Refused};
+
 /// Where a feature's packets go: the zone connection, or a recording in tests.
 pub(super) trait Sink {
     /// Sends a packet that must arrive.
@@ -791,14 +793,41 @@ pub(super) trait Feature {
     /// Carries out a command this feature owns.
     ///
     /// # Errors
-    /// Returns an error when the connection fails.
-    fn handle(
+    /// [`NotDone::Refused`] when the command may not be carried out, which
+    /// its caller hears through [`Self::handle`], and [`NotDone::Fatal`]
+    /// when the connection fails.
+    fn carry_out(
         &mut self,
         _command: &ClientCommand,
         _world: &mut World,
         _out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         Ok(())
+    }
+
+    /// Has the feature carry out a command it owns, and tells the command's
+    /// caller when it was refused. The zone session calls this; a feature
+    /// implements [`Self::carry_out`] and leaves this as it is, so that
+    /// every refusal is answered in one place.
+    ///
+    /// # Errors
+    /// Returns an error when the session cannot go on.
+    fn handle(
+        &mut self,
+        command: &ClientCommand,
+        world: &mut World,
+        out: &mut Out<'_, '_>,
+    ) -> Result<()> {
+        match self.carry_out(command, world, out) {
+            Ok(()) => Ok(()),
+            Err(NotDone::Refused(refused)) => super::actions::refuse_naming(
+                command,
+                (refused.reason(), refused.official()),
+                refused.names(),
+                out.log,
+            ),
+            Err(NotDone::Fatal(error)) => Err(error),
+        }
     }
 
     /// Runs the feature's timers.

@@ -11,7 +11,7 @@ mod edits;
 
 use super::{
     actions::Resource,
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, World},
     ClientCommand, ClientEvent,
 };
 use anyhow::{bail, ensure, Context, Result};
@@ -564,12 +564,12 @@ impl Feature for Spellbook {
         }
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         if self.answers.ambiguous(command) {
             report(
                 BookActionStatus::Rejected(
@@ -578,10 +578,10 @@ impl Feature for Spellbook {
                 ),
                 out,
             )?;
-            return out.log.diagnostic(format!(
+            return Ok(out.log.diagnostic(format!(
                 "Rejected {}: an earlier unanswered edit could have the same reply",
                 command.name()
-            ));
+            ))?);
         }
         if let ClientCommand::Spellbook(Stamped {
             stamp: Stamp { created, .. },
@@ -589,7 +589,7 @@ impl Feature for Spellbook {
         }) = command
         {
             if let Some(reason) = world.control.input_refusal(*created) {
-                return report(BookActionStatus::Rejected(reason.into()), out);
+                return Ok(report(BookActionStatus::Rejected(reason.into()), out)?);
             }
         }
         match *command {
@@ -602,7 +602,7 @@ impl Feature for Spellbook {
                 command: SpellbookCommand::Poll,
             }) => {
                 if session_id == world.session_id() {
-                    self.poll(created, world, out)
+                    Ok(self.poll(created, world, out)?)
                 } else {
                     Ok(())
                 }
@@ -631,7 +631,7 @@ impl Feature for Spellbook {
                         ..
                     },
                 ..
-            }) => self.prepare(
+            }) => Ok(self.prepare(
                 BookIntent::Scribe {
                     revision,
                     slot,
@@ -640,7 +640,7 @@ impl Feature for Spellbook {
                 None,
                 world,
                 out,
-            ),
+            )?),
             ClientCommand::Spellbook(Stamped {
                 command:
                     SpellbookCommand::Memorize {
@@ -650,17 +650,17 @@ impl Feature for Spellbook {
                         ..
                     },
                 ..
-            }) => self.prepare(
+            }) => Ok(self.prepare(
                 BookIntent::Memorize { gem, spell_id },
                 preparation,
                 world,
                 out,
-            ),
+            )?),
             ClientCommand::Spellbook(Stamped {
                 command: SpellbookCommand::Forget { .. },
                 ..
-            }) => self.forget(command, world, out),
-            _ => self.edit(command, out),
+            }) => Ok(self.forget(command, world, out)?),
+            _ => Ok(self.edit(command, out)?),
         }
     }
 

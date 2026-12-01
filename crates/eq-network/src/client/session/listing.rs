@@ -8,8 +8,7 @@
 //! On a client generation whose away update is unread (the `EQMac` client),
 //! the session lists anonymity and roleplaying only.
 use super::{
-    actions,
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
@@ -160,12 +159,12 @@ impl Feature for Listing {
         matches!(command, ClientCommand::Listing(_))
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         if !self.owns(command) {
             return Ok(());
         }
@@ -173,7 +172,7 @@ impl Feature for Listing {
         let change = match self.change(command, world, now) {
             Ok(change) => change,
             Err((reason, string_id)) => {
-                return actions::refuse_officially(command, (reason, string_id), out.log);
+                return Err(Refused::because(reason).officially(string_id).into());
             }
         };
         out.request(&match change {
@@ -207,7 +206,7 @@ impl Feature for Listing {
             }) => zoning::save_reason::ANONYMOUS,
             _ => return Ok(()),
         };
-        super::saves::event(world, reason, out)
+        Ok(super::saves::event(world, reason, out)?)
     }
 
     fn observe(
@@ -246,12 +245,12 @@ impl Feature for Helm {
         )
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         _world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let ClientCommand::Setting(Stamped {
             command: SettingCommand::ShowHelm { show, .. },
             ..
@@ -259,7 +258,7 @@ impl Feature for Helm {
         else {
             return Ok(());
         };
-        out.request(&Request::ShowHelm(show))
+        Ok(out.request(&Request::ShowHelm(show))?)
     }
 }
 
@@ -292,12 +291,12 @@ impl Feature for Looking {
         )
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let ClientCommand::Setting(Stamped {
             command: SettingCommand::LookForGroup { on, .. },
             ..
@@ -307,14 +306,10 @@ impl Feature for Looking {
         };
         let now = Instant::now();
         let Some(player) = world.player.as_ref().filter(|player| player.spawn_id != 0) else {
-            return actions::refuse(command, "Your listing is not ready yet.", out.log);
+            return Err(Refused::because("Your listing is not ready yet.").into());
         };
         if settling(self.sent, now) {
-            return actions::refuse(
-                command,
-                "Wait a moment before changing that again.",
-                out.log,
-            );
+            return Err(Refused::because("Wait a moment before changing that again.").into());
         }
         let current = self.looking.unwrap_or(player.listing.looking);
         let looking = on.unwrap_or(!current);
@@ -326,13 +321,14 @@ impl Feature for Looking {
         if looking == current {
             return Ok(());
         }
-        out.log
+        Ok(out
+            .log
             .send(ClientEvent::World(WorldEvent::ListingAnswer(Admitted {
                 session_id: world.session_id(),
                 event: ListingAnswer::Set {
                     change: ListingChange::Looking(looking),
                 },
-            })))
+            })))?)
     }
 
     fn observe(

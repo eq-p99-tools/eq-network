@@ -8,7 +8,7 @@
 //! says anything back.
 use super::{
     actions,
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
@@ -709,12 +709,12 @@ impl Feature for Training {
         )
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let ClientCommand::Skill(Stamped {
             command: SkillCommand::Train { request, .. },
             ..
@@ -723,41 +723,37 @@ impl Feature for Training {
             return Ok(());
         };
         match *request {
-            TrainingRequest::Open { trainer } => self.open(command, trainer, world, out),
-            TrainingRequest::Train { skill } => self.train(
+            TrainingRequest::Open { trainer } => Ok(self.open(command, trainer, world, out)?),
+            TrainingRequest::Train { skill } => Ok(self.train(
                 command,
                 TrainingSubject::Skill(skill),
                 world,
                 out,
                 Instant::now(),
-            ),
+            )?),
             TrainingRequest::TrainAt { trainer, skill } => {
                 if self.trainer.as_ref().map(|offer| offer.spawn_id) != Some(trainer) {
-                    return actions::refuse(
-                        command,
-                        "That training window is no longer current.",
-                        out.log,
+                    return Err(
+                        Refused::because("That training window is no longer current.").into(),
                     );
                 }
-                self.train(
+                Ok(self.train(
                     command,
                     TrainingSubject::Skill(skill),
                     world,
                     out,
                     Instant::now(),
-                )
+                )?)
             }
             TrainingRequest::PracticeAt { trainer, subject } => {
                 if self.trainer.as_ref().map(|offer| offer.spawn_id) != Some(trainer) {
-                    return actions::refuse(
-                        command,
-                        "That training window is no longer current.",
-                        out.log,
+                    return Err(
+                        Refused::because("That training window is no longer current.").into(),
                     );
                 }
-                self.train(command, subject, world, out, Instant::now())
+                Ok(self.train(command, subject, world, out, Instant::now())?)
             }
-            TrainingRequest::End => self.end(world, out),
+            TrainingRequest::End => Ok(self.end(world, out)?),
         }
     }
 

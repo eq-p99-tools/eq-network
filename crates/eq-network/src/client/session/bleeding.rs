@@ -22,8 +22,7 @@
 //! server type has a count, the session refuses every report and names no
 //! threshold, so a host asks for none.
 use super::{
-    actions,
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     zoning, ClientCommand, ClientEvent,
 };
 use anyhow::Result;
@@ -132,21 +131,21 @@ impl Feature for BleedingOut {
     }
 
     /// Reports the player's death, and makes it so for the whole session.
-    fn handle(
+    fn carry_out(
         &mut self,
-        command: &ClientCommand,
+        _command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let current = match self.dying(world) {
             Ok(current) => current,
-            Err(reason) => return actions::refuse(command, reason, out.log),
+            Err(reason) => return Err(Refused::because(reason).into()),
         };
         let Some(spawn_id) = *world.own_spawn else {
-            return actions::refuse(command, "The zone never named the player's spawn", out.log);
+            return Err(Refused::because("The zone never named the player's spawn").into());
         };
         let Some(level) = world.player.as_ref().map(|player| player.level) else {
-            return actions::refuse(command, "The zone never described the player", out.log);
+            return Err(Refused::because("The zone never described the player").into());
         };
         out.request(&Request::BledOut { level })?;
         out.log.diagnostic(format!(

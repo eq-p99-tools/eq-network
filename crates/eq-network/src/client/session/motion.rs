@@ -3,7 +3,7 @@
 //! server's corrections.
 use super::{
     actions,
-    feature::{Feature, Out, Owned, World},
+    feature::{Feature, Handled, Out, Owned, Refused, World},
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
@@ -1431,12 +1431,12 @@ impl Feature for Motion {
         )
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         // Read-only diagnostics bypass refresh/calibration/input observation.
         if let ClientCommand::Motion(Stamped {
             stamp: Stamp { session_id, .. },
@@ -1444,18 +1444,18 @@ impl Feature for Motion {
         }) = *command
         {
             if session_id != world.session_id() || !world.ready() {
-                return out
-                    .log
-                    .diagnostic("Ignored movement counter snapshot outside its admission".into());
+                return Ok(out.log.diagnostic(
+                    "Ignored movement counter snapshot outside its admission".into(),
+                )?);
             }
-            return out.log.send(ClientEvent::MovementPacketSnapshot {
+            return Ok(out.log.send(ClientEvent::MovementPacketSnapshot {
                 session_id: world.session_id(),
                 request_id,
                 run_id: out.log.spell_tables.run_id(),
                 sent: out.log.movement_packets_sent,
                 observed: Instant::now(),
                 unix_timestamp_ms: jiff::Timestamp::now().as_millisecond(),
-            });
+            })?);
         }
         self.refresh_belongings(world, out)?;
         match command {
@@ -1472,11 +1472,7 @@ impl Feature for Motion {
                 command: StepCommand::Swim { request, controls },
             }) => {
                 if world.arrival.is_some() {
-                    return actions::refuse(
-                        command,
-                        "The player is arriving aboard a boat",
-                        out.log,
-                    );
+                    return Err(Refused::because("The player is arriving aboard a boat").into());
                 }
                 Self::step_with_controls(
                     stamp.on(request),
@@ -1494,19 +1490,21 @@ impl Feature for Motion {
                 command: StepCommand::Ground { request, state },
             }) => {
                 if world.arrival.is_some() {
-                    return actions::refuse(
-                        command,
-                        "The player is arriving aboard a boat",
-                        out.log,
-                    );
+                    return Err(Refused::because("The player is arriving aboard a boat").into());
                 }
-                Self::step_with_ground(stamp.on(request), Some(*state), Instant::now(), world, out)
+                Ok(Self::step_with_ground(
+                    stamp.on(request),
+                    Some(*state),
+                    Instant::now(),
+                    world,
+                    out,
+                )?)
             }
             ClientCommand::Posture(Stamped {
                 stamp: Stamp { created, .. },
                 command: PostureCommand::Jump { posture, .. },
-            }) => self.jump(*created, *posture, world, out),
-            ClientCommand::Motion(stamped) => self.told(command, stamped, world, out),
+            }) => Ok(self.jump(*created, *posture, world, out)?),
+            ClientCommand::Motion(stamped) => Ok(self.told(command, stamped, world, out)?),
             _ => Ok(()),
         }
     }

@@ -5,7 +5,7 @@
 //! character seated while it walks.
 mod health;
 use super::{
-    feature::{Feature, Out, Owned, World},
+    feature::{Feature, Handled, Out, Owned, World},
     ClientCommand, ClientEvent, Events,
 };
 use anyhow::Result;
@@ -108,12 +108,12 @@ impl Feature for Stances {
         )
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         match *command {
             ClientCommand::Posture(Stamped {
                 command:
@@ -123,20 +123,20 @@ impl Feature for Stances {
                 ..
             }) => {
                 if !world.is_player(spawn_id) {
-                    return out
+                    return Ok(out
                         .log
-                        .diagnostic("Rejected a posture for another spawn".into());
+                        .diagnostic("Rejected a posture for another spawn".into())?);
                 }
-                world.posture.write(&OWNER).set(spawn_id, posture, out)
+                Ok(world.posture.write(&OWNER).set(spawn_id, posture, out)?)
             }
             ClientCommand::Posture(Stamped {
                 command: PostureCommand::FeignLanded { spawn_id, .. },
                 ..
-            }) => feign_landed(spawn_id, world, out),
+            }) => Ok(feign_landed(spawn_id, world, out)?),
             ClientCommand::Vitals(Stamped {
                 command: VitalsCommand::HitPoints { basis, .. },
                 ..
-            }) => health::count(basis, world, out),
+            }) => Ok(health::count(basis, world, out)?),
             _ => Ok(()),
         }
     }

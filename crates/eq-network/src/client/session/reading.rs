@@ -2,8 +2,7 @@
 //! names, and refuses an item that is not readable; servers answer with the
 //! text only when they have it, so an unknown text gets no answer.
 use super::{
-    actions,
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     ClientCommand,
 };
 use anyhow::{ensure, Result};
@@ -32,12 +31,12 @@ impl Feature for Reading {
         clippy::match_same_arms,
         reason = "each RoF2 arm stays its own until a read of its program replaces it (6.489)"
     )]
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let ClientCommand::Item(Stamped {
             command:
                 ItemCommand::Read {
@@ -79,8 +78,8 @@ impl Feature for Reading {
             out.encode(&Request::ReadBook(book.clone()))
         };
         match prepare() {
-            Ok(packet) => out.send(&packet),
-            Err(error) => actions::refuse(command, &error.to_string(), out.log),
+            Ok(packet) => Ok(out.send(&packet)?),
+            Err(error) => Err(Refused::because(error.to_string()).into()),
         }
     }
 }

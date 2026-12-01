@@ -2,7 +2,7 @@
 mod ranged;
 
 use super::{
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     ClientCommand, ClientEvent, ServerProtocol,
 };
 use anyhow::Result;
@@ -118,12 +118,12 @@ impl Feature for Combat {
     /// Considers a visible spawn, including the player. An attack toggle does
     /// not require a target or melee range: the server checks those on each
     /// swing, not when it receives the toggle. No result is predicted here.
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let Some((session_id, request)) = request(command) else {
             return Ok(());
         };
@@ -137,7 +137,7 @@ impl Feature for Combat {
             None
         };
         if let Some(reason) = reason {
-            return super::actions::refuse(command, reason, out.log);
+            return Err(Refused::because(reason).into());
         }
         if let ClientCommand::Combat(Stamped {
             command: CombatCommand::Consider {
@@ -147,10 +147,8 @@ impl Feature for Combat {
         }) = *command
         {
             if !world.is_player(own_id) || !world.visible(target_id) {
-                return super::actions::refuse(
-                    command,
-                    "The considered spawn or player is unavailable",
-                    out.log,
+                return Err(
+                    Refused::because("The considered spawn or player is unavailable").into(),
                 );
             }
         }
@@ -169,7 +167,7 @@ impl Feature for Combat {
         }) = *command
         {
             let Some(shots) = &mut self.shots else {
-                return super::actions::refuse(command, "Ranged attacks are unavailable", out.log);
+                return Err(Refused::because("Ranged attacks are unavailable").into());
             };
             shots.send(attack, command, world, out, Instant::now())?
         } else {

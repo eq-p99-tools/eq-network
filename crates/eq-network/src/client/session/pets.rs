@@ -1,8 +1,7 @@
 //! Ordinary pet orders use the session's current ownership and target
 //! identities. Sending a request never predicts a pet's actions.
 use super::{
-    actions,
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
@@ -131,12 +130,12 @@ impl Feature for Pets {
         Ok(())
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let ClientCommand::Pet(Stamped {
             command:
                 PetRequest::Order {
@@ -151,21 +150,13 @@ impl Feature for Pets {
             return Ok(());
         };
         if !self.orders.allows(order) {
-            return actions::refuse(
-                command,
-                "That pet command is unavailable on this server",
-                out.log,
-            );
+            return Err(Refused::because("That pet command is unavailable on this server").into());
         }
         let target = if order.names_target() {
             let Some(target) =
                 target.filter(|target| target.available && *target == world.target.state())
             else {
-                return actions::refuse(
-                    command,
-                    "The target choice is unavailable or stale",
-                    out.log,
-                );
+                return Err(Refused::because("The target choice is unavailable or stale").into());
             };
             target.spawn_id
         } else {
@@ -184,14 +175,12 @@ impl Feature for Pets {
         // sends anything the player did not ask for. A targeted Leader query
         // asks another spawn, so it needs no identity.
         if (order != PetCommand::Leader || target.is_none()) && pet != *world.own_pet {
-            return actions::refuse(command, "Your pet has changed", out.log);
+            return Err(Refused::because("Your pet has changed").into());
         }
         if order == PetCommand::Attack {
             let Some(id) = target else {
-                return actions::refuse(
-                    command,
-                    "You must first select a target for your pet.",
-                    out.log,
+                return Err(
+                    Refused::because("You must first select a target for your pet.").into(),
                 );
             };
             if pet.is_some_and(|pet| pet.spawn_id == id)
@@ -201,16 +190,12 @@ impl Feature for Pets {
                     .visible(id)
                     .is_none_or(|spawn| !matches!(spawn.kind, SpawnKind::Npc | SpawnKind::Player))
             {
-                return actions::refuse(
-                    command,
-                    "That target is unavailable for pet attack",
-                    out.log,
-                );
+                return Err(Refused::because("That target is unavailable for pet attack").into());
             }
         }
-        out.request(&Request::Pet {
+        Ok(out.request(&Request::Pet {
             command: order,
             target,
-        })
+        })?)
     }
 }

@@ -2,7 +2,7 @@
 //! or someone they can see, a correlated assist selection, or the one the
 //! server sets itself.
 use super::{
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, World},
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
@@ -162,12 +162,12 @@ impl Feature for Targeting {
 
     /// Targets the player or a spawn they can see, or clears the target; the
     /// host hears the target that went out, or why none did.
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let ClientCommand::Target(Stamped {
             stamp: Stamp { session_id, .. },
             command:
@@ -205,7 +205,9 @@ impl Feature for Targeting {
                         .into(),
                     },
                 })))?;
-            return out.log.diagnostic("Rejected an unavailable target".into());
+            return Ok(out
+                .log
+                .diagnostic("Rejected an unavailable target".into())?);
         }
         if out.command(command)? {
             world.target.write(&OWNER).set(spawn_id, true, false);

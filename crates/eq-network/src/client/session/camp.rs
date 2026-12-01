@@ -13,7 +13,7 @@
 //! the existing paced stop to be submitted before the camp packet. Official
 //! stop/camp ordering is unverified; no rate, wire field or ACK is invented.
 use super::{
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, World},
     ClientCommand, ClientEvent, ZoneExit,
 };
 use anyhow::Result;
@@ -213,17 +213,19 @@ impl Feature for Camp {
     }
 
     /// Starts camping.
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         match command {
             ClientCommand::Leave(Stamped {
                 stamp: Stamp { session_id, .. },
                 command: LeaveCommand::Camp,
-            }) if *session_id == world.session_id() => self.request(Instant::now(), world, out),
+            }) if *session_id == world.session_id() => {
+                Ok(self.request(Instant::now(), world, out)?)
+            }
             ClientCommand::Leave(Stamped {
                 stamp: Stamp { session_id, .. },
                 command: LeaveCommand::AtOnce,

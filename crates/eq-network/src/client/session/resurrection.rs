@@ -3,9 +3,8 @@
 //! but for TAKP's completion of an accepted offer, which moves the player as
 //! the `EQMac` program's own transfer request (6.596).
 use super::{
-    actions,
     confirmations::{closed, interrupted, Pending, TITANIUM_TIMEOUT},
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     ClientCommand, ClientEvent,
 };
 use crate::client::GapKind;
@@ -112,12 +111,12 @@ impl Feature for Resurrection {
         )
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let ClientCommand::Answer(Stamped {
             command:
                 AnswerCommand::Resurrection {
@@ -130,11 +129,7 @@ impl Feature for Resurrection {
         };
         self.tick(Instant::now(), world, out)?;
         let Some(question) = self.pending.take(offer_id, world) else {
-            return actions::refuse(
-                command,
-                "That resurrection offer is no longer current.",
-                out.log,
-            );
+            return Err(Refused::because("That resurrection offer is no longer current.").into());
         };
         out.request(&Request::AnswerResurrection {
             offer: question.offer.clone(),
@@ -143,7 +138,11 @@ impl Feature for Resurrection {
         if self.follows_completion && accept {
             self.accepted = Some(question);
         }
-        closed(out, offer_id, ConsentClosure::AnswerSent { accept })
+        Ok(closed(
+            out,
+            offer_id,
+            ConsentClosure::AnswerSent { accept },
+        )?)
     }
 
     fn observe(

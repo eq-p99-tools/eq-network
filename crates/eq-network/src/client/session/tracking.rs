@@ -10,7 +10,7 @@
 //! tracked spawn it no longer holds while still tracking, a state removal
 //! never leaves here, so this session doesn't say it (inferred, 6.636).
 use super::{
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, World},
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
@@ -98,12 +98,12 @@ impl Feature for Tracking {
         )
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let ClientCommand::Skill(Stamped {
             command: SkillCommand::Track { action, .. },
             ..
@@ -112,12 +112,14 @@ impl Feature for Tracking {
             return Ok(());
         };
         match *action {
-            TrackAction::Refresh => out.request(&Request::TrackingList),
-            TrackAction::Follow(spawn_id) => self.follow(spawn_id, Instant::now(), world, out),
+            TrackAction::Refresh => Ok(out.request(&Request::TrackingList)?),
+            TrackAction::Follow(spawn_id) => {
+                Ok(self.follow(spawn_id, Instant::now(), world, out)?)
+            }
             // Stopping says something only while following.
             TrackAction::Stop if self.following.is_some() => {
                 out.request(&Request::TrackSpawn(0))?;
-                self.end(None, out)
+                Ok(self.end(None, out)?)
             }
             TrackAction::Stop => Ok(()),
         }

@@ -1,10 +1,9 @@
 //! What the player says, in any channel, and the item links they read in
 //! chat and ask the server to describe.
 use super::{
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     ClientCommand,
 };
-use anyhow::Result;
 use eq_network_game::chat::ChatCommand;
 use eq_network_game::items::ItemCommand;
 use eq_network_game::{chat::ChatAnswer, stamp::Admitted};
@@ -50,19 +49,15 @@ impl Feature for Talk {
 
     /// Chat and inspections are encoded directly. Fixture cleanup rechecks
     /// the admission and target before sending `EQEmu`'s bare depop command.
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         if matches!(command, ClientCommand::Chat(Stamped { stamp: Stamp { session_id, .. }, command: ChatCommand::InAdmission { .. } }) if *session_id != world.session_id())
         {
-            return super::actions::refuse(
-                command,
-                "That was meant for an earlier zone visit",
-                out.log,
-            );
+            return Err(Refused::because("That was meant for an earlier zone visit").into());
         }
         if let ClientCommand::Target(Stamped {
             stamp: Stamp { session_id, .. },
@@ -70,11 +65,7 @@ impl Feature for Talk {
         }) = *command
         {
             if !world.local_eqemu() {
-                return super::actions::refuse(
-                    command,
-                    "Fixture cleanup requires local EQEmu",
-                    out.log,
-                );
+                return Err(Refused::because("Fixture cleanup requires local EQEmu").into());
             }
             let current = world.target.state();
             if session_id != world.session_id()
@@ -87,15 +78,14 @@ impl Feature for Talk {
                         spawn.kind == SpawnKind::Npc && !world.is_player(spawn.spawn_id)
                     })
             {
-                return super::actions::refuse(
-                    command,
+                return Err(Refused::because(
                     "The fixture NPC target has changed or is unavailable",
-                    out.log,
-                );
+                )
+                .into());
             }
-            return out
+            return Ok(out
                 .command(&ClientCommand::SendChat(OutboundChat::Say("#depop".into())))
-                .map(drop);
+                .map(drop)?);
         }
         let (ClientCommand::SendChat(chat)
         | ClientCommand::Chat(Stamped {
@@ -103,7 +93,7 @@ impl Feature for Talk {
             ..
         })) = command
         else {
-            return out.command(command).map(drop);
+            return Ok(out.command(command).map(drop)?);
         };
         match super::chat_pace::paced(
             &self.pace,
@@ -111,7 +101,7 @@ impl Feature for Talk {
             std::time::Instant::now(),
             || out.command(command).map(drop),
         ) {
-            Ok(sent) => sent,
+            Ok(sent) => Ok(sent?),
             Err(paced) => {
                 let reason = paced.reason();
                 out.log.send(crate::client::ClientEvent::World(
@@ -122,7 +112,7 @@ impl Feature for Talk {
                         },
                     }),
                 ))?;
-                super::actions::refuse(command, &reason, out.log)
+                Err(Refused::because(reason).into())
             }
         }
     }

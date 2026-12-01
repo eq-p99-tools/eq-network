@@ -50,6 +50,7 @@ mod posture;
 mod purchases;
 mod raids;
 mod reading;
+mod refusal;
 mod reports;
 mod resurrection;
 mod riders;

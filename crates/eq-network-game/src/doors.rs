@@ -3,7 +3,7 @@
 pub mod eqmac;
 pub mod titanium;
 use crate::read::{between, byte, half, word};
-use crate::{command::EncodedCommand, world::Position};
+use crate::{command::EncodedCommand, refusal::Refused, world::Position};
 use anyhow::{ensure, Result};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -83,19 +83,6 @@ pub enum DoorUpdate {
     },
 }
 
-/// A click the program ignores, saying nothing and sending nothing
-/// ([`titanium::ignores_clicks`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Ignored;
-
-impl std::fmt::Display for Ignored {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("the door ignores clicks")
-    }
-}
-
-impl std::error::Error for Ignored {}
-
 /// The radius of the model a host draws a door with, at the door's size:
 /// the door's part of the program's lift rider reach (0x4368b3, read
 /// R49-28 (b); recording checklist 6.426).
@@ -110,23 +97,14 @@ pub struct DoorRadius {
     pub radius: f32,
 }
 
-/// A door clicked from out of reach: the program says string 1462 (both
-/// generations' reads) and sends nothing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct OutOfReach;
+/// The program's string for a door clicked from out of reach (both
+/// generations' reads); it says the string and sends nothing.
+pub const OUT_OF_REACH: u32 = 1462;
 
-impl OutOfReach {
-    /// The program's string for it.
-    pub const STRING: u32 = 1462;
+/// A click from out of reach, refused in the program's own string.
+fn out_of_reach() -> Refused {
+    Refused::because("door is out of reach").officially(OUT_OF_REACH)
 }
-
-impl std::fmt::Display for OutOfReach {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("door is out of reach")
-    }
-}
-
-impl std::error::Error for OutOfReach {}
 
 /// Zone-local door state. Unknown IDs never create synthetic doors.
 #[derive(Clone, Debug, Default)]
@@ -150,14 +128,14 @@ impl Doors {
     /// Encodes ordinary use after checking the current door table and player position.
     ///
     /// # Errors
-    /// Rejects static objects, unknown doors, invalid own IDs and non-finite or
+    /// Refuses static objects, unknown doors, invalid own IDs and non-finite or
     /// distant positions.
     pub fn click_packet(
         &self,
         id: u8,
         player_id: u16,
         position: Position,
-    ) -> Result<EncodedCommand> {
+    ) -> Result<EncodedCommand, Refused> {
         self.check_click(id, player_id, position, crate::reach::TITANIUM.doors)?;
         Ok(titanium_click(id, player_id, None))
     }
@@ -167,15 +145,16 @@ impl Doors {
     /// Nothing uses a static object, so a click on one never goes out.
     ///
     /// # Errors
-    /// Rejects static objects, unknown doors, invalid own IDs and non-finite or
-    /// distant positions.
+    /// Refuses static objects, unknown doors, invalid own IDs and non-finite or
+    /// distant positions; a player out of reach in the program's string
+    /// ([`OUT_OF_REACH`]).
     pub fn check_click(
         &self,
         id: u8,
         player_id: u16,
         position: Position,
         reach: crate::reach::Reach,
-    ) -> Result<()> {
+    ) -> Result<(), Refused> {
         self.check_click_raised(id, player_id, position, reach, 0.0)
     }
 
@@ -195,18 +174,17 @@ impl Doors {
         position: Position,
         reach: crate::reach::Reach,
         raised: f32,
-    ) -> Result<()> {
-        ensure!(id != STATIC_ID, "a static object cannot be used");
-        let door = self
-            .doors
-            .get(&id)
-            .ok_or_else(|| anyhow::anyhow!("door is no longer available"))?;
-        ensure!(player_id != 0, "player position is unavailable");
+    ) -> Result<(), Refused> {
+        Refused::unless(id != STATIC_ID, "a static object cannot be used")?;
+        let door = self.doors.get(&id).ok_or("door is no longer available")?;
+        Refused::unless(player_id != 0, "player position is unavailable")?;
         let now = Position {
             z: door.position.z + raised,
             ..door.position
         };
-        ensure!(reach.admits(position, now), OutOfReach);
+        if !reach.admits(position, now) {
+            return Err(out_of_reach());
+        }
         Ok(())
     }
 
@@ -229,45 +207,42 @@ impl Doors {
     /// # Errors
     /// As [`Self::check_click`]; also a point, size or lift offset that is
     /// not finite, a negative size, or a point that far from the door. Only
-    /// a player too far from the point is [`OutOfReach`].
+    /// a player too far from the point is refused in the program's string
+    /// ([`OUT_OF_REACH`]).
     pub fn check_click_at(
         &self,
         id: u8,
         player_id: u16,
         position: Position,
         click: Clicked,
-    ) -> Result<()> {
-        ensure!(id != STATIC_ID, "a static object cannot be used");
-        let door = self
-            .doors
-            .get(&id)
-            .ok_or_else(|| anyhow::anyhow!("door is no longer available"))?;
-        ensure!(player_id != 0, "player position is unavailable");
+    ) -> Result<(), Refused> {
+        Refused::unless(id != STATIC_ID, "a static object cannot be used")?;
+        let door = self.doors.get(&id).ok_or("door is no longer available")?;
+        Refused::unless(player_id != 0, "player position is unavailable")?;
         let Clicked {
             point,
             size,
             raised,
         } = click;
-        ensure!(
+        Refused::unless(
             [point.x, point.y, point.z, size, raised]
                 .iter()
                 .all(|value| value.is_finite())
                 && size >= 0.0,
-            "The point you clicked is not a place."
-        );
+            "The point you clicked is not a place.",
+        )?;
         let now = Position {
             z: door.position.z + raised,
             ..door.position
         };
-        ensure!(
+        Refused::unless(
             distance(point, now) <= Self::MOST_POINT_FROM_DOOR + size,
-            "The point you clicked is not on that door."
-        );
+            "The point you clicked is not on that door.",
+        )?;
         let distance = distance(point, position);
-        ensure!(
-            distance.is_finite() && distance <= size + Self::USE_DISTANCE,
-            OutOfReach
-        );
+        if !(distance.is_finite() && distance <= size + Self::USE_DISTANCE) {
+            return Err(out_of_reach());
+        }
         Ok(())
     }
     /// Current server-provided definitions in stable door-ID order. Static
@@ -526,7 +501,7 @@ pub enum DoorAnswer {
         /// Local rejection; None means submission to transport succeeded.
         error: Option<String>,
         /// The program's string for the rejection, where it says one: 1462
-        /// for a door out of reach ([`OutOfReach`]).
+        /// for a door out of reach ([`OUT_OF_REACH`]).
         string_id: Option<u32>,
     },
 }
@@ -674,8 +649,8 @@ mod tests {
         };
         assert!(state.click_packet(7, 1, at(2.0)).is_ok());
         for x in [1.0, 3.0] {
-            let error = state.click_packet(255, 1, at(x)).unwrap_err();
-            assert_eq!(error.to_string(), "a static object cannot be used");
+            let refused = state.click_packet(255, 1, at(x)).unwrap_err();
+            assert_eq!(refused.reason(), "a static object cannot be used");
         }
         state.apply(&DoorUpdate::RemoveAll);
         assert!(state.entries().is_empty());

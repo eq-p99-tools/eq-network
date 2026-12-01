@@ -9,11 +9,9 @@
 //! Quarm, whose own handlers make the same checks, from theirs (6.603 G2);
 //! none is checked live yet.
 use super::{
-    actions,
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     ClientCommand,
 };
-use anyhow::Result;
 use eq_network_game::request::Request;
 use eq_network_game::{combat::CombatCommand, stamp::Stamped};
 use std::time::{Duration, Instant};
@@ -44,12 +42,12 @@ impl Feature for Shielding {
         )
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         _world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let ClientCommand::Combat(Stamped {
             command: CombatCommand::Shield { spawn_id, .. },
             ..
@@ -58,14 +56,14 @@ impl Feature for Shielding {
             return Ok(());
         };
         if *spawn_id == 0 {
-            return actions::refuse(command, "Choose a player to shield first.", out.log);
+            return Err(Refused::because("Choose a player to shield first.").into());
         }
         let now = Instant::now();
         if self
             .sent
             .is_some_and(|sent| now.saturating_duration_since(sent) < PACE)
         {
-            return actions::refuse(command, "You just asked to shield.", out.log);
+            return Err(Refused::because("You just asked to shield.").into());
         }
         out.request(&Request::Shield(*spawn_id))?;
         self.sent = Some(now);
@@ -91,7 +89,7 @@ mod tests {
         )
     }
 
-    fn refused(outcome: &testing::Outcome<Result<()>>) -> bool {
+    fn refused(outcome: &testing::Outcome<anyhow::Result<()>>) -> bool {
         outcome.sent.is_empty()
             && outcome.events.iter().any(|event| {
                 matches!(

@@ -1,7 +1,6 @@
 //! Own-player received slots and explicit beneficial-buff cancellation.
 use super::{
-    actions,
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
@@ -216,12 +215,12 @@ impl Feature for Buffs {
         )
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let ClientCommand::Buff(Stamped {
             stamp,
             command: BuffCommand::Cancel(request),
@@ -232,15 +231,15 @@ impl Feature for Buffs {
         let session_id = stamp.session_id;
         let (first, second) = match self.cancellation_packets(request, world) {
             Ok(packets) => packets,
-            Err(error) => return actions::refuse(command, &error.to_string(), out.log),
+            Err(error) => return Err(Refused::because(error.to_string()).into()),
         };
         out.send(&first)?;
         self.pending = Some((session_id, request.clone(), Instant::now()));
         if let Err(error) = second.map_or(Ok(()), |packet| out.send(&packet)) {
             Self::report(session_id, request, Progress::PartiallySubmitted, out)?;
-            return Err(error);
+            return Err(error.into());
         }
-        Self::report(session_id, request, Progress::Submitted, out)
+        Ok(Self::report(session_id, request, Progress::Submitted, out)?)
     }
 
     fn tick(&mut self, now: Instant, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
