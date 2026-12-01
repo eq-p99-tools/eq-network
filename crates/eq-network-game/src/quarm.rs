@@ -1111,7 +1111,7 @@ fn signed(bytes: &[u8], at: usize) -> f32 {
     f32::from(i16::from_le_bytes([bytes[at], bytes[at + 1]]))
 }
 fn float(bytes: &[u8], at: usize) -> Result<f32> {
-    let value = f32::from_le_bytes(bytes[at..at + 4].try_into()?);
+    let value = crate::read::float(bytes, at)?;
     ensure!(
         value.is_finite(),
         "non-finite EQMac coordinate or dimension"

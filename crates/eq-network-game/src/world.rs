@@ -2204,7 +2204,7 @@ fn speed(record: &[u8], offset: usize) -> f32 {
 }
 
 fn float(bytes: &[u8], offset: usize) -> Result<f32> {
-    let value = f32::from_bits(word(bytes, offset)?);
+    let value = crate::read::float(bytes, offset)?;
     ensure!(value.is_finite(), "non-finite world field");
     Ok(value)
 }

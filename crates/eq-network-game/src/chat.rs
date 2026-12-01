@@ -1,6 +1,7 @@
 use anyhow::{ensure, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::read::{half, word};
 use crate::GameDialect;
 
 const TITANIUM_CHANNEL_MESSAGE_HEADER: usize = 148;
@@ -565,8 +566,8 @@ fn titanium_special(
     event.speak_mode = Some(SpeakMode::from_byte(body[0]));
     event.journal_mode = Some(body[1]);
     event.language = Some(body[2]);
-    event.message_type = Some(u32_at(body, 3));
-    event.target_spawn_id = Some(u32_at(body, 7));
+    event.message_type = Some(word(body, 3)?);
+    event.target_spawn_id = Some(word(body, 7)?);
     Ok(event)
 }
 
@@ -578,7 +579,7 @@ fn colored_text(layout: Reading, opcode: u16, body: &[u8], include_raw: bool) ->
     ensure!(body[4..].contains(&0), "unterminated ColoredText");
     let mut event = ChatEvent::new(opcode, body, ChannelName::System, include_raw)
         .with_message(message_for(layout, &body[4..], include_raw));
-    event.message_type = Some(u32_at(body, 0));
+    event.message_type = Some(word(body, 0)?);
     Ok(event)
 }
 
@@ -596,7 +597,7 @@ fn eqmac_spell_text(opcode: u16, body: &[u8], include_raw: bool) -> Result<ChatE
     ensure!(body.len() > 2, "truncated SpellTextMessage");
     let mut event = ChatEvent::new(opcode, body, ChannelName::System, include_raw)
         .with_message(message_for(Reading::EqMac, &body[2..], include_raw));
-    event.source_spawn_id = nonzero_spawn(u16_at(body, 0));
+    event.source_spawn_id = nonzero_spawn(half(body, 0)?);
     Ok(event)
 }
 
@@ -610,18 +611,10 @@ fn eqmac_spell_text_by_number(opcode: u16, body: &[u8], include_raw: bool) -> Re
     );
     let caster_name = message_for(Reading::EqMac, &body[6..], include_raw);
     let mut event = ChatEvent::new(opcode, body, ChannelName::System, include_raw);
-    event.string_id = Some(u32_at(body, 2));
+    event.string_id = Some(word(body, 2)?);
     event.arguments = Some(vec![caster_name]);
-    event.source_spawn_id = nonzero_spawn(u16_at(body, 0));
+    event.source_spawn_id = nonzero_spawn(half(body, 0)?);
     Ok(event)
-}
-
-fn u32_at(body: &[u8], offset: usize) -> u32 {
-    u32::from_le_bytes(body[offset..offset + 4].try_into().unwrap())
-}
-
-fn u16_at(body: &[u8], offset: usize) -> u16 {
-    u16::from_le_bytes(body[offset..offset + 2].try_into().unwrap())
 }
 
 /// A spawn a line names, None for 0.
@@ -1005,15 +998,15 @@ fn channel_message(
     let (header, channel, language, skill) = match layout {
         Reading::Titanium => (
             checked(TITANIUM_CHANNEL_MESSAGE_HEADER)?,
-            u32_at(body, 132),
-            u32_at(body, 128),
-            u32_at(body, 144),
+            word(body, 132)?,
+            word(body, 128)?,
+            word(body, 144)?,
         ),
         Reading::EqMac => (
             checked(MAC_CHANNEL_MESSAGE_HEADER)?,
             u32::from(u16::from_le_bytes([body[130], body[131]])),
-            u32::from(u16_at(body, 128)),
-            u32::from(u16_at(body, 134)),
+            u32::from(half(body, 128)?),
+            u32::from(half(body, 134)?),
         ),
         Reading::Rof2 => return rof2_channel_message(opcode, body, include_raw),
     };
@@ -1112,11 +1105,11 @@ fn rof2_channel_message(opcode: u16, body: &[u8], include_raw: bool) -> Result<C
             opcode,
             body,
             message: message_for(Reading::Rof2, &body[text_start..=text_end], include_raw),
-            channel: u32_at(body, fixed + 8),
+            channel: word(body, fixed + 8)?,
             sender: text(&body[..sender_end]),
             target: nonempty_text(&body[sender_end + 1..target_end]),
-            language: u32_at(body, fixed + 4),
-            skill: u32_at(body, fixed + 17),
+            language: word(body, fixed + 4)?,
+            skill: word(body, fixed + 17)?,
         },
         include_raw,
     ))
@@ -1176,12 +1169,12 @@ pub fn parse_for(
                 .collect();
             let mut event = ChatEvent::new(opcode, body, ChannelName::System, include_raw);
             event.string_id = Some(match layout {
-                Reading::Titanium | Reading::Rof2 => u32_at(body, 4),
-                Reading::EqMac => u32::from(u16_at(body, 2)),
+                Reading::Titanium | Reading::Rof2 => word(body, 4)?,
+                Reading::EqMac => u32::from(half(body, 2)?),
             });
             // EqMac's layout is left until it is checked on TAKP.
             event.message_type = match layout {
-                Reading::Titanium | Reading::Rof2 => Some(u32_at(body, 8)),
+                Reading::Titanium | Reading::Rof2 => Some(word(body, 8)?),
                 Reading::EqMac => None,
             };
             event.arguments = Some(arguments);
@@ -1190,8 +1183,8 @@ pub fn parse_for(
         CommunicationOpcode::SimpleMessage => {
             ensure!(body.len() >= 12, "truncated SimpleMessage");
             let mut event = ChatEvent::new(opcode, body, ChannelName::System, include_raw);
-            event.string_id = Some(u32_at(body, 0));
-            event.message_type = Some(u32_at(body, 4));
+            event.string_id = Some(word(body, 0)?);
+            event.message_type = Some(word(body, 4)?);
             event
         }
         CommunicationOpcode::GuildMotd => {

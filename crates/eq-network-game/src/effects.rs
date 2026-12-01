@@ -183,7 +183,7 @@ fn spawn(body: &[u8], at: usize, what: &str) -> Result<u16> {
 
 /// A projectile's little-endian float, which must be a number.
 fn float(body: &[u8], at: usize) -> Result<f32> {
-    let value = f32::from_bits(word(body, at)?);
+    let value = crate::read::float(body, at)?;
     ensure!(value.is_finite(), "invalid projectile number");
     Ok(value)
 }

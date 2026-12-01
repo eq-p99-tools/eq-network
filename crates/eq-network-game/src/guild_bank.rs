@@ -24,7 +24,7 @@
 //! `GuildBankClear_Struct` (`common/eq_packet_structs.h`). Titanium has no
 //! translator for the opcode, so these go on the wire as they are.
 
-use crate::read::half;
+use crate::read::{half, word};
 use crate::world::until_nul;
 use anyhow::{bail, ensure, Context, Result};
 use serde::Serialize;
@@ -264,13 +264,6 @@ fn flag(value: u32, what: &str) -> Result<bool> {
         1 => Ok(true),
         other => bail!("guild bank {what} is {other}, not 0 or 1"),
     }
-}
-
-fn word(body: &[u8], at: usize) -> Result<u32> {
-    let bytes = body
-        .get(at..at + 4)
-        .context("guild bank message too short")?;
-    Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
 }
 
 /// The text in the 64 bytes at `at`, which a NUL ends within them.

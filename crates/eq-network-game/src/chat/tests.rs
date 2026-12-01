@@ -87,10 +87,10 @@ fn outbound_chat_matches_the_titanium_channel_message_layout() {
         );
         assert_eq!(text(&body[..64]), recipient.unwrap_or_default());
         assert_eq!(text(&body[64..128]), "ExampleCharacter");
-        assert_eq!(u32_at(&body, 128), 0);
-        assert_eq!(u32_at(&body, 132), channel);
+        assert_eq!(word(&body, 128).unwrap(), 0);
+        assert_eq!(word(&body, 132).unwrap(), channel);
         assert_eq!(&body[136..144], &[0; 8]);
-        assert_eq!(u32_at(&body, 144), 100);
+        assert_eq!(word(&body, 144).unwrap(), 100);
         assert_eq!(
             &body[TITANIUM_CHANNEL_MESSAGE_HEADER..body.len() - 1],
             expected_message
@@ -111,15 +111,15 @@ fn a_chosen_tongue_goes_in_the_language_and_skill_fields_of_both_layouts() {
         OutboundChat::Ooc("mae govannen".into()),
     ] {
         let body = encode_outbound_in(GameDialect::Titanium, &message, "Example", elvish).unwrap();
-        assert_eq!(u32_at(&body, 128), 3);
-        assert_eq!(u32_at(&body, 132), u32::from(message.channel()));
+        assert_eq!(word(&body, 128).unwrap(), 3);
+        assert_eq!(word(&body, 132).unwrap(), u32::from(message.channel()));
         assert_eq!(&body[136..144], &[0; 8]);
-        assert_eq!(u32_at(&body, 144), 47);
+        assert_eq!(word(&body, 144).unwrap(), 47);
         let body = encode_outbound_in(GameDialect::EqMac, &message, "Example", elvish).unwrap();
-        assert_eq!(u16_at(&body, 128), 3);
-        assert_eq!(u16_at(&body, 130), message.channel());
-        assert_eq!(u16_at(&body, 132), 0);
-        assert_eq!(u16_at(&body, 134), 47);
+        assert_eq!(half(&body, 128).unwrap(), 3);
+        assert_eq!(half(&body, 130).unwrap(), message.channel());
+        assert_eq!(half(&body, 132).unwrap(), 0);
+        assert_eq!(half(&body, 134).unwrap(), 47);
     }
     // The common tongue is what the plain encoder writes.
     let say = OutboundChat::Say("hail".into());
@@ -225,9 +225,9 @@ fn a_spoken_tongue_is_worded_as_the_program_words_it() {
     let say = OutboundChat::Say("hail".into());
     let tongue = Tongue::spoken(&player, 3, gm_zero).unwrap();
     let body = encode_outbound_in(GameDialect::Titanium, &say, "Example", tongue).unwrap();
-    assert_eq!(u32_at(&body, 144), u32::MAX);
+    assert_eq!(word(&body, 144).unwrap(), u32::MAX);
     let body = encode_outbound_in(GameDialect::EqMac, &say, "Example", tongue).unwrap();
-    assert_eq!(u16_at(&body, 134), u16::MAX);
+    assert_eq!(half(&body, 134).unwrap(), u16::MAX);
 }
 
 #[test]
@@ -288,10 +288,10 @@ fn quarm_outbound_chat_keeps_percent_text_and_adds_the_eqmac_trailer() {
     assert_eq!(body.len(), MAC_CHANNEL_MESSAGE_HEADER + 9 + 5);
     assert_eq!(text(&body[..64]), "Recipient");
     assert_eq!(text(&body[64..128]), "ExampleCharacter");
-    assert_eq!(u16_at(&body, 128), 0);
-    assert_eq!(u16_at(&body, 130), 7);
-    assert_eq!(u16_at(&body, 132), 0);
-    assert_eq!(u16_at(&body, 134), 100);
+    assert_eq!(half(&body, 128).unwrap(), 0);
+    assert_eq!(half(&body, 130).unwrap(), 7);
+    assert_eq!(half(&body, 132).unwrap(), 0);
+    assert_eq!(half(&body, 134).unwrap(), 100);
     assert_eq!(
         &body[MAC_CHANNEL_MESSAGE_HEADER..MAC_CHANNEL_MESSAGE_HEADER + 9],
         b"95% ready"
