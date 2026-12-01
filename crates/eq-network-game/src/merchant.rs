@@ -5,6 +5,7 @@
 //! Prices and stock come from the server; a purchase or sale is only settled by the
 //! server's echo, its money update and the resulting inventory packets.
 use crate::inventory::InventoryItem;
+use crate::read::word;
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
 
@@ -174,13 +175,6 @@ pub enum MerchantUpdate {
 pub(crate) fn decode_scoped(opcode: u16, body: &[u8]) -> Result<(u32, MerchantUpdate)> {
     let update = decode(opcode, body)?.context("missing merchant update")?;
     Ok((word(body, 0)?, update))
-}
-
-fn word(body: &[u8], offset: usize) -> Result<u32> {
-    let bytes = body
-        .get(offset..offset + 4)
-        .ok_or_else(|| anyhow::anyhow!("truncated merchant record"))?;
-    Ok(u32::from_le_bytes(bytes.try_into()?))
 }
 
 /// Encodes an open (true) or close (false) request.

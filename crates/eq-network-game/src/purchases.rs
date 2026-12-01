@@ -175,7 +175,7 @@ pub fn leadership_prerequisite(ability: u8, ranks: &[u8; 32]) -> bool {
 }
 
 fn word(body: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(body.get(at..at + 4)?.try_into().ok()?))
+    crate::read::word(body, at).ok()
 }
 
 fn nonnegative(value: u32) -> Option<u32> {

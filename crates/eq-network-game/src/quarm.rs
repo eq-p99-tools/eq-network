@@ -4,6 +4,7 @@
 //! `mac.cpp`, `common/eq_packet_structs.h`, and `common/packet_functions.cpp`.
 //! Decoders retain only presentation fields, never the full character profile.
 
+use crate::read::{half, word, words};
 use crate::{
     command::EncodedCommand,
     spells::SpellUpdate,
@@ -134,7 +135,7 @@ pub fn answer(opcode: u16, body: &[u8]) -> Option<EncodedCommand> {
 pub fn zone_request(body: &[u8]) -> Result<ZoneOffer> {
     ensure!(body.len() == 24, "invalid EQMac zone request length");
     Ok(ZoneOffer {
-        zone_id: u16::try_from(word(body, 0)).context("EQMac zone ID out of range")?,
+        zone_id: u16::try_from(word(body, 0)?).context("EQMac zone ID out of range")?,
         instance_id: 0,
         position: Position {
             x: float(body, 8)?,
@@ -142,7 +143,7 @@ pub fn zone_request(body: &[u8]) -> Result<ZoneOffer> {
             z: float(body, 12)?,
             heading: float(body, 16)?,
         },
-        reason: word(body, 20),
+        reason: word(body, 20)?,
         to_bind: false,
         solicited: true,
     })
@@ -161,7 +162,7 @@ pub fn zone_request(body: &[u8]) -> Result<ZoneOffer> {
 pub fn to_bind(body: &[u8]) -> Result<ZoneOffer> {
     ensure!(body.len() == 152, "invalid Quarm move to bind length");
     Ok(ZoneOffer {
-        zone_id: u16::try_from(word(body, 132)).context("EQMac zone ID out of range")?,
+        zone_id: u16::try_from(word(body, 132)?).context("EQMac zone ID out of range")?,
         instance_id: 0,
         position: Position {
             x: float(body, 140)?,
@@ -185,9 +186,9 @@ pub fn to_bind(body: &[u8]) -> Result<ZoneOffer> {
 pub fn death(body: &[u8]) -> Result<crate::zoning::Death> {
     ensure!(body.len() == 20, "invalid EQMac death length");
     Ok(crate::zoning::Death {
-        spawn_id: u32::from(valid_id(u32::from(short(body, 0)))?),
-        killer_id: u32::from(short(body, 2)),
-        corpse_id: u32::from(short(body, 4)),
+        spawn_id: u32::from(valid_id(u32::from(half(body, 0)?))?),
+        killer_id: u32::from(half(body, 2)?),
+        corpse_id: u32::from(half(body, 4)?),
         bind_zone_id: 0,
         corpse_name: None,
     })
@@ -213,7 +214,7 @@ fn decoded_bind(data: &[u8]) -> Result<crate::zoning::BindPoint> {
         "unexpected EQMac profile layout"
     );
     Ok(crate::zoning::BindPoint {
-        zone_id: u16::try_from(word(data, 3784)).context("EQMac bind zone out of range")?,
+        zone_id: u16::try_from(word(data, 3784)?).context("EQMac bind zone out of range")?,
         position: Position {
             x: float(data, 3824)?,
             y: float(data, 3804)?,
@@ -255,7 +256,7 @@ pub fn zone_answer(body: &[u8]) -> Result<crate::zoning::ZoneAnswer> {
     ensure!(body.len() == 76, "invalid EQMac zone answer length");
     Ok(crate::zoning::ZoneAnswer {
         character: crate::zoning::name(&body[..64])?,
-        zone_id: u16::try_from(word(body, 64)).context("EQMac zone ID out of range")?,
+        zone_id: u16::try_from(word(body, 64)?).context("EQMac zone ID out of range")?,
         instance_id: 0,
         position: None,
         success: i32::from_le_bytes(body[72..76].try_into()?),
@@ -495,7 +496,7 @@ fn decoded_profile_zone(data: &[u8]) -> Result<Option<u16>> {
         data.len() == PROFILE_SIZE,
         "unexpected EQMac profile layout"
     );
-    Ok(u16::try_from(word(data, 3444))
+    Ok(u16::try_from(word(data, 3444)?)
         .ok()
         .filter(|zone| *zone != 0))
 }
@@ -569,9 +570,9 @@ fn decoded_profile(data: &[u8], character: &str) -> Result<PlayerState> {
             wisdom: signed_attribute(data, 176),
         }),
         deity: None,
-        class: Some(u32::from(short(data, 144))),
+        class: Some(u32::from(half(data, 144)?)),
         spawn_id: 0,
-        race: u32::from(short(data, 142)),
+        race: u32::from(half(data, 142)?),
         gender: u32::from(data[140]),
         level: data[148],
         position: Position {
@@ -580,7 +581,7 @@ fn decoded_profile(data: &[u8], character: &str) -> Result<PlayerState> {
             z: float(data, 2912)?,
             heading: (float(data, 2916)? * 2.0).rem_euclid(512.0),
         },
-        mana: u32::from(short(data, 158)),
+        mana: u32::from(half(data, 158)?),
         // EQMac uses fatigue, not Titanium endurance; no equivalent value is supplied.
         endurance: None,
         skills: Some(
@@ -598,9 +599,9 @@ fn decoded_profile(data: &[u8], character: &str) -> Result<PlayerState> {
         disciplines: None,
         // What is left of each gem's reuse timer, in milliseconds
         // (`spellSlotRefresh`).
-        spell_refresh_ms: Some(std::array::from_fn(|index| word(data, 4972 + index * 4))),
+        spell_refresh_ms: Some(words(data, std::array::from_fn(|index| 4972 + index * 4))?),
         memorized_spells: std::array::from_fn(|i| {
-            let id = short(data, 2870 + i * 2);
+            let id = half(data, 2870 + i * 2).ok()?;
             (id != 0 && id != u16::MAX).then_some(u32::from(id))
         }),
         size: 0.0,
@@ -758,7 +759,7 @@ fn decoded_spawns(data: &[u8]) -> Result<Vec<SpawnState>> {
         .0
         .iter()
         .map(|record| {
-            let spawn_id = valid_id(u32::from(short(record, 76)))?;
+            let spawn_id = valid_id(u32::from(half(record, 76)?))?;
             Ok(SpawnState {
                 class: Some(server_class(record[87])),
                 spawn_id,
@@ -770,7 +771,7 @@ fn decoded_spawns(data: &[u8]) -> Result<Vec<SpawnState>> {
                     3 => SpawnKind::NpcCorpse,
                     other => SpawnKind::Unknown(other),
                 },
-                race: u32::from(short(record, 84)),
+                race: u32::from(half(record, 84)?),
                 gender: u32::from(record[88]),
                 size: nonnegative(record, 28)?,
                 invisible: record[90] != 0,
@@ -793,7 +794,7 @@ fn decoded_spawns(data: &[u8]) -> Result<Vec<SpawnState>> {
                 listing: crate::listing::Listing::default(),
                 name_parts: crate::names::NameParts::default(),
                 // The owner's spawn at +18 (`petOwnerId`), 0 for none.
-                pet_owner: Some(short(record, 18)).filter(|owner| *owner != 0),
+                pet_owner: Some(half(record, 18)?).filter(|owner| *owner != 0),
                 hp_percent: None,
                 posture: None,
                 // The Mac-era record's body type is unread.
@@ -807,14 +808,14 @@ fn decoded_spawns(data: &[u8]) -> Result<Vec<SpawnState>> {
 fn position(body: &[u8]) -> Result<WorldEvent> {
     ensure!(body.len() == 15, "unexpected EQMac position layout");
     Ok(WorldEvent::Position {
-        spawn_id: valid_id(u32::from(short(body, 0)))?,
+        spawn_id: valid_id(u32::from(half(body, 0)?))?,
         position: Position {
             x: signed(body, 7),
             y: signed(body, 5),
             z: signed(body, 9) / 10.0,
             heading: f32::from(body[3]) * 2.0,
         },
-        velocity: velocity(word(body, 11)),
+        velocity: velocity(word(body, 11)?),
         // The speed byte, the forward input in tenths.
         forward: f32::from(body[2].cast_signed()) * 0.1,
     })
@@ -867,7 +868,7 @@ pub fn updates(opcode: u16, body: &[u8]) -> Result<Vec<WorldEvent>> {
             .collect(),
         0x9f40 => {
             ensure!(body.len() >= 4, "truncated EQMac movement batch");
-            let count = usize::try_from(word(body, 0))?;
+            let count = usize::try_from(word(body, 0)?)?;
             ensure!(
                 count <= 4096 && body.len() == 4 + count * 15,
                 "invalid EQMac movement batch length"
@@ -881,7 +882,7 @@ pub fn updates(opcode: u16, body: &[u8]) -> Result<Vec<WorldEvent>> {
         }
         0x2940 => {
             ensure!(body.len() == 2, "invalid EQMac despawn length");
-            vec![WorldEvent::Despawn(valid_id(u32::from(short(body, 0)))?)]
+            vec![WorldEvent::Despawn(valid_id(u32::from(half(body, 0)?))?)]
         }
         ZONE_DEATH => vec![WorldEvent::Death(death(body)?)],
         crate::who::eqmac::RESPONSE_OPCODE => {
@@ -894,7 +895,7 @@ pub fn updates(opcode: u16, body: &[u8]) -> Result<Vec<WorldEvent>> {
         }
         0xb240 => {
             ensure!(body.len() == 12, "invalid EQMac health length");
-            let spawn_id = valid_id(word(body, 0))?;
+            let spawn_id = valid_id(word(body, 0)?)?;
             let current = i32::from_le_bytes(body[4..8].try_into()?);
             let maximum = i32::from_le_bytes(body[8..12].try_into()?);
             ensure!(
@@ -924,17 +925,17 @@ pub fn updates(opcode: u16, body: &[u8]) -> Result<Vec<WorldEvent>> {
             // every cast, whether the spell landed or not.
             vec![
                 WorldEvent::Spell(SpellUpdate::Mana {
-                    spell_id: u32::from(short(body, 2)),
+                    spell_id: u32::from(half(body, 2)?),
                     keep_casting: false,
                 }),
-                WorldEvent::Mana(u32::from(short(body, 0))),
+                WorldEvent::Mana(u32::from(half(body, 0)?)),
             ]
         }
         0x1942 => {
             // The player's own mana between casts (`Client::SendManaUpdate`):
             // their spawn, then the mana.
             ensure!(body.len() == 4, "invalid EQMac own mana update");
-            vec![WorldEvent::Mana(u32::from(short(body, 2)))]
+            vec![WorldEvent::Mana(u32::from(half(body, 2)?))]
         }
         crate::spells::EQMAC_BEGIN_OPCODE
         | crate::spells::EQMAC_INTERRUPT_OPCODE
@@ -1016,8 +1017,8 @@ pub fn updates(opcode: u16, body: &[u8]) -> Result<Vec<WorldEvent>> {
             // OP_SkillUpdate: the shared eight-byte SkillUpdate_Struct.
             ensure!(body.len() == 8, "invalid EQMac skill update length");
             vec![WorldEvent::Skill {
-                skill_id: word(body, 0),
-                value: word(body, 4),
+                skill_id: word(body, 0)?,
+                value: word(body, 4)?,
             }]
         }
         crate::poisons::EQMAC_OPCODE => {
@@ -1076,10 +1077,10 @@ pub fn updates(opcode: u16, body: &[u8]) -> Result<Vec<WorldEvent>> {
             .collect(),
         0x9941 => {
             ensure!(
-                body.len() == 4 && word(body, 0) <= 330,
+                body.len() == 4 && word(body, 0)? <= 330,
                 "invalid EQMac experience update"
             );
-            vec![WorldEvent::Experience(word(body, 0))]
+            vec![WorldEvent::Experience(word(body, 0)?)]
         }
         _ => Vec::new(),
     })
@@ -1091,8 +1092,8 @@ pub fn updates(opcode: u16, body: &[u8]) -> Result<Vec<WorldEvent>> {
 /// Rejects truncated appearance packets and IDs outside the nonzero u16 range.
 pub fn assigned_id(body: &[u8]) -> Result<Option<u16>> {
     ensure!(body.len() == 8, "invalid EQMac appearance length");
-    if short(body, 2) == 16 {
-        Ok(Some(valid_id(word(body, 4))?))
+    if half(body, 2)? == 16 {
+        Ok(Some(valid_id(word(body, 4)?)?))
     } else {
         Ok(None)
     }
@@ -1106,17 +1107,11 @@ fn valid_id(value: u32) -> Result<u16> {
 fn cstr(bytes: &[u8]) -> &[u8] {
     &bytes[..bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len())]
 }
-fn short(bytes: &[u8], at: usize) -> u16 {
-    u16::from_le_bytes([bytes[at], bytes[at + 1]])
-}
 fn signed(bytes: &[u8], at: usize) -> f32 {
     f32::from(i16::from_le_bytes([bytes[at], bytes[at + 1]]))
 }
-fn word(bytes: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(bytes[at..at + 4].try_into().expect("validated layout"))
-}
 fn float(bytes: &[u8], at: usize) -> Result<f32> {
-    let value = f32::from_le_bytes(bytes[at..at + 4].try_into()?);
+    let value = crate::read::float(bytes, at)?;
     ensure!(
         value.is_finite(),
         "non-finite EQMac coordinate or dimension"

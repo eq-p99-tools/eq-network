@@ -7,6 +7,7 @@
 //! consumer can show what the server says happened. Damage records and
 //! spell actions carry the push a hit or a spell gives
 //! ([`Push`](crate::combat::Push)).
+use crate::read::word;
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
 
@@ -491,13 +492,6 @@ pub fn eqmac_animation(body: &[u8]) -> Result<Animation> {
         action: u16::try_from(action).context("EQMac animation beyond any action")?,
         speed,
     })
-}
-
-fn word(body: &[u8], offset: usize) -> Result<u32> {
-    let bytes = body
-        .get(offset..offset + 4)
-        .ok_or_else(|| anyhow::anyhow!("truncated combat record"))?;
-    Ok(u32::from_le_bytes(bytes.try_into()?))
 }
 
 /// What the player does in a fight. Each arrives under one

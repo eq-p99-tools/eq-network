@@ -9,6 +9,7 @@
 //! (`zone/client_process.cpp`), which converts between kinds and never takes
 //! more than a place holds; `Client::TakeMoneyFromPP` and
 //! `Client::AddMoneyToPP` (`zone/client.cpp`) for purchases and loot.
+use crate::read::word;
 use crate::{command::EncodedCommand, world::Coins};
 use anyhow::{ensure, Result};
 use serde::Serialize;
@@ -418,15 +419,6 @@ impl Coins {
     }
 }
 
-fn word(profile: &[u8], offset: usize) -> u32 {
-    u32::from_le_bytes([
-        profile[offset],
-        profile[offset + 1],
-        profile[offset + 2],
-        profile[offset + 3],
-    ])
-}
-
 /// The coins on the cursor and in the bank, from the Titanium player
 /// profile: what the player left there at the last logout.
 ///
@@ -434,13 +426,15 @@ fn word(profile: &[u8], offset: usize) -> u32 {
 /// Rejects profiles with an unexpected length.
 pub fn titanium_elsewhere(profile: &[u8]) -> Result<(Coins, Coins)> {
     ensure!(profile.len() == 19592, "unexpected Titanium profile layout");
-    let coins = |start: usize| Coins {
-        platinum: word(profile, start),
-        gold: word(profile, start + 4),
-        silver: word(profile, start + 8),
-        copper: word(profile, start + 12),
+    let coins = |start: usize| -> Result<Coins> {
+        Ok(Coins {
+            platinum: word(profile, start)?,
+            gold: word(profile, start + 4)?,
+            silver: word(profile, start + 8)?,
+            copper: word(profile, start + 12)?,
+        })
     };
-    Ok((coins(4444), coins(13136)))
+    Ok((coins(4444)?, coins(13136)?))
 }
 
 /// `EQMac`'s `OP_TradeMoneyUpdate`, which TAKP sends only to say what it
@@ -473,7 +467,7 @@ pub fn eqmac_purse_addition(body: &[u8]) -> Result<Coins> {
         0 => Coin::Copper,
         kind => anyhow::bail!("unknown EQMac coin kind {kind}"),
     };
-    let amount = u32::try_from(word(body, 4).cast_signed())
+    let amount = u32::try_from(word(body, 4)?.cast_signed())
         .map_err(|_| anyhow::anyhow!("negative EQMac money update"))?;
     let mut coins = Coins::default();
     *coins.of_mut(coin) = amount;
@@ -510,7 +504,7 @@ fn eqmac_coins_at(profile: &[u8], start: usize) -> Result<Coins> {
         "unexpected EQMac profile layout"
     );
     let coin = |index: usize| {
-        u32::try_from(word(profile, start + index * 4).cast_signed())
+        u32::try_from(word(profile, start + index * 4)?.cast_signed())
             .map_err(|_| anyhow::anyhow!("negative EQMac coin count"))
     };
     Ok(Coins {

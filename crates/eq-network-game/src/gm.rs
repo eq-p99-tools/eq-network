@@ -29,6 +29,7 @@
 //! petition queue from `EntityList::SendPetitionToAdmins`
 //! (`zone/entity.cpp`) by `PetitionList::UpdateGMQueue`
 //! (`zone/petitions.cpp`).
+use crate::read::word;
 use crate::world::until_nul;
 use anyhow::{bail, ensure, Context, Result};
 use serde::Serialize;
@@ -204,32 +205,27 @@ fn became_npc(body: &[u8]) -> Result<GmNotice> {
 /// field.
 fn eqmac_petition(body: &[u8]) -> Result<Option<PetitionEntry>> {
     let (sent, account_at) = match body.len() {
-        PETITION_LENGTH => (u64::from(word(body, 12)), 16),
+        PETITION_LENGTH => (u64::from(word(body, 12)?), 16),
         WIDE_PETITION_LENGTH => (
-            u64::from(word(body, 12)) | u64::from(word(body, 16)) << 32,
+            u64::from(word(body, 12)?) | u64::from(word(body, 16)?) << 32,
             20,
         ),
         _ => bail!("invalid petition length"),
     };
-    let number = word(body, 0);
+    let number = word(body, 0)?;
     if number == 0 {
         return Ok(None);
     }
     let total_at = account_at + ACCOUNT + NAME;
     Ok(Some(PetitionEntry {
         number,
-        urgency: word(body, 4),
-        checked_out: word(body, 8) == CHECKED_OUT,
+        urgency: word(body, 4)?,
+        checked_out: word(body, 8)? == CHECKED_OUT,
         sent,
         account: field(body, account_at, ACCOUNT).context("petition account without its end")?,
         character: field(body, total_at + 4, NAME).context("petition character without its end")?,
-        queue_total: i32::from_le_bytes(word(body, total_at).to_le_bytes()),
+        queue_total: i32::from_le_bytes(word(body, total_at)?.to_le_bytes()),
     }))
-}
-
-/// A little-endian word of a fixed-length record.
-fn word(body: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]])
 }
 
 /// The text of a field of `len` bytes at `at`; None when no NUL ends it

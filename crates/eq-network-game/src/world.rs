@@ -1,5 +1,6 @@
 //! Typed, credential-free world state decoded from Titanium zone packets.
 
+use crate::read::{signed_word, word, words};
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
 
@@ -355,7 +356,7 @@ pub fn titanium_spawns(body: &[u8]) -> Result<Vec<SpawnState>> {
         .0
         .iter()
         .map(|record| {
-            let spawn_id = u16::try_from(word(record, 340))?;
+            let spawn_id = u16::try_from(word(record, 340)?)?;
             ensure!(spawn_id != 0, "invalid spawn ID");
             let size = float(record, 75)?;
             ensure!(size >= 0.0, "negative spawn size");
@@ -366,7 +367,7 @@ pub fn titanium_spawns(body: &[u8]) -> Result<Vec<SpawnState>> {
             // (checklist 6.327, which Decompile read R4 of spawn-record
             // motion answers).
             let (position, velocity, forward) =
-                titanium_motion([94, 98, 102, 106, 110].map(|at| word(record, at)))?;
+                titanium_motion(words(record, [94, 98, 102, 106, 110])?)?;
             Ok(SpawnState {
                 class: Some(record[331]),
                 spawn_id,
@@ -378,7 +379,7 @@ pub fn titanium_spawns(body: &[u8]) -> Result<Vec<SpawnState>> {
                     3 => SpawnKind::NpcCorpse,
                     other => SpawnKind::Unknown(other),
                 },
-                race: word(record, 284),
+                race: word(record, 284)?,
                 gender: u32::from(record[334]),
                 size,
                 invisible: record[84] != 0,
@@ -390,12 +391,12 @@ pub fn titanium_spawns(body: &[u8]) -> Result<Vec<SpawnState>> {
                 run_speed: speed(record, 233),
                 appearance: crate::appearance::titanium_spawn(record),
                 level: record[151],
-                listing: crate::listing::titanium_spawn(record),
+                listing: crate::listing::titanium_spawn(record)?,
                 pet_owner: crate::pets::titanium_owner(record),
                 hp_percent: (record[86] <= 100).then_some(record[86]),
                 posture: Some(PostureState::from(u32::from(record[POSTURE_BYTE]))),
                 name_parts: crate::names::titanium_spawn(record),
-                body_type: Some(word(record, BODY_TYPE)),
+                body_type: Some(word(record, BODY_TYPE)?),
             })
         })
         .collect()
@@ -432,10 +433,10 @@ impl Coins {
 pub fn titanium_coins(profile: &[u8]) -> Result<Coins> {
     ensure!(profile.len() == 19592, "unexpected Titanium profile layout");
     Ok(Coins {
-        platinum: word(profile, 4428),
-        gold: word(profile, 4432),
-        silver: word(profile, 4436),
-        copper: word(profile, 4440),
+        platinum: word(profile, 4428)?,
+        gold: word(profile, 4432)?,
+        silver: word(profile, 4436)?,
+        copper: word(profile, 4440)?,
     })
 }
 
@@ -448,7 +449,7 @@ pub fn titanium_coins(profile: &[u8]) -> Result<Coins> {
 /// Rejects profiles with an unexpected length, and a zone past 16 bits.
 pub fn titanium_bind_zone(profile: &[u8]) -> Result<u16> {
     ensure!(profile.len() == 19592, "unexpected Titanium profile layout");
-    u16::try_from(word(profile, 24)).context("Titanium bind zone out of range")
+    u16::try_from(word(profile, 24)?).context("Titanium bind zone out of range")
 }
 
 /// What abandoned a camp. The Titanium program says one line when standing
@@ -1723,7 +1724,7 @@ pub fn titanium_player(profile: &[u8], spawn: &[u8], revolution: f32) -> Result<
         z: float(profile, 13124)?,
         heading: profile_heading(float(profile, 13128)?, revolution),
     };
-    let spawn_id = u16::try_from(word(spawn, 340))?;
+    let spawn_id = u16::try_from(word(spawn, 340)?)?;
     ensure!(spawn_id != 0, "invalid own-spawn ID");
     let size = float(spawn, 75)?;
     let walk_speed = float(spawn, 324)?;
@@ -1736,37 +1737,40 @@ pub fn titanium_player(profile: &[u8], spawn: &[u8], revolution: f32) -> Result<
         name: String::from_utf8_lossy(until_nul(&profile[12940..13004])).into_owned(),
         titanium_environment: Some(crate::hazards::titanium_environment(profile)),
         base_attributes: Some(BaseAttributes {
-            strength: i32::try_from(word(profile, 2236))?,
-            stamina: i32::try_from(word(profile, 2240))?,
-            charisma: i32::try_from(word(profile, 2244))?,
-            dexterity: i32::try_from(word(profile, 2248))?,
-            intelligence: i32::try_from(word(profile, 2252))?,
-            agility: i32::try_from(word(profile, 2256))?,
-            wisdom: i32::try_from(word(profile, 2260))?,
+            strength: i32::try_from(word(profile, 2236)?)?,
+            stamina: i32::try_from(word(profile, 2240)?)?,
+            charisma: i32::try_from(word(profile, 2244)?)?,
+            dexterity: i32::try_from(word(profile, 2248)?)?,
+            intelligence: i32::try_from(word(profile, 2252)?)?,
+            agility: i32::try_from(word(profile, 2256)?)?,
+            wisdom: i32::try_from(word(profile, 2260)?)?,
         }),
         spawn_id,
-        race: word(profile, 8),
-        class: Some(word(profile, 12)).filter(|value| (1..=16).contains(value)),
-        deity: Some(word(profile, 124)).filter(|value| *value != 0),
+        race: word(profile, 8)?,
+        class: Some(word(profile, 12)?).filter(|value| (1..=16).contains(value)),
+        deity: Some(word(profile, 124)?).filter(|value| *value != 0),
         skills: Some(
             (0..100)
                 .map(|index| word(profile, 4460 + index * 4))
-                .collect(),
+                .collect::<Result<_, _>>()?,
         ),
-        practice_points: Some(word(profile, 2224)),
+        practice_points: Some(word(profile, 2224)?),
         languages: Some(profile[TITANIUM_LANGUAGES].to_vec()),
-        intoxication: Some(word(profile, 128)),
+        intoxication: Some(word(profile, 128)?),
         disciplines: Some(crate::disciplines::titanium_list(
             &profile[TITANIUM_DISCIPLINES],
         )?),
-        gender: word(profile, 4),
+        gender: word(profile, 4)?,
         level: profile[20],
         position,
-        mana: word(profile, 2228),
-        endurance: Some(word(profile, 6148)),
-        spell_refresh_ms: Some(std::array::from_fn(|index| word(profile, 132 + index * 4))),
+        mana: word(profile, 2228)?,
+        endurance: Some(word(profile, 6148)?),
+        spell_refresh_ms: Some(words(
+            profile,
+            std::array::from_fn(|index| 132 + index * 4),
+        )?),
         memorized_spells: std::array::from_fn(|index| {
-            let id = word(profile, 4360 + index * 4);
+            let id = word(profile, 4360 + index * 4).ok()?;
             (id != u32::MAX && id != 0xffff && id != 0).then_some(id)
         }),
         size,
@@ -1775,7 +1779,7 @@ pub fn titanium_player(profile: &[u8], spawn: &[u8], revolution: f32) -> Result<
         hp_percent: (spawn[86] <= 100).then_some(spawn[86]),
         posture: Some(PostureState::from(u32::from(spawn[POSTURE_BYTE]))),
         appearance: crate::appearance::titanium_spawn(spawn),
-        listing: crate::listing::titanium_spawn(spawn),
+        listing: crate::listing::titanium_spawn(spawn)?,
         name_parts: crate::names::titanium_spawn(spawn),
     })
 }
@@ -1829,8 +1833,8 @@ pub fn titanium_update(opcode: u16, body: &[u8]) -> Result<Option<WorldEvent>> {
         0x6a93 => {
             ensure!(body.len() == 8, "invalid skill update length");
             WorldEvent::Skill {
-                skill_id: word(body, 0),
-                value: word(body, 4),
+                skill_id: word(body, 0)?,
+                value: word(body, 4)?,
             }
         }
         0x667c => WorldEvent::ItemDetails(crate::items::response(body)?),
@@ -1872,7 +1876,7 @@ pub fn titanium_update(opcode: u16, body: &[u8]) -> Result<Option<WorldEvent>> {
         0x2e78 | 0x1860 => WorldEvent::Spawns(titanium_spawns(body)?),
         0x55bc => {
             ensure!(body.len() == 4, "invalid despawn length");
-            WorldEvent::Despawn(u16::try_from(word(body, 0))?)
+            WorldEvent::Despawn(u16::try_from(word(body, 0)?)?)
         }
         0x14cb => titanium_position(body)?,
         0x3a2b => p99_compact_position(body)?,
@@ -1881,8 +1885,7 @@ pub fn titanium_update(opcode: u16, body: &[u8]) -> Result<Option<WorldEvent>> {
             // Both fields are signed: the server sends only the player's own HP,
             // less what equipped items add, so the current value is negative while
             // dying and also while below that item bonus.
-            let [current, maximum] =
-                [0, 4].map(|offset| i32::from_le_bytes(word(body, offset).to_le_bytes()));
+            let [current, maximum] = [signed_word(body, 0)?, signed_word(body, 4)?];
             ensure!(maximum >= 0, "negative maximum hit points");
             WorldEvent::HitPoints {
                 current,
@@ -1894,8 +1897,8 @@ pub fn titanium_update(opcode: u16, body: &[u8]) -> Result<Option<WorldEvent>> {
         0x4839 => {
             ensure!(body.len() >= 16, "truncated mana update");
             WorldEvent::Resources {
-                mana: word(body, 0),
-                endurance: word(body, 4),
+                mana: word(body, 0)?,
+                endurance: word(body, 4)?,
             }
         }
         0x267c => WorldEvent::Coins(money_update(body)?),
@@ -1919,13 +1922,13 @@ pub fn titanium_update(opcode: u16, body: &[u8]) -> Result<Option<WorldEvent>> {
 /// Rejects any length but 12, and a level that is zero or past 255.
 pub(crate) fn level_update(body: &[u8]) -> Result<WorldEvent> {
     ensure!(body.len() == 12, "invalid level update length");
-    let current = u8::try_from(word(body, 0))?;
-    let previous = u8::try_from(word(body, 4))?;
+    let current = u8::try_from(word(body, 0)?)?;
+    let previous = u8::try_from(word(body, 4)?)?;
     ensure!(current != 0 && previous != 0, "invalid zero level");
     Ok(WorldEvent::Level {
         current,
         previous,
-        experience: word(body, 8).min(330),
+        experience: word(body, 8)?.min(330),
     })
 }
 
@@ -1936,7 +1939,7 @@ pub(crate) fn level_update(body: &[u8]) -> Result<WorldEvent> {
 pub(crate) fn eqmac_level_update(body: &[u8]) -> Result<WorldEvent> {
     let mut event = level_update(body)?;
     if let WorldEvent::Level { experience, .. } = &mut event {
-        *experience = word(body, 8);
+        *experience = word(body, 8)?;
     }
     Ok(event)
 }
@@ -1949,7 +1952,7 @@ pub(crate) fn eqmac_level_update(body: &[u8]) -> Result<WorldEvent> {
 /// Rejects a body shorter than 8 bytes.
 pub(crate) fn experience_update(body: &[u8]) -> Result<WorldEvent> {
     ensure!(body.len() >= 8, "truncated experience update");
-    Ok(WorldEvent::Experience(word(body, 0).min(330)))
+    Ok(WorldEvent::Experience(word(body, 0)?.min(330)))
 }
 
 /// How spawns look and their names, effects, popups and marquees, stuns
@@ -2078,7 +2081,7 @@ fn titanium_views(opcode: u16, body: &[u8]) -> Result<Option<WorldEvent>> {
 /// `OP_MoneyUpdate`: carried coins after a purchase, sale or loot.
 pub(crate) fn money_update(body: &[u8]) -> Result<Coins> {
     ensure!(body.len() == 16, "invalid money update length");
-    let coin = |offset: usize| u32::try_from(word(body, offset).cast_signed());
+    let coin = |offset: usize| -> Result<u32> { Ok(u32::try_from(signed_word(body, offset)?)?) };
     Ok(Coins {
         platinum: coin(0)?,
         gold: coin(4)?,
@@ -2106,8 +2109,7 @@ pub const ANIMATION_UNITS_PER_SECOND: f32 = 0.4 * 1.45;
 /// A server position update for another spawn.
 fn titanium_position(body: &[u8]) -> Result<WorldEvent> {
     ensure!(body.len() == 22, "invalid server position length");
-    let (position, velocity, forward) =
-        titanium_motion([2, 6, 10, 14, 18].map(|at| word(body, at)))?;
+    let (position, velocity, forward) = titanium_motion(words(body, [2, 6, 10, 14, 18])?)?;
     Ok(WorldEvent::Position {
         spawn_id: u16::from_le_bytes([body[0], body[1]]),
         position,
@@ -2192,13 +2194,6 @@ pub(crate) fn until_nul(bytes: &[u8]) -> &[u8] {
         .position(|&byte| byte == 0)
         .unwrap_or(bytes.len())]
 }
-fn word(bytes: &[u8], offset: usize) -> u32 {
-    u32::from_le_bytes(
-        bytes[offset..offset + 4]
-            .try_into()
-            .expect("layout checked by caller"),
-    )
-}
 /// A spawn record's speed field, or zero for one that is not a finite,
 /// non-negative number, so a bad speed costs the spawn only its speed.
 fn speed(record: &[u8], offset: usize) -> f32 {
@@ -2209,7 +2204,7 @@ fn speed(record: &[u8], offset: usize) -> f32 {
 }
 
 fn float(bytes: &[u8], offset: usize) -> Result<f32> {
-    let value = f32::from_bits(word(bytes, offset));
+    let value = crate::read::float(bytes, offset)?;
     ensure!(value.is_finite(), "non-finite world field");
     Ok(value)
 }

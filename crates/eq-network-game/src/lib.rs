@@ -126,6 +126,8 @@ pub mod raid;
 /// How far each client generation lets the player reach doors, objects,
 /// merchants and the one they bandage.
 pub mod reach;
+/// One bounds-checked reader of a record's fields, for every decoder.
+pub mod read;
 /// Reports to the server's staff: petitions, bug reports and feedback.
 pub mod reports;
 /// Being resurrected: the offer and the player's answer.

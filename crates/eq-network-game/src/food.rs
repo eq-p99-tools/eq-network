@@ -13,6 +13,7 @@
 //! `Client::Consume` and `Client::Hungry` (`zone/client.cpp`, `zone/client.h`)
 //! and `Client::DoStaminaHungerUpdate` (`zone/client_process.cpp`) for the
 //! rules.
+use crate::read::word;
 use crate::{command::EncodedCommand, inventory::InventorySlot, items::ItemDetails};
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
@@ -123,15 +124,6 @@ impl Nourishment {
     }
 }
 
-fn word(body: &[u8], offset: usize) -> u32 {
-    u32::from_le_bytes([
-        body[offset],
-        body[offset + 1],
-        body[offset + 2],
-        body[offset + 3],
-    ])
-}
-
 /// Decodes `OP_Stamina`; other opcodes are not this codec's.
 ///
 /// # Errors
@@ -143,8 +135,8 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<Nourishment>> {
     ensure!(body.len() == 8, "invalid stamina length");
     Ok(Some(Nourishment {
         fatigue: None,
-        food: word(body, 0),
-        water: word(body, 4),
+        food: word(body, 0)?,
+        water: word(body, 4)?,
     }))
 }
 
@@ -183,8 +175,8 @@ pub fn titanium_profile(profile: &[u8]) -> Result<Nourishment> {
     );
     Ok(Nourishment {
         fatigue: None,
-        food: word(profile, 5004),
-        water: word(profile, 5000),
+        food: word(profile, 5004)?,
+        water: word(profile, 5000)?,
     })
 }
 

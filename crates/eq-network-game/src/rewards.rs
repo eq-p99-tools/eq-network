@@ -22,6 +22,7 @@
 //! Layout reference: `QuestReward_Struct` and `CashReward_Struct` (`EQEmu`'s
 //! `common/eq_packet_structs.h`), and TAKP's 48-byte `QuestReward_Struct`,
 //! whose offset comments are wrong, so the offsets here are counted.
+use crate::read::{half, signed_word, word};
 use crate::world::Coins;
 use anyhow::{ensure, Result};
 use serde::Serialize;
@@ -96,16 +97,16 @@ pub fn titanium_sound(body: &[u8]) -> Result<Sound> {
         return Ok(Sound::Ding);
     }
     Ok(Sound::Reward(Reward {
-        giver_id: spawn(word(body, 0)),
+        giver_id: spawn(word(body, 0)?),
         coins: Coins {
-            platinum: word(body, 32),
-            gold: word(body, 28),
-            silver: word(body, 24),
-            copper: word(body, 20),
+            platinum: word(body, 32)?,
+            gold: word(body, 28)?,
+            silver: word(body, 24)?,
+            copper: word(body, 20)?,
         },
-        experience: word(body, 8),
+        experience: word(body, 8)?,
         items: (0..ITEMS)
-            .filter_map(|index| item(word(body, 36 + index * 4).cast_signed()))
+            .filter_map(|index| item(word(body, 36 + index * 4).ok()?.cast_signed()))
             .collect(),
     }))
 }
@@ -119,10 +120,10 @@ pub fn cash_reward(body: &[u8]) -> Result<Reward> {
     ensure!(body.len() == 16, "invalid cash reward length");
     Ok(Reward {
         coins: Coins {
-            platinum: word(body, 12),
-            gold: word(body, 8),
-            silver: word(body, 4),
-            copper: word(body, 0),
+            platinum: word(body, 12)?,
+            gold: word(body, 8)?,
+            silver: word(body, 4)?,
+            copper: word(body, 0)?,
         },
         ..Reward::default()
     })
@@ -139,18 +140,19 @@ pub fn cash_reward(body: &[u8]) -> Result<Reward> {
 /// Rejects any length other than 48 bytes.
 pub fn eqmac_reward(body: &[u8]) -> Result<Reward> {
     ensure!(body.len() == 48, "invalid EQMac reward length");
-    let count = |offset| u32::try_from(word(body, offset).cast_signed()).unwrap_or(0);
+    let count =
+        |offset| -> Result<u32> { Ok(u32::try_from(signed_word(body, offset)?).unwrap_or(0)) };
     Ok(Reward {
-        giver_id: spawn(u32::from(short(body, 0))),
+        giver_id: spawn(u32::from(half(body, 0)?)),
         coins: Coins {
-            platinum: count(28),
-            gold: count(24),
-            silver: count(20),
-            copper: count(16),
+            platinum: count(28)?,
+            gold: count(24)?,
+            silver: count(20)?,
+            copper: count(16)?,
         },
-        experience: count(4),
+        experience: count(4)?,
         items: (0..ITEMS)
-            .filter_map(|index| item(i32::from(short(body, 32 + index * 2).cast_signed())))
+            .filter_map(|index| item(i32::from(half(body, 32 + index * 2).ok()?.cast_signed())))
             .collect(),
     })
 }
@@ -163,18 +165,6 @@ fn spawn(id: u32) -> Option<u16> {
 /// An item ID, none for 0 or below.
 fn item(id: i32) -> Option<u32> {
     u32::try_from(id).ok().filter(|&id| id != 0)
-}
-
-fn word(body: &[u8], offset: usize) -> u32 {
-    u32::from_le_bytes(
-        body[offset..offset + 4]
-            .try_into()
-            .expect("checked reward length"),
-    )
-}
-
-fn short(body: &[u8], offset: usize) -> u16 {
-    u16::from_le_bytes([body[offset], body[offset + 1]])
 }
 
 #[cfg(test)]

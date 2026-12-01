@@ -15,6 +15,7 @@
 //! command goes on one opcode and every answer on another, told apart by the
 //! action at the start.
 use crate::command::EncodedCommand;
+use crate::read::word;
 use anyhow::{ensure, Result};
 use serde::Serialize;
 
@@ -222,10 +223,6 @@ fn name(body: &[u8], at: usize) -> String {
     String::from_utf8_lossy(&field[..end]).into_owned()
 }
 
-fn word(body: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]])
-}
-
 /// A command: its action, then the two names.
 fn command(action: u32, player: &str, leader: &str) -> Result<EncodedCommand> {
     with_parameter(action, player, leader, 0)
@@ -327,7 +324,7 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<RaidUpdate>> {
         ensure!(body.len() >= GENERAL, "truncated raid update");
         Ok(())
     };
-    Ok(match word(body, 0) {
+    Ok(match word(body, 0)? {
         INVITED => {
             general()?;
             Some(RaidUpdate::Invited {
@@ -342,7 +339,7 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<RaidUpdate>> {
         }
         ADD_MEMBER => {
             ensure!(body.len() >= GENERAL + 3, "truncated raid member");
-            let group = word(body, PARAMETER);
+            let group = word(body, PARAMETER)?;
             Some(RaidUpdate::Added(RaidMember {
                 name: name(body, PLAYER),
                 group: u8::try_from(group).ok().filter(|group| *group < 12),
@@ -370,7 +367,7 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<RaidUpdate>> {
         LOCKED | UNLOCKED => {
             general()?;
             Some(RaidUpdate::Locked {
-                locked: word(body, 0) == LOCKED,
+                locked: word(body, 0)? == LOCKED,
                 by: name(body, PLAYER),
             })
         }

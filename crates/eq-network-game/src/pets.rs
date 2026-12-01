@@ -9,6 +9,7 @@
 //! `common/patches/titanium.cpp`), and `Client::Handle_OP_PetCommands`
 //! (`zone/client_packet.cpp`), which aims an attack at the target the
 //! command names.
+use crate::read::{signed_word, word};
 use crate::{
     command::EncodedCommand,
     world::{SpawnKind, SpawnState},
@@ -206,15 +207,6 @@ pub struct PetBuffs {
     pub slots: Vec<Option<PetBuff>>,
 }
 
-fn word(body: &[u8], offset: usize) -> u32 {
-    u32::from_le_bytes([
-        body[offset],
-        body[offset + 1],
-        body[offset + 2],
-        body[offset + 3],
-    ])
-}
-
 /// Decodes `OP_PetBuffWindow` (`PetBuff_Struct`: the pet, 30 spells, 30 tick
 /// counts and how many there are).
 ///
@@ -222,25 +214,23 @@ fn word(body: &[u8], offset: usize) -> u32 {
 /// Rejects a malformed length or pet.
 pub fn decode_buffs(body: &[u8]) -> Result<PetBuffs> {
     ensure!(body.len() == 248, "invalid pet buff length");
-    let pet = u16::try_from(word(body, 0))?;
+    let pet = u16::try_from(word(body, 0)?)?;
     Ok(PetBuffs {
         pet,
         slots: (0..BUFF_SLOTS)
             .map(|slot| {
-                let spell_id = word(body, 4 + slot * 4);
-                (spell_id != 0 && spell_id != u32::MAX).then(|| PetBuff {
-                    spell_id,
-                    ticks: word(body, 124 + slot * 4).cast_signed(),
-                })
+                let spell_id = word(body, 4 + slot * 4)?;
+                let ticks = signed_word(body, 124 + slot * 4)?;
+                Ok((spell_id != 0 && spell_id != u32::MAX).then_some(PetBuff { spell_id, ticks }))
             })
-            .collect(),
+            .collect::<Result<_>>()?,
     })
 }
 
 /// Whose pet a Titanium spawn record (`Spawn_Struct`, 385 bytes) says the
 /// spawn is: its owner's spawn at offset 189.
 pub(crate) fn titanium_owner(record: &[u8]) -> Option<u16> {
-    u16::try_from(word(record, 189))
+    u16::try_from(word(record, 189).ok()?)
         .ok()
         .filter(|owner| *owner != 0)
 }

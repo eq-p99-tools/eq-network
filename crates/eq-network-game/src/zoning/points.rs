@@ -94,7 +94,7 @@ impl ZonePoints {
     /// The counted table, with or without instances.
     fn read(body: &[u8], instances: bool) -> Result<Self> {
         ensure!(body.len() >= 4, "truncated zone-point header");
-        let count = usize::try_from(word(body, 0))?;
+        let count = usize::try_from(word(body, 0)?)?;
         ensure!(count <= 4096, "excessive zone-point count");
         let expected = 4 + count * 24;
         ensure!(
@@ -104,14 +104,14 @@ impl ZonePoints {
         let mut entries = BTreeMap::new();
         for record in body[4..expected].as_chunks::<24>().0 {
             let point = ZonePoint {
-                number: word(record, 0),
-                zone_id: half(record, 20),
-                instance_id: if instances { half(record, 22) } else { 0 },
+                number: word(record, 0)?,
+                zone_id: half(record, 20)?,
+                instance_id: if instances { half(record, 22)? } else { 0 },
                 destination: Position {
-                    x: float(record, 8),
-                    y: float(record, 4),
-                    z: float(record, 12),
-                    heading: float(record, 16),
+                    x: float(record, 8)?,
+                    y: float(record, 4)?,
+                    z: float(record, 12)?,
+                    heading: float(record, 16)?,
                 },
             };
             ensure!(finite(point.destination), "invalid zone-point destination");

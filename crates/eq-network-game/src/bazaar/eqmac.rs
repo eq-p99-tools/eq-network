@@ -21,6 +21,7 @@
 //! translates none of them.
 
 use super::{BazaarCriteria, BazaarEvent, BazaarListing};
+use crate::read::{half, word};
 use anyhow::{bail, ensure, Context, Result};
 
 /// The Mac-era `OP_BazaarSearch` (0x4211 in TAKP's patch file, which
@@ -127,7 +128,7 @@ pub enum Answer {
 /// length; and a row whose name has no end.
 pub fn answer(body: &[u8]) -> Result<Answer> {
     ensure!(body.len() >= 2, "bazaar answer without its action");
-    Ok(match short(body, 0) {
+    Ok(match half(body, 0)? {
         SEARCH => Answer::Event(BazaarEvent::Results(vec![row(body)?])),
         SEARCH_DONE => {
             ensure!(
@@ -142,8 +143,8 @@ pub fn answer(body: &[u8]) -> Result<Answer> {
                 "invalid bazaar welcome length"
             );
             Answer::Event(BazaarEvent::Welcome {
-                traders: word(body, 4),
-                items: word(body, 8),
+                traders: word(body, 4)?,
+                items: word(body, 8)?,
             })
         }
         other => Answer::Other(other),
@@ -166,25 +167,17 @@ fn row(body: &[u8]) -> Result<BazaarListing> {
         Some(_) => name.strip_suffix(' ').map_or(name.clone(), str::to_owned),
         None => name,
     };
-    let trader = short(body, 6);
+    let trader = half(body, 6)?;
     Ok(BazaarListing {
         trader: (trader != 0).then_some(trader),
-        item_id: u32::from(short(body, 4)),
+        item_id: u32::from(half(body, 4)?),
         serial: None,
         name,
         count,
-        price: word(body, 8),
+        price: word(body, 8)?,
         stat: None,
-        listings: Some(u32::from(short(body, 2))),
+        listings: Some(u32::from(half(body, 2)?)),
     })
-}
-
-fn short(body: &[u8], at: usize) -> u16 {
-    u16::from_le_bytes([body[at], body[at + 1]])
-}
-
-fn word(body: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]])
 }
 
 #[cfg(test)]
@@ -216,13 +209,13 @@ mod tests {
     fn a_search_places_each_criterion_as_the_servers_read_it() {
         let open = search(&BazaarCriteria::default()).unwrap();
         assert_eq!(open.len(), SEARCH_LENGTH);
-        assert_eq!(short(&open, 0), 7);
-        assert_eq!(short(&open, 2), 0);
+        assert_eq!(half(&open, 0).unwrap(), 7);
+        assert_eq!(half(&open, 2).unwrap(), 0);
         for at in (4..14).step_by(2) {
-            assert_eq!(short(&open, at), 0xffff, "{at}");
+            assert_eq!(half(&open, at).unwrap(), 0xffff, "{at}");
         }
         assert!(open[14..80].iter().all(|byte| *byte == 0));
-        assert_eq!((word(&open, 80), word(&open, 84)), (0, 0));
+        assert_eq!((word(&open, 80).unwrap(), word(&open, 84).unwrap()), (0, 0));
 
         let chosen = search(&BazaarCriteria {
             trader: Some(312),
@@ -238,14 +231,17 @@ mod tests {
         })
         .unwrap();
         assert_eq!(
-            [4, 6, 8, 10, 12].map(|at| short(&chosen, at)),
+            [4, 6, 8, 10, 12].map(|at| half(&chosen, at).unwrap()),
             [2, 13, 14, 13, 46]
         );
-        assert_eq!(short(&chosen, 2), 312);
+        assert_eq!(half(&chosen, 2).unwrap(), 312);
         assert_eq!(&chosen[14..18], b"Bone");
         assert_eq!(chosen[18], 0);
         // Whole platinum: the server multiplies by 1000 into copper.
-        assert_eq!((word(&chosen, 80), word(&chosen, 84)), (5, 900));
+        assert_eq!(
+            (word(&chosen, 80).unwrap(), word(&chosen, 84).unwrap()),
+            (5, 900)
+        );
     }
 
     #[test]
@@ -273,7 +269,7 @@ mod tests {
     fn the_welcome_request_is_its_action_and_zeros() {
         let body = welcome();
         assert_eq!(body.len(), WELCOME_LENGTH);
-        assert_eq!(short(&body, 0), 9);
+        assert_eq!(half(&body, 0).unwrap(), 9);
         assert!(body[2..].iter().all(|byte| *byte == 0));
     }
 

@@ -1,5 +1,6 @@
 //! Titanium player inspection. The packet contains display fields and spawn
 //! identities. It contains no item IDs or inventory instances.
+use crate::read::word;
 use crate::{command::EncodedCommand, socials::INSPECT_REQUEST_OPCODE, world::until_nul};
 use anyhow::{ensure, Result};
 use serde::Serialize;
@@ -48,18 +49,14 @@ pub struct PlayerInspection {
     pub report: Inspection,
 }
 
-fn word(body: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(body[at..at + 4].try_into().expect("fixed inspection field"))
-}
-
 /// Decodes the exact 1,792-byte Titanium record.
 ///
 /// # Errors
 /// Rejects the wrong length or invalid spawn identities.
 pub fn titanium_answer(body: &[u8]) -> Result<Inspection> {
     ensure!(body.len() == LENGTH, "invalid inspection length");
-    let recipient_id = u16::try_from(word(body, 0))?;
-    let player_id = u16::try_from(word(body, 4))?;
+    let recipient_id = u16::try_from(word(body, 0)?)?;
+    let player_id = u16::try_from(word(body, 4)?)?;
     ensure!(
         recipient_id != 0 && player_id != 0,
         "invalid inspection spawn"
@@ -67,13 +64,13 @@ pub fn titanium_answer(body: &[u8]) -> Result<Inspection> {
     let equipment = (0..SLOTS)
         .map(|index| {
             let start = 8 + index * NAME;
-            let icon = word(body, ICONS + index * 4);
-            Equipment {
+            let icon = word(body, ICONS + index * 4)?;
+            Ok(Equipment {
                 name: String::from_utf8_lossy(until_nul(&body[start..start + NAME])).into_owned(),
                 icon: (icon != u32::MAX).then_some(icon),
-            }
+            })
         })
-        .collect();
+        .collect::<Result<_>>()?;
     Ok(Inspection {
         recipient_id,
         player_id,

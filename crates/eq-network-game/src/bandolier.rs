@@ -16,6 +16,7 @@
 //! `PotionBeltItem_Struct` (`common/patches/titanium_structs.h`), which its
 //! Titanium translator copies as is.
 
+use crate::read::word;
 use anyhow::{bail, ensure, Context, Result};
 use serde::Serialize;
 
@@ -240,13 +241,13 @@ pub fn titanium_profile(profile: &[u8]) -> Result<Profile> {
 
 /// One item record, `None` when its number is 0.
 fn belt_item(record: &[u8]) -> Result<Option<BeltItem>> {
-    let item_id = word(record, 0);
+    let item_id = word(record, 0)?;
     if item_id == 0 {
         return Ok(None);
     }
     Ok(Some(BeltItem {
         item_id,
-        icon: word(record, 4),
+        icon: word(record, 4)?,
         name: text(&record[8..]).context("bandolier item name without its end")?,
     }))
 }
@@ -255,10 +256,6 @@ fn belt_item(record: &[u8]) -> Result<Option<BeltItem>> {
 fn text(field: &[u8]) -> Option<String> {
     let end = field.iter().position(|byte| *byte == 0)?;
     Some(String::from_utf8_lossy(&field[..end]).into_owned())
-}
-
-fn word(body: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]])
 }
 
 /// What the player asks of the bandolier and the potion belt. Each arrives
@@ -449,7 +446,7 @@ mod tests {
     fn a_save_and_a_clear_have_the_servers_layout() {
         let saved = save(2, "Melee").unwrap();
         assert_eq!(saved.len(), 40);
-        assert_eq!(word(&saved, 0), 0);
+        assert_eq!(word(&saved, 0).unwrap(), 0);
         assert_eq!(saved[4], 2);
         assert_eq!(&saved[5..10], b"Melee");
         assert!(saved[10..].iter().all(|byte| *byte == 0));
@@ -457,10 +454,10 @@ mod tests {
         // Its end stays within the 32-byte field.
         assert_eq!(longest[36], 0);
         let cleared = clear(3).unwrap();
-        assert_eq!((word(&cleared, 0), cleared[4]), (1, 3));
+        assert_eq!((word(&cleared, 0).unwrap(), cleared[4]), (1, 3));
         assert!(cleared[5..].iter().all(|byte| *byte == 0));
         let swapped = swap_to(1).unwrap();
-        assert_eq!((word(&swapped, 0), swapped[4]), (2, 1));
+        assert_eq!((word(&swapped, 0).unwrap(), swapped[4]), (2, 1));
         assert!(swapped[5..].iter().all(|byte| *byte == 0));
         assert!(swap_to(4).is_err());
     }
@@ -480,12 +477,20 @@ mod tests {
     fn a_belt_slot_is_set_and_cleared_in_twelve_bytes() {
         let set = set_belt(3, 13_005).unwrap();
         assert_eq!(
-            [word(&set, 0), word(&set, 4), word(&set, 8)],
+            [
+                word(&set, 0).unwrap(),
+                word(&set, 4).unwrap(),
+                word(&set, 8).unwrap()
+            ],
             [0, 3, 13_005]
         );
         let cleared = clear_belt(0, 13_005).unwrap();
         assert_eq!(
-            [word(&cleared, 0), word(&cleared, 4), word(&cleared, 8)],
+            [
+                word(&cleared, 0).unwrap(),
+                word(&cleared, 4).unwrap(),
+                word(&cleared, 8).unwrap()
+            ],
             [1, 0, 13_005]
         );
         assert!(set_belt(4, 13_005).is_err());

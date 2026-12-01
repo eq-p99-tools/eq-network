@@ -9,6 +9,7 @@
 //! `Client::OPRezzAnswer` (`zone/worldserver.cpp`, `zone/client_process.cpp`)
 //! for the rules.
 use crate::command::EncodedCommand;
+use crate::read::word;
 use anyhow::{ensure, Result};
 use serde::Serialize;
 
@@ -84,11 +85,6 @@ pub fn titanium_offer(body: &[u8]) -> Result<ResurrectionOffer> {
     record(body)
 }
 
-/// A little-endian 32-bit field after the length check.
-fn word(body: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]])
-}
-
 /// Reads a 228-byte resurrection record, whatever its answer.
 fn record(body: &[u8]) -> Result<ResurrectionOffer> {
     ensure!(body.len() == LENGTH, "invalid resurrection record length");
@@ -111,7 +107,7 @@ fn record(body: &[u8]) -> Result<ResurrectionOffer> {
         recipient,
         caster,
         corpse,
-        spell_id: word(body, SPELL),
+        spell_id: word(body, SPELL)?,
         zone_id: u16::from_le_bytes([body[ZONE], body[ZONE + 1]]),
         instance_id: u16::from_le_bytes([body[INSTANCE], body[INSTANCE + 1]]),
         position: crate::world::Position {
@@ -148,8 +144,8 @@ impl ResurrectionOffer {
     pub fn eqmac_move(&self, completed: &Self) -> Option<crate::zoning::ZoneOffer> {
         (self.body.len() == LENGTH
             && completed.body.len() == LENGTH
-            && word(&self.body, ACTION) == 0
-            && word(&completed.body, ACTION) == 1
+            && word(&self.body, ACTION).ok()? == 0
+            && word(&completed.body, ACTION).ok()? == 1
             && self.body[..ACTION] == completed.body[..ACTION]
             && self.zone_id != 0)
             .then_some(crate::zoning::ZoneOffer {
@@ -205,7 +201,7 @@ pub fn eqmac_completion(body: &[u8]) -> Result<ResurrectionOffer> {
         "invalid resurrection completion length"
     );
     ensure!(
-        word(body, ACTION) == 1,
+        word(body, ACTION)? == 1,
         "resurrection completion without an accepted answer"
     );
     Ok(ResurrectionOffer {

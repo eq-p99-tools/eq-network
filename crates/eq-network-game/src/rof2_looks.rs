@@ -20,6 +20,7 @@
 //! the animation speed's scale.
 use crate::appearance::{AppearanceChange, TextureSlot, WearChange};
 use crate::combat::Animation;
+use crate::read::word;
 use crate::world::{ItemHitPoints, WorldEvent};
 use anyhow::{ensure, Context, Result};
 
@@ -99,11 +100,11 @@ pub fn appearance(body: &[u8]) -> Result<Option<WorldEvent>> {
 /// size that is negative, past 65535 or not a number.
 pub fn size(body: &[u8]) -> Result<WorldEvent> {
     ensure!(body.len() == 16, "invalid RoF2 size change length");
-    let spawn_id = u16::try_from(word(body, 0))
+    let spawn_id = u16::try_from(word(body, 0)?)
         .ok()
         .filter(|id| *id != 0)
         .context("invalid RoF2 size change spawn ID")?;
-    let size = f32::from_bits(word(body, 4));
+    let size = f32::from_bits(word(body, 4)?);
     ensure!(
         size.is_finite() && (0.0..=f32::from(u16::MAX)).contains(&size),
         "invalid RoF2 size change size"
@@ -125,11 +126,11 @@ pub fn size(body: &[u8]) -> Result<WorldEvent> {
 /// Refuses any length but 10 and a negative maximum.
 pub fn hit_points(body: &[u8]) -> Result<WorldEvent> {
     ensure!(body.len() == 10, "invalid RoF2 hit-point update length");
-    let maximum = word(body, 6).cast_signed();
+    let maximum = word(body, 6)?.cast_signed();
     ensure!(maximum >= 0, "negative RoF2 maximum hit points");
     Ok(WorldEvent::HitPoints {
         spawn_id: u16::from_le_bytes([body[0], body[1]]),
-        current: word(body, 2).cast_signed(),
+        current: word(body, 2)?.cast_signed(),
         maximum,
         items: ItemHitPoints::LeftOut,
     })
@@ -172,7 +173,7 @@ pub fn wear_change(body: &[u8]) -> Result<WearChange> {
     Ok(WearChange {
         spawn_id,
         slot,
-        material: word(body, 2),
+        material: word(body, 2)?,
         tint: crate::appearance::tint(&body[22..26]),
     })
 }
@@ -194,11 +195,6 @@ pub fn animation(body: &[u8]) -> Result<Animation> {
         action: action.into(),
         speed: f32::from(speed) / 10.0,
     })
-}
-
-/// The little-endian word at `at`, which the caller's length check covers.
-fn word(body: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]])
 }
 
 #[cfg(test)]

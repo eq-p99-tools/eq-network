@@ -22,6 +22,7 @@
 //!
 //! Layout reference: `Sacrifice_Struct` and `Translocate_Struct` (`EQEmu`'s,
 //! TAKP's and Quarm's `common/eq_packet_structs.h`).
+use crate::read::{float, word};
 use crate::{command::EncodedCommand, world::Position, zoning::ZoneOffer};
 use anyhow::{bail, ensure, Context, Result};
 use serde::Serialize;
@@ -165,11 +166,14 @@ pub enum Translocate {
 /// and a record already answered.
 pub fn sacrifice(body: &[u8]) -> Result<SacrificeOffer> {
     ensure!(body.len() == SACRIFICE, "invalid sacrifice length");
-    let caster_id = u16::try_from(word(body, 0))
+    let caster_id = u16::try_from(word(body, 0)?)
         .ok()
         .filter(|&id| id != 0)
         .context("sacrifice offer without a caster")?;
-    ensure!(word(body, CONFIRM) == 0, "sacrifice record is not an offer");
+    ensure!(
+        word(body, CONFIRM)? == 0,
+        "sacrifice record is not an offer"
+    );
     Ok(SacrificeOffer {
         caster_id,
         body: body.to_vec(),
@@ -181,17 +185,20 @@ fn translocate(body: &[u8]) -> Result<(TranslocateOffer, u32)> {
     ensure!(body.len() == TRANSLOCATE, "invalid translocate length");
     let caster =
         String::from_utf8_lossy(crate::world::until_nul(&body[CASTER..CASTER + NAME])).into_owned();
-    let float = |at| f32::from_bits(word(body, at));
     // The record carries y before x.
-    let (y, x, z) = (float(POSITION), float(POSITION + 4), float(POSITION + 8));
+    let (y, x, z) = (
+        float(body, POSITION)?,
+        float(body, POSITION + 4)?,
+        float(body, POSITION + 8)?,
+    );
     ensure!(
         [x, y, z].iter().all(|value| value.is_finite()),
         "translocate offer to no place"
     );
     let offer = TranslocateOffer {
         caster,
-        spell_id: word(body, SPELL),
-        zone_id: u16::try_from(word(body, ZONE)).context("translocate zone out of range")?,
+        spell_id: word(body, SPELL)?,
+        zone_id: u16::try_from(word(body, ZONE)?).context("translocate zone out of range")?,
         position: Position {
             x,
             y,
@@ -200,7 +207,7 @@ fn translocate(body: &[u8]) -> Result<(TranslocateOffer, u32)> {
         },
         body: body.to_vec(),
     };
-    Ok((offer, word(body, COMPLETE)))
+    Ok((offer, word(body, COMPLETE)?))
 }
 
 /// Decodes Titanium's translocate offer.
@@ -260,8 +267,8 @@ impl TranslocateOffer {
         current_zone: (u16, u16),
         heading: f32,
     ) -> Option<ZoneOffer> {
-        if word(&self.body, COMPLETE) != 0
-            || word(&completed.body, COMPLETE) != 1
+        if word(&self.body, COMPLETE).ok()? != 0
+            || word(&completed.body, COMPLETE).ok()? != 1
             || self.body[..COMPLETE] != completed.body[..COMPLETE]
             || self.zone_id == 0
             || current_zone.0 == 0
@@ -371,14 +378,6 @@ fn answer(opcode: u16, offer: &[u8], at: usize, value: u32) -> EncodedCommand {
     let mut body = offer.to_vec();
     body[at..at + 4].copy_from_slice(&value.to_le_bytes());
     EncodedCommand { opcode, body }
-}
-
-fn word(body: &[u8], offset: usize) -> u32 {
-    u32::from_le_bytes(
-        body[offset..offset + 4]
-            .try_into()
-            .expect("checked record length"),
-    )
 }
 
 /// What the player does about a duel. Each arrives under one

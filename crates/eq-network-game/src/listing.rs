@@ -15,6 +15,7 @@
 //! (`common/patches/titanium_structs.h`), and its `AppearanceType` numbers
 //! (`common/eq_constants.h`).
 use crate::command::EncodedCommand;
+use crate::read::word;
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
 
@@ -250,26 +251,20 @@ pub(crate) fn guild(number: u32) -> Option<u32> {
     (number != 0 && number != u32::MAX).then_some(number)
 }
 
-fn word(bytes: &[u8], offset: usize) -> u32 {
-    u32::from_le_bytes([
-        bytes[offset],
-        bytes[offset + 1],
-        bytes[offset + 2],
-        bytes[offset + 3],
-    ])
-}
-
 /// How a Titanium spawn record (`Spawn_Struct`, 385 bytes) lists the player.
-pub(crate) fn titanium_spawn(record: &[u8]) -> Listing {
-    let guild = guild(word(record, 238));
-    Listing {
+///
+/// # Errors
+/// Rejects a record that ends before its guild.
+pub(crate) fn titanium_spawn(record: &[u8]) -> Result<Listing> {
+    let guild = guild(word(record, 238)?);
+    Ok(Listing {
         guild,
         guild_rank: guild.map(|_| GuildRank::from_wire(u32::from(record[193]))),
         anonymity: Anonymity::from_wire(u32::from(record[5])),
         game_master: record[1] != 0,
         away: record[237] != 0,
         looking: record[384] != 0,
-    }
+    })
 }
 
 /// The change an appearance update makes to a listing, by the update's kind
@@ -316,7 +311,7 @@ pub fn titanium_looking(on: bool) -> EncodedCommand {
 /// Rejects a malformed length or spawn ID.
 pub(crate) fn looking(body: &[u8]) -> Result<(u16, ListingChange)> {
     ensure!(body.len() == 8, "invalid looking-for-group length");
-    let spawn_id = u16::try_from(word(body, 0))?;
+    let spawn_id = u16::try_from(word(body, 0)?)?;
     ensure!(spawn_id != 0, "invalid looking-for-group spawn ID");
     Ok((spawn_id, ListingChange::Looking(body[4] != 0)))
 }
@@ -432,18 +427,18 @@ mod tests {
     #[test]
     fn a_spawn_record_says_how_who_lists_the_player() {
         let mut record = vec![0; 385];
-        assert_eq!(titanium_spawn(&record), Listing::default());
+        assert_eq!(titanium_spawn(&record).unwrap(), Listing::default());
         record[238..242].copy_from_slice(&u32::MAX.to_le_bytes());
-        assert_eq!(titanium_spawn(&record).guild, None);
+        assert_eq!(titanium_spawn(&record).unwrap().guild, None);
         record[193] = 1;
-        assert_eq!(titanium_spawn(&record).guild_rank, None);
+        assert_eq!(titanium_spawn(&record).unwrap().guild_rank, None);
         record[238..242].copy_from_slice(&7u32.to_le_bytes());
         record[5] = 2;
         record[1] = 1;
         record[237] = 1;
         record[384] = 1;
         assert_eq!(
-            titanium_spawn(&record),
+            titanium_spawn(&record).unwrap(),
             Listing {
                 guild: Some(7),
                 guild_rank: Some(GuildRank::Officer),
@@ -532,7 +527,7 @@ mod tests {
         ] {
             let sent = titanium_anonymity(7, anonymity).unwrap();
             assert_eq!(
-                appearance(21, word(&sent.body, 4)).unwrap(),
+                appearance(21, word(&sent.body, 4).unwrap()).unwrap(),
                 Some(ListingChange::Anonymity(anonymity))
             );
         }

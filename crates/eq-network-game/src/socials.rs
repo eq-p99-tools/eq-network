@@ -46,6 +46,7 @@
 //! `Handle_OP_DuelResponse2`), and TAKP's `Handle_OP_DuelResponse`
 //! (`zone/client_packet.cpp`); a voice macro's relay is `EQEmu`'s
 //! `WorldServer::HandleMessage` (`zone/worldserver.cpp`).
+use crate::read::word;
 use crate::{
     command::EncodedCommand,
     world::{until_nul, WorldEvent},
@@ -397,14 +398,10 @@ impl DuelRefusal {
     }
 }
 
-fn word(body: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]])
-}
-
 /// A spawn named by a 32-bit word: never zero, and within 16 bits.
 fn spawn(body: &[u8], at: usize, what: &str) -> Result<u16> {
     let spawn_id =
-        u16::try_from(word(body, at)).with_context(|| format!("{what} spawn out of range"))?;
+        u16::try_from(word(body, at)?).with_context(|| format!("{what} spawn out of range"))?;
     ensure!(spawn_id != 0, "{what} without a spawn");
     Ok(spawn_id)
 }
@@ -787,9 +784,9 @@ pub(crate) fn roll(body: &[u8]) -> Result<Roll> {
     let end = field.iter().position(|byte| *byte == 0).unwrap_or(NAME);
     Ok(Roll {
         name: String::from_utf8_lossy(&field[..end]).into_owned(),
-        low: word(body, 0),
-        high: word(body, 4),
-        result: word(body, 8),
+        low: word(body, 0)?,
+        high: word(body, 4)?,
+        result: word(body, 8)?,
     })
 }
 
@@ -813,7 +810,7 @@ pub fn decode_assist(opcode: u16, body: &[u8]) -> Result<Option<Assisted>> {
 /// Rejects any length but 4 and a target past 16 bits.
 pub(crate) fn assist_answer(body: &[u8]) -> Result<Assisted> {
     ensure!(body.len() == 4, "invalid assist length");
-    let target = u16::try_from(word(body, 0))?;
+    let target = u16::try_from(word(body, 0)?)?;
     Ok(Assisted {
         target: (target != 0).then_some(target),
     })
@@ -865,9 +862,9 @@ fn voice_macro(body: &[u8]) -> Result<VoiceMacro> {
     ensure!(name.contains(&0), "voice macro speaker without its end");
     Ok(VoiceMacro {
         from: String::from_utf8_lossy(until_nul(name)).into_owned(),
-        kind: VoiceKind::from_word(word(body, NAME)),
-        voice: word(body, NAME + 8),
-        number: word(body, NAME + 12),
+        kind: VoiceKind::from_word(word(body, NAME)?),
+        voice: word(body, NAME + 8)?,
+        number: word(body, NAME + 12)?,
     })
 }
 
