@@ -149,6 +149,50 @@ fn every_generation_and_server_type_decision_is_exhaustive() {
     );
 }
 
+/// Every `.rs` file under a directory, test files included.
+fn rust_files(directory: &Path, into: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(directory).unwrap().map(Result::unwrap) {
+        let path = entry.path();
+        if path.is_dir() {
+            rust_files(&path, into);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            into.push(path);
+        }
+    }
+}
+
+/// A raw NUL byte in a source file makes search tools take the whole file
+/// for binary and skip it. A NUL a test needs is written `\0`.
+#[test]
+fn no_source_file_holds_a_raw_nul_byte() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut files = Vec::new();
+    for member in fs::read_dir(&crates).unwrap().map(Result::unwrap) {
+        for part in ["src", "tests", "examples", "benches"] {
+            let directory = member.path().join(part);
+            if directory.is_dir() {
+                rust_files(&directory, &mut files);
+            }
+        }
+    }
+    assert!(files.len() > 100, "found only {} source files", files.len());
+    let mut reports = Vec::new();
+    for file in files {
+        let bytes = fs::read(&file).unwrap();
+        for (line, text) in bytes.split(|byte| *byte == b'\n').enumerate() {
+            if text.contains(&0) {
+                let relative = file.strip_prefix(&crates).unwrap();
+                reports.push(format!("crates/{}:{}", relative.display(), line + 1));
+            }
+        }
+    }
+    assert!(
+        reports.is_empty(),
+        "write these NUL bytes as \\0 escapes:\n{}",
+        reports.join("\n")
+    );
+}
+
 #[test]
 fn the_guard_catches_each_form_and_skips_tests() {
     let caught = [
