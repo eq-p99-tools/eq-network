@@ -27,6 +27,7 @@ fn setup(flag: u8) -> (Features, World) {
         .admit(
             &Message::Event(WorldEvent::Inventory(InventoryUpdate::Snapshot(vec![item]))),
             &mut world,
+            Instant::now(),
         )
         .unwrap();
     testing::run_on(server.wire(), |out| features.admitted(&mut world, out))

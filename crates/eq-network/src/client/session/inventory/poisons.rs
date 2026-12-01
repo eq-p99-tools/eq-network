@@ -145,7 +145,7 @@ impl Poisons {
                 )
                 .map(|()| None);
         }
-        self.starting = Some((slot, Instant::now(), world.posture.changes()));
+        self.starting = Some((slot, out.now, world.posture.changes()));
         out.log
             .send(ClientEvent::World(WorldEvent::PoisoningAnswer(Admitted {
                 session_id: world.session_id(),

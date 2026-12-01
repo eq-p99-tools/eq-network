@@ -98,7 +98,7 @@ impl Feature for Talk {
         match super::chat_pace::paced(
             &self.pace,
             super::chat_pace::Kind::of(chat),
-            std::time::Instant::now(),
+            out.now,
             || out.command(command).map(drop),
         ) {
             Ok(sent) => Ok(sent?),

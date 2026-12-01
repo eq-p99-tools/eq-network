@@ -199,7 +199,7 @@ impl Feature for Ticks {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        match self.hear(message, world, Instant::now()) {
+        match self.hear(message, world, out.now) {
             Some(tick) => out.log.send(ClientEvent::World(tick)),
             None => Ok(()),
         }

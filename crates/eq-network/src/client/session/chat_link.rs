@@ -586,7 +586,7 @@ impl Feature for Channels {
         &mut self,
         command: &ClientCommand,
         world: &mut World,
-        _out: &mut Out<'_, '_>,
+        out: &mut Out<'_, '_>,
     ) -> Handled {
         let ClientCommand::Chat(Stamped {
             stamp: Stamp { session_id, .. },
@@ -603,7 +603,7 @@ impl Feature for Channels {
         match super::chat_pace::paced(
             &self.pace,
             super::chat_pace::Kind::of_channel(text),
-            std::time::Instant::now(),
+            out.now,
             || self.link.send(text),
         ) {
             Ok(Ok(())) => Ok(()),

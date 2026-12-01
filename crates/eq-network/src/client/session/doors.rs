@@ -146,6 +146,7 @@ impl Doors {
         command: &ClientCommand,
         world: &World,
         reach: eq_network_game::reach::Reach,
+        now: Instant,
     ) -> Result<Option<Request>, Refused> {
         let ClientCommand::Door(Stamped {
             stamp: Stamp { created, .. },
@@ -174,7 +175,7 @@ impl Doors {
             return Ok(None);
         }
         let (spawn_id, position) = world.player_at().ok_or("player is unavailable")?;
-        let raised = world.lifts.offset(*door_id, Instant::now()).unwrap_or(0.0);
+        let raised = world.lifts.offset(*door_id, now).unwrap_or(0.0);
         // The program measures a click from where its ray hit the door, within
         // the player's size and 20 (read R16b, R16e; 6.530). With no point,
         // the reach runs to the door's origin, which is stricter.
@@ -237,7 +238,7 @@ impl Doors {
                     .get(door_id)
                     .cloned()
                     .ok_or("door motion is unavailable")?;
-                hinge.tick(Instant::now());
+                hinge.tick(now);
                 Refused::unless(hinge.settled(), "door is moving")?;
             }
         }
@@ -293,9 +294,9 @@ impl Feature for Doors {
         vec![Capability::Doors]
     }
 
-    fn admit(&mut self, message: &Message, world: &mut World) -> Result<()> {
+    fn admit(&mut self, message: &Message, world: &mut World, now: Instant) -> Result<()> {
         if let Message::Event(WorldEvent::Doors(update)) = message {
-            self.apply(update, Instant::now(), world);
+            self.apply(update, now, world);
         }
         Ok(())
     }
@@ -336,7 +337,7 @@ impl Feature for Doors {
         // A click the generation cannot carry is answered as the door's
         // own refusals are.
         let clicked = self
-            .click(command, world, out.wire.reaches().doors)
+            .click(command, world, out.wire.reaches().doors, out.now)
             .and_then(|request| request.map(|request| out.encode(&request)).transpose());
         let (error, string_id) = match clicked {
             Ok(Some(packet)) => {
@@ -363,13 +364,13 @@ impl Feature for Doors {
         &mut self,
         message: &Message,
         world: &mut World,
-        _out: &mut Out<'_, '_>,
+        out: &mut Out<'_, '_>,
     ) -> Result<()> {
         if let Message::Event(WorldEvent::Doors(update)) = message {
             if matches!(update, DoorUpdate::Spawn(_) | DoorUpdate::RemoveAll) {
-                self.changed_at = Instant::now();
+                self.changed_at = out.now;
             }
-            self.apply(update, Instant::now(), world);
+            self.apply(update, out.now, world);
         }
         Ok(())
     }

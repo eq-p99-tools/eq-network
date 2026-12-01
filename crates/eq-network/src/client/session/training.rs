@@ -194,7 +194,7 @@ impl Training {
         self.trainer = Some(Trainer {
             spawn_id: trainer,
             offer: None,
-            requested_at: Instant::now(),
+            requested_at: out.now,
         });
         Ok(())
     }
@@ -467,14 +467,14 @@ impl Training {
     }
 
     /// Both reply values require the same live, unexpired opening.
-    fn p99_reply_current(&self, reply: &TrainingReply, world: &World) -> bool {
+    fn p99_reply_current(&self, reply: &TrainingReply, world: &World, now: Instant) -> bool {
         world.ready()
             && !world.lifecycle.blocks_motion()
             && world.own_spawn.map(u32::from) == Some(reply.trainee)
             && self.trainer.as_ref().is_some_and(|trainer| {
                 trainer.spawn_id == reply.offer.trainer
                     && trainer.offer.is_none()
-                    && trainer.requested_at.elapsed() < ANSWER_WAIT
+                    && now.saturating_duration_since(trainer.requested_at) < ANSWER_WAIT
             })
             && Self::eligible(reply.offer.trainer, world).is_ok()
     }
@@ -496,7 +496,7 @@ impl Training {
         let trainer = self.trainer.as_ref().map(|trainer| trainer.spawn_id);
         match message {
             Message::TrainingReply(reply)
-                if !reply.accepted && self.p99_reply_current(reply, world) =>
+                if !reply.accepted && self.p99_reply_current(reply, world, out.now) =>
             {
                 self.trainer = None;
                 out.log
@@ -720,26 +720,16 @@ impl Feature for Training {
         };
         match *request {
             TrainingRequest::Open { trainer } => Ok(self.open(trainer, world, out)?),
-            TrainingRequest::Train { skill } => Ok(self.train(
-                command,
-                TrainingSubject::Skill(skill),
-                world,
-                out,
-                Instant::now(),
-            )?),
+            TrainingRequest::Train { skill } => {
+                Ok(self.train(command, TrainingSubject::Skill(skill), world, out, out.now)?)
+            }
             TrainingRequest::TrainAt { trainer, skill } => {
                 if self.trainer.as_ref().map(|offer| offer.spawn_id) != Some(trainer) {
                     return Err(
                         Refused::because("That training window is no longer current.").into(),
                     );
                 }
-                Ok(self.train(
-                    command,
-                    TrainingSubject::Skill(skill),
-                    world,
-                    out,
-                    Instant::now(),
-                )?)
+                Ok(self.train(command, TrainingSubject::Skill(skill), world, out, out.now)?)
             }
             TrainingRequest::PracticeAt { trainer, subject } => {
                 if self.trainer.as_ref().map(|offer| offer.spawn_id) != Some(trainer) {
@@ -747,7 +737,7 @@ impl Feature for Training {
                         Refused::because("That training window is no longer current.").into(),
                     );
                 }
-                Ok(self.train(command, subject, world, out, Instant::now())?)
+                Ok(self.train(command, subject, world, out, out.now)?)
             }
             TrainingRequest::End => Ok(self.end(world, out)?),
         }
@@ -787,15 +777,15 @@ impl Feature for Training {
     }
 
     /// Scopes opening replies and preserves `EQEmu`'s existing skill projection.
-    fn explain(&mut self, message: &mut Message, world: &World) {
+    fn explain(&mut self, message: &mut Message, world: &World, now: Instant) {
         if let Message::TrainingReply(reply) = message {
             let current = if self.p99 {
-                reply.accepted && self.p99_reply_current(reply, world)
+                reply.accepted && self.p99_reply_current(reply, world, now)
             } else {
                 self.trainer.as_ref().is_some_and(|trainer| {
                     trainer.spawn_id == reply.offer.trainer
                         && trainer.offer.is_none()
-                        && trainer.requested_at.elapsed() < ANSWER_WAIT
+                        && now.saturating_duration_since(trainer.requested_at) < ANSWER_WAIT
                 }) && world.own_spawn.map(u32::from) == Some(reply.trainee)
                     && Self::eligible(reply.offer.trainer, world).is_ok()
             };
@@ -860,7 +850,7 @@ impl Feature for Training {
         let Some(index) = self.pending.iter().position(|practice| {
             practice.skill == *skill_id
                 && (practice.skill < training::SKILLS
-                    || (practice.sent.elapsed() < ANSWER_WAIT
+                    || (now.saturating_duration_since(practice.sent) < ANSWER_WAIT
                         && *value == practice.from.saturating_add(1)))
         }) else {
             return;

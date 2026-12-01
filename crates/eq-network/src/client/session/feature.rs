@@ -92,6 +92,10 @@ pub(super) struct Out<'a, 'e> {
     pub(super) wire: &'static dyn super::wire::Wire,
     /// Who the session speaks for.
     pub(super) sender: Sender<'a>,
+    /// When this step began. The session's loop reads the clock once for a
+    /// step and every decision in the step sees that one time, so a test can
+    /// choose it; a feature does not read the clock itself.
+    pub(super) now: Instant,
 }
 
 impl Out<'_, '_> {
@@ -712,6 +716,7 @@ impl World {
         revision: u64,
         step: eq_network_game::zoning::PadArrivalStep,
         created: Instant,
+        now: Instant,
     ) -> Result<eq_network_game::zoning::LocalPadCompletion> {
         let player = self
             .player
@@ -720,7 +725,7 @@ impl World {
             .context("pad completion before admission")?;
         self.body
             .spanning()
-            .finish_pad(player, session_id, revision, step, created)
+            .finish_pad(player, session_id, revision, step, created, now)
     }
 
     /// Submits a verified pad entry and keeps the player's record and the
@@ -770,14 +775,14 @@ pub(super) trait Feature {
     /// Explains a message that the feature's own action caused, before any
     /// feature hears it: the cursor scroll a scribe used up arrives as an
     /// item removed.
-    fn explain(&mut self, _message: &mut Message, _world: &World) {}
+    fn explain(&mut self, _message: &mut Message, _world: &World, _now: Instant) {}
 
     /// Records a message that arrives before the zone admits the player; the
     /// host hears nothing until the admission.
     ///
     /// # Errors
     /// Returns an error when the message breaks the feature's rules.
-    fn admit(&mut self, _message: &Message, _world: &mut World) -> Result<()> {
+    fn admit(&mut self, _message: &Message, _world: &mut World, _now: Instant) -> Result<()> {
         Ok(())
     }
 
@@ -901,6 +906,7 @@ pub(super) trait Feature {
 pub(super) mod testing {
     use super::{EncodedCommand, Events, Out, Result, Sink};
     use crate::client::{ClientConfig, ClientEvent};
+    use std::time::Instant;
 
     /// A sink that keeps what features send, reliably or not.
     #[derive(Default)]
@@ -1005,8 +1011,18 @@ pub(super) mod testing {
         pub(in crate::client::session) heard: Vec<std::time::Instant>,
     }
 
+    /// Begins a new step at the clock's time. A test that serves several
+    /// steps through one `Out` calls this before a step whose command or
+    /// report it stamped after the last one began; the session's loop builds
+    /// a new `Out` for each step instead, so what it serves is never newer
+    /// than the step.
+    pub(in crate::client::session) fn step(out: &mut Out<'_, '_>) {
+        out.now = std::time::Instant::now();
+    }
+
     /// Runs one step of a feature with an `Out` that records, on the
-    /// Titanium wire.
+    /// Titanium wire. The step's time is the clock's as the run starts;
+    /// `out.now` is the test's to set.
     pub(in crate::client::session) fn run<R>(
         step: impl FnOnce(&mut Out<'_, '_>) -> R,
     ) -> Outcome<R> {
@@ -1033,6 +1049,7 @@ pub(super) mod testing {
         let mut log = Events::new(&config, &mut handler);
         let mut sink = Recorder::default();
         let result = step(&mut Out {
+            now: Instant::now(),
             sink: &mut sink,
             log: &mut log,
             wire,
@@ -1109,6 +1126,7 @@ mod movement_packet_count_tests {
         testing::run(|out| {
             let mut broken = Broken;
             let mut failing = Out {
+                now: out.now,
                 sink: &mut broken,
                 log: &mut *out.log,
                 wire: out.wire,

@@ -28,6 +28,7 @@ use eq_network_game::{
     world::WorldEvent,
 };
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 /// The official client's line when `/getguildmotd` finds no guild
 /// (0x4667dc).
@@ -279,7 +280,7 @@ impl Feature for Guilds {
         vec![Capability::GuildRoster, Capability::GuildManagement]
     }
 
-    fn admit(&mut self, message: &Message, _world: &mut World) -> Result<()> {
+    fn admit(&mut self, message: &Message, _world: &mut World, _now: Instant) -> Result<()> {
         self.follow(message);
         if let Message::Event(WorldEvent::Guild(update)) = message {
             self.staged.push(update.clone());

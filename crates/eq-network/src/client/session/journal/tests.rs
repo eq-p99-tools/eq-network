@@ -2,6 +2,7 @@ use super::*;
 use crate::client::session::feature::testing;
 use eq_network_game::tasks::{Step, TaskKind};
 use eq_network_game::{stamp::Admitted, tasks::TaskAnswer};
+use std::time::Instant;
 
 /// Builds records field by field, as `EQEmu`'s senders write them.
 #[derive(Default)]
@@ -123,14 +124,22 @@ fn the_journal_sent_before_admission_is_told_at_admission_task_first() {
     let mut world = World::new(5);
     for slot in (0..tasks::QUEST_SLOTS).rev() {
         journal
-            .admit(&described(2, slot, 100 + slot), &mut world)
+            .admit(&described(2, slot, 100 + slot), &mut world, Instant::now())
             .unwrap();
         journal
-            .admit(&stepped(2, slot, 100 + slot, 0, 1), &mut world)
+            .admit(
+                &stepped(2, slot, 100 + slot, 0, 1),
+                &mut world,
+                Instant::now(),
+            )
             .unwrap();
     }
-    journal.admit(&described(0, 0, 99), &mut world).unwrap();
-    journal.admit(&stepped(0, 0, 99, 0, 0), &mut world).unwrap();
+    journal
+        .admit(&described(0, 0, 99), &mut world, Instant::now())
+        .unwrap();
+    journal
+        .admit(&stepped(0, 0, 99, 0, 0), &mut world, Instant::now())
+        .unwrap();
     journal
         .admit(
             &message(
@@ -138,6 +147,7 @@ fn the_journal_sent_before_admission_is_told_at_admission_task_first() {
                 &Record::default().word(1).word(7).string("Done").word(5).0,
             ),
             &mut world,
+            Instant::now(),
         )
         .unwrap();
     let told = testing::run(|out| journal.admitted(&mut world, out));
@@ -213,7 +223,7 @@ fn a_stale_step_before_admission_is_told_at_admission_without_its_words() {
     let mut journal = Journal::default();
     let mut world = World::new(5);
     journal
-        .admit(&stepped(2, 1, 100, 0, 1), &mut world)
+        .admit(&stepped(2, 1, 100, 0, 1), &mut world, Instant::now())
         .unwrap();
     let told = testing::run(|out| journal.admitted(&mut world, out));
     let gap = gaps(&told.events);
@@ -229,7 +239,7 @@ fn refusals_before_admission_are_kept_up_to_the_bound_then_only_counted() {
         let mut world = World::new(5);
         for _ in 0..MAX_REFUSED + extra {
             journal
-                .admit(&stepped(2, 1, 100, 0, 1), &mut world)
+                .admit(&stepped(2, 1, 100, 0, 1), &mut world, Instant::now())
                 .unwrap();
         }
         assert_eq!(journal.refused.len(), MAX_REFUSED);
@@ -268,19 +278,23 @@ fn a_new_task_in_a_slot_forgets_the_old_tasks_steps_and_the_same_task_keeps_them
         stepped(2, 2, 100, 0, 1),
         stepped(2, 2, 100, 1, 0),
     ] {
-        journal.admit(&news, &mut world).unwrap();
+        journal.admit(&news, &mut world, Instant::now()).unwrap();
     }
     assert_eq!(journal.entries[&at].steps.len(), 2);
-    journal.admit(&described(2, 2, 100), &mut world).unwrap();
+    journal
+        .admit(&described(2, 2, 100), &mut world, Instant::now())
+        .unwrap();
     assert_eq!(journal.entries[&at].steps.len(), 2);
     journal
-        .admit(&stepped(2, 2, 100, 0, 3), &mut world)
+        .admit(&stepped(2, 2, 100, 0, 3), &mut world, Instant::now())
         .unwrap();
     assert!(matches!(
         &journal.entries[&at].steps[&0].step,
         Step::Shown(objective) if objective.done == 3
     ));
-    journal.admit(&described(2, 2, 200), &mut world).unwrap();
+    journal
+        .admit(&described(2, 2, 200), &mut world, Instant::now())
+        .unwrap();
     assert_eq!(journal.entries[&at].steps.len(), 0);
 }
 
@@ -288,7 +302,9 @@ fn a_new_task_in_a_slot_forgets_the_old_tasks_steps_and_the_same_task_keeps_them
 fn the_removal_empties_its_slot_and_a_new_zone_starts_empty() {
     let mut journal = Journal::default();
     let mut world = World::new(5);
-    journal.admit(&described(2, 4, 100), &mut world).unwrap();
+    journal
+        .admit(&described(2, 4, 100), &mut world, Instant::now())
+        .unwrap();
     let told = testing::run(|out| journal.observe(&removed(2, 4), &mut world, out));
     assert!(matches!(
         world_events(&told.events)[..],
@@ -299,7 +315,9 @@ fn the_removal_empties_its_slot_and_a_new_zone_starts_empty() {
     let told = testing::run(|out| journal.observe(&stepped(2, 4, 100, 0, 1), &mut world, out));
     assert_eq!(gaps(&told.events).len(), 1);
 
-    journal.admit(&described(0, 0, 9), &mut world).unwrap();
+    journal
+        .admit(&described(0, 0, 9), &mut world, Instant::now())
+        .unwrap();
     journal.connection_ended(&mut world);
     assert!(journal.entries.is_empty() && journal.completed.is_none());
     let told = testing::run(|out| journal.admitted(&mut world, out));
@@ -325,7 +343,9 @@ fn an_end_is_told_only_for_an_entry_of_its_task() {
     };
     let told = testing::run(|out| journal.observe(&end(9), &mut world, out));
     assert_eq!(gaps(&told.events).len(), 1);
-    journal.admit(&described(0, 0, 9), &mut world).unwrap();
+    journal
+        .admit(&described(0, 0, 9), &mut world, Instant::now())
+        .unwrap();
     let told = testing::run(|out| journal.observe(&end(9), &mut world, out));
     assert!(matches!(
         world_events(&told.events)[..],

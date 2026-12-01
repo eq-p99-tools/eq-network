@@ -8,6 +8,7 @@ use super::{
 };
 use anyhow::Result;
 use eq_network_game::{clock::GameTime, message::Message, world::WorldEvent};
+use std::time::Instant;
 
 /// The time of day the zone sent before admitting the player.
 #[derive(Default)]
@@ -16,7 +17,7 @@ pub(super) struct Clock {
 }
 
 impl Feature for Clock {
-    fn admit(&mut self, message: &Message, _world: &mut World) -> Result<()> {
+    fn admit(&mut self, message: &Message, _world: &mut World, _now: Instant) -> Result<()> {
         if let Message::Event(WorldEvent::TimeOfDay(time)) = message {
             self.staged = Some(*time);
         }
@@ -37,6 +38,7 @@ impl Feature for Clock {
 mod tests {
     use super::super::feature::testing;
     use super::*;
+    use std::time::Instant;
 
     #[test]
     fn the_time_sent_before_the_admission_is_told_after_it() {
@@ -50,7 +52,11 @@ mod tests {
         let mut clock = Clock::default();
         let mut world = World::new(5);
         clock
-            .admit(&Message::Event(WorldEvent::TimeOfDay(time)), &mut world)
+            .admit(
+                &Message::Event(WorldEvent::TimeOfDay(time)),
+                &mut world,
+                Instant::now(),
+            )
             .unwrap();
         let outcome = testing::run(|out| clock.admitted(&mut world, out));
         outcome.result.unwrap();

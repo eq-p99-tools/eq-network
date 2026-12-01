@@ -45,6 +45,7 @@ fn failing_the_first_or_second_send_keeps_the_submitted_prefix_explicit() {
             &command,
             &mut world,
             &mut Out {
+                now: Instant::now(),
                 sink: &mut sink,
                 log: &mut log,
                 wire: &super::super::wire::Titanium,

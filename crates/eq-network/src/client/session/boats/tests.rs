@@ -266,17 +266,25 @@ fn a_take_asked_again_while_pending_goes_again_and_never_extends_the_wait() {
         let mut boats = Boats::default();
         let take = acquire(sample, world.body.position().unwrap());
         boats.handle(&take, &mut world, out).unwrap();
-        first_sent = Some(Instant::now());
-        std::thread::sleep(Duration::from_millis(5));
+        first_sent = Some(out.now);
         for _ in 0..9 {
+            // Each click comes a little later than the one before.
+            out.now += Duration::from_millis(5);
             boats.handle(&take, &mut world, out).unwrap();
         }
         assert!(matches!(
             boats.control.as_ref().unwrap().state(),
             ControlState::Acquiring { .. }
         ));
-        // The deadline is still the first take's: at it, the wait ends.
+        // The deadline is still the first take's: the wait ends at it, to
+        // the nanosecond, and not before.
         let mut later = boats.control.take().unwrap();
+        later.expire(
+            (first_sent.unwrap() + WAIT)
+                .checked_sub(Duration::from_nanos(1))
+                .unwrap(),
+        );
+        assert!(matches!(later.state(), ControlState::Acquiring { .. }));
         later.expire(first_sent.unwrap() + WAIT);
         assert!(matches!(later.state(), ControlState::Unconfirmed(_)));
         boats.control = Some(Control::new(5));

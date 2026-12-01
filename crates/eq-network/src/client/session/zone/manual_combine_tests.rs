@@ -65,7 +65,7 @@ fn hear_packets(features: &mut Features, world: &mut World, opcode: u16, body: &
     let server = servers::server_type(ServerProtocol::Project1999);
     let outcome = testing::run_on(server.wire(), |out| -> Result<()> {
         for mut message in server.wire().messages(opcode, body, server.item_rules()) {
-            features.explain(&mut message, world);
+            features.explain(&mut message, world, out.now);
             features.observe(&message, world, out)?;
         }
         Ok(())
@@ -274,7 +274,7 @@ fn p99_forge_reset_leaves_only_the_cursor_and_station_held() {
             }
             .on(ContainerCommand::Open { drop_id: 71 }),
         );
-        apply_commands(&[open], &mut features, &mut world, out, true)?;
+        apply_commands_now(&[open], &mut features, &mut world, out, true)?;
         hear(
             vec![
                 Message::Event(WorldEvent::Objects(reply)),
@@ -290,7 +290,7 @@ fn p99_forge_reset_leaves_only_the_cursor_and_station_held() {
             out,
             true,
         )?;
-        apply_commands(
+        apply_commands_now(
             &[combine(WORLD_CONTAINER)],
             &mut features,
             &mut world,
@@ -316,9 +316,9 @@ fn p99_forge_reset_leaves_only_the_cursor_and_station_held() {
             )]
         );
         let withdraw = move_item(&world, 4000, 30);
-        apply_commands(&[withdraw], &mut features, &mut world, out, true)?;
+        apply_commands_now(&[withdraw], &mut features, &mut world, out, true)?;
         let unrelated = move_item(&world, 24, 25);
-        apply_commands(&[unrelated], &mut features, &mut world, out, true)?;
+        apply_commands_now(&[unrelated], &mut features, &mut world, out, true)?;
         assert!(world.inventory.items().contains_key(&InventorySlot(25)));
         assert!(world.inventory.items().contains_key(&InventorySlot(4000)));
         assert!(!world.inventory.items().contains_key(&InventorySlot::CURSOR));
@@ -394,9 +394,9 @@ fn eqemu_ordered_reopen_fences_close_after_a_reset_with_or_without_combine_clear
             );
             assert!(world.inventory.items().contains_key(&InventorySlot(4000)));
             let withdraw = move_item(&world, 4000, 30);
-            apply_commands(&[withdraw], &mut features, &mut world, out, true)?;
+            apply_commands_now(&[withdraw], &mut features, &mut world, out, true)?;
             let unrelated = move_item(&world, 24, 25);
-            apply_commands(&[unrelated], &mut features, &mut world, out, true)?;
+            apply_commands_now(&[unrelated], &mut features, &mut world, out, true)?;
             assert!(world.inventory.items().contains_key(&InventorySlot(25)));
             features.handle(
                 &ClientCommand::Container(
@@ -486,7 +486,7 @@ fn eqemu_ordinary_moves_settle_with_pending_or_blocked_station_custody() {
     let wire = server.wire();
     let outcome = testing::run_on(wire, |out| -> Result<()> {
         hear(vec![object], &mut features, &mut world, out, true)?;
-        apply_commands(
+        apply_commands_now(
             &[ClientCommand::Container(
                 Stamp {
                     session_id: 5,
@@ -515,10 +515,10 @@ fn eqemu_ordinary_moves_settle_with_pending_or_blocked_station_custody() {
             true,
         )?;
         let place = move_item(&world, 30, 4000);
-        apply_commands(&[place], &mut features, &mut world, out, true)?;
+        apply_commands_now(&[place], &mut features, &mut world, out, true)?;
         for destination in [25, 26] {
             let move_away = move_item(&world, destination - 1, destination);
-            apply_commands(&[move_away], &mut features, &mut world, out, true)?;
+            apply_commands_now(&[move_away], &mut features, &mut world, out, true)?;
             assert_eq!(world.inventory.unresolved_predictions(), 2);
             // A detached station gets its own refusal window first.
             for seconds in [3, 6] {
@@ -611,7 +611,7 @@ fn an_eqemu_combine_product_on_the_cursor_settles_ingredients_from_packs() {
     *world.inventory = inventory.into();
     let outcome = testing::run_on(server.wire(), |out| -> Result<()> {
         hear(vec![object], &mut features, &mut world, out, true)?;
-        apply_commands(
+        apply_commands_now(
             &[ClientCommand::Container(
                 Stamp {
                     session_id: 5,
@@ -633,9 +633,9 @@ fn an_eqemu_combine_product_on_the_cursor_settles_ingredients_from_packs() {
         )?;
         for (from, place) in [(22, 4000), (23, 4001)] {
             let pick = move_item(&world, from, 30);
-            apply_commands(&[pick], &mut features, &mut world, out, true)?;
+            apply_commands_now(&[pick], &mut features, &mut world, out, true)?;
             let place = move_item(&world, 30, place);
-            apply_commands(&[place], &mut features, &mut world, out, true)?;
+            apply_commands_now(&[place], &mut features, &mut world, out, true)?;
         }
         assert_eq!(
             world
@@ -710,7 +710,7 @@ fn an_eqemu_pack_return_can_cover_the_station_cursor_route() {
     *world.inventory = inventory.into();
     let outcome = testing::run_on(server.wire(), |out| -> Result<()> {
         hear(vec![object], &mut features, &mut world, out, true)?;
-        apply_commands(
+        apply_commands_now(
             &[ClientCommand::Container(
                 Stamp {
                     session_id: 5,
@@ -731,14 +731,14 @@ fn an_eqemu_pack_return_can_cover_the_station_cursor_route() {
             true,
         )?;
         let place = move_item(&world, 30, 4000);
-        apply_commands(&[place], &mut features, &mut world, out, true)?;
+        apply_commands_now(&[place], &mut features, &mut world, out, true)?;
         assert_eq!(
             world
                 .inventory
                 .carried_weight_tenths(GameDialect::Titanium, 0),
             Err(WeightUnavailable::Prediction)
         );
-        apply_commands(
+        apply_commands_now(
             &[ClientCommand::Container(
                 Stamp {
                     session_id: 5,
@@ -785,7 +785,7 @@ fn an_unsolicited_station_open_retires_the_previous_empty_view() {
     competing.drop_id = 72;
     let outcome = testing::run_on(server.wire(), |out| -> Result<()> {
         hear(vec![object], &mut features, &mut world, out, true)?;
-        apply_commands(
+        apply_commands_now(
             &[ClientCommand::Container(
                 Stamp {
                     session_id: 5,

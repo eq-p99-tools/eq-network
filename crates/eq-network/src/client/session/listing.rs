@@ -168,7 +168,7 @@ impl Feature for Listing {
         if !self.owns(command) {
             return Ok(());
         }
-        let now = Instant::now();
+        let now = out.now;
         let change = match self.change(command, world, now) {
             Ok(change) => change,
             Err((reason, string_id)) => {
@@ -304,7 +304,7 @@ impl Feature for Looking {
         else {
             return Ok(());
         };
-        let now = Instant::now();
+        let now = out.now;
         let Some(player) = world.player.as_ref().filter(|player| player.spawn_id != 0) else {
             return Err(Refused::because("Your listing is not ready yet.").into());
         };

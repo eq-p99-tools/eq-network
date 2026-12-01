@@ -15,6 +15,7 @@ use eq_network_game::{
     GameDialect,
 };
 use std::collections::BTreeMap;
+use std::time::Instant;
 
 /// What lets this feature, and no other, write its part of the shared world.
 pub(super) struct Owner(());
@@ -285,7 +286,7 @@ impl Feature for Entities {
     /// a rename is about, and the player in the notices that leave them
     /// unnamed, by the client generation's rules, before any feature or the
     /// host hears it.
-    fn explain(&mut self, message: &mut Message, world: &World) {
+    fn explain(&mut self, message: &mut Message, world: &World, _now: Instant) {
         let Message::Event(event) = message else {
             return;
         };
@@ -315,7 +316,7 @@ impl Feature for Entities {
         });
     }
 
-    fn admit(&mut self, message: &Message, world: &mut World) -> Result<()> {
+    fn admit(&mut self, message: &Message, world: &mut World, now: Instant) -> Result<()> {
         let Message::Event(event) = message else {
             return Ok(());
         };
@@ -323,11 +324,10 @@ impl Feature for Entities {
         if self.ignored_charm(event, world).is_none() {
             world.spawns.write(&OWNER).apply(event, *world.own_spawn);
         }
-        let carriers =
-            world
-                .carriers
-                .write(&OWNER)
-                .observe(event, self.dialect, std::time::Instant::now());
+        let carriers = world
+            .carriers
+            .write(&OWNER)
+            .observe(event, self.dialect, now);
         if !carriers.is_empty() {
             world.happened(Message::Event(WorldEvent::Carriers(carriers)));
         }
@@ -452,11 +452,10 @@ impl Feature for Entities {
         if let WorldEvent::Level { current, .. } = event {
             self.copy_own_level(world, *current);
         }
-        let carriers =
-            world
-                .carriers
-                .write(&OWNER)
-                .observe(event, self.dialect, std::time::Instant::now());
+        let carriers = world
+            .carriers
+            .write(&OWNER)
+            .observe(event, self.dialect, out.now);
         if !carriers.is_empty() {
             world.happened(Message::Event(WorldEvent::Carriers(carriers)));
         }

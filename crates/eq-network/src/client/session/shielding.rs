@@ -58,7 +58,7 @@ impl Feature for Shielding {
         if *spawn_id == 0 {
             return Err(Refused::because("Choose a player to shield first.").into());
         }
-        let now = Instant::now();
+        let now = out.now;
         if self
             .sent
             .is_some_and(|sent| now.saturating_duration_since(sent) < PACE)

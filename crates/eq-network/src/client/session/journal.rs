@@ -37,6 +37,7 @@ use eq_network_game::{
 };
 use eq_network_game::{stamp::Admitted, tasks::TaskAnswer};
 use std::collections::{BTreeMap, HashMap};
+use std::time::Instant;
 
 mod requests;
 
@@ -230,7 +231,7 @@ impl Feature for Journal {
         )
     }
 
-    fn admit(&mut self, message: &Message, world: &mut World) -> Result<()> {
+    fn admit(&mut self, message: &Message, world: &mut World, _now: Instant) -> Result<()> {
         if let Message::Journal { news, length } = message {
             if let Err(why) = self.apply(news, world.session_id(), false) {
                 if self.refused.len() == MAX_REFUSED {

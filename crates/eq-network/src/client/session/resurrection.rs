@@ -75,7 +75,7 @@ impl Resurrection {
         let reason = if !self.follows_completion {
             "a resurrection completion this server is not known to send"
         } else if let Some(accepted) = self.accepted.take_if(|accepted| {
-            accepted.id.session_id == world.session_id() && Instant::now() < accepted.expires_at
+            accepted.id.session_id == world.session_id() && out.now < accepted.expires_at
         }) {
             if let Some(go) = accepted.offer.eqmac_move(completed) {
                 world.happened(Message::ZoneOffer(go));
@@ -127,7 +127,7 @@ impl Feature for Resurrection {
         else {
             return Ok(());
         };
-        self.tick(Instant::now(), world, out)?;
+        self.tick(out.now, world, out)?;
         let Some(question) = self.pending.take(offer_id, world) else {
             return Err(Refused::because("That resurrection offer is no longer current.").into());
         };
@@ -176,7 +176,7 @@ impl Feature for Resurrection {
             offer,
             world,
             ConsentKind::Resurrection,
-            Instant::now() + self.timeout,
+            out.now + self.timeout,
             self.p99.then(|| offer.wire_identity()),
         ) {
             out.log

@@ -172,6 +172,7 @@ fn admitted(spell: Option<u32>) -> (Spellbook, World) {
         .admit(
             &Message::Event(WorldEvent::SpellBook(book(spell))),
             &mut world,
+            Instant::now(),
         )
         .unwrap();
     *world.own_spawn = Some(7);
@@ -329,7 +330,11 @@ fn takps_256_slot_book_memorizes_in_takps_own_packets() {
     let mut spellbook = Spellbook::default();
     let mut world = World::new(5);
     spellbook
-        .admit(&Message::Event(WorldEvent::SpellBook(book)), &mut world)
+        .admit(
+            &Message::Event(WorldEvent::SpellBook(book)),
+            &mut world,
+            Instant::now(),
+        )
         .unwrap();
     *world.own_spawn = Some(7);
     world.player.admit(testing::player(7));
@@ -598,7 +603,7 @@ fn a_scribed_scroll_holds_the_inventory_until_the_server_uses_it_up() {
     let mut removal = Message::Event(WorldEvent::Inventory(InventoryUpdate::Remove(
         InventorySlot(30),
     )));
-    spellbook.explain(&mut removal, &world);
+    spellbook.explain(&mut removal, &world, Instant::now());
     assert!(matches!(
         removal,
         Message::Event(WorldEvent::Inventory(InventoryUpdate::Consume {
@@ -686,7 +691,7 @@ fn an_unanswered_scribe_releases_the_book_and_the_cursor_and_a_late_answer_still
     let mut removal = Message::Event(WorldEvent::Inventory(InventoryUpdate::Remove(
         InventorySlot(30),
     )));
-    spellbook.explain(&mut removal, &world);
+    spellbook.explain(&mut removal, &world, Instant::now());
     let Message::Event(WorldEvent::Inventory(update)) = removal else {
         panic!("not an inventory update");
     };
@@ -752,7 +757,7 @@ fn a_late_scribe_answer_after_the_player_moved_items_marks_the_inventory_stale()
     let mut removal = Message::Event(WorldEvent::Inventory(InventoryUpdate::Remove(
         InventorySlot(30),
     )));
-    spellbook.explain(&mut removal, &world);
+    spellbook.explain(&mut removal, &world, Instant::now());
     let Message::Event(WorldEvent::Inventory(update)) = removal else {
         panic!("not an inventory update");
     };
@@ -764,7 +769,7 @@ fn a_late_scribe_answer_after_the_player_moved_items_marks_the_inventory_stale()
     let mut removal = Message::Event(WorldEvent::Inventory(InventoryUpdate::Remove(
         InventorySlot(30),
     )));
-    spellbook.explain(&mut removal, &world);
+    spellbook.explain(&mut removal, &world, Instant::now());
     assert!(matches!(
         removal,
         Message::Event(WorldEvent::Inventory(InventoryUpdate::Remove(
@@ -840,7 +845,7 @@ fn the_servers_level_refusal_ends_a_scribe_and_frees_the_cursor() {
     let mut removal = Message::Event(WorldEvent::Inventory(InventoryUpdate::Remove(
         InventorySlot(30),
     )));
-    spellbook.explain(&mut removal, &world);
+    spellbook.explain(&mut removal, &world, Instant::now());
     assert!(matches!(
         removal,
         Message::Event(WorldEvent::Inventory(InventoryUpdate::Remove(

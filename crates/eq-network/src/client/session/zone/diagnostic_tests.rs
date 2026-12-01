@@ -21,6 +21,7 @@ fn receive(opcode: u16, body: &[u8]) -> Vec<ClientEvent> {
         .admit(
             &Message::Event(WorldEvent::Inventory(InventoryUpdate::Snapshot(Vec::new()))),
             &mut world,
+            Instant::now(),
         )
         .unwrap();
     testing::run_on(server.wire(), |out| features.admitted(&mut world, out))

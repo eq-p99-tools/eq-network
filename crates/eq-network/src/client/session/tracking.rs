@@ -82,7 +82,7 @@ impl Feature for Tracking {
         vec![crate::world::Capability::Tracking]
     }
 
-    fn explain(&mut self, message: &mut Message, world: &World) {
+    fn explain(&mut self, message: &mut Message, world: &World, _now: Instant) {
         if let Message::Event(WorldEvent::Tracking(TrackingUpdate::Listed(entries))) = message {
             entries.retain(|entry| world.spawns.get(entry.spawn_id).is_some());
         }
@@ -113,9 +113,7 @@ impl Feature for Tracking {
         };
         match *action {
             TrackAction::Refresh => Ok(out.request(&Request::TrackingList)?),
-            TrackAction::Follow(spawn_id) => {
-                Ok(self.follow(spawn_id, Instant::now(), world, out)?)
-            }
+            TrackAction::Follow(spawn_id) => Ok(self.follow(spawn_id, out.now, world, out)?),
             // Stopping says something only while following.
             TrackAction::Stop if self.following.is_some() => {
                 out.request(&Request::TrackSpawn(0))?;
@@ -227,7 +225,7 @@ mod tests {
             entry(9),
             entry(7),
         ])));
-        Tracking::default().explain(&mut message, &world);
+        Tracking::default().explain(&mut message, &world, Instant::now());
         let Message::Event(WorldEvent::Tracking(TrackingUpdate::Listed(kept))) = message else {
             panic!("the list stays a list");
         };

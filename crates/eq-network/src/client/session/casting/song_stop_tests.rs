@@ -75,7 +75,8 @@ impl Bard {
     }
 
     fn hear(&mut self, mut message: Message) -> (Message, Vec<ClientEvent>) {
-        self.casting.explain(&mut message, &self.world);
+        self.casting
+            .explain(&mut message, &self.world, Instant::now());
         let output = testing::run(|out| self.casting.observe(&message, &mut self.world, out));
         output.result.unwrap();
         (message, output.events)
@@ -308,6 +309,7 @@ fn a_refused_or_failed_song_stop_leaves_the_existing_hold() {
             &stop,
             &mut bard.world,
             &mut Out {
+                now: out.now,
                 sink: &mut Fails,
                 log: &mut *out.log,
                 wire: out.wire,

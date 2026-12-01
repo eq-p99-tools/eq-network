@@ -650,7 +650,7 @@ impl Belongings {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let now = Instant::now();
+        let now = out.now;
         let station = if request.from.is_world() || request.to.is_world() {
             world
                 .container
@@ -731,7 +731,7 @@ impl Belongings {
                 out.send(&packet)?;
                 world.inventory.write(&OWNER).0.apply(update.clone());
                 if self.rules.settles_by_silence() {
-                    self.settlement.sent(Instant::now());
+                    self.settlement.sent(out.now);
                 }
                 (Some(update), None)
             }
@@ -912,7 +912,7 @@ impl Belongings {
             return merchant_refused(world, reason, out);
         }
         if out.command(command)? {
-            self.trades.sent(command, &world.inventory, Instant::now());
+            self.trades.sent(command, &world.inventory, out.now);
         }
         Ok(())
     }
@@ -1255,7 +1255,7 @@ impl Feature for Belongings {
         &mut self,
         command: &ClientCommand,
         world: &mut World,
-        _out: &mut Out<'_, '_>,
+        out: &mut Out<'_, '_>,
     ) -> Result<()> {
         if matches!(
             command,
@@ -1266,7 +1266,7 @@ impl Feature for Belongings {
         ) && self.rules.settles_by_silence()
             && !world.inventory.predicted()
         {
-            self.settlement.sent(Instant::now());
+            self.settlement.sent(out.now);
         }
         Ok(())
     }
@@ -1301,7 +1301,7 @@ impl Feature for Belongings {
 
     /// Item updates and the profile's coins before admission build the
     /// inventory and the ledger the admission reports.
-    fn admit(&mut self, message: &Message, world: &mut World) -> Result<()> {
+    fn admit(&mut self, message: &Message, world: &mut World, _now: Instant) -> Result<()> {
         if let Some(update) = update(message) {
             self.heard = true;
             world.inventory.write(&OWNER).0.apply(update);
@@ -1531,7 +1531,7 @@ impl Feature for Belongings {
     /// echo price comes from padding). An echo answering no sale the
     /// session remembers adds nothing, so the purse never rises past what
     /// the server added.
-    fn explain(&mut self, message: &mut Message, _world: &World) {
+    fn explain(&mut self, message: &mut Message, _world: &World, _now: Instant) {
         merchant_view(message);
         if let Message::Event(event) = message {
             self.sharing.heard(event);

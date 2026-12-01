@@ -3,6 +3,7 @@
 //! last sent or was told, reports it to the client, and stands the character up
 //! before it moves, as the official client does; a server leaves a seated
 //! character seated while it walks.
+use std::time::Instant;
 mod health;
 use super::{
     feature::{Feature, Handled, Out, Owned, World},
@@ -141,7 +142,7 @@ impl Feature for Stances {
         }
     }
 
-    fn admit(&mut self, message: &Message, world: &mut World) -> Result<()> {
+    fn admit(&mut self, message: &Message, world: &mut World, _now: Instant) -> Result<()> {
         health::note(message, world);
         Ok(())
     }

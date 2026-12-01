@@ -3,6 +3,7 @@ use super::*;
 use eq_network_game::group;
 use eq_network_game::stamp::Stamp;
 use eq_network_game::{group::GroupAnswer, stamp::Admitted};
+use std::time::Instant;
 
 /// What a command sends.
 fn sent(
@@ -22,7 +23,7 @@ fn hear(groups: &mut Groups, world: &mut World, update: GroupUpdate) {
     }
     *world.admitted = Some(std::time::Instant::now());
     let mut message = Message::Event(WorldEvent::Group(update));
-    groups.explain(&mut message, world);
+    groups.explain(&mut message, world, Instant::now());
     testing::run(|out| groups.observe(&message, world, out))
         .result
         .unwrap();
@@ -226,6 +227,7 @@ fn a_group_listed_before_the_admission_is_told_after_it() {
         .admit(
             &Message::Event(WorldEvent::Group(listed.clone())),
             &mut world,
+            Instant::now(),
         )
         .unwrap();
     let outcome = testing::run(|out| groups.admitted(&mut world, out));
@@ -258,7 +260,7 @@ fn native_offer(
     let packet = group::invite("Tester", inviter).unwrap();
     let update = group::decode(opcode, &packet.body).unwrap().unwrap();
     let mut message = Message::Event(WorldEvent::Group(update));
-    groups.explain(&mut message, world);
+    groups.explain(&mut message, world, Instant::now());
     testing::run(|out| groups.observe(&message, world, out))
 }
 
@@ -444,6 +446,7 @@ fn failed_answers_retain_consent_without_claiming_membership_or_retrying() {
         let failed = testing::run(|out| {
             let mut failure = FailingSink;
             let mut failing_out = Out {
+                now: out.now,
                 sink: &mut failure,
                 log: &mut *out.log,
                 wire: out.wire,
@@ -473,7 +476,7 @@ fn malformed_unaddressed_preadmission_and_exhausted_offers_send_nothing() {
     let mut message = Message::Event(WorldEvent::Group(
         group::decode(packet.opcode, &packet.body).unwrap().unwrap(),
     ));
-    groups.explain(&mut message, &world);
+    groups.explain(&mut message, &world, Instant::now());
     assert!(matches!(message, Message::Withheld));
     let mut own = testing::player(7);
     own.name = "SomeoneElse".into();
@@ -481,7 +484,7 @@ fn malformed_unaddressed_preadmission_and_exhausted_offers_send_nothing() {
     let mut message = Message::Event(WorldEvent::Group(
         group::decode(packet.opcode, &packet.body).unwrap().unwrap(),
     ));
-    groups.explain(&mut message, &world);
+    groups.explain(&mut message, &world, Instant::now());
     assert!(matches!(message, Message::Withheld));
     let result = testing::run(|out| groups.observe(&message, &mut world, out));
     result.result.unwrap();
@@ -512,7 +515,11 @@ fn native_profile_and_later_leader_news_are_staged_in_order() {
     profile[13344..13349].copy_from_slice(b"Other");
     let listed = group::titanium_profile(&profile).unwrap().unwrap();
     groups
-        .admit(&Message::Event(WorldEvent::Group(listed)), &mut world)
+        .admit(
+            &Message::Event(WorldEvent::Group(listed)),
+            &mut world,
+            Instant::now(),
+        )
         .unwrap();
     groups
         .admit(
@@ -520,6 +527,7 @@ fn native_profile_and_later_leader_news_are_staged_in_order() {
                 name: "Tester".into(),
             })),
             &mut world,
+            Instant::now(),
         )
         .unwrap();
     assert!(!groups.membership_known);

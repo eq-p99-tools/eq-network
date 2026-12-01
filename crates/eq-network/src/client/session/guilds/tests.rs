@@ -3,6 +3,7 @@ use super::*;
 use eq_network_game::guild::{self, InviteAnswer};
 use eq_network_game::stamp::Stamp;
 use eq_network_game::{guild::GuildAnswer, stamp::Admitted};
+use std::time::Instant;
 
 fn guild_world(guild_id: Option<u32>) -> World {
     let mut world = World::new(5);
@@ -201,7 +202,8 @@ fn a_fresh_admission_list_replaces_inherited_names_and_is_published_once() {
     let (transfer, _, _) = bound_roster();
     let mut next = Guilds::new(transfer);
     let mut world = arrival();
-    next.admit(&members(&["Replacement"]), &mut world).unwrap();
+    next.admit(&members(&["Replacement"]), &mut world, Instant::now())
+        .unwrap();
     let outcome = testing::run(|out| next.admitted(&mut world, out));
     outcome.result.unwrap();
     assert_eq!(next.members, Some(vec!["Replacement".into()]));
@@ -234,6 +236,7 @@ fn admission_deltas_follow_inheritance_without_inventing_a_full_list() {
                 name: "Member".into(),
             })),
             &mut world,
+            Instant::now(),
         )
         .unwrap();
         testing::run(|out| next.admitted(&mut world, out))
@@ -400,7 +403,7 @@ fn management_names_members_as_the_list_spells_them() {
         Some("Wait for your guild's member list.")
     );
     feature
-        .admit(&members(&["Member", "Other"]), &mut world)
+        .admit(&members(&["Member", "Other"]), &mut world, Instant::now())
         .unwrap();
     testing::run(|out| feature.admitted(&mut world, out))
         .result

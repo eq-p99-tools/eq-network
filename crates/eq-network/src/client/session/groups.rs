@@ -15,6 +15,7 @@ use eq_network_game::{
     request::Request,
     world::WorldEvent,
 };
+use std::time::Instant;
 
 /// What lets this feature, and no other, write its part of the shared world.
 pub(super) struct Owner(());
@@ -229,7 +230,7 @@ impl Feature for Groups {
         vec![crate::world::Capability::Grouping]
     }
 
-    fn explain(&mut self, message: &mut Message, world: &World) {
+    fn explain(&mut self, message: &mut Message, world: &World, _now: Instant) {
         let Message::Event(WorldEvent::Group(GroupUpdate::Invited {
             inviter,
             player,
@@ -376,7 +377,7 @@ impl Feature for Groups {
         Ok(())
     }
 
-    fn admit(&mut self, message: &Message, _world: &mut World) -> Result<()> {
+    fn admit(&mut self, message: &Message, _world: &mut World, _now: Instant) -> Result<()> {
         if let Message::Event(WorldEvent::Group(
             update @ (GroupUpdate::Members { .. }
             | GroupUpdate::Leader { .. }

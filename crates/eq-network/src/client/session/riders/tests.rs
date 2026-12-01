@@ -296,7 +296,7 @@ fn a_profile_without_a_vehicle_arrives_as_ever() {
         world.riding.saved(-7.5);
         let mut riders = Riders::default();
         riders
-            .admit(&Message::VehicleName(None), &mut world)
+            .admit(&Message::VehicleName(None), &mut world, out.now)
             .unwrap();
         riders.admitted(&mut world, out).unwrap();
         assert!(world.arrival.is_none() && world.vehicle.is_none());
@@ -342,7 +342,11 @@ fn aboard(out: &mut Out<'_, '_>, riders: &mut Riders) -> (World, CarrierSample) 
     });
     let sample = boat(&mut world, 8, "SirensBane02", AT);
     riders
-        .admit(&Message::VehicleName(Some(BOAT.into())), &mut world)
+        .admit(
+            &Message::VehicleName(Some(BOAT.into())),
+            &mut world,
+            out.now,
+        )
         .unwrap();
     riders.admitted(&mut world, out).unwrap();
     (world, sample)
@@ -460,7 +464,11 @@ fn a_missing_boat_is_asked_for_and_the_wait_ends_at_the_safe_point() {
         let mut riders = Riders::default();
         // The boat comes in only after the profile: the one lookup missed it.
         riders
-            .admit(&Message::VehicleName(Some(BOAT.into())), &mut world)
+            .admit(
+                &Message::VehicleName(Some(BOAT.into())),
+                &mut world,
+                out.now,
+            )
             .unwrap();
         boat(&mut world, 8, BOAT, AT);
         riders.admitted(&mut world, out).unwrap();
@@ -502,7 +510,11 @@ fn the_server_carrying_a_waiting_rider_on_zones_them_with_the_boat_and_no_save()
         let mut world = admitted(out);
         let mut riders = Riders::default();
         riders
-            .admit(&Message::VehicleName(Some(BOAT.into())), &mut world)
+            .admit(
+                &Message::VehicleName(Some(BOAT.into())),
+                &mut world,
+                out.now,
+            )
             .unwrap();
         riders.admitted(&mut world, out).unwrap();
         riders.observe(&transfer(BOAT), &mut world, out).unwrap();
@@ -623,7 +635,11 @@ fn a_refused_carry_on_from_the_wait_ends_at_the_safe_point() {
         *world.safe_point = Some(safe);
         let mut riders = Riders::default();
         riders
-            .admit(&Message::VehicleName(Some(BOAT.into())), &mut world)
+            .admit(
+                &Message::VehicleName(Some(BOAT.into())),
+                &mut world,
+                out.now,
+            )
             .unwrap();
         riders.admitted(&mut world, out).unwrap();
         riders.observe(&transfer(BOAT), &mut world, out).unwrap();
@@ -710,9 +726,15 @@ fn mac_arrival(out: &mut Out<'_, '_>, riders: &mut Riders, boat_in: bool) -> Wor
     });
     if boat_in {
         boat(&mut world, 8, "SirensBane02", AT);
+        // The arrival is served after the boat's report.
+        testing::step(out);
     }
     riders
-        .admit(&Message::VehicleName(Some(BOAT.into())), &mut world)
+        .admit(
+            &Message::VehicleName(Some(BOAT.into())),
+            &mut world,
+            out.now,
+        )
         .unwrap();
     riders.admitted(&mut world, out).unwrap();
     world
@@ -804,6 +826,7 @@ fn a_mac_era_rider_waits_for_a_missing_boat_without_asking_and_boards_it_when_it
         riders.tick(before, &mut world, out).unwrap();
         assert!(matches!(*world.arrival, Some(Pending::Waiting { .. })));
         boat(&mut world, 8, "SirensBane02", AT);
+        testing::step(out);
         riders.tick(before, &mut world, out).unwrap();
         assert!(matches!(*world.arrival, Some(Pending::Aboard { .. })));
         let restored = carrier_world(AT, carrier_local(AT, MAC_PROFILE));
@@ -861,7 +884,7 @@ fn a_mac_era_profile_without_a_boat_arrives_as_ever() {
         let mut world = admitted_at(out, MAC_PROFILE);
         let mut riders = Riders::for_generation(GameDialect::EqMac);
         riders
-            .admit(&Message::VehicleName(None), &mut world)
+            .admit(&Message::VehicleName(None), &mut world, out.now)
             .unwrap();
         riders.admitted(&mut world, out).unwrap();
         assert!(world.arrival.is_none() && world.vehicle.is_none());

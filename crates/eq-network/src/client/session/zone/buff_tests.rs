@@ -34,6 +34,7 @@ fn cancellation_policy_gate_keeps_admission_age_and_lifecycle_boundaries() {
             .admit(
                 &Message::Event(WorldEvent::BuffSnapshot(vec![None, Some(buff)])),
                 &mut world,
+                Instant::now(),
             )
             .unwrap();
         world.player.admit(testing::player(7));

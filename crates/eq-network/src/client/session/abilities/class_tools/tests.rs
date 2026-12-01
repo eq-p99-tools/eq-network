@@ -128,7 +128,11 @@ fn fishing_checks_run_in_the_programs_order_and_a_standing_cast_shows_the_pole()
     // With the server's word that it is ready again, the program's own
     // two-second flag still holds the next cast.
     abilities
-        .admit(&Message::Event(WorldEvent::SkillReady(55)), &mut world)
+        .admit(
+            &Message::Event(WorldEvent::SkillReady(55)),
+            &mut world,
+            Instant::now(),
+        )
         .unwrap();
     let soon = now + Duration::from_millis(1500);
     assert_eq!(

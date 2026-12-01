@@ -53,7 +53,7 @@ fn titanium_submitted_npc_cancellation_retires_only_escrow_and_never_guesses_ret
         }
         *world.inventory = inventory.into();
         let mut message = cancellation();
-        feature.explain(&mut message, &world);
+        feature.explain(&mut message, &world, Instant::now());
         assert!(matches!(
             message,
             Message::Event(WorldEvent::Exchange(ExchangeUpdate::Cancelled { by: 0 }))
@@ -110,7 +110,7 @@ fn titanium_cancel_uses_the_active_window_not_the_sender_or_partner() {
                     stage,
                 });
                 let mut message = cancellation_from(by);
-                feature.explain(&mut message, &world);
+                feature.explain(&mut message, &world, Instant::now());
                 assert_eq!(
                     matches!(&message, Message::Event(WorldEvent::Exchange(
                         ExchangeUpdate::Cancelled { by: heard }
@@ -127,7 +127,7 @@ fn titanium_cancel_uses_the_active_window_not_the_sender_or_partner() {
     let mut world = beside_npc();
     let mut feature = Exchanges::titanium();
     let mut message = cancellation();
-    feature.explain(&mut message, &world);
+    feature.explain(&mut message, &world, Instant::now());
     assert!(matches!(message, Message::Withheld));
     let outcome = testing::run(|out| feature.observe(&message, &mut world, out));
     outcome.result.unwrap();
@@ -146,7 +146,7 @@ fn unread_generations_keep_their_named_sender_guard() {
                 stage: Stage::Open,
             });
             let mut message = cancellation_from(by);
-            Exchanges::default().explain(&mut message, &world);
+            Exchanges::default().explain(&mut message, &world, Instant::now());
             assert_eq!(
                 matches!(message, Message::Event(_)),
                 by == 7 || by == u32::from(NPC)
@@ -173,14 +173,14 @@ fn local_cancel_then_new_give_can_receive_its_later_legitimate_cancellation() {
     // A late terminal when no exchange is active is ignored, not remembered
     // as an admission-wide lockout. Reliable delivery keeps record order.
     let mut late = cancellation();
-    feature.explain(&mut late, &world);
+    feature.explain(&mut late, &world, Instant::now());
     assert!(matches!(late, Message::Withheld));
     let outcome = testing::run(|out| feature.handle(&offer(NPC), &mut world, out));
     outcome.result.unwrap();
     let mut opened = news(ExchangeUpdate::Opened {
         with: u32::from(NPC),
     });
-    feature.explain(&mut opened, &world);
+    feature.explain(&mut opened, &world, Instant::now());
     testing::run(|out| feature.observe(&opened, &mut world, out))
         .result
         .unwrap();
@@ -201,7 +201,7 @@ fn local_cancel_then_new_give_can_receive_its_later_legitimate_cancellation() {
     .result
     .unwrap();
     let mut terminal = cancellation();
-    feature.explain(&mut terminal, &world);
+    feature.explain(&mut terminal, &world, Instant::now());
     assert!(matches!(terminal, Message::Event(_)));
     testing::run(|out| feature.observe(&terminal, &mut world, out))
         .result

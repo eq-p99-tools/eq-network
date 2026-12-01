@@ -73,7 +73,7 @@ fn admitted() -> Bandolier {
         Message::Event(WorldEvent::Bandoliers(Box::new(sets()))),
         Message::Event(WorldEvent::PotionBelt(Box::new(belt()))),
     ] {
-        feature.admit(&message, &mut world).unwrap();
+        feature.admit(&message, &mut world, Instant::now()).unwrap();
     }
     feature
 }
@@ -157,7 +157,7 @@ fn the_profiles_copy_is_told_at_admission_on_every_titanium_server() {
         Message::Event(WorldEvent::Bandoliers(Box::new(sets()))),
         Message::Event(WorldEvent::PotionBelt(Box::new(belt()))),
     ] {
-        feature.admit(&message, &mut world).unwrap();
+        feature.admit(&message, &mut world, Instant::now()).unwrap();
     }
     let told = testing::run(|out| feature.admitted(&mut world, out));
     assert!(matches!(
@@ -184,7 +184,11 @@ fn an_unreadable_profile_is_told_and_refuses_all_four() {
     let mut feature = Bandolier::sending(ALL);
     let mut world = world();
     feature
-        .admit(&Message::Event(WorldEvent::BandoliersUnknown), &mut world)
+        .admit(
+            &Message::Event(WorldEvent::BandoliersUnknown),
+            &mut world,
+            Instant::now(),
+        )
         .unwrap();
     let told = testing::run(|out| feature.admitted(&mut world, out));
     assert!(matches!(
@@ -563,6 +567,7 @@ fn the_belt_is_shown_to_other_features_as_it_is_known() {
         .admit(
             &Message::Event(WorldEvent::Bandoliers(Box::new(sets()))),
             &mut world,
+            Instant::now(),
         )
         .unwrap();
     assert!(world.belt.is_none());
@@ -570,6 +575,7 @@ fn the_belt_is_shown_to_other_features_as_it_is_known() {
         .admit(
             &Message::Event(WorldEvent::PotionBelt(Box::new(belt()))),
             &mut world,
+            Instant::now(),
         )
         .unwrap();
     assert_eq!(world.belt.as_deref(), Some(&belt()));

@@ -91,7 +91,7 @@ fn queued_scoped_chat_cannot_reach_any_feature_in_a_later_admission() {
             tongue: eq_network_game::chat::Tongue::COMMON,
         }));
         let output = testing::run_on(servers::server_type(protocol).wire(), |out| {
-            apply_commands(&[queued], &mut features, &mut world, out, true)
+            apply_commands_now(&[queued], &mut features, &mut world, out, true)
         });
         output.result.unwrap();
         assert!(output.sent.is_empty() && output.unreliable.is_empty());
@@ -102,7 +102,7 @@ fn queued_scoped_chat_cannot_reach_any_feature_in_a_later_admission() {
                 tongue: eq_network_game::chat::Tongue::COMMON,
             }));
         let output = testing::run_on(servers::server_type(protocol).wire(), |out| {
-            apply_commands(&[current], &mut features, &mut world, out, true)
+            apply_commands_now(&[current], &mut features, &mut world, out, true)
         });
         output.result.unwrap();
         assert_eq!(output.sent.len(), 1);
@@ -117,7 +117,7 @@ fn drain_depop(
     command: ClientCommand,
 ) -> testing::Outcome<Result<Option<ZoneExit>>> {
     testing::run_on(servers::server_type(protocol).wire(), |out| {
-        apply_commands(&[command], features, world, out, true)
+        apply_commands_now(&[command], features, world, out, true)
     })
 }
 
@@ -570,7 +570,7 @@ fn titanium_observer_sight_gates_the_normal_target_queue_and_revokes_on_fade() {
 
     let select = |request_id, id, features: &mut Features, world: &mut World| {
         testing::run_on(servers::server_type(protocol).wire(), |out| {
-            apply_commands(
+            apply_commands_now(
                 &[ClientCommand::Target(Stamp::now(5).on(
                     TargetCommand::Select {
                         request_id,

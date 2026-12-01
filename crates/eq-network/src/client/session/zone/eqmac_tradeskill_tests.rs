@@ -100,7 +100,7 @@ fn hear(
                 !matches!(message, Message::Unreadable { .. }),
                 "{opcode:#06x}"
             );
-            features.explain(&mut message, world);
+            features.explain(&mut message, world, out.now);
             features.observe(&message, world, out)?;
         }
         Ok(())

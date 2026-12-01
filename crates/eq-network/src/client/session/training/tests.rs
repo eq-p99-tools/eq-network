@@ -351,7 +351,7 @@ fn eqemu_language_offers_use_native_and_server_bounds_and_correlate_the_update_b
         skill_id: 5,
         value: 21,
     });
-    training.explain(&mut ordinary, &world);
+    training.explain(&mut ordinary, &world, Instant::now());
     assert!(matches!(
         ordinary,
         Message::Event(WorldEvent::Skill { skill_id: 5, .. })
@@ -690,7 +690,7 @@ fn a_practice_spends_a_point_and_its_cost_when_the_skill_rises() {
         skill_id: 30,
         value: 13,
     });
-    training.explain(&mut answer, &world);
+    training.explain(&mut answer, &world, Instant::now());
     assert!(matches!(
         answer,
         Message::Event(WorldEvent::Training(TrainingUpdate::Trained {
@@ -717,7 +717,7 @@ fn a_practice_spends_a_point_and_its_cost_when_the_skill_rises() {
         skill_id: 30,
         value: 12,
     });
-    training.explain(&mut refused, &world);
+    training.explain(&mut refused, &world, Instant::now());
     assert!(matches!(refused, Message::Event(WorldEvent::Skill { .. })));
     assert!(training.pending.is_empty());
     // Leaving tells the server and the host.
@@ -796,7 +796,7 @@ fn hear(
     world: &mut World,
     mut message: Message,
 ) -> (Message, Vec<ClientEvent>) {
-    training.explain(&mut message, world);
+    training.explain(&mut message, world, Instant::now());
     let outcome = testing::run(|out| training.observe(&message, world, out));
     outcome.result.unwrap();
     (message, outcome.events)
@@ -928,6 +928,7 @@ fn p99_failed_transport_commits_no_press_projection() {
     let failed = testing::run(|out| {
         let mut broken = Broken;
         let mut failing = Out {
+            now: out.now,
             sink: &mut broken,
             log: &mut *out.log,
             wire: out.wire,
@@ -954,6 +955,7 @@ fn p99_failed_transport_commits_no_press_projection() {
     let failed_end = testing::run(|out| {
         let mut broken = Broken;
         let mut failing = Out {
+            now: out.now,
             sink: &mut broken,
             log: &mut *out.log,
             wire: out.wire,

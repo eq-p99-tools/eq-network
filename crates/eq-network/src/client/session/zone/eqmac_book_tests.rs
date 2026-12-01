@@ -34,6 +34,7 @@ fn setup(protocol: ServerProtocol) -> (Features, World) {
                 SpellBook::eqmac_profile(&profile).unwrap(),
             )),
             &mut world,
+            Instant::now(),
         )
         .unwrap();
     (features, world)

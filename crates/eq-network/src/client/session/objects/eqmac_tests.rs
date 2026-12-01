@@ -529,7 +529,7 @@ fn replaced_removed_distant_and_fixture_objects_never_send_a_pickup() {
     let before = command(71);
     let place = |id, model: &[u8], x, objects: &mut GroundObjects, world: &mut World| {
         let messages = read(protocol, eqmac::SPAWN_OPCODE, &placement(id, model, x));
-        objects.admit(&messages[0], world).unwrap();
+        objects.admit(&messages[0], world, Instant::now()).unwrap();
     };
     place(71, b"IT63_ACTORDEF", 0.0, &mut objects, &mut world);
     let check = |request: &ClientCommand, objects: &mut GroundObjects, world: &mut World| {
@@ -551,7 +551,9 @@ fn replaced_removed_distant_and_fixture_objects_never_send_a_pickup() {
         eqmac::CLICK_OPCODE,
         &[71_u32.to_le_bytes(), 0_u32.to_le_bytes()].concat(),
     );
-    objects.admit(&message[0], &mut world).unwrap();
+    objects
+        .admit(&message[0], &mut world, Instant::now())
+        .unwrap();
     check(&old, &mut objects, &mut world);
     place(71, b"IT63_ACTORDEF", 0.0, &mut objects, &mut world);
     check(&old, &mut objects, &mut world);
@@ -574,7 +576,7 @@ fn object_admission_replays_server_state_and_malformed_updates_leave_it_intact()
         eqmac::SPAWN_OPCODE,
         &placement(71, b"IT63_ACTORDEF", 1.0),
     ) {
-        objects.admit(&message, &mut world).unwrap();
+        objects.admit(&message, &mut world, Instant::now()).unwrap();
     }
     let snapshot = world.objects.admission();
     let outcome = testing::run_on(wire, |out| objects.admitted(&mut world, out));
@@ -590,7 +592,9 @@ fn object_admission_replays_server_state_and_malformed_updates_leave_it_intact()
             ..
         }]
     ));
-    objects.admit(&invalid[0], &mut world).unwrap();
+    objects
+        .admit(&invalid[0], &mut world, Instant::now())
+        .unwrap();
     assert_eq!(world.objects.admission(), snapshot);
     assert!(world.inventory.items().is_empty());
     // The feature never owns or fabricates an inventory update.
@@ -598,6 +602,7 @@ fn object_admission_replays_server_state_and_malformed_updates_leave_it_intact()
         .admit(
             &Message::Event(WorldEvent::Inventory(InventoryUpdate::Snapshot(Vec::new()))),
             &mut world,
+            Instant::now(),
         )
         .unwrap();
     assert!(!world.inventory.received());

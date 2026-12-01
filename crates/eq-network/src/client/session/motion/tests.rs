@@ -316,6 +316,7 @@ fn eqmac_admitted() -> (World, Motion) {
                 },
             )),
             &mut world,
+            Instant::now(),
         )
         .unwrap();
     let outcome = testing::run_on(EQMAC, |out| motion.admitted(&mut world, out));

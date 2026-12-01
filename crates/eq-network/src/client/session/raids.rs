@@ -443,7 +443,7 @@ impl Feature for Raids {
     /// it was: a move as the same member is added back, nothing as the raid
     /// is listed again to the player taken out, or else what it said, told
     /// before that message. Counts the members a list adds as listed.
-    fn explain(&mut self, message: &mut Message, _world: &World) {
+    fn explain(&mut self, message: &mut Message, _world: &World, _now: Instant) {
         if let Some(held) = self.held.take() {
             if self.resolve(held, message) {
                 return;

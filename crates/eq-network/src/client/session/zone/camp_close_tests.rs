@@ -30,6 +30,7 @@ fn only_a_p99_peer_close_after_submitted_logout_finishes_the_local_camp() {
             let mut log = Events::new(&config, &mut handler);
             {
                 let mut out = Out {
+                    now: Instant::now(),
                     sink: &mut connection,
                     log: &mut log,
                     wire: server.wire(),

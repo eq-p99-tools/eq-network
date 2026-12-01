@@ -155,7 +155,7 @@ impl Feature for Socials {
         }
     }
 
-    fn explain(&mut self, message: &mut Message, world: &World) {
+    fn explain(&mut self, message: &mut Message, world: &World, now: Instant) {
         let told = match message {
             Message::ZoneOffer(_) | Message::ZoneAnswer(_) | Message::Handoff(_) => true,
             Message::Event(WorldEvent::Appearance { spawn_id, change }) => {
@@ -191,7 +191,7 @@ impl Feature for Socials {
         if let WorldEvent::Assisted(answer) = event {
             let current = self.assist.take().is_some_and(|pending| {
                 !pending.superseded
-                    && pending.sent.elapsed() < ASSIST_SELECTION
+                    && now.saturating_duration_since(pending.sent) < ASSIST_SELECTION
                     && pending.target_revision == world.target.state().revision
                     && world.visible(pending.assistee)
                     && !world.lifecycle.blocks_motion()
@@ -253,7 +253,9 @@ impl Feature for Socials {
                     return out.request(&Request::Assist(*spawn_id));
                 }
                 if let Some(pending) = &self.assist {
-                    let reason = if pending.sent.elapsed() < ASSIST_SELECTION {
+                    let reason = if out.now.saturating_duration_since(pending.sent)
+                        < ASSIST_SELECTION
+                    {
                         "Wait for the previous assist reply."
                     } else {
                         "The previous assist is unanswered. Wait for its reply or re-enter the zone."
@@ -274,7 +276,7 @@ impl Feature for Socials {
                 self.assist = Some(PendingAssist {
                     assistee: *spawn_id,
                     target_revision: world.target.state().revision,
-                    sent: Instant::now(),
+                    sent: out.now,
                     superseded: false,
                 });
                 Ok(())
@@ -346,12 +348,12 @@ impl Socials {
     fn eqmac_assist(&mut self, spawn_id: u16, out: &mut Out<'_, '_>) -> Handled {
         if self
             .eqmac_assist
-            .is_some_and(|sent| sent.elapsed() < EQMAC_ASSIST_WAIT)
+            .is_some_and(|sent| out.now.saturating_duration_since(sent) < EQMAC_ASSIST_WAIT)
         {
             return Err(Refused::because("Wait for the previous assist reply.").into());
         }
         out.request(&Request::Assist(spawn_id))?;
-        self.eqmac_assist = Some(Instant::now());
+        self.eqmac_assist = Some(out.now);
         Ok(())
     }
 
@@ -493,14 +495,14 @@ pub(super) struct Titles {
 }
 
 impl Titles {
-    fn waiting(&self) -> bool {
+    fn waiting(&self, now: Instant) -> bool {
         self.asked
-            .is_some_and(|asked| asked.elapsed() < TITLES_WAIT)
+            .is_some_and(|asked| now.saturating_duration_since(asked) < TITLES_WAIT)
     }
 
-    fn settling(&self) -> bool {
+    fn settling(&self, now: Instant) -> bool {
         self.answered
-            .is_some_and(|answered| answered.elapsed() < TITLES_SETTLING)
+            .is_some_and(|answered| now.saturating_duration_since(answered) < TITLES_SETTLING)
     }
 }
 
@@ -525,15 +527,15 @@ impl Feature for Titles {
         Ok(())
     }
 
-    fn explain(&mut self, message: &mut Message, _world: &World) {
+    fn explain(&mut self, message: &mut Message, _world: &World, now: Instant) {
         match message {
             Message::ZoneOffer(_) | Message::ZoneAnswer(_) | Message::Handoff(_) => {
                 self.asked = None;
             }
             Message::Event(WorldEvent::TitleList(titles)) => {
-                if self.waiting() {
+                if self.waiting(now) {
                     self.listed = Some(titles.clone());
-                    self.answered = Some(Instant::now());
+                    self.answered = Some(now);
                 } else {
                     self.unasked = Some(eq_network_game::names::title_list_length(titles));
                     *message = Message::Withheld;
@@ -569,11 +571,11 @@ impl Feature for Titles {
                 command: NameCommand::RequestTitles,
                 ..
             }) => {
-                if self.waiting() || self.settling() {
+                if self.waiting(out.now) || self.settling(out.now) {
                     return Err(Refused::because("Wait for the list of titles.").into());
                 }
                 out.request(&Request::RequestTitles)?;
-                self.asked = Some(Instant::now());
+                self.asked = Some(out.now);
                 Ok(())
             }
             ClientCommand::Name(Stamped {
@@ -597,10 +599,9 @@ impl Feature for Titles {
                     .as_ref()
                     .is_some_and(|listed| listed.iter().any(has_text));
                 // Each choice the server takes it tells the whole zone.
-                if self
-                    .chosen
-                    .is_some_and(|chosen| chosen.elapsed() < TITLES_SETTLING)
-                {
+                if self.chosen.is_some_and(|chosen| {
+                    out.now.saturating_duration_since(chosen) < TITLES_SETTLING
+                }) {
                     return Err(Refused::because("Wait a moment before choosing again.").into());
                 }
                 if *title_id != 0 && !listed {
@@ -613,7 +614,7 @@ impl Feature for Titles {
                     title_id: *title_id,
                     suffix: *suffix,
                 })?;
-                self.chosen = Some(Instant::now());
+                self.chosen = Some(out.now);
                 Ok(())
             }
             _ => Ok(()),

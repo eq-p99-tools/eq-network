@@ -1780,7 +1780,7 @@ fn every_titanium_server_takes_liquid_damage_and_the_mac_era_ones_do_not() {
                     },
                 }))
             });
-            assert!(apply_commands(&commands, &mut features, &mut world, out, true)?.is_none());
+            assert!(apply_commands_now(&commands, &mut features, &mut world, out, true)?.is_none());
             Ok(())
         });
         outcome.result.unwrap();
@@ -1848,7 +1848,7 @@ fn liquid_ticks_follow_current_worker_inputs_and_completed_falls_survive_correct
         let drown = LiquidHazard::Drowning;
         let lava = LiquidHazard::Lava;
         let first = liquid(drown, 0, origin, Instant::now());
-        assert!(apply_commands(&[first], &mut features, &mut world, out, true)?.is_none());
+        assert!(apply_commands_now(&[first], &mut features, &mut world, out, true)?.is_none());
         let corrected = eq_network_game::world::Position {
             z: origin.z + 25.0,
             ..origin
@@ -1887,7 +1887,7 @@ fn liquid_ticks_follow_current_worker_inputs_and_completed_falls_survive_correct
         let expired = now.checked_sub(Duration::from_secs(2));
         if let Some(expired) = expired {
             let tick = liquid(drown, 2, corrected, expired);
-            assert!(apply_commands(&[tick], &mut features, &mut world, out, true)?.is_none());
+            assert!(apply_commands_now(&[tick], &mut features, &mut world, out, true)?.is_none());
         }
         let current = liquid(lava, 2, corrected, now);
         let commands = [
@@ -1902,7 +1902,7 @@ fn liquid_ticks_follow_current_worker_inputs_and_completed_falls_survive_correct
                 safe_fall: false,
             })),
         ];
-        assert!(apply_commands(&commands, &mut features, &mut world, out, true)?.is_none());
+        assert!(apply_commands_now(&commands, &mut features, &mut world, out, true)?.is_none());
         Ok(expired.is_some())
     });
     assert_liquid_tick_outcome(outcome);
@@ -1980,7 +1980,7 @@ fn discarded_moves_reply_to_the_original_request_without_publishing_a_position()
             ))),
         );
         let outcome = testing::run_on(server.wire(), |out| {
-            apply_commands(&[command], &mut features, &mut world, out, true)
+            apply_commands_now(&[command], &mut features, &mut world, out, true)
         });
         assert!(outcome.result.unwrap().is_none());
         assert_eq!(outcome.sent, []);
@@ -2534,7 +2534,7 @@ fn a_forget_waits_only_on_a_pending_cast_request_as_the_programs_right_click() {
     );
     let outcome = testing::run(|out| -> Result<()> {
         assert_eq!(features.refusal(&forget, &world, Instant::now()), None);
-        apply_commands(
+        apply_commands_now(
             std::slice::from_ref(&cast),
             &mut features,
             &mut world,
@@ -2608,7 +2608,7 @@ fn an_unconfirmed_cast_precedes_the_same_spell_retry_and_its_begin() {
         duration_ms: 3000,
     });
     let outcome = testing::run(|out| -> Result<()> {
-        apply_commands(&[cast()], &mut features, &mut world, out, true)?;
+        apply_commands_now(&[cast()], &mut features, &mut world, out, true)?;
         assert_eq!(
             features.refusal(&cast(), &world, Instant::now()),
             Some("Wait for the current cast to finish or interrupt it")
@@ -2616,7 +2616,7 @@ fn an_unconfirmed_cast_precedes_the_same_spell_retry_and_its_begin() {
         let timeout = Instant::now() + Duration::from_secs(5);
         features.tick(timeout, &mut world, out)?;
         features.tick(timeout, &mut world, out)?;
-        apply_commands(&[cast()], &mut features, &mut world, out, true)?;
+        apply_commands_now(&[cast()], &mut features, &mut world, out, true)?;
         hear(
             vec![Message::Event(began.clone())],
             &mut features,
@@ -2695,7 +2695,7 @@ fn a_late_begin_keeps_its_request_and_gem_through_the_zone_stream() {
         })
     };
     let outcome = testing::run(|out| -> Result<()> {
-        apply_commands(&[cast()], &mut features, &mut world, out, true)?;
+        apply_commands_now(&[cast()], &mut features, &mut world, out, true)?;
         features.tick(Instant::now() + Duration::from_secs(5), &mut world, out)?;
         assert_eq!(features.refusal(&cast(), &world, Instant::now()), None);
 
@@ -2730,7 +2730,7 @@ fn a_late_begin_keeps_its_request_and_gem_through_the_zone_stream() {
             true,
         )?;
         assert_eq!(features.refusal(&cast(), &world, Instant::now()), None);
-        apply_commands(&[cast()], &mut features, &mut world, out, true)?;
+        apply_commands_now(&[cast()], &mut features, &mut world, out, true)?;
         Ok(())
     });
     outcome.result.unwrap();
@@ -3055,7 +3055,7 @@ fn only_the_offering_server_turns_a_wire_record_into_answerable_consent() {
             },
         ))];
         let answered =
-            testing::run(|out| apply_commands(&commands, &mut features, &mut world, out, true));
+            testing::run(|out| apply_commands_now(&commands, &mut features, &mut world, out, true));
         assert!(answered.result.unwrap().is_none());
         assert_eq!(
             answered.sent,

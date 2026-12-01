@@ -289,6 +289,7 @@ fn only_the_matching_latched_send_refusal_is_deferred() {
             &Message::LoggedOut,
             &mut world,
             &mut Out {
+                now: Instant::now(),
                 sink: &mut Ended,
                 log: &mut log,
                 wire: &super::super::wire::Titanium,

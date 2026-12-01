@@ -417,6 +417,7 @@ fn failed_safe_fall_damage_or_posture_submission_keeps_the_sent_prefix_explicit(
         };
         let outcome = testing::run(|out| {
             let mut failing = Out {
+                now: out.now,
                 sink: &mut sink,
                 log: &mut *out.log,
                 wire: out.wire,

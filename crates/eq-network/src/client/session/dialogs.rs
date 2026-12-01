@@ -221,7 +221,7 @@ impl Dialogs {
         world: &World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let now = Instant::now();
+        let now = out.now;
         let Some(note) = self.note.as_deref() else {
             return Ok(());
         };
@@ -281,7 +281,7 @@ impl Feature for Dialogs {
                 stamp: Stamp { session_id, .. },
                 command: AnswerCommand::Popup { serial, action, .. },
             }) => {
-                self.tick(Instant::now(), world, out)?;
+                self.tick(out.now, world, out)?;
                 let Some(offer) = self.popup.as_ref().filter(|offer| {
                     offer.session_id == *session_id
                         && offer.serial == *serial
@@ -352,7 +352,7 @@ impl Feature for Dialogs {
                 let offer = PopupOffer {
                     session_id: world.session_id(),
                     serial: self.next_serial,
-                    expires_at: popup.duration.map(|duration| Instant::now() + duration),
+                    expires_at: popup.duration.map(|duration| out.now + duration),
                     popup: popup.clone(),
                 };
                 self.popup = Some(offer.clone());

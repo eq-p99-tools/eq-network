@@ -610,7 +610,7 @@ impl Casting {
         self.item_cast = false;
         self.report_song_stopped(song, world, out)?;
         if self.guard.active() {
-            self.guard.stop_deadline = Some(Instant::now() + SONG_STOP_WAIT);
+            self.guard.stop_deadline = Some(out.now + SONG_STOP_WAIT);
             Ok(())
         } else {
             report_unconfirmed_stop(world.session_id(), None, out)
@@ -1039,7 +1039,7 @@ impl Casting {
         world: &World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        self.guard.submitted(spell_id, Some(source), Instant::now());
+        self.guard.submitted(spell_id, Some(source), out.now);
         out.log
             .send(ClientEvent::World(WorldEvent::CastAnswer(Admitted {
                 session_id: world.session_id(),
@@ -1167,8 +1167,7 @@ impl Feature for Casting {
         )
     }
 
-    fn admit(&mut self, message: &Message, world: &mut World) -> Result<()> {
-        let now = Instant::now();
+    fn admit(&mut self, message: &Message, world: &mut World, now: Instant) -> Result<()> {
         if let (Some(reuse), Message::KnightRefresh(remaining)) = (&mut self.knights, message) {
             reuse.received(*remaining, now);
         }
@@ -1197,7 +1196,7 @@ impl Feature for Casting {
     }
 
     fn admitted(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
-        self.report_knight_reuse(Instant::now(), world, out)?;
+        self.report_knight_reuse(out.now, world, out)?;
         self.disciplines.report(world.session_id(), out)
     }
 
@@ -1222,7 +1221,7 @@ impl Feature for Casting {
                         ability, target, ..
                     },
                 ..
-            }) => self.knight(command, *ability, *target, Instant::now(), world, out),
+            }) => self.knight(command, *ability, *target, out.now, world, out),
             ClientCommand::Casting(Stamped {
                 command: CastCommand::AskDisciplineReuse,
                 ..
@@ -1281,7 +1280,7 @@ impl Feature for Casting {
 
     /// Withholds a start for an abandoned request even while a different
     /// spell is pending or casting.
-    fn explain(&mut self, message: &mut Message, world: &World) {
+    fn explain(&mut self, message: &mut Message, world: &World, _now: Instant) {
         let Message::Event(WorldEvent::Spell(SpellUpdate::Began {
             caster_id,
             spell_id,
@@ -1303,7 +1302,7 @@ impl Feature for Casting {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        self.admit(message, world)?;
+        self.admit(message, world, out.now)?;
         if let Message::Event(WorldEvent::Spell(SpellUpdate::Mana {
             spell_id,
             keep_casting: false,
@@ -1333,7 +1332,7 @@ impl Feature for Casting {
         }
         match message {
             Message::HitInterrupt => self.hit_interrupt(world, out)?,
-            Message::KnightRefresh(_) => self.report_knight_reuse(Instant::now(), world, out)?,
+            Message::KnightRefresh(_) => self.report_knight_reuse(out.now, world, out)?,
             Message::Event(WorldEvent::Spell(update)) => {
                 let Some(own) = world.player.as_ref().map(|player| player.spawn_id) else {
                     return Ok(());

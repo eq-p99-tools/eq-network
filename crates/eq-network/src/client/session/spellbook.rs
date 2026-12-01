@@ -222,7 +222,7 @@ impl Spellbook {
             BookIntent::Scribe { .. } if gauge => titanium_scribe_wait(),
             BookIntent::Scribe { .. } | BookIntent::Memorize { .. } => SITTING,
         };
-        let started = Instant::now();
+        let started = out.now;
         let memorization = inputs
             .filter(|_| !fast && matches!(intent, BookIntent::Memorize { .. }))
             .and_then(|inputs| {
@@ -275,7 +275,7 @@ impl Spellbook {
                 })))?;
         }
         if fast {
-            self.submit(Instant::now(), world, out)
+            self.submit(out.now, world, out)
         } else {
             out.log
                 .diagnostic(format!("{starting}; movement or posture changes cancel it"))
@@ -320,7 +320,7 @@ impl Spellbook {
         let status = match edit_request(command, self.book.as_ref(), self.pending.is_some()) {
             Ok(request) => {
                 out.request(&request)?;
-                self.answers.sent(command, Instant::now());
+                self.answers.sent(command, out.now);
                 BookActionStatus::AwaitingReply
             }
             Err(refused) => BookActionStatus::Rejected(refused.reason().to_owned()),
@@ -345,7 +345,7 @@ impl Spellbook {
         match checked {
             Ok(()) => {
                 out.request(&Request::Forget { gem, spell_id })?;
-                self.answers.sent(command, Instant::now());
+                self.answers.sent(command, out.now);
                 Ok(report(BookActionStatus::Submitted, out)?)
             }
             Err(error) => {
@@ -400,7 +400,7 @@ impl Spellbook {
     ) -> Result<()> {
         let answer = self.answers.observe(update);
         self.consumption
-            .observe(update, answer == Some(BookActionStatus::Confirmed));
+            .observe(update, answer == Some(BookActionStatus::Confirmed), out.now);
         // The character feature keeps the gems on the player's record.
         if let Some(book) = self.book.as_mut() {
             book.apply(update);
@@ -458,7 +458,7 @@ impl Feature for Spellbook {
     }
 
     /// The book arrives with the player's profile, before the zone admits them.
-    fn admit(&mut self, message: &Message, _world: &mut World) -> Result<()> {
+    fn admit(&mut self, message: &Message, _world: &mut World, _now: Instant) -> Result<()> {
         if let Message::Event(WorldEvent::SpellBook(book)) = message {
             self.book = Some(book.clone());
         }
@@ -729,12 +729,10 @@ impl Feature for Spellbook {
     }
 
     /// A confirmed scribe's cursor removal is the server using up the scroll.
-    fn explain(&mut self, message: &mut Message, world: &World) {
+    fn explain(&mut self, message: &mut Message, world: &World, now: Instant) {
         if let Message::Event(WorldEvent::Inventory(update)) = message {
             let received = std::mem::replace(update, InventoryUpdate::Invalidated);
-            *update = self
-                .consumption
-                .reconcile(&world.inventory, received, Instant::now());
+            *update = self.consumption.reconcile(&world.inventory, received, now);
         }
     }
 }

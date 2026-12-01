@@ -38,6 +38,7 @@ fn admitted(wire: &'static dyn super::super::wire::Wire, posture: PostureState) 
                 },
             )),
             &mut world,
+            Instant::now(),
         )
         .unwrap();
     testing::run_on(wire, |out| motion.admitted(&mut world, out))

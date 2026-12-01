@@ -2,6 +2,7 @@ use super::super::feature::testing;
 use super::*;
 use eq_network_game::world::SpawnKind;
 use eq_network_game::{command::PostureCommand, stamp::Stamp};
+use std::time::Instant;
 use testing::spawn;
 
 fn event(event: WorldEvent) -> Message {
@@ -20,6 +21,7 @@ fn eqmac_wear_changes_update_only_the_named_existing_spawn() {
                 spawn(8, SpawnKind::Npc),
             ])),
             &mut world,
+            Instant::now(),
         )
         .unwrap();
     for (spawn_id, material) in [(8_u16, 205_u16), (99, 42), (8, 0)] {
@@ -73,13 +75,18 @@ fn staged(record: Option<PostureState>, reported: &[(u16, PostureState)]) -> (En
     world.player.admit(player);
     let spawns = vec![spawn(7, SpawnKind::Player), spawn(8, SpawnKind::Npc)];
     entities
-        .admit(&event(WorldEvent::Spawns(spawns)), &mut world)
+        .admit(
+            &event(WorldEvent::Spawns(spawns)),
+            &mut world,
+            Instant::now(),
+        )
         .unwrap();
     for &(spawn_id, posture) in reported {
         entities
             .admit(
                 &event(WorldEvent::Posture { spawn_id, posture }),
                 &mut world,
+                Instant::now(),
             )
             .unwrap();
     }
@@ -107,7 +114,9 @@ fn spawns_staged_before_admission_are_reported_with_their_postures() {
         spawn_id: 8,
         state: eq_network_game::vision::Invisibility::EqMac(1),
     };
-    entities.admit(&event(hidden), &mut world).unwrap();
+    entities
+        .admit(&event(hidden), &mut world, Instant::now())
+        .unwrap();
     assert!(world.spawns.visible(8).is_none());
     // A feign pressed standing (6.454) does not outlive the zone.
     world.posture.owe_stand();
@@ -286,7 +295,11 @@ fn the_table_keeps_what_appearance_listing_and_pet_updates_change() {
     let mut world = World::new(5);
     let spawns = vec![spawn(7, SpawnKind::Player), spawn(8, SpawnKind::Npc)];
     entities
-        .admit(&event(WorldEvent::Spawns(spawns)), &mut world)
+        .admit(
+            &event(WorldEvent::Spawns(spawns)),
+            &mut world,
+            Instant::now(),
+        )
         .unwrap();
     // Before the admission and after it alike.
     entities
@@ -296,6 +309,7 @@ fn the_table_keeps_what_appearance_listing_and_pet_updates_change() {
                 change: AppearanceChange::Size(9.0),
             }),
             &mut world,
+            Instant::now(),
         )
         .unwrap();
     let updates = [
@@ -364,7 +378,11 @@ fn illusions_and_named_face_changes_change_the_table() {
     let mut world = World::new(5);
     let spawns = vec![spawn(7, SpawnKind::Player), spawn(8, SpawnKind::Player)];
     entities
-        .admit(&event(WorldEvent::Spawns(spawns)), &mut world)
+        .admit(
+            &event(WorldEvent::Spawns(spawns)),
+            &mut world,
+            Instant::now(),
+        )
         .unwrap();
     let features = |face| Features {
         face,
@@ -421,7 +439,11 @@ fn a_rename_names_its_spawn_and_renames_it_in_the_table() {
     let mut guard = spawn(9, SpawnKind::Npc);
     guard.name = "Guard_Synth000".into();
     entities
-        .admit(&event(WorldEvent::Spawns(vec![npc, guard])), &mut world)
+        .admit(
+            &event(WorldEvent::Spawns(vec![npc, guard])),
+            &mut world,
+            Instant::now(),
+        )
         .unwrap();
     let named = |entities: &mut Entities, world: &World, old: &str, new: &str| {
         let mut rename = event(WorldEvent::Renamed {
@@ -429,7 +451,7 @@ fn a_rename_names_its_spawn_and_renames_it_in_the_table() {
             old_name: old.into(),
             new_name: new.into(),
         });
-        entities.explain(&mut rename, world);
+        entities.explain(&mut rename, world, Instant::now());
         rename
     };
     // An NPC's corpse, from the name the client gave it to the server's.
@@ -475,6 +497,7 @@ fn the_table_keeps_titles_suffixes_and_last_names() {
         .admit(
             &event(WorldEvent::Spawns(vec![player, spawn(8, SpawnKind::Npc)])),
             &mut world,
+            Instant::now(),
         )
         .unwrap();
     let updates = [
@@ -537,7 +560,11 @@ fn an_eqmac_corpse_moves_and_keeps_its_heading() {
     let mut corpse = spawn(8, SpawnKind::PlayerCorpse);
     corpse.position.heading = 128.0;
     entities
-        .admit(&event(WorldEvent::Spawns(vec![corpse])), &mut world)
+        .admit(
+            &event(WorldEvent::Spawns(vec![corpse])),
+            &mut world,
+            Instant::now(),
+        )
         .unwrap();
     let moved = event(WorldEvent::CorpseMoved {
         spawn_id: 8,
@@ -560,7 +587,11 @@ fn a_titanium_player_becoming_a_corpse_is_placed_and_stopped() {
     let mut player = spawn(9, SpawnKind::Player);
     player.position.heading = 64.0;
     entities
-        .admit(&event(WorldEvent::Spawns(vec![player])), &mut world)
+        .admit(
+            &event(WorldEvent::Spawns(vec![player])),
+            &mut world,
+            Instant::now(),
+        )
         .unwrap();
     let became = event(WorldEvent::BecameCorpse {
         spawn_id: 9,
@@ -597,7 +628,7 @@ fn a_death_names_its_corpse_by_the_generations_rule() {
             bind_zone_id: 0,
             corpse_name: None,
         }));
-        Entities::new(dialect).explain(&mut death, &world);
+        Entities::new(dialect).explain(&mut death, &world, Instant::now());
         match death {
             Message::Event(WorldEvent::Death(death)) => death.corpse_name,
             _ => unreachable!("a death stays a death"),
@@ -624,7 +655,7 @@ fn eqmacs_unnamed_interruptions_and_fades_are_the_players_own() {
     *world.own_spawn = Some(7);
     let explained = |dialect, world: &World, event: WorldEvent| {
         let mut message = Message::Event(event);
-        Entities::new(dialect).explain(&mut message, world);
+        Entities::new(dialect).explain(&mut message, world, Instant::now());
         match message {
             Message::Event(event) => event,
             _ => unreachable!("an event stays an event"),
@@ -688,6 +719,7 @@ fn titanium_ignores_a_charm_of_the_races_its_program_ignores() {
             .admit(
                 &event(WorldEvent::Spawns(vec![spawn(7, SpawnKind::Player), pet])),
                 &mut world,
+                Instant::now(),
             )
             .unwrap();
         let charm = event(WorldEvent::Charm(Charm {
@@ -720,7 +752,11 @@ fn another_spawn_dying_leaves_a_corpse_under_the_same_id() {
     *world.own_spawn = Some(7);
     let spawns = vec![spawn(7, SpawnKind::Player), spawn(8, SpawnKind::Npc)];
     entities
-        .admit(&event(WorldEvent::Spawns(spawns)), &mut world)
+        .admit(
+            &event(WorldEvent::Spawns(spawns)),
+            &mut world,
+            Instant::now(),
+        )
         .unwrap();
     let death = |spawn_id| {
         event(WorldEvent::Death(eq_network_game::zoning::Death {

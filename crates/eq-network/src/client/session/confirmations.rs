@@ -236,14 +236,14 @@ impl Translocate {
     }
 
     /// Follows one received completion for a still-current acceptance.
-    fn complete(&mut self, completed: &TranslocateOffer, world: &mut World) {
+    fn complete(&mut self, completed: &TranslocateOffer, world: &mut World, now: Instant) {
         let Some(accepted) = self.accepted.as_ref() else {
             return;
         };
         let Some((_, position)) = world.player_at() else {
             return;
         };
-        if Instant::now() >= accepted.expires_at || accepted.id.session_id != world.session_id() {
+        if now >= accepted.expires_at || accepted.id.session_id != world.session_id() {
             self.accepted = None;
             return;
         }
@@ -289,7 +289,7 @@ impl Feature for Translocate {
         else {
             return Ok(());
         };
-        self.tick(Instant::now(), world, out)?;
+        self.tick(out.now, world, out)?;
         let Some(question) = self.pending.take(offer_id, world) else {
             return Err(Refused::because("That translocate offer is no longer current.").into());
         };
@@ -320,7 +320,7 @@ impl Feature for Translocate {
         }
         if let Message::TranslocateCompleted(completed) = message {
             if self.p99 {
-                self.complete(completed, world);
+                self.complete(completed, world, out.now);
             }
             return Ok(());
         }
@@ -334,7 +334,7 @@ impl Feature for Translocate {
             offer,
             world,
             ConsentKind::Translocate,
-            Instant::now() + self.timeout,
+            out.now + self.timeout,
             self.p99.then(|| offer.wire_identity()),
         ) {
             out.log

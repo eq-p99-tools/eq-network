@@ -218,8 +218,7 @@ impl Stuns {
 }
 
 impl Feature for Stuns {
-    fn admit(&mut self, message: &Message, world: &mut World) -> Result<()> {
-        let now = Instant::now();
+    fn admit(&mut self, message: &Message, world: &mut World, now: Instant) -> Result<()> {
         world.control.write(&OWNER).expire(now);
         if let Message::Event(WorldEvent::Stun(duration)) = message {
             if !world.sight.divine_aura() {
@@ -230,7 +229,7 @@ impl Feature for Stuns {
     }
 
     fn admitted(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
-        world.control.write(&OWNER).expire(Instant::now());
+        world.control.write(&OWNER).expire(out.now);
         Self::publish(world, out)
     }
 
@@ -240,7 +239,7 @@ impl Feature for Stuns {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        Self::observe_at(message, Instant::now(), world, out)
+        Self::observe_at(message, out.now, world, out)
     }
 
     fn tick(&mut self, now: Instant, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
@@ -267,6 +266,7 @@ mod tests {
             let mut handler = |_| anyhow::bail!("synthetic event callback failure");
             let mut log = crate::client::Events::new(&config, &mut handler);
             let mut failing = Out {
+                now: out.now,
                 sink: out.sink,
                 log: &mut log,
                 wire: out.wire,

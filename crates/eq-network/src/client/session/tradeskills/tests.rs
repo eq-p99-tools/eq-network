@@ -258,7 +258,7 @@ fn world_only_inventory_needs_an_open_or_retiring_lease() {
     };
     let check = |tradeskills: &mut Tradeskills, world: &World| {
         let mut news = message();
-        tradeskills.explain(&mut news, world);
+        tradeskills.explain(&mut news, world, Instant::now());
         !matches!(news, Message::Withheld)
     };
     assert!(!check(&mut features.tradeskills, &world));

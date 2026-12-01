@@ -14,6 +14,7 @@ use eq_network_game::{
     world::{PlayerState, WorldEvent},
 };
 use std::collections::BTreeMap;
+use std::time::Instant;
 
 /// What lets this module, and no other, write the player's record.
 pub(super) struct Owner(());
@@ -113,7 +114,7 @@ impl Staged {
 }
 
 impl Feature for Character {
-    fn admit(&mut self, message: &Message, world: &mut World) -> Result<()> {
+    fn admit(&mut self, message: &Message, world: &mut World, _now: Instant) -> Result<()> {
         let Message::Event(event) = message else {
             return Ok(());
         };
@@ -248,6 +249,7 @@ impl Feature for Character {
 mod tests {
     use super::super::feature::testing;
     use super::*;
+    use std::time::Instant;
 
     #[test]
     fn eqmac_level_staging_coalesces_repeats_and_keeps_unknown_points_unknown() {
@@ -262,7 +264,9 @@ mod tests {
                 },
                 WorldEvent::Experience(experience),
             ] {
-                character.admit(&Message::Event(event), &mut world).unwrap();
+                character
+                    .admit(&Message::Event(event), &mut world, Instant::now())
+                    .unwrap();
             }
         }
         assert_eq!(character.staged.eqmac_news.len(), 2);
@@ -295,7 +299,9 @@ mod tests {
         };
         for (spawn_id, slot, model) in [(7, 7, 31), (8, 7, 55), (7, 8, 205)] {
             for message in packet(spawn_id, slot, model) {
-                character.admit(&message, &mut world).unwrap();
+                character
+                    .admit(&message, &mut world, Instant::now())
+                    .unwrap();
             }
         }
         let mut player = testing::player(7);
@@ -396,6 +402,7 @@ mod tests {
             .admit(
                 &Message::Event(WorldEvent::Disciplines(list.clone())),
                 &mut world,
+                Instant::now(),
             )
             .unwrap();
         let mut player = testing::player(7);
@@ -444,7 +451,9 @@ mod tests {
             },
             WorldEvent::BuffSnapshot(Vec::new()),
         ] {
-            character.admit(&Message::Event(event), &mut world).unwrap();
+            character
+                .admit(&Message::Event(event), &mut world, Instant::now())
+                .unwrap();
         }
         let mut player = testing::player(7);
         character.shape(&mut player);
@@ -477,6 +486,7 @@ mod tests {
 mod profile_tests {
     use super::super::feature::testing;
     use super::*;
+    use std::time::Instant;
 
     #[test]
     fn the_profile_read_before_admission_is_told_after_it() {
@@ -484,7 +494,9 @@ mod profile_tests {
         let mut world = World::new(5);
         let profile = vec![0; 19592];
         for message in eq_network_game::message::titanium(0x75df, &profile) {
-            character.admit(&message, &mut world).unwrap();
+            character
+                .admit(&message, &mut world, Instant::now())
+                .unwrap();
         }
         world.player.admit(testing::player(7));
         let outcome = testing::run(|out| character.admitted(&mut world, out));
@@ -504,7 +516,9 @@ mod profile_tests {
         let mut profile = vec![0; 19592];
         profile[24..28].copy_from_slice(&2u32.to_le_bytes());
         for message in eq_network_game::message::titanium(0x75df, &profile) {
-            character.admit(&message, &mut world).unwrap();
+            character
+                .admit(&message, &mut world, Instant::now())
+                .unwrap();
         }
         world.player.admit(testing::player(7));
         let outcome = testing::run(|out| character.admitted(&mut world, out));
@@ -537,7 +551,9 @@ mod profile_tests {
             .iter()
             .any(|message| matches!(message, Message::Event(WorldEvent::BoundIn { .. }))));
         for message in messages {
-            character.admit(&message, &mut world).unwrap();
+            character
+                .admit(&message, &mut world, Instant::now())
+                .unwrap();
         }
         world.player.admit(testing::player(7));
         let outcome = testing::run(|out| character.admitted(&mut world, out));

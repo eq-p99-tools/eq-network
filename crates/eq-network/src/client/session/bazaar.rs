@@ -177,7 +177,7 @@ impl Feature for Bazaar {
         Ok(())
     }
 
-    fn explain(&mut self, message: &mut Message, _world: &World) {
+    fn explain(&mut self, message: &mut Message, _world: &World, now: Instant) {
         let Message::Event(WorldEvent::Bazaar(event)) = message else {
             if matches!(
                 message,
@@ -191,7 +191,7 @@ impl Feature for Bazaar {
             // A browse's, which [`Browsing`] keeps.
             return;
         };
-        let waiting = self.waiting(Instant::now());
+        let waiting = self.waiting(now);
         match (event, waiting) {
             (BazaarEvent::Results(rows), Some(Asked::Search)) => {
                 if self.rows + rows.len() > bazaar::MOST_ROWS {
@@ -234,7 +234,7 @@ impl Feature for Bazaar {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Handled {
-        let now = Instant::now();
+        let now = out.now;
         let (request, asked) = match command {
             ClientCommand::Bazaar(Stamped {
                 command: BazaarCommand::Search { criteria, .. },
@@ -443,8 +443,13 @@ impl Browsing {
         self.close(spawn, false);
     }
 
-    fn admitted_answer(&mut self, trader: u16, approved: bool, message: &mut Message) {
-        let now = Instant::now();
+    fn admitted_answer(
+        &mut self,
+        trader: u16,
+        approved: bool,
+        message: &mut Message,
+        now: Instant,
+    ) {
         self.lapse(now);
         if self.waiting(now) == Some(trader) {
             self.click = None;
@@ -627,14 +632,14 @@ impl Feature for Browsing {
         &mut self,
         command: &ClientCommand,
         _world: &mut World,
-        _out: &mut Out<'_, '_>,
+        out: &mut Out<'_, '_>,
     ) -> Result<()> {
         if let ClientCommand::Merchant(Stamped {
             command: MerchantCommand::Shop { open, .. },
             ..
         }) = command
         {
-            self.shop_asked = open.then(Instant::now);
+            self.shop_asked = open.then_some(out.now);
         }
         Ok(())
     }
@@ -645,7 +650,7 @@ impl Feature for Browsing {
         self.pay(out)
     }
 
-    fn explain(&mut self, message: &mut Message, world: &World) {
+    fn explain(&mut self, message: &mut Message, world: &World, now: Instant) {
         if let Message::MerchantView { length, .. } = message {
             if let Some(told) = self.discarding.as_mut() {
                 if !*told {
@@ -692,7 +697,7 @@ impl Feature for Browsing {
                 }
                 BazaarEvent::Admitted { trader, approved } => {
                     let (trader, approved) = (*trader, *approved);
-                    self.admitted_answer(trader, approved, message);
+                    self.admitted_answer(trader, approved, message, now);
                 }
                 BazaarEvent::ShopEnded => {
                     if let Some(trader) = self.browse.as_ref().map(|browse| browse.trader) {
@@ -793,7 +798,7 @@ impl Feature for Browsing {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Handled {
-        let now = Instant::now();
+        let now = out.now;
         self.lapse(now);
         match command {
             ClientCommand::Bazaar(Stamped {

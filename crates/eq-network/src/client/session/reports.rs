@@ -153,7 +153,7 @@ impl Feature for Reports {
         };
         let kind = kind(&stamped.command);
         let slot = Self::slot(kind);
-        if self.sent[slot].is_some_and(|sent| sent.elapsed() < BETWEEN) {
+        if self.sent[slot].is_some_and(|sent| out.now.saturating_duration_since(sent) < BETWEEN) {
             return Err(Refused::because(format!(
                 "Wait a little before sending another {}.",
                 words(kind)
@@ -174,7 +174,7 @@ impl Feature for Reports {
             Err(error) => return Err(Refused::because(refusal(kind, error)).into()),
         };
         out.send(&packet)?;
-        self.sent[slot] = Some(Instant::now());
+        self.sent[slot] = Some(out.now);
         let session_id = stamped.stamp.session_id;
         Ok(out
             .log

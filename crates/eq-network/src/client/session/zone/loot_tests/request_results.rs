@@ -408,6 +408,7 @@ fn a_loot_transport_failure_is_not_reported_as_local_refusal_or_submission() {
     let mut sink = Failing;
     let output = testing::run_on(&EqMac, |out| {
         let mut failing = Out {
+            now: out.now,
             sink: &mut sink,
             log: out.log,
             wire: out.wire,
