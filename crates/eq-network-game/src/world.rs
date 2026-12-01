@@ -389,7 +389,7 @@ pub fn titanium_spawns(body: &[u8]) -> Result<Vec<SpawnState>> {
                 // The same fields the own spawn record's are read from.
                 walk_speed: speed(record, 324),
                 run_speed: speed(record, 233),
-                appearance: crate::appearance::titanium_spawn(record),
+                appearance: crate::appearance::titanium_spawn(record)?,
                 level: record[151],
                 listing: crate::listing::titanium_spawn(record)?,
                 pet_owner: crate::pets::titanium_owner(record),
@@ -1778,7 +1778,7 @@ pub fn titanium_player(profile: &[u8], spawn: &[u8], revolution: f32) -> Result<
         run_speed,
         hp_percent: (spawn[86] <= 100).then_some(spawn[86]),
         posture: Some(PostureState::from(u32::from(spawn[POSTURE_BYTE]))),
-        appearance: crate::appearance::titanium_spawn(spawn),
+        appearance: crate::appearance::titanium_spawn(spawn)?,
         listing: crate::listing::titanium_spawn(spawn)?,
         name_parts: crate::names::titanium_spawn(spawn),
     })

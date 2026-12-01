@@ -14,6 +14,7 @@
 //! (`common/eq_packet_structs.h`) and Titanium `Illusion_Struct`
 //! (`common/patches/titanium_structs.h`); and TAKP's `Illusion_Struct` and
 //! `FaceChange_Struct` (`common/eq_packet_structs.h`).
+use crate::read::{array, byte, each, half, signed_half, signed_word, word, Short};
 use crate::{command::EncodedCommand, world::WorldEvent};
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
@@ -322,48 +323,46 @@ pub struct WearChange {
 
 /// Every generation's tint record: blue, green, red, and a flag set when
 /// used.
-pub(crate) fn tint(bytes: &[u8]) -> Option<[u8; 3]> {
-    (bytes[3] != 0).then_some([bytes[2], bytes[1], bytes[0]])
+pub(crate) fn tint([blue, green, red, used]: [u8; 4]) -> Option<[u8; 3]> {
+    (used != 0).then_some([red, green, blue])
 }
 
 /// Reads the look from a decrypted 385-byte Titanium spawn record
 /// (`EQEmu`'s `Spawn_Struct`).
-pub(crate) fn titanium_spawn(record: &[u8]) -> Appearance {
-    let word = |offset: usize| {
-        u32::from_le_bytes([
-            record[offset],
-            record[offset + 1],
-            record[offset + 2],
-            record[offset + 3],
-        ])
-    };
-    Appearance {
-        materials: std::array::from_fn(|slot| word(197 + slot * 4)),
-        tints: std::array::from_fn(|slot| tint(&record[348 + slot * 4..352 + slot * 4])),
-        face: record[6],
-        hair_style: record[145],
-        hair_color: record[85],
-        beard: record[156],
-        beard_color: record[146],
-        show_helm: record[139] != 0,
-        light: record[330],
-        titanium_invisibility: Some(u32::from(record[84])),
-        titanium_gm: Some(u32::from(record[1])),
-        fly_mode: FlyMode::from_wire(u32::from(record[333])),
-        states: SpawnStates(word(152)),
+///
+/// # Errors
+/// Returns [`Short`] for a record that ends before a field read here.
+pub(crate) fn titanium_spawn(record: &[u8]) -> Result<Appearance, Short> {
+    Ok(Appearance {
+        materials: each(|slot| word(record, 197 + slot * 4))?,
+        tints: each(|slot| array(record, 348 + slot * 4).map(tint))?,
+        face: byte(record, 6)?,
+        hair_style: byte(record, 145)?,
+        hair_color: byte(record, 85)?,
+        beard: byte(record, 156)?,
+        beard_color: byte(record, 146)?,
+        show_helm: byte(record, 139)? != 0,
+        light: byte(record, 330)?,
+        titanium_invisibility: Some(u32::from(byte(record, 84)?)),
+        titanium_gm: Some(u32::from(byte(record, 1)?)),
+        fly_mode: FlyMode::from_wire(u32::from(byte(record, 333)?)),
+        states: SpawnStates(word(record, 152)?),
         ..Appearance::default()
-    }
+    })
 }
 
 /// Reads what an `EQMac` spawn record (TAKP's `mac_structs.h` `Spawn_Struct`,
 /// 224 bytes) says of the look here: the hair and beard from 21, the tints
 /// from 40, whether the spawn is open to player combat at 92, its light at
 /// 94, its fly mode at 100, the face at 103 and the materials from 104.
-pub(crate) fn eqmac_spawn(record: &[u8]) -> Appearance {
-    Appearance {
-        pvp: record[92] != 0,
-        light: record[94],
-        fly_mode: FlyMode::from_wire(u32::from(record[100])),
+///
+/// # Errors
+/// Returns [`Short`] for a record that ends before a field read here.
+pub(crate) fn eqmac_spawn(record: &[u8]) -> Result<Appearance, Short> {
+    Ok(Appearance {
+        pvp: byte(record, 92)? != 0,
+        light: byte(record, 94)?,
+        fly_mode: FlyMode::from_wire(u32::from(byte(record, 100)?)),
         ..eqmac_outfit(
             record,
             &EqMacOutfit {
@@ -372,14 +371,17 @@ pub(crate) fn eqmac_spawn(record: &[u8]) -> Appearance {
                 face: 103,
                 hair: 21,
             },
-        )
-    }
+        )?
+    })
 }
 
 /// Reads the look from an `EQMac` player's own zone entry (TAKP's
 /// `ServerZoneEntry_Struct`, 356 bytes): the face at 183, the materials from
 /// 184, the tints from 204 and the hair and beard from 341.
-pub(crate) fn eqmac_own_spawn(record: &[u8]) -> Appearance {
+///
+/// # Errors
+/// Returns [`Short`] for a record that ends before a field read here.
+pub(crate) fn eqmac_own_spawn(record: &[u8]) -> Result<Appearance, Short> {
     eqmac_outfit(
         record,
         &EqMacOutfit {
@@ -407,25 +409,18 @@ struct EqMacOutfit {
 /// The look an `EQMac` record gives. Its helm is always shown: TAKP sends a
 /// player's head material as 0 when they hide their helm (`zone/client.cpp`,
 /// `Client::FillSpawnStruct`, under `Quarm:UseFixedShowHelmBehavior`).
-fn eqmac_outfit(record: &[u8], at: &EqMacOutfit) -> Appearance {
-    Appearance {
-        materials: std::array::from_fn(|slot| {
-            u32::from(u16::from_le_bytes([
-                record[at.materials + slot * 2],
-                record[at.materials + slot * 2 + 1],
-            ]))
-        }),
-        tints: std::array::from_fn(|slot| {
-            tint(&record[at.tints + slot * 4..at.tints + slot * 4 + 4])
-        }),
-        face: record[at.face],
-        hair_color: record[at.hair],
-        beard_color: record[at.hair + 1],
-        hair_style: record[at.hair + 4],
-        beard: record[at.hair + 5],
+fn eqmac_outfit(record: &[u8], at: &EqMacOutfit) -> Result<Appearance, Short> {
+    Ok(Appearance {
+        materials: each(|slot| half(record, at.materials + slot * 2).map(u32::from))?,
+        tints: each(|slot| array(record, at.tints + slot * 4).map(tint))?,
+        face: byte(record, at.face)?,
+        hair_color: byte(record, at.hair)?,
+        beard_color: byte(record, at.hair + 1)?,
+        hair_style: byte(record, at.hair + 4)?,
+        beard: byte(record, at.hair + 5)?,
         show_helm: true,
         ..Appearance::default()
-    }
+    })
 }
 
 /// Decodes Titanium's `OP_WearChange`.
@@ -434,15 +429,15 @@ fn eqmac_outfit(record: &[u8], at: &EqMacOutfit) -> Appearance {
 /// Rejects wrong lengths, a zero spawn ID and slots past the ninth.
 pub fn titanium_wear_change(body: &[u8]) -> Result<WearChange> {
     ensure!(body.len() == 9, "invalid wear change length");
-    let spawn_id = u16::from_le_bytes([body[0], body[1]]);
+    let spawn_id = half(body, 0)?;
     ensure!(spawn_id != 0, "wear change without a spawn");
-    let slot = TextureSlot::from_index(usize::from(body[8]))
+    let slot = TextureSlot::from_index(usize::from(byte(body, 8)?))
         .ok_or_else(|| anyhow::anyhow!("wear change for an unknown slot"))?;
     Ok(WearChange {
         spawn_id,
         slot,
-        material: u32::from(u16::from_le_bytes([body[2], body[3]])),
-        tint: tint(&body[4..8]),
+        material: u32::from(half(body, 2)?),
+        tint: tint(array(body, 4)?),
     })
 }
 
@@ -455,15 +450,15 @@ pub fn titanium_wear_change(body: &[u8]) -> Result<WearChange> {
 /// Rejects wrong lengths, a zero spawn ID and slots past the ninth.
 pub fn eqmac_wear_change(body: &[u8]) -> Result<WearChange> {
     ensure!(body.len() == 12, "invalid EQMac wear change length");
-    let spawn_id = u16::from_le_bytes([body[0], body[1]]);
+    let spawn_id = half(body, 0)?;
     ensure!(spawn_id != 0, "wear change without a spawn");
-    let slot = TextureSlot::from_index(usize::from(body[2]))
+    let slot = TextureSlot::from_index(usize::from(byte(body, 2)?))
         .ok_or_else(|| anyhow::anyhow!("wear change for an unknown slot"))?;
     Ok(WearChange {
         spawn_id,
         slot,
-        material: u32::from(u16::from_le_bytes([body[4], body[5]])),
-        tint: tint(&body[8..12]),
+        material: u32::from(half(body, 4)?),
+        tint: tint(array(body, 8)?),
     })
 }
 
@@ -683,9 +678,9 @@ pub(crate) fn update(body: &[u8]) -> Result<Option<WorldEvent>> {
 /// [`update`].
 pub(crate) fn spawn_update(body: &[u8], dialect: crate::GameDialect) -> Result<Option<WorldEvent>> {
     ensure!(body.len() == 8, "invalid appearance length");
-    let spawn_id = u16::from_le_bytes([body[0], body[1]]);
-    let kind = u16::from_le_bytes([body[2], body[3]]);
-    let value = u32::from_le_bytes([body[4], body[5], body[6], body[7]]);
+    let spawn_id = half(body, 0)?;
+    let kind = half(body, 2)?;
+    let value = word(body, 4)?;
     let listing = crate::listing::appearance(kind, value)?;
     if spawn_id == 0 {
         ensure!(
@@ -764,17 +759,16 @@ fn texture(byte: u8) -> Option<u8> {
 /// number.
 pub(crate) fn titanium_illusion(body: &[u8]) -> Result<WorldEvent> {
     ensure!(body.len() == 168, "invalid illusion length");
-    let word = |at: usize| u32::from_le_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]]);
-    let spawn_id = u16::try_from(word(0)).context("illusion spawn ID out of range")?;
+    let spawn_id = u16::try_from(word(body, 0)?).context("illusion spawn ID out of range")?;
     ensure!(spawn_id != 0, "illusion without a spawn");
     let features = Features {
-        face: u8::try_from(word(76)).context("illusion face out of range")?,
-        hair_style: body[80],
-        hair_color: body[81],
-        beard: body[82],
-        beard_color: body[83],
+        face: u8::try_from(word(body, 76)?).context("illusion face out of range")?,
+        hair_style: byte(body, 80)?,
+        hair_color: byte(body, 81)?,
+        beard: byte(body, 82)?,
+        beard_color: byte(body, 83)?,
     };
-    let race = word(68).cast_signed();
+    let race = word(body, 68)?.cast_signed();
     if race == -1 {
         return Ok(WorldEvent::FaceChanged {
             spawn_id: Some(spawn_id),
@@ -782,15 +776,15 @@ pub(crate) fn titanium_illusion(body: &[u8]) -> Result<WorldEvent> {
             eye_colors: None,
         });
     }
-    let size = f32::from_bits(word(84));
+    let size = f32::from_bits(word(body, 84)?);
     ensure!(size.is_finite() && size >= 0.0, "invalid illusion size");
     Ok(WorldEvent::Appearance {
         spawn_id,
         change: AppearanceChange::Illusion(Illusion {
             race: u32::try_from(race).context("invalid illusion race")?,
-            gender: body[72],
-            texture: texture(body[73]),
-            helm_texture: texture(body[74]),
+            gender: byte(body, 72)?,
+            texture: texture(byte(body, 73)?),
+            helm_texture: texture(byte(body, 74)?),
             size,
             features,
         }),
@@ -807,28 +801,26 @@ pub(crate) fn titanium_illusion(body: &[u8]) -> Result<WorldEvent> {
 /// 255 and a size below -1 or past 16 bits.
 pub(crate) fn eqmac_illusion(body: &[u8]) -> Result<WorldEvent> {
     ensure!(body.len() == 20, "invalid EQMac illusion length");
-    let spawn_id = u16::from_le_bytes([body[0], body[1]]);
+    let spawn_id = half(body, 0)?;
     ensure!(spawn_id != 0, "illusion without a spawn");
-    let size = match i32::from_le_bytes([body[16], body[17], body[18], body[19]]) {
+    let size = match signed_word(body, 16)? {
         -1 => 0.0,
         size => f32::from(u16::try_from(size).context("invalid illusion size")?),
     };
     Ok(WorldEvent::Appearance {
         spawn_id,
         change: AppearanceChange::Illusion(Illusion {
-            race: u32::try_from(i16::from_le_bytes([body[2], body[3]]))
-                .context("invalid illusion race")?,
-            gender: body[4],
-            texture: texture(body[5]),
-            helm_texture: texture(body[6]),
+            race: u32::try_from(signed_half(body, 2)?).context("invalid illusion race")?,
+            gender: byte(body, 4)?,
+            texture: texture(byte(body, 5)?),
+            helm_texture: texture(byte(body, 6)?),
             size,
             features: Features {
-                face: u8::try_from(i16::from_le_bytes([body[8], body[9]]))
-                    .context("illusion face out of range")?,
-                hair_style: body[10],
-                hair_color: body[11],
-                beard: body[12],
-                beard_color: body[13],
+                face: u8::try_from(signed_half(body, 8)?).context("illusion face out of range")?,
+                hair_style: byte(body, 10)?,
+                hair_color: byte(body, 11)?,
+                beard: byte(body, 12)?,
+                beard_color: byte(body, 13)?,
             },
         }),
     })
@@ -846,13 +838,13 @@ pub(crate) fn eqmac_face_change(body: &[u8]) -> Result<WorldEvent> {
     Ok(WorldEvent::FaceChanged {
         spawn_id: None,
         features: Features {
-            face: body[6],
-            hair_style: body[4],
-            hair_color: body[0],
-            beard: body[5],
-            beard_color: body[1],
+            face: byte(body, 6)?,
+            hair_style: byte(body, 4)?,
+            hair_color: byte(body, 0)?,
+            beard: byte(body, 5)?,
+            beard_color: byte(body, 1)?,
         },
-        eye_colors: Some([body[2], body[3]]),
+        eye_colors: Some([byte(body, 2)?, byte(body, 3)?]),
     })
 }
 
@@ -879,10 +871,9 @@ pub(crate) fn states(opcode: u16, opcodes: [u16; 2], body: &[u8]) -> Result<Worl
         "invalid player state opcode"
     );
     ensure!(body.len() == 8, "invalid player state length");
-    let spawn_id = u16::try_from(u32::from_le_bytes([body[0], body[1], body[2], body[3]]))
-        .context("player state spawn ID out of range")?;
+    let spawn_id = u16::try_from(word(body, 0)?).context("player state spawn ID out of range")?;
     ensure!(spawn_id != 0, "player state without a spawn");
-    let states = SpawnStates(u32::from_le_bytes([body[4], body[5], body[6], body[7]]));
+    let states = SpawnStates(word(body, 4)?);
     Ok(WorldEvent::Appearance {
         spawn_id,
         change: if opcode == added {

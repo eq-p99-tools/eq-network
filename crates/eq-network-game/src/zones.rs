@@ -8,6 +8,7 @@
 //! which reaches the Titanium client as it is, and TAKP's and Quarm's `EQMac`
 //! `NewZone_Struct` (`common/patches/mac_structs.h`).
 
+use crate::read::{between, byte, float, half, signed_half, word};
 use anyhow::{ensure, Result};
 use serde::Serialize;
 
@@ -653,12 +654,7 @@ pub fn titanium_description(header: &[u8]) -> Result<ZoneDescription> {
         "truncated zone header"
     );
     Ok(ZoneDescription {
-        classic_model_scale_flag: Some(u32::from_le_bytes([
-            header[592],
-            header[593],
-            header[594],
-            header[595],
-        ])),
+        classic_model_scale_flag: Some(word(header, 592)?),
         ..description(header, 488)?
     })
 }
@@ -676,20 +672,14 @@ pub fn eqmac_description(header: &[u8]) -> Result<ZoneDescription> {
         header.len() == EQMAC_HEADER_LENGTH,
         "invalid EQMac zone header length"
     );
-    let short = |offset: usize| i16::from_le_bytes([header[offset], header[offset + 1]]);
     Ok(ZoneDescription {
         music: Some(ZoneMusic {
-            day: short(478),
-            night: short(480),
-            water: short(476),
+            day: signed_half(header, 478)?,
+            night: signed_half(header, 480)?,
+            water: signed_half(header, 476)?,
         }),
-        sky_lock: Some(u32::from_le_bytes([
-            header[540],
-            header[541],
-            header[542],
-            header[543],
-        ])),
-        graveyard_minutes: Some(u16::from_le_bytes([header[544], header[545]])),
+        sky_lock: Some(word(header, 540)?),
+        graveyard_minutes: Some(half(header, 544)?),
         ..description(header, 484)?
     })
 }
@@ -698,23 +688,14 @@ pub fn eqmac_description(header: &[u8]) -> Result<ZoneDescription> {
 /// experience multiplier on at `from`.
 fn description(header: &[u8], from: usize) -> Result<ZoneDescription> {
     let float = |offset: usize| {
-        let value = f32::from_le_bytes([
-            header[offset],
-            header[offset + 1],
-            header[offset + 2],
-            header[offset + 3],
-        ]);
+        let value = float(header, offset)?;
         ensure!(value.is_finite(), "invalid zone header value");
         Ok(value)
     };
-    let long_name = &header[96..374];
-    let long_name = &long_name[..long_name
-        .iter()
-        .position(|&byte| byte == 0)
-        .unwrap_or(long_name.len())];
+    let long_name = crate::read::until_nul(between(header, 96, 374)?);
     Ok(ZoneDescription {
         long_name: String::from_utf8_lossy(long_name).into_owned(),
-        zone_type: header[374],
+        zone_type: byte(header, 374)?,
         gravity: float(420)?,
         safe_point: [float(from + 8)?, float(from + 4)?, float(from + 12)?],
         max_z: float(from + 16)?,
@@ -722,12 +703,14 @@ fn description(header: &[u8], from: usize) -> Result<ZoneDescription> {
         min_clip: float(from + 24)?,
         max_clip: float(from + 28)?,
         experience_multiplier: float(from)?,
-        weather: std::array::from_fn(|index| WeatherOdds {
-            rain_chance: header[425 + index],
-            rain_hours: header[429 + index],
-            snow_chance: header[433 + index],
-            snow_hours: header[437 + index],
-        }),
+        weather: crate::read::each(|index| {
+            Ok(WeatherOdds {
+                rain_chance: byte(header, 425 + index)?,
+                rain_hours: byte(header, 429 + index)?,
+                snow_chance: byte(header, 433 + index)?,
+                snow_hours: byte(header, 437 + index)?,
+            })
+        })?,
         music: None,
         sky_lock: None,
         graveyard_minutes: None,

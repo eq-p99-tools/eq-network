@@ -3,6 +3,7 @@
 //! [`SpellBook::eqmac_profile`](crate::spells::SpellBook::eqmac_profile), in
 //! `EQMac`'s.
 use crate::command::EncodedCommand;
+use crate::read::{between, byte, half, word};
 use anyhow::{ensure, Result};
 use serde::Serialize;
 
@@ -289,12 +290,12 @@ impl SpellBook {
     /// Rejects other profile dialects and truncated profiles.
     pub fn titanium_profile(profile: &[u8]) -> Result<Self> {
         ensure!(profile.len() == 19592, "invalid Titanium profile length");
-        let slots = profile[2312..3912]
+        let slots = between(profile, 2312, 3912)?
             .as_chunks::<4>()
             .0
             .iter()
             .map(|bytes| {
-                let id = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+                let id = word(bytes, 0).ok()?;
                 (!matches!(id, 0 | 0xffff | u32::MAX)).then_some(id)
             })
             .collect();
@@ -470,14 +471,6 @@ impl SpellUpdate {
 /// # Errors
 /// Rejects malformed lengths and boolean values.
 pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<SpellUpdate>> {
-    let word = |offset| {
-        u32::from_le_bytes([
-            body[offset],
-            body[offset + 1],
-            body[offset + 2],
-            body[offset + 3],
-        ])
-    };
     Ok(Some(match opcode {
         0x2126 => book_swap(body, book_size(crate::GameDialect::Titanium))?,
         0x4f37 => book_deletion(body, book_size(crate::GameDialect::Titanium))?,
@@ -485,20 +478,20 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<SpellUpdate>> {
         0x3990 => {
             ensure!(body.len() == 8, "invalid begin-cast length");
             SpellUpdate::Began {
-                caster_id: u16::from_le_bytes([body[0], body[1]]),
-                spell_id: u16::from_le_bytes([body[2], body[3]]),
-                duration_ms: word(4),
+                caster_id: half(body, 0)?,
+                spell_id: half(body, 2)?,
+                duration_ms: word(body, 4)?,
             }
         }
         0x308e => memorized(body)?,
         0x4839 => {
             ensure!(
-                body.len() == 16 && body[12] <= 1,
+                body.len() == 16 && byte(body, 12)? <= 1,
                 "invalid spell-mana update"
             );
             SpellUpdate::Mana {
-                spell_id: word(8),
-                keep_casting: body[12] != 0,
+                spell_id: word(body, 8)?,
+                keep_casting: byte(body, 12)? != 0,
             }
         }
         _ => return Ok(None),
@@ -528,8 +521,7 @@ pub const fn book_size(dialect: crate::GameDialect) -> u32 {
 /// Rejects any length but 8 and a slot at or past the book's size.
 pub(crate) fn book_swap(body: &[u8], book_size: u32) -> Result<SpellUpdate> {
     ensure!(body.len() == 8, "invalid book-swap length");
-    let word = |at: usize| u32::from_le_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]]);
-    let (from, to) = (word(0), word(4));
+    let (from, to) = (word(body, 0)?, word(body, 4)?);
     ensure!(
         from < book_size && to < book_size,
         "invalid book-swap slots"
@@ -551,14 +543,14 @@ pub(crate) fn book_swap(body: &[u8], book_size: u32) -> Result<SpellUpdate> {
 /// book's size, and a success byte past 1.
 pub(crate) fn book_deletion(body: &[u8], book_size: u32) -> Result<SpellUpdate> {
     ensure!(body.len() == 8, "invalid book-deletion length");
-    let slot = u16::from_le_bytes([body[0], body[1]]);
+    let slot = half(body, 0)?;
     ensure!(
-        u32::from(slot) < book_size && body[4] <= 1,
+        u32::from(slot) < book_size && byte(body, 4)? <= 1,
         "invalid book-deletion fields"
     );
     Ok(SpellUpdate::BookDeletion {
         slot,
-        success: body[4] != 0,
+        success: byte(body, 4)? != 0,
     })
 }
 
@@ -570,18 +562,17 @@ pub(crate) fn book_deletion(body: &[u8], book_size: u32) -> Result<SpellUpdate> 
 /// Rejects any length but 16.
 pub(crate) fn memorized(body: &[u8]) -> Result<SpellUpdate> {
     ensure!(body.len() == 16, "invalid spell-slot length");
-    let word = |at: usize| u32::from_le_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]]);
-    Ok(if word(8) == 3 {
+    Ok(if word(body, 8)? == 3 {
         SpellUpdate::BarRefresh {
-            slot: word(0),
-            spell_id: word(4),
-            reduction_ms: word(12),
+            slot: word(body, 0)?,
+            spell_id: word(body, 4)?,
+            reduction_ms: word(body, 12)?,
         }
     } else {
         SpellUpdate::Slot {
-            slot: word(0),
-            spell_id: word(4),
-            mode: word(8),
+            slot: word(body, 0)?,
+            spell_id: word(body, 4)?,
+            mode: word(body, 8)?,
         }
     })
 }
@@ -599,21 +590,13 @@ pub(crate) fn interrupted(body: &[u8]) -> Result<SpellUpdate> {
         body.len() >= 8 && (body.len() == 8 || body.last() == Some(&0)),
         "invalid cast-interruption length or label"
     );
-    let word = |offset: usize| {
-        u32::from_le_bytes([
-            body[offset],
-            body[offset + 1],
-            body[offset + 2],
-            body[offset + 3],
-        ])
-    };
     let label = body
         .get(8..body.len().saturating_sub(1))
         .unwrap_or_default();
     ensure!(label.is_ascii(), "cast-interruption label is not ASCII");
     Ok(SpellUpdate::Interrupted {
-        caster_id: word(0),
-        message_id: word(4),
+        caster_id: word(body, 0)?,
+        message_id: word(body, 4)?,
         caster_name: (!label.is_empty()).then(|| String::from_utf8_lossy(label).into_owned()),
     })
 }

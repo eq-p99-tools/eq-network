@@ -136,7 +136,7 @@ fn instrument_modifier(value: f32) -> Result<u32> {
 pub fn action(body: &[u8]) -> Result<Action> {
     ensure!(body.len() == 56, "invalid RoF2 action length");
     if body[26] != crate::combat::SPELL_DAMAGE_KIND {
-        return Ok(crate::buffs::other_action(body, 26));
+        return Ok(crate::buffs::other_action(body, 26)?);
     }
     let short = |at: usize| u16::from_le_bytes([body[at], body[at + 1]]);
     Ok(Action::Spell(SpellEffect {

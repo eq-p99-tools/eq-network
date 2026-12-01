@@ -4,7 +4,7 @@
 //! `mac.cpp`, `common/eq_packet_structs.h`, and `common/packet_functions.cpp`.
 //! Decoders retain only presentation fields, never the full character profile.
 
-use crate::read::{half, word, words};
+use crate::read::{between, byte, half, rest, signed_half, signed_word, word, words};
 use crate::{
     command::EncodedCommand,
     spells::SpellUpdate,
@@ -102,9 +102,9 @@ pub fn dll_version_message(response: bool) -> [u8; 8] {
 #[must_use]
 pub fn dll_version_reply(body: &[u8]) -> Option<[u8; 8]> {
     let body: &[u8; 8] = body.try_into().ok()?;
-    let spawn_id = u16::from_le_bytes([body[0], body[1]]);
-    let appearance = u16::from_le_bytes([body[2], body[3]]);
-    let parameter = u32::from_le_bytes([body[4], body[5], body[6], body[7]]);
+    let spawn_id = half(body, 0).ok()?;
+    let appearance = half(body, 2).ok()?;
+    let parameter = word(body, 4).ok()?;
     // Comparing the full high word also excludes responses (bit 31), preventing loops.
     (spawn_id == 0
         && appearance == DLL_MESSAGE_TYPE
@@ -255,11 +255,11 @@ pub fn zone_change(character: &str, zone_id: u16, reason: u32) -> Result<Encoded
 pub fn zone_answer(body: &[u8]) -> Result<crate::zoning::ZoneAnswer> {
     ensure!(body.len() == 76, "invalid EQMac zone answer length");
     Ok(crate::zoning::ZoneAnswer {
-        character: crate::zoning::name(&body[..64])?,
+        character: crate::zoning::name(between(body, 0, 64)?)?,
         zone_id: u16::try_from(word(body, 64)?).context("EQMac zone ID out of range")?,
         instance_id: 0,
         position: None,
-        success: i32::from_le_bytes(body[72..76].try_into()?),
+        success: signed_word(body, 72)?,
     })
 }
 
@@ -528,8 +528,11 @@ fn decoded_group(data: &[u8]) -> Result<Option<crate::group::GroupUpdate>> {
         data.len() == PROFILE_SIZE,
         "unexpected EQMac profile layout"
     );
-    let player = String::from_utf8_lossy(cstr(&data[6..70]));
-    Ok(crate::group::profile_members(&data[PROFILE_GROUP], &player))
+    let player = String::from_utf8_lossy(cstr(between(data, 6, 70)?));
+    Ok(crate::group::profile_members(
+        between(data, PROFILE_GROUP.start, PROFILE_GROUP.end)?,
+        &player,
+    ))
 }
 
 /// Where the profile keeps the player's intoxication, one byte (`intoxication`
@@ -554,27 +557,27 @@ fn decoded_profile(data: &[u8], character: &str) -> Result<PlayerState> {
         "unexpected EQMac profile layout"
     );
     ensure!(
-        cstr(&data[6..70]).eq_ignore_ascii_case(character.as_bytes()),
+        cstr(between(data, 6, 70)?).eq_ignore_ascii_case(character.as_bytes()),
         "profile character mismatch"
     );
     Ok(PlayerState {
-        name: String::from_utf8_lossy(cstr(&data[6..70])).into_owned(),
+        name: String::from_utf8_lossy(cstr(between(data, 6, 70)?)).into_owned(),
         titanium_environment: None,
         base_attributes: Some(BaseAttributes {
-            strength: signed_attribute(data, 164),
-            stamina: signed_attribute(data, 166),
-            charisma: signed_attribute(data, 168),
-            dexterity: signed_attribute(data, 170),
-            intelligence: signed_attribute(data, 172),
-            agility: signed_attribute(data, 174),
-            wisdom: signed_attribute(data, 176),
+            strength: i32::from(signed_half(data, 164)?),
+            stamina: i32::from(signed_half(data, 166)?),
+            charisma: i32::from(signed_half(data, 168)?),
+            dexterity: i32::from(signed_half(data, 170)?),
+            intelligence: i32::from(signed_half(data, 172)?),
+            agility: i32::from(signed_half(data, 174)?),
+            wisdom: i32::from(signed_half(data, 176)?),
         }),
         deity: None,
         class: Some(u32::from(half(data, 144)?)),
         spawn_id: 0,
         race: u32::from(half(data, 142)?),
-        gender: u32::from(data[140]),
-        level: data[148],
+        gender: u32::from(byte(data, 140)?),
+        level: byte(data, 148)?,
         position: Position {
             x: float(data, 2908)?,
             y: float(data, 2904)?,
@@ -585,7 +588,7 @@ fn decoded_profile(data: &[u8], character: &str) -> Result<PlayerState> {
         // EQMac uses fatigue, not Titanium endurance; no equivalent value is supplied.
         endurance: None,
         skills: Some(
-            data[PROFILE_SKILLS]
+            between(data, PROFILE_SKILLS.start, PROFILE_SKILLS.end)?
                 .as_chunks::<2>()
                 .0
                 .iter()
@@ -593,9 +596,9 @@ fn decoded_profile(data: &[u8], character: &str) -> Result<PlayerState> {
                 .collect(),
         ),
         // `points` (i16 at 156); a negative count is none left.
-        practice_points: Some(u32::try_from(signed_attribute(data, 156)).unwrap_or(0)),
-        languages: Some(data[PROFILE_LANGUAGES].to_vec()),
-        intoxication: Some(u32::from(data[PROFILE_INTOXICATION])),
+        practice_points: Some(u32::try_from(i32::from(signed_half(data, 156)?)).unwrap_or(0)),
+        languages: Some(between(data, PROFILE_LANGUAGES.start, PROFILE_LANGUAGES.end)?.to_vec()),
+        intoxication: Some(u32::from(byte(data, PROFILE_INTOXICATION)?)),
         disciplines: None,
         // What is left of each gem's reuse timer, in milliseconds
         // (`spellSlotRefresh`).
@@ -614,11 +617,6 @@ fn decoded_profile(data: &[u8], character: &str) -> Result<PlayerState> {
         name_parts: crate::names::NameParts::default(),
         posture: None,
     })
-}
-
-/// Reads a signed `EQMac` profile attribute after the profile length check.
-fn signed_attribute(data: &[u8], offset: usize) -> i32 {
-    i32::from(i16::from_le_bytes([data[offset], data[offset + 1]]))
 }
 
 /// The player's buffs and spellbook from their profile, as the admission's
@@ -707,7 +705,7 @@ pub struct OwnSpawn {
 pub fn own_spawn(body: &[u8], character: &str) -> Result<OwnSpawn> {
     ensure!(body.len() == 356, "unexpected EQMac own-spawn layout");
     ensure!(
-        cstr(&body[5..69]).eq_ignore_ascii_case(character.as_bytes()),
+        cstr(between(body, 5, 69)?).eq_ignore_ascii_case(character.as_bytes()),
         "own-spawn character mismatch"
     );
     Ok(OwnSpawn {
@@ -720,7 +718,7 @@ pub fn own_spawn(body: &[u8], character: &str) -> Result<OwnSpawn> {
         size: nonnegative(body, 244)?,
         walk_speed: nonnegative(body, 260)?,
         run_speed: nonnegative(body, 264)?,
-        appearance: crate::appearance::eqmac_own_spawn(body),
+        appearance: crate::appearance::eqmac_own_spawn(body)?,
     })
 }
 
@@ -775,11 +773,11 @@ fn decoded_spawns(data: &[u8]) -> Result<Vec<SpawnState>> {
                 gender: u32::from(record[88]),
                 size: nonnegative(record, 28)?,
                 invisible: record[90] != 0,
-                appearance: crate::appearance::eqmac_spawn(record),
+                appearance: crate::appearance::eqmac_spawn(record)?,
                 position: Position {
-                    x: signed(record, 9),
-                    y: signed(record, 7),
-                    z: signed(record, 11) / 10.0,
+                    x: f32::from(signed_half(record, 9)?),
+                    y: f32::from(signed_half(record, 7)?),
+                    z: f32::from(signed_half(record, 11)?) / 10.0,
                     heading: f32::from(record[5]) * 2.0,
                 },
                 // EQMac motion fields are not decoded yet, nor its speeds:
@@ -810,14 +808,14 @@ fn position(body: &[u8]) -> Result<WorldEvent> {
     Ok(WorldEvent::Position {
         spawn_id: valid_id(u32::from(half(body, 0)?))?,
         position: Position {
-            x: signed(body, 7),
-            y: signed(body, 5),
-            z: signed(body, 9) / 10.0,
-            heading: f32::from(body[3]) * 2.0,
+            x: f32::from(signed_half(body, 7)?),
+            y: f32::from(signed_half(body, 5)?),
+            z: f32::from(signed_half(body, 9)?) / 10.0,
+            heading: f32::from(byte(body, 3)?) * 2.0,
         },
         velocity: velocity(word(body, 11)?),
         // The speed byte, the forward input in tenths.
-        forward: f32::from(body[2].cast_signed()) * 0.1,
+        forward: f32::from(byte(body, 2)?.cast_signed()) * 0.1,
     })
 }
 
@@ -873,7 +871,7 @@ pub fn updates(opcode: u16, body: &[u8]) -> Result<Vec<WorldEvent>> {
                 count <= 4096 && body.len() == 4 + count * 15,
                 "invalid EQMac movement batch length"
             );
-            body[4..]
+            rest(body, 4)?
                 .as_chunks::<15>()
                 .0
                 .iter()
@@ -896,8 +894,8 @@ pub fn updates(opcode: u16, body: &[u8]) -> Result<Vec<WorldEvent>> {
         0xb240 => {
             ensure!(body.len() == 12, "invalid EQMac health length");
             let spawn_id = valid_id(word(body, 0)?)?;
-            let current = i32::from_le_bytes(body[4..8].try_into()?);
-            let maximum = i32::from_le_bytes(body[8..12].try_into()?);
+            let current = signed_word(body, 4)?;
+            let maximum = signed_word(body, 8)?;
             ensure!(
                 maximum > 0 && current <= maximum,
                 "invalid EQMac health values"
@@ -1105,10 +1103,7 @@ fn valid_id(value: u32) -> Result<u16> {
     Ok(id)
 }
 fn cstr(bytes: &[u8]) -> &[u8] {
-    &bytes[..bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len())]
-}
-fn signed(bytes: &[u8], at: usize) -> f32 {
-    f32::from(i16::from_le_bytes([bytes[at], bytes[at + 1]]))
+    crate::read::until_nul(bytes)
 }
 fn float(bytes: &[u8], at: usize) -> Result<f32> {
     let value = crate::read::float(bytes, at)?;

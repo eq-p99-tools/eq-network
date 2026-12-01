@@ -16,7 +16,7 @@
 //! the bounded host projection. It preserves the host's neutral encodings and
 //! leaves unresolved modifiers unavailable. Use the modifier from a received
 //! action or buff slot.
-use crate::read::word;
+use crate::read::{between, byte, half, signed_half, signed_word, word};
 use anyhow::{ensure, Result};
 use serde::Serialize;
 
@@ -167,7 +167,7 @@ pub enum Action {
 pub fn titanium_action(body: &[u8]) -> Result<Action> {
     Ok(match titanium_spell_effect(body)? {
         Some(effect) => Action::Spell(effect),
-        None => other_action(body, 22),
+        None => other_action(body, 22)?,
     })
 }
 
@@ -179,18 +179,21 @@ pub fn titanium_action(body: &[u8]) -> Result<Action> {
 pub fn eqmac_action(body: &[u8]) -> Result<Action> {
     Ok(match eqmac_spell_effect(body)? {
         Some(effect) => Action::Spell(effect),
-        None => other_action(body, 24),
+        None => other_action(body, 24)?,
     })
 }
 
 /// An action that is not a spell's: the spin, by its kind and spawns, or
 /// another kind.
-pub(crate) fn other_action(body: &[u8], kind_at: usize) -> Action {
-    let short = |offset| u16::from_le_bytes([body[offset], body[offset + 1]]);
-    match body[kind_at] {
-        0 if short(0) == SPIN_SPAWN && short(2) == SPIN_SPAWN => Action::Spin,
+///
+/// # Errors
+/// Returns [`Short`](crate::read::Short) when the record ends before its
+/// kind or its spawns.
+pub(crate) fn other_action(body: &[u8], kind_at: usize) -> Result<Action, crate::read::Short> {
+    Ok(match byte(body, kind_at)? {
+        0 if half(body, 0)? == SPIN_SPAWN && half(body, 2)? == SPIN_SPAWN => Action::Spin,
         kind => Action::Other(kind),
-    }
+    })
 }
 
 /// Decodes spell actions, excluding melee actions sharing the same opcode,
@@ -200,18 +203,17 @@ pub(crate) fn other_action(body: &[u8], kind_at: usize) -> Action {
 /// Rejects malformed Titanium action lengths.
 pub fn titanium_spell_effect(body: &[u8]) -> Result<Option<SpellEffect>> {
     ensure!(body.len() == 31, "invalid Titanium action length");
-    if body[22] != 231 {
+    if byte(body, 22)? != 231 {
         return Ok(None);
     }
-    let short = |offset| u16::from_le_bytes([body[offset], body[offset + 1]]);
     Ok(Some(SpellEffect {
-        target_id: short(0),
-        caster_id: short(2),
-        caster_level: short(4),
+        target_id: half(body, 0)?,
+        caster_id: half(body, 2)?,
+        caster_level: half(body, 4)?,
         instrument_modifier: word(body, 6)?,
-        spell_id: short(27),
-        spell_level: body[29],
-        effect_flag: body[30],
+        spell_id: half(body, 27)?,
+        spell_level: byte(body, 29)?,
+        effect_flag: byte(body, 30)?,
         push: crate::combat::push(body, 10)?,
     }))
 }
@@ -226,18 +228,17 @@ pub fn titanium_spell_effect(body: &[u8]) -> Result<Option<SpellEffect>> {
 /// Rejects malformed `EQMac` action lengths.
 pub fn eqmac_spell_effect(body: &[u8]) -> Result<Option<SpellEffect>> {
     ensure!(body.len() == 36, "invalid EQMac action length");
-    if body[24] != 231 {
+    if byte(body, 24)? != 231 {
         return Ok(None);
     }
-    let short = |offset| u16::from_le_bytes([body[offset], body[offset + 1]]);
     Ok(Some(SpellEffect {
-        target_id: short(0),
-        caster_id: short(2),
-        caster_level: short(4),
+        target_id: half(body, 0)?,
+        caster_id: half(body, 2)?,
+        caster_level: half(body, 4)?,
         instrument_modifier: word(body, 8)?,
-        spell_id: short(30),
+        spell_id: half(body, 30)?,
         spell_level: 0,
-        effect_flag: body[33],
+        effect_flag: byte(body, 33)?,
         push: crate::combat::push(body, 12)?,
     }))
 }
@@ -335,7 +336,7 @@ impl BuffUpdate {
 /// Rejects profiles too short to contain the complete buff table.
 pub fn titanium_profile(profile: &[u8]) -> Result<Vec<Option<Buff>>> {
     ensure!(profile.len() >= 5508, "truncated Titanium buff table");
-    Ok(profile[5008..5508]
+    Ok(between(profile, 5008, 5508)?
         .as_chunks::<20>()
         .0
         .iter()
@@ -361,11 +362,11 @@ pub fn titanium_update(body: &[u8]) -> Result<BuffUpdate> {
             1 => Applies::FadeBySpell,
             _ => Applies::BySpell,
         },
-        record_type: body[4],
+        record_type: byte(body, 4)?,
         buff: if mode == 1 {
             None
         } else {
-            record(&body[4..24])
+            record(between(body, 4, 24)?)
         },
     })
 }
@@ -373,15 +374,15 @@ pub fn titanium_update(body: &[u8]) -> Result<BuffUpdate> {
 /// Projects a length-checked 20-byte record; empty spell sentinels are not effects.
 fn record(bytes: &[u8]) -> Option<Buff> {
     let spell_id = word(bytes, 4).ok()?;
-    if bytes[0] == 0 || matches!(spell_id, 0 | 0xffff | u32::MAX) {
+    if byte(bytes, 0).ok()? == 0 || matches!(spell_id, 0 | 0xffff | u32::MAX) {
         return None;
     }
     Some(Buff {
         spell_id,
-        caster_level: bytes[1],
-        effect_type: bytes[0],
-        bard_modifier: bytes[2],
-        duration_ticks: i32::from_le_bytes(bytes[8..12].try_into().expect("checked record length")),
+        caster_level: byte(bytes, 1).ok()?,
+        effect_type: byte(bytes, 0).ok()?,
+        bard_modifier: byte(bytes, 2).ok()?,
+        duration_ticks: signed_word(bytes, 8).ok()?,
         counters: word(bytes, 12).ok()?,
         caster_id: word(bytes, 16).ok()?,
     })
@@ -398,12 +399,14 @@ pub fn eqmac_profile(profile: &[u8]) -> Result<Vec<Option<Buff>>> {
         profile.len() == crate::quarm::PROFILE_SIZE,
         "invalid EQMac profile length"
     );
-    Ok(profile[EQMAC_PROFILE_BUFFS]
-        .as_chunks::<10>()
-        .0
-        .iter()
-        .map(eqmac_record)
-        .collect())
+    Ok(
+        between(profile, EQMAC_PROFILE_BUFFS.start, EQMAC_PROFILE_BUFFS.end)?
+            .as_chunks::<10>()
+            .0
+            .iter()
+            .map(eqmac_record)
+            .collect(),
+    )
 }
 
 /// Decodes `EQMac`'s buff notice (TAKP `SpellBuffFade_Struct`, 20 bytes),
@@ -418,22 +421,21 @@ pub fn eqmac_profile(profile: &[u8]) -> Result<Vec<Option<Buff>>> {
 /// Rejects malformed `EQMac` buff update lengths.
 pub fn eqmac_update(body: &[u8]) -> Result<BuffUpdate> {
     ensure!(body.len() == 20, "invalid EQMac buff update length");
-    let short = |offset| u16::from_le_bytes([body[offset], body[offset + 1]]);
     let fade = word(body, 16)? == 1;
     Ok(BuffUpdate {
         applies: Applies::Received,
-        record_type: body[2],
-        spell_id: u32::from(short(6)),
-        entity_id: u32::from(short(0)),
+        record_type: byte(body, 2)?,
+        spell_id: u32::from(half(body, 6)?),
+        entity_id: u32::from(half(body, 0)?),
         slot: if fade {
             UNKNOWN_SLOT
         } else {
-            u32::from(short(12))
+            u32::from(half(body, 12)?)
         },
         buff: if fade {
             None
         } else {
-            eqmac_record(body[2..12].try_into()?)
+            eqmac_record(between(body, 2, 12)?.try_into()?)
         },
     })
 }
@@ -443,8 +445,7 @@ pub fn eqmac_update(body: &[u8]) -> Result<BuffUpdate> {
 /// formula 50), read signed as -1, a buff with no end. The record names no
 /// caster.
 fn eqmac_record(bytes: &[u8; 10]) -> Option<Buff> {
-    let short = |offset: usize| u16::from_le_bytes([bytes[offset], bytes[offset + 1]]);
-    let spell_id = short(4);
+    let spell_id = half(bytes, 4).ok()?;
     if bytes[0] == 0 || matches!(spell_id, 0 | u16::MAX) {
         return None;
     }
@@ -453,8 +454,8 @@ fn eqmac_record(bytes: &[u8; 10]) -> Option<Buff> {
         caster_level: bytes[1],
         effect_type: bytes[0],
         bard_modifier: bytes[2],
-        duration_ticks: i32::from(i16::from_le_bytes([bytes[6], bytes[7]])),
-        counters: u32::from(short(8)),
+        duration_ticks: i32::from(signed_half(bytes, 6).ok()?),
+        counters: u32::from(half(bytes, 8).ok()?),
         caster_id: 0,
     })
 }

@@ -12,6 +12,7 @@
 //! `OPGMTrainSkill` and `OPGMEndTraining` (`zone/client_process.cpp`) for
 //! the rules.
 use crate::command::EncodedCommand;
+use crate::read::{between, byte, float, half, signed_word, word};
 use anyhow::{ensure, Result};
 use serde::Serialize;
 
@@ -498,19 +499,13 @@ pub fn titanium_open(trainer: u16, player: u16) -> EncodedCommand {
 /// Rejects an answer of the wrong length, and one without a guildmaster.
 pub fn titanium_offer(body: &[u8]) -> Result<TrainingOffer> {
     ensure!(body.len() == OFFER_LENGTH, "invalid training offer length");
-    let word = |offset: usize| {
-        u32::from_le_bytes([
-            body[offset],
-            body[offset + 1],
-            body[offset + 2],
-            body[offset + 3],
-        ])
-    };
-    let trainer = u16::try_from(word(0))?;
+    let trainer = u16::try_from(word(body, 0)?)?;
     ensure!(trainer != 0, "training offer without a guildmaster");
     Ok(TrainingOffer {
         trainer,
-        caps: (0..100).map(|skill| word(8 + skill * 4)).collect(),
+        caps: (0..100)
+            .map(|skill| word(body, 8 + skill * 4))
+            .collect::<Result<_, _>>()?,
         language_caps: Vec::new(),
         price_scale: None,
     })
@@ -523,9 +518,9 @@ pub fn titanium_offer(body: &[u8]) -> Result<TrainingOffer> {
 pub fn titanium_reply(body: &[u8]) -> Result<TrainingReply> {
     Ok(TrainingReply {
         offer: titanium_offer(body)?,
-        trainee: u32::from_le_bytes(body[4..8].try_into()?),
-        accepted: body[412] != 0,
-        language_flags: body[413..445].try_into()?,
+        trainee: word(body, 4)?,
+        accepted: byte(body, 412)? != 0,
+        language_flags: between(body, 413, 445)?.try_into()?,
     })
 }
 
@@ -555,19 +550,18 @@ pub fn eqmac_reply(body: &[u8]) -> Result<TrainingReply> {
         body.len() == EQMAC_OFFER_LENGTH,
         "invalid EQMac training offer length"
     );
-    let short = |at: usize| u16::from_le_bytes([body[at], body[at + 1]]);
-    let trainer = short(0);
+    let trainer = half(body, 0)?;
     ensure!(trainer != 0, "training offer without a guildmaster");
-    let scale = f32::from_le_bytes(body[EQMAC_GREED..EQMAC_GREED + 4].try_into()?);
+    let scale = float(body, EQMAC_GREED)?;
     Ok(TrainingReply {
-        trainee: u32::from(short(2)),
-        accepted: body[EQMAC_SUCCESS] != 0,
-        language_flags: body[EQMAC_LANGUAGES..EQMAC_LANGUAGES + 32].try_into()?,
+        trainee: u32::from(half(body, 2)?),
+        accepted: byte(body, EQMAC_SUCCESS)? != 0,
+        language_flags: between(body, EQMAC_LANGUAGES, EQMAC_LANGUAGES + 32)?.try_into()?,
         offer: TrainingOffer {
             trainer,
             caps: (0..100)
-                .map(|skill| u32::from(short(4 + skill * 2)))
-                .collect(),
+                .map(|skill| half(body, 4 + skill * 2).map(u32::from))
+                .collect::<Result<_, _>>()?,
             language_caps: Vec::new(),
             price_scale: Some(PriceScale::new(scale)),
         },
@@ -591,11 +585,12 @@ pub struct SpawnSkill {
 /// Rejects a body other than 12 bytes, and a negative skill or value.
 pub fn eqmac_skill(body: &[u8]) -> Result<SpawnSkill> {
     ensure!(body.len() == 12, "invalid EQMac silent skill update length");
-    let int = |at: usize| i32::from_le_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]]);
     Ok(SpawnSkill {
-        spawn_id: u16::from_le_bytes([body[0], body[1]]),
-        skill_id: u32::try_from(int(4)).map_err(|_| anyhow::anyhow!("negative skill"))?,
-        value: u32::try_from(int(8)).map_err(|_| anyhow::anyhow!("negative skill value"))?,
+        spawn_id: half(body, 0)?,
+        skill_id: u32::try_from(signed_word(body, 4)?)
+            .map_err(|_| anyhow::anyhow!("negative skill"))?,
+        value: u32::try_from(signed_word(body, 8)?)
+            .map_err(|_| anyhow::anyhow!("negative skill value"))?,
     })
 }
 
