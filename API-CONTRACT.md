@@ -1283,7 +1283,7 @@ handshake, including transfers. The worker delivers `WorldEvent::Entered` and
 staged world updates before `ConnectionStage::Ready`. If the wire handshake
 completes but the player snapshot cannot be decoded, the worker closes the zone
 without taking player commands, reports `ConnectionState::Disconnected`, and
-returns `PlayerAdmissionError` without an automatic retry.
+returns `RunError::PlayerAdmission` without an automatic retry.
 
 The receiver belongs to the host. Pending commands stay queued at the failed
 admission and get no per-command refusal from that attempt. Use a fresh command
@@ -1348,7 +1348,7 @@ are taken as 0 (stock `EQEmu`'s) until they reach the zone session.
 ## Modern session termination
 
 `eq_network_transport::modern::SessionTermination` is an additive typed error
-inside the existing `anyhow::Result` APIs. `PeerDisconnected` retains an opaque
+inside the transport's `anyhow::Result` APIs. `PeerDisconnected` retains an opaque
 optional native reason; `OutOfSession` reports the established stateless control.
 Neither reports acceptance or failure of an application request.
 
@@ -1358,11 +1358,11 @@ ordered applications before the terminal control drain exactly once in order;
 later combined suffixes are ignored. After that prefix, repeated receives retain
 the same terminal error. Explicit local close still refuses staged applications.
 `Client::run` reports Disconnected once for an attempt ending in that error. With
-reconnect disabled it returns the typed error; with reconnect enabled it retains
+reconnect disabled it returns `RunError::Terminated` with it; with reconnect enabled it retains
 the configured delay before starting a fresh login. Unknown terminal reasons do
 not establish permanent refusal. The existing permanent credential-refusal rule,
 other retry timings and legacy EQMac contracts are unchanged.
-Hosts can downcast the error or show its credential-free Display text.
+Hosts can match on the returned `RunError` or show its credential-free Display text.
 `Transport::termination()` is an additive read-only accessor, defaulting to None
 for other transports and forwarded by boxed transports. The zone stops timers,
 queued actions and automatic replies while draining. A matching latched typed
@@ -1998,6 +1998,17 @@ cosmetic warning. Hosts need a bounded event bridge with explicit overload
 behavior, independent of asset decoding and rendering.
 
 ## Error contracts
+
+`Client::run` and `Client::run_with_commands` return `client::RunError`, which
+a host matches on and never downcasts: `Login` (a confirmed rejection, never
+retried), `PlayerAdmission` (never retried), `Handler` (the host's own error
+from its event handler, returned to it), `Terminated` (the server ended the
+modern session) and `Failed` (the connection, the protocol or the run's
+configuration, in its own words). The enum is non-exhaustive. Its Display text
+is what the `anyhow` error's was, so a host that only shows it shows the same
+words. Inside the crate the end of a session stays one contextual `anyhow`
+error, sorted into a `RunError` in one place as the run returns; a refused
+command is a different type (`refusal::Refused`) that cannot become one.
 
 Keep contextual `anyhow` errors at connection, I/O and executable boundaries.
 Use typed refusal/validation reasons where an application needs a behavioral

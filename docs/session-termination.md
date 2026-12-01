@@ -1,7 +1,7 @@
 # Modern session termination
 
 The modern SOE transport reports explicit peer termination as
-`modern::SessionTermination` through its existing `anyhow::Result` return type.
+`modern::SessionTermination` through its `anyhow::Result` return type.
 It ends the transport attempt, discards incomplete fragments, reorder data and
 retransmissions, and immediately prevents further application sends and network
 I/O. Complete applications already ordered before the terminal control drain
@@ -12,7 +12,7 @@ sends no reply. This is transport evidence, not an acknowledgement or outcome of
 a gameplay, creation or deletion request.
 
 `Client::run` emits its ordinary Disconnected status once for that attempt. With
-`RunOptions::reconnect` disabled, it returns the typed error. With reconnect
+`RunOptions::reconnect` disabled, it returns `RunError::Terminated` with it. With reconnect
 enabled, the existing configured delay precedes a fresh login; no terminal
 packet shortens it. An opaque disconnect reason or out-of-session reply does not
 prove permanent refusal. The existing InvalidCredentials rule still prevents
