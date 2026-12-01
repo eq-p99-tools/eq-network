@@ -5,6 +5,7 @@
 //! its race plus class base, and the class's bonus points must all be spent.
 //! TAKP's `CheckCharCreateInfo` takes the same bases and points.
 use crate::command::EncodedCommand;
+use crate::read::{byte, rest};
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
 
@@ -187,8 +188,8 @@ impl NewCharacter {
         let bytes = self.name.as_bytes();
         ensure!(
             (4..=15).contains(&bytes.len())
-                && bytes[0].is_ascii_uppercase()
-                && bytes[1..].iter().all(u8::is_ascii_lowercase),
+                && byte(bytes, 0)?.is_ascii_uppercase()
+                && rest(bytes, 1)?.iter().all(u8::is_ascii_lowercase),
             "names are 4 to 15 letters, capitalized, with no other capitals"
         );
         let (base, points) = base_stats(self.race, self.class).context("unknown race or class")?;

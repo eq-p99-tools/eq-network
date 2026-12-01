@@ -32,7 +32,7 @@
 //! (`zone/special_attacks.cpp`), and TAKP's and Quarm's `Client::SendSound`
 //! (`zone/client.cpp`) and their own `Mob::ProjectileAnimation`
 //! (`zone/special_attacks.cpp`).
-use crate::read::word;
+use crate::read::{between, byte, half, word};
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
 use std::time::Duration;
@@ -278,9 +278,7 @@ pub(crate) fn titanium_sound_file(body: &[u8]) -> Result<Effect> {
 /// Rejects a wrong length.
 pub(crate) fn eqmac_sound(body: &[u8]) -> Result<Effect> {
     let bytes: [u8; 4] = body.try_into().context("invalid play sound length")?;
-    Ok(Effect::Sound(Cue::Number(u16::from_le_bytes([
-        bytes[2], bytes[3],
-    ]))))
+    Ok(Effect::Sound(Cue::Number(half(&bytes, 2)?)))
 }
 
 /// Decodes Titanium's `OP_SomeItemPacketMaybe` (136 bytes): a word `EQEmu`
@@ -306,9 +304,9 @@ fn titanium_projectile(body: &[u8]) -> Result<Effect> {
         tilt: float(body, 48)?,
         arc: float(body, 60)?,
         item_id: Some(word(body, 84)?).filter(|&item_id| item_id != 0),
-        item_type: body[99],
-        skill: body[98],
-        model: model(&body[101..117]),
+        item_type: byte(body, 99)?,
+        skill: byte(body, 98)?,
+        model: model(between(body, 101, 117)?),
         light: None,
         behavior: None,
     }))
@@ -327,23 +325,22 @@ fn titanium_projectile(body: &[u8]) -> Result<Effect> {
 /// number.
 pub(crate) fn eqmac_projectile(body: &[u8]) -> Result<Effect> {
     ensure!(body.len() == 112, "invalid projectile length");
-    let half = |at: usize| u16::from_le_bytes([body[at], body[at + 1]]);
-    let source_id = half(64);
+    let source_id = half(body, 64)?;
     ensure!(source_id != 0, "projectile without a spawn");
     Ok(Effect::Projectile(Projectile {
         source_id,
-        target_id: Some(half(66)).filter(|&target_id| target_id != 0),
+        target_id: Some(half(body, 66)?).filter(|&target_id| target_id != 0),
         start: [float(body, 16)?, float(body, 12)?, float(body, 20)?],
         velocity: float(body, 32)?,
         launch_angle: float(body, 24)?,
         tilt: float(body, 28)?,
         arc: float(body, 56)?,
         item_id: Some(word(body, 72)?).filter(|&item_id| item_id != 0),
-        item_type: body[79],
-        skill: body[80],
-        model: model(&body[81..97]),
-        light: Some(body[76]),
-        behavior: Some(body[78]),
+        item_type: byte(body, 79)?,
+        skill: byte(body, 80)?,
+        model: model(between(body, 81, 97)?),
+        light: Some(byte(body, 76)?),
+        behavior: Some(byte(body, 78)?),
     }))
 }
 

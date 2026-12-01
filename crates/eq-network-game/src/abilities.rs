@@ -18,6 +18,7 @@
 //! for the rules; `common/features.h` for recovery times;
 //! `Client::CancelSneakHide` (`zone/client_process.cpp`) and TAKP's
 //! `Mob::CommonBreakSneakHide` (`zone/attack.cpp`) for the end of hiding.
+use crate::read::{between, byte, word};
 use crate::{command::EncodedCommand, GameDialect};
 use serde::Serialize;
 use std::time::Duration;
@@ -631,21 +632,21 @@ pub(crate) fn ask_answer(ability: Ability, body: &[u8]) -> anyhow::Result<Option
         "an answer to {ability:?} is {length} bytes, not {}",
         body.len()
     );
-    let amount = u32::from_le_bytes([body[0x10], body[0x11], body[0x12], body[0x13]]);
+    let amount = word(body, 0x10)?;
     let coins = |coin| AskOutcome::Coins { coin, amount };
-    let outcome = match body[0xc] {
+    let outcome = match byte(body, 0xc)? {
         0 => AskOutcome::Failed,
         1 => coins(crate::money::Coin::Platinum),
         2 => coins(crate::money::Coin::Gold),
         3 => coins(crate::money::Coin::Silver),
         4 => coins(crate::money::Coin::Copper),
         5 if ability == Ability::PickPockets => {
-            let name = &body[0x14..length];
+            let name = between(body, 0x14, length)?;
             let end = name
                 .iter()
                 .position(|byte| *byte == 0)
                 .unwrap_or(name.len());
-            AskOutcome::Item(String::from_utf8_lossy(&name[..end]).into_owned())
+            AskOutcome::Item(String::from_utf8_lossy(between(name, 0, end)?).into_owned())
         }
         _ => return Ok(None),
     };

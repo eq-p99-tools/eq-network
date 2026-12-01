@@ -55,7 +55,7 @@
 //! `Client::RefreshGuildInfo`; the invitations and removals pass through
 //! `Client::Handle_OP_GuildInvite` and TAKP's and Quarm's
 //! `Client::Handle_OP_GuildRemove` (`zone/client_packet.cpp`).
-use crate::read::word;
+use crate::read::{between, half, rest, word};
 use crate::{listing::GuildRank, world::until_nul};
 use anyhow::{bail, ensure, Context, Result};
 use serde::Serialize;
@@ -300,7 +300,7 @@ pub(crate) fn titanium(opcode: u16, body: &[u8]) -> Result<Option<GuildUpdate>> 
             GuildUpdate::MemberNote {
                 guild_id: word(body, 0)?,
                 name: name(body, 4)?,
-                note: field(&body[4 + NAME..], "public note")?,
+                note: field(rest(body, 4 + NAME)?, "public note")?,
             }
         }
         MEMBER_RENAME_OPCODE => {
@@ -342,12 +342,12 @@ fn field(bytes: &[u8], what: &str) -> Result<String> {
 
 /// The name in the 64 bytes at `at`.
 fn name(body: &[u8], at: usize) -> Result<String> {
-    field(&body[at..at + NAME], "name")
+    field(between(body, at, at + NAME)?, "name")
 }
 
 /// The guild in a 16-bit field.
-fn short_guild(body: &[u8], at: usize) -> u32 {
-    u32::from(u16::from_le_bytes([body[at], body[at + 1]]))
+fn short_guild(body: &[u8], at: usize) -> Result<u32, crate::read::Short> {
+    half(body, at).map(u32::from)
 }
 
 /// A zone, None for 0: the member is offline.
@@ -376,7 +376,7 @@ fn wide_zone(body: &[u8], at: usize) -> Result<Option<u16>> {
 /// 16 bits.
 fn member_location(body: &[u8]) -> Result<GuildUpdate> {
     let zone_id = match body.len() {
-        UPDATE_LENGTH => zone(u16::from_le_bytes([body[68], body[69]])),
+        UPDATE_LENGTH => zone(half(body, 68)?),
         DETAILS_LENGTH => {
             let online = word(body, 76)? == 0;
             wide_zone(body, 68)?.filter(|_| online)
@@ -538,7 +538,7 @@ pub(crate) fn invite(body: &[u8]) -> Result<GuildUpdate> {
     sized(body, COMMAND_LENGTH, "invitation")?;
     Ok(GuildUpdate::Invite {
         inviter: name(body, NAME)?,
-        guild_id: short_guild(body, 2 * NAME),
+        guild_id: short_guild(body, 2 * NAME)?,
         rank: GuildRank::from_wire(word(body, 2 * NAME + 4)?),
     })
 }
@@ -553,7 +553,7 @@ pub(crate) fn invite(body: &[u8]) -> Result<GuildUpdate> {
 pub(crate) fn eqmac_removal(body: &[u8]) -> Result<GuildUpdate> {
     sized(body, COMMAND_LENGTH, "removal")?;
     Ok(GuildUpdate::MemberRemoved {
-        guild_id: short_guild(body, 2 * NAME),
+        guild_id: short_guild(body, 2 * NAME)?,
         name: name(body, NAME)?,
     })
 }

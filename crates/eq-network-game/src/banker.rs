@@ -15,6 +15,7 @@
 //! Layout reference: `EQEmu`'s Titanium `BankerChange_Struct`
 //! (`common/patches/titanium_structs.h`), which Titanium's wire carries as
 //! built, and `Client::Handle_OP_BankerChange` (`zone/client_packet.cpp`).
+use crate::read::word;
 use crate::{command::EncodedCommand, world::Coins};
 use anyhow::{ensure, Result};
 use serde::Serialize;
@@ -45,21 +46,13 @@ pub fn titanium_request() -> EncodedCommand {
     }
 }
 
-fn coins(body: &[u8], at: usize) -> Coins {
-    let word = |offset: usize| {
-        u32::from_le_bytes([
-            body[at + offset],
-            body[at + offset + 1],
-            body[at + offset + 2],
-            body[at + offset + 3],
-        ])
-    };
-    Coins {
-        platinum: word(0),
-        gold: word(4),
-        silver: word(8),
-        copper: word(12),
-    }
+fn coins(body: &[u8], at: usize) -> Result<Coins, crate::read::Short> {
+    Ok(Coins {
+        platinum: word(body, at)?,
+        gold: word(body, at + 4)?,
+        silver: word(body, at + 8)?,
+        copper: word(body, at + 12)?,
+    })
 }
 
 /// Decodes the banker's answer.
@@ -73,8 +66,8 @@ pub fn decode(body: &[u8]) -> Result<Changed> {
         body.len()
     );
     Ok(Changed {
-        purse: coins(body, 0),
-        bank: coins(body, 16),
+        purse: coins(body, 0)?,
+        bank: coins(body, 16)?,
     })
 }
 

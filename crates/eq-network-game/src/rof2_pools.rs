@@ -9,6 +9,7 @@
 //! How the `RoF2` program shows a pool above its maximum, and whether it
 //! uses the extended-target pool update for its target windows, is not
 //! read (6.538).
+use crate::read::{byte, half, word};
 use crate::world::WorldEvent;
 use anyhow::{ensure, Result};
 use serde::Serialize;
@@ -63,14 +64,13 @@ pub fn read(opcode: u16, body: &[u8]) -> Result<Option<WorldEvent>> {
 /// own id.
 pub fn pool(pool: Pool, body: &[u8]) -> Result<WorldEvent> {
     ensure!(body.len() == 10, "invalid RoF2 pool update length");
-    let spawn_id = u16::from_le_bytes([body[8], body[9]]);
+    let spawn_id = half(body, 8)?;
     ensure!(spawn_id != 0, "invalid RoF2 pool update spawn ID");
-    let word = |at: usize| u32::from_le_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]]);
     Ok(WorldEvent::ResourcePool {
         spawn_id,
         pool,
-        current: word(0),
-        maximum: word(4),
+        current: word(body, 0)?,
+        maximum: word(body, 4)?,
     })
 }
 
@@ -85,15 +85,15 @@ pub fn pool(pool: Pool, body: &[u8]) -> Result<WorldEvent> {
 /// Refuses any length but 3, a spawn of 0 and a percent over 100.
 pub fn percent(pool: Pool, body: &[u8]) -> Result<WorldEvent> {
     ensure!(
-        body.len() == 3 && body[2] <= 100,
+        body.len() == 3 && byte(body, 2)? <= 100,
         "invalid RoF2 pool percent update"
     );
-    let spawn_id = u16::from_le_bytes([body[0], body[1]]);
+    let spawn_id = half(body, 0)?;
     ensure!(spawn_id != 0, "invalid RoF2 pool percent spawn ID");
     Ok(WorldEvent::ResourcePercent {
         spawn_id,
         pool,
-        percent: body[2],
+        percent: byte(body, 2)?,
     })
 }
 

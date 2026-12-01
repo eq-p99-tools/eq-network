@@ -3,6 +3,7 @@
 //! minutes. The program copies the raw `OP_PlayerProfile` body before its
 //! loader reads these, so the offsets are body offsets. The Mac-era
 //! program's `/played` is unread, so its profile isn't read here.
+use crate::read::word;
 use anyhow::Result;
 
 /// The account's entitled time, in days (body +0x3314, copied at
@@ -34,10 +35,7 @@ pub struct PlayedTime {
 /// Rejects a profile too short to hold them.
 pub fn titanium_profile(profile: &[u8]) -> Result<PlayedTime> {
     let word = |at: usize| {
-        profile
-            .get(at..at + 4)
-            .map(|field| u32::from_le_bytes([field[0], field[1], field[2], field[3]]))
-            .ok_or_else(|| anyhow::anyhow!("profile too short for its played time"))
+        word(profile, at).map_err(|_| anyhow::anyhow!("profile too short for its played time"))
     };
     Ok(PlayedTime {
         entitled_days: word(ENTITLED_DAYS)?,

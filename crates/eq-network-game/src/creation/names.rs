@@ -1,6 +1,7 @@
 //! Titanium's world-owned name generator (official client 0x4f0508).
 //! `EQMac` generates names locally and has no corresponding mapped opcode.
 use crate::command::EncodedCommand;
+use crate::read::{between, rest};
 use anyhow::{ensure, Context, Result};
 
 /// Titanium `OP_RandomNameGenerator`, a 72-byte request and response.
@@ -31,19 +32,19 @@ pub fn request(race: u32, gender: u32) -> Result<EncodedCommand> {
 pub fn response(body: &[u8], race: u32, gender: u32) -> Result<String> {
     ensure!(body.len() == 72, "invalid name suggestion length");
     ensure!(
-        body[..4] == race.to_le_bytes() && body[4..8] == gender.to_le_bytes(),
+        between(body, 0, 4)? == race.to_le_bytes() && between(body, 4, 8)? == gender.to_le_bytes(),
         "name suggestion does not match the requested race and gender"
     );
-    let bytes = &body[8..];
+    let bytes = rest(body, 8)?;
     let end = bytes
         .iter()
         .position(|b| *b == 0)
         .context("unterminated name suggestion")?;
     ensure!(
-        (4..=15).contains(&end) && bytes[..end].iter().all(u8::is_ascii_alphabetic),
+        (4..=15).contains(&end) && between(bytes, 0, end)?.iter().all(u8::is_ascii_alphabetic),
         "invalid suggested name"
     );
-    let mut name = String::from_utf8(bytes[..end].to_vec())?.to_ascii_lowercase();
+    let mut name = String::from_utf8(between(bytes, 0, end)?.to_vec())?.to_ascii_lowercase();
     name[..1].make_ascii_uppercase();
     Ok(name)
 }

@@ -20,6 +20,7 @@
 //! `common/patches/titanium_structs.h`), two 32-bit words, the slot and the
 //! success. Titanium's translator maps the slot to and from the server's
 //! numbering (`common/patches/titanium.cpp`); TAKP's carries its own.
+use crate::read::{signed_word, word};
 use crate::{command::EncodedCommand, inventory::InventorySlot};
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
@@ -97,8 +98,8 @@ fn words(body: &[u8]) -> Result<(i32, u32)> {
         "an answer to a poison is {LENGTH} bytes, not {}",
         body.len()
     );
-    let slot = i32::from_le_bytes([body[0], body[1], body[2], body[3]]);
-    let success = u32::from_le_bytes([body[4], body[5], body[6], body[7]]);
+    let slot = signed_word(body, 0)?;
+    let success = word(body, 4)?;
     Ok((slot, success))
 }
 

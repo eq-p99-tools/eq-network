@@ -9,6 +9,7 @@
 //! evidence and remaining gaps.
 
 use crate::command::EncodedCommand;
+use crate::read::{byte, float, half};
 use crate::world::Position;
 use anyhow::{ensure, Result};
 use std::collections::VecDeque;
@@ -81,12 +82,12 @@ impl Record {
             "movement history record must be 17 bytes"
         );
         Ok(Self {
-            y: f32::from_le_bytes(bytes[0..4].try_into()?),
-            x: f32::from_le_bytes(bytes[4..8].try_into()?),
-            z: f32::from_le_bytes(bytes[8..12].try_into()?),
-            cause: bytes[12].into(),
-            timestamp_ms: u16::from_le_bytes(bytes[13..15].try_into()?),
-            sequence: u16::from_le_bytes(bytes[15..17].try_into()?),
+            y: float(bytes, 0)?,
+            x: float(bytes, 4)?,
+            z: float(bytes, 8)?,
+            cause: byte(bytes, 12)?.into(),
+            timestamp_ms: half(bytes, 13)?,
+            sequence: half(bytes, 15)?,
         })
     }
 }

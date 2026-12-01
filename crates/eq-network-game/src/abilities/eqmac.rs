@@ -2,6 +2,7 @@
 //! server revisions, recovery rules and remaining checks are recorded in
 //! `docs/eqmac-abilities-parity.md`.
 use super::Ability;
+use crate::read::{half, word};
 use crate::{command::EncodedCommand, world::Position};
 use anyhow::{bail, ensure, Result};
 use serde::Serialize;
@@ -179,9 +180,9 @@ pub struct SkillReset {
 pub fn reset_skill(body: &[u8]) -> Result<SkillReset> {
     ensure!(body.len() == 8, "invalid skill reset length");
     Ok(SkillReset {
-        skill: u16::from_le_bytes(body[0..2].try_into()?),
-        padding: u16::from_le_bytes(body[2..4].try_into()?),
-        timer: u32::from_le_bytes(body[4..8].try_into()?),
+        skill: half(body, 0)?,
+        padding: half(body, 2)?,
+        timer: word(body, 4)?,
     })
 }
 

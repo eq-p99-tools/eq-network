@@ -8,6 +8,7 @@
 //! Coins in a successful open are already transferred. Item delivery comes
 //! separately through the inventory decoder, including a bag's contents.
 use super::{LootResponse, LootUpdate};
+use crate::read::{byte, half, signed_half, word};
 use crate::{inventory, world::Coins};
 use anyhow::{ensure, Result};
 
@@ -60,17 +61,9 @@ pub fn decode(opcode: u16, body: &[u8], rules: inventory::ItemRules) -> Result<O
     Ok(Some(match opcode {
         MONEY_OPCODE => {
             ensure!(body.len() == 20, "invalid EQMac corpse money length");
-            let word = |offset| {
-                u32::from_le_bytes([
-                    body[offset],
-                    body[offset + 1],
-                    body[offset + 2],
-                    body[offset + 3],
-                ])
-            };
             // Quarm's corpse source uses only 0, 1 and 2. Do not apply
             // Titanium's other success codes to an unread EQMac response.
-            let response = match body[0] {
+            let response = match byte(body, 0)? {
                 0 => LootResponse::SomeoneElse,
                 1 => LootResponse::Normal,
                 2 => LootResponse::NotAtThisTime,
@@ -79,22 +72,22 @@ pub fn decode(opcode: u16, body: &[u8], rules: inventory::ItemRules) -> Result<O
             LootUpdate::Opened {
                 response,
                 coins: Coins {
-                    platinum: word(4),
-                    gold: word(8),
-                    silver: word(12),
-                    copper: word(16),
+                    platinum: word(body, 4)?,
+                    gold: word(body, 8)?,
+                    silver: word(body, 12)?,
+                    copper: word(body, 16)?,
                 },
             }
         }
         REQUEST_OPCODE => {
             ensure!(body.len() == 2, "invalid EQMac loot request echo length");
-            let corpse_id = u16::from_le_bytes([body[0], body[1]]);
+            let corpse_id = half(body, 0)?;
             ensure!(corpse_id != 0, "empty EQMac corpse ID");
             LootUpdate::Listed { corpse_id }
         }
         ITEM_OPCODE => {
             ensure!(body.len() == 12, "invalid EQMac loot item echo length");
-            let place = u16::from_le_bytes([body[4], body[5]]);
+            let place = half(body, 4)?;
             ensure!(place != u16::MAX, "unlisted corpse place");
             LootUpdate::Acknowledged { place }
         }
@@ -117,7 +110,7 @@ pub fn decode(opcode: u16, body: &[u8], rules: inventory::ItemRules) -> Result<O
 /// through the carried/cursor slot vocabulary, then reuse the item reader.
 fn loot_view(body: &[u8], rules: inventory::ItemRules) -> Result<(u16, inventory::InventoryItem)> {
     ensure!(body.len() == 360, "invalid EQMac loot item length");
-    let place = u16::try_from(i16::from_le_bytes([body[184], body[185]]))?;
+    let place = u16::try_from(signed_half(body, 184)?)?;
     let item = inventory::eqmac_record_at(body, inventory::InventorySlot(i32::from(place)), rules)?;
     Ok((place, item))
 }

@@ -29,7 +29,7 @@
 //! petition queue from `EntityList::SendPetitionToAdmins`
 //! (`zone/entity.cpp`) by `PetitionList::UpdateGMQueue`
 //! (`zone/petitions.cpp`).
-use crate::read::word;
+use crate::read::{between, signed_word, word};
 use crate::world::until_nul;
 use anyhow::{bail, ensure, Context, Result};
 use serde::Serialize;
@@ -187,7 +187,7 @@ fn names(body: &[u8], what: &str) -> Result<(String, Option<String>)> {
 fn became_npc(body: &[u8]) -> Result<GmNotice> {
     ensure!(body.len() == BECOME_NPC_LENGTH, "invalid become-NPC length");
     Ok(GmNotice::BecameNpc {
-        max_level: i32::from_le_bytes([body[4], body[5], body[6], body[7]]),
+        max_level: signed_word(body, 4)?,
     })
 }
 
@@ -231,7 +231,7 @@ fn eqmac_petition(body: &[u8]) -> Result<Option<PetitionEntry>> {
 /// The text of a field of `len` bytes at `at`; None when no NUL ends it
 /// within them.
 fn field(body: &[u8], at: usize, len: usize) -> Option<String> {
-    let field = &body[at..at + len];
+    let field = between(body, at, at + len).ok()?;
     field
         .contains(&0)
         .then(|| String::from_utf8_lossy(until_nul(field)).into_owned())

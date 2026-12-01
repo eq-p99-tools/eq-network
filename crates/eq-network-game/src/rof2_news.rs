@@ -17,7 +17,7 @@
 //! skill update's constants; and the time of day's hours are taken as
 //! Titanium's (1 to 24).
 use crate::combat::{Consideration, Damage};
-use crate::read::word;
+use crate::read::{byte, word};
 use crate::world::WorldEvent;
 use anyhow::{ensure, Context, Result};
 
@@ -88,13 +88,13 @@ pub fn read(opcode: u16, body: &[u8]) -> Result<Option<Vec<WorldEvent>>> {
 /// Refuses any length but 20 and a keep-casting byte past 1.
 pub fn mana_change(body: &[u8]) -> Result<Vec<WorldEvent>> {
     ensure!(
-        body.len() == 20 && body[12] <= 1,
+        body.len() == 20 && byte(body, 12)? <= 1,
         "invalid RoF2 mana change"
     );
     Ok(vec![
         WorldEvent::Spell(crate::spells::SpellUpdate::Mana {
             spell_id: word(body, 8)?,
-            keep_casting: body[12] != 0,
+            keep_casting: byte(body, 12)? != 0,
         }),
         WorldEvent::Resources {
             mana: word(body, 0)?,

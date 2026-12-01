@@ -14,7 +14,7 @@
 //! `TradeAccept_Struct`, `CancelTrade_Struct`, `TradeBusy_Struct` and
 //! `TradeCoin_Struct` (`common/patches/titanium_structs.h`), and
 //! `zone/trading.cpp` and `zone/client_packet.cpp` for the exchange itself.
-use crate::read::word;
+use crate::read::{byte, rest, word};
 use crate::{
     command::EncodedCommand,
     inventory::{InventoryItem, InventorySlot},
@@ -256,11 +256,11 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<ExchangeUpdate>> {
         CANCEL_OPCODE => ExchangeUpdate::Cancelled { by: word(body, 0)? },
         BUSY_OPCODE => ExchangeUpdate::Busy {
             by: word(body, 4)?,
-            reason: matches!(body[8], 1 | 0x62 | 0x63).then_some(body[8]),
+            reason: matches!(byte(body, 8)?, 1 | 0x62 | 0x63).then_some(byte(body, 8)?),
         },
         // `TradeCoin_Struct`: the trader, the kind (one byte) and the amount.
         COINS_OPCODE => ExchangeUpdate::Coins {
-            coin: Coin::from_wire(u32::from(body[4])).context("unknown coin kind")?,
+            coin: Coin::from_wire(u32::from(byte(body, 4)?)).context("unknown coin kind")?,
             amount: word(body, 8)?,
         },
         _ => ExchangeUpdate::Finished,
@@ -275,7 +275,7 @@ fn offered(body: &[u8]) -> Result<Option<ExchangeUpdate>> {
     if body.get(..4) != Some(&TRADE_VIEW_KIND.to_le_bytes()) {
         return Ok(None);
     }
-    let text = &body[4..];
+    let text = rest(body, 4)?;
     // The header's third field is the trade slot, 0 to 7.
     let slot = std::str::from_utf8(text)
         .ok()

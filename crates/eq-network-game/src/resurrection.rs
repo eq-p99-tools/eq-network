@@ -9,7 +9,7 @@
 //! `Client::OPRezzAnswer` (`zone/worldserver.cpp`, `zone/client_process.cpp`)
 //! for the rules.
 use crate::command::EncodedCommand;
-use crate::read::word;
+use crate::read::{each, float, half, word};
 use anyhow::{ensure, Result};
 use serde::Serialize;
 
@@ -70,10 +70,9 @@ pub struct ResurrectionOffer {
 }
 
 /// The text of a name field: its bytes up to the first NUL.
-fn name(body: &[u8], at: usize) -> String {
-    let field = &body[at..at + NAME];
-    let end = field.iter().position(|byte| *byte == 0).unwrap_or(NAME);
-    String::from_utf8_lossy(&field[..end]).into_owned()
+fn name(body: &[u8], at: usize) -> Result<String, crate::read::Short> {
+    let field = crate::read::span(body, at, NAME)?;
+    Ok(String::from_utf8_lossy(crate::read::until_nul(field)).into_owned())
 }
 
 /// Decodes an offer to resurrect the player.
@@ -88,17 +87,15 @@ pub fn titanium_offer(body: &[u8]) -> Result<ResurrectionOffer> {
 /// Reads a 228-byte resurrection record, whatever its answer.
 fn record(body: &[u8]) -> Result<ResurrectionOffer> {
     ensure!(body.len() == LENGTH, "invalid resurrection record length");
-    let float =
-        |at: usize| f32::from_le_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]]);
-    let recipient = name(body, RECIPIENT);
-    let caster = name(body, CASTER_NAME);
-    let corpse = name(body, CORPSE_NAME);
+    let recipient = name(body, RECIPIENT)?;
+    let caster = name(body, CASTER_NAME)?;
+    let corpse = name(body, CORPSE_NAME)?;
     ensure!(
         !recipient.is_empty() && !caster.is_empty() && !corpse.is_empty(),
         "resurrection offer without a recipient, caster or corpse"
     );
     // The offer carries y before x.
-    let (y, x, z) = (float(POSITION), float(POSITION + 4), float(POSITION + 8));
+    let [y, x, z] = each(|index| float(body, POSITION + index * 4))?;
     ensure!(
         [x, y, z].iter().all(|value| value.is_finite()),
         "resurrection offer at no place"
@@ -108,8 +105,8 @@ fn record(body: &[u8]) -> Result<ResurrectionOffer> {
         caster,
         corpse,
         spell_id: word(body, SPELL)?,
-        zone_id: u16::from_le_bytes([body[ZONE], body[ZONE + 1]]),
-        instance_id: u16::from_le_bytes([body[INSTANCE], body[INSTANCE + 1]]),
+        zone_id: half(body, ZONE)?,
+        instance_id: half(body, INSTANCE)?,
         position: crate::world::Position {
             x,
             y,

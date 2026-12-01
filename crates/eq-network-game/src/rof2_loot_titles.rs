@@ -17,6 +17,7 @@
 //!
 //! How the `RoF2` program shows that record, and whether it reads the money
 //! record's two bytes after the response, is not read (6.552).
+use crate::read::byte;
 use crate::world::WorldEvent;
 use anyhow::Result;
 
@@ -59,7 +60,7 @@ pub fn read(opcode: u16, body: &[u8]) -> Result<Option<WorldEvent>> {
     let loot =
         |titanium_opcode| Ok(crate::loot::decode(titanium_opcode, body)?.map(WorldEvent::Loot));
     match opcode {
-        MONEY_OPCODE if body.len() == MONEY_LENGTH && body[0] == LOOT_ALL => Ok(None),
+        MONEY_OPCODE if body.len() == MONEY_LENGTH && byte(body, 0)? == LOOT_ALL => Ok(None),
         MONEY_OPCODE => loot(crate::loot::MONEY_OPCODE),
         LOOT_COMPLETE_OPCODE => loot(crate::loot::COMPLETE_OPCODE),
         SURNAME_OPCODE => crate::names::surname_answer(body).map(Some),

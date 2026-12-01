@@ -12,6 +12,7 @@
 //! `setstat` and `incstat` (`Client::SetStats`, `Client::IncStats`). The
 //! program doesn't read that form, so the session doesn't either: it is
 //! refused here, and the session counts each one as a gap with its length.
+use crate::read::{signed_word, word};
 use anyhow::{ensure, Result};
 use serde::Serialize;
 
@@ -46,11 +47,10 @@ pub fn titanium_increase(body: &[u8]) -> Result<StatIncrease> {
         "EQEmu's 141-byte IncreaseStat_Struct, which the Titanium program does not read (R49-6f)"
     );
     ensure!(body.len() == LENGTH, "invalid stat increase length");
-    let word = |at: usize| [body[at], body[at + 1], body[at + 2], body[at + 3]];
     Ok(StatIncrease {
-        spawn_id: u32::from_le_bytes(word(0)),
-        stat: u32::from_le_bytes(word(4)),
-        amount: i32::from_le_bytes(word(8)),
+        spawn_id: word(body, 0)?,
+        stat: word(body, 4)?,
+        amount: signed_word(body, 8)?,
     })
 }
 

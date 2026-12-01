@@ -23,6 +23,7 @@
 //! `Client::AI_Stop` (`zone/mob_ai.cpp`), the charm effect and its fade
 //! (`zone/spell_effects.cpp`) and TAKP's `Client::SendBerserkState`
 //! (`zone/client.cpp`).
+use crate::read::{each, half, word};
 use anyhow::{bail, ensure, Context, Result};
 use serde::Serialize;
 use std::time::Duration;
@@ -185,8 +186,7 @@ pub fn stun(body: &[u8]) -> Result<Option<Duration>> {
 /// charmed spawn, and a command other than 0 or 1.
 pub fn titanium_charm(body: &[u8]) -> Result<Charm> {
     ensure!(body.len() == 12, "invalid charm length");
-    let [owner, pet, command] = [0, 4, 8]
-        .map(|at| u32::from_le_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]]));
+    let [owner, pet, command] = each(|index| word(body, index * 4))?;
     charm(
         u16::try_from(owner).context("charm owner beyond any spawn")?,
         u16::try_from(pet).context("charmed spawn beyond any spawn")?,
@@ -202,7 +202,7 @@ pub fn titanium_charm(body: &[u8]) -> Result<Charm> {
 /// other than 0 or 1.
 pub fn eqmac_charm(body: &[u8]) -> Result<Charm> {
     ensure!(body.len() == 6, "invalid EQMac charm length");
-    let [owner, pet, command] = [0, 2, 4].map(|at| u16::from_le_bytes([body[at], body[at + 1]]));
+    let [owner, pet, command] = each(|index| half(body, index * 2))?;
     charm(owner, pet, command.into())
 }
 

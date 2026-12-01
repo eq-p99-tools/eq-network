@@ -10,6 +10,7 @@ pub use hinge::{ordinary, Hinge};
 
 use super::{Door, DoorUpdate, STATIC_ID};
 use crate::command::EncodedCommand;
+use crate::read::{between, half, rest, word};
 use crate::world::Position;
 use anyhow::{anyhow, ensure, Result};
 use std::collections::BTreeSet;
@@ -74,10 +75,10 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<DoorUpdate>> {
 /// The complete bounded table, decoded before the caller applies it.
 fn table(body: &[u8]) -> Result<Vec<Door>> {
     ensure!(body.len() > 2, "truncated EQMac door table");
-    let count = usize::from(u16::from_le_bytes([body[0], body[1]]));
+    let count = usize::from(half(body, 0)?);
     ensure!(count <= MAX_DOORS, "too many EQMac doors");
     let data =
-        miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&body[2..], MAX_DOORS * RECORD)
+        miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(rest(body, 2)?, MAX_DOORS * RECORD)
             .map_err(|_| anyhow!("invalid or oversized EQMac door table"))?;
     ensure!(data.len() == count * RECORD, "EQMac door count mismatch");
     let mut ids = BTreeSet::new();
@@ -85,20 +86,11 @@ fn table(body: &[u8]) -> Result<Vec<Door>> {
         .0
         .iter()
         .map(|record| {
-            let word = |offset| {
-                u32::from_le_bytes([
-                    record[offset],
-                    record[offset + 1],
-                    record[offset + 2],
-                    record[offset + 3],
-                ])
-            };
-            let short = |offset| u16::from_le_bytes([record[offset], record[offset + 1]]);
             let position = Position {
-                x: f32::from_bits(word(20)),
-                y: f32::from_bits(word(16)),
-                z: f32::from_bits(word(24)),
-                heading: f32::from_bits(word(28)),
+                x: f32::from_bits(word(record, 20)?),
+                y: f32::from_bits(word(record, 16)?),
+                z: f32::from_bits(word(record, 24)?),
+                heading: f32::from_bits(word(record, 28)?),
             };
             ensure!(
                 [position.x, position.y, position.z, position.heading]
@@ -114,14 +106,14 @@ fn table(body: &[u8]) -> Result<Vec<Door>> {
                 .unwrap_or(16);
             Ok(Door {
                 id,
-                model: String::from_utf8_lossy(&record[..end]).into_owned(),
+                model: String::from_utf8_lossy(between(record, 0, end)?).into_owned(),
                 position,
-                incline: u32::from(short(32)),
-                size: short(34),
+                incline: u32::from(half(record, 32)?),
+                size: half(record, 34)?,
                 open_type: record[39],
                 state_at_spawn: record[40],
                 invert_state: record[41],
-                parameter: u32::from(short(42)),
+                parameter: u32::from(half(record, 42)?),
                 action: None,
             })
         })

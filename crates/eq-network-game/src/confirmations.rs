@@ -22,7 +22,7 @@
 //!
 //! Layout reference: `Sacrifice_Struct` and `Translocate_Struct` (`EQEmu`'s,
 //! TAKP's and Quarm's `common/eq_packet_structs.h`).
-use crate::read::{float, word};
+use crate::read::{between, float, word};
 use crate::{command::EncodedCommand, world::Position, zoning::ZoneOffer};
 use anyhow::{bail, ensure, Context, Result};
 use serde::Serialize;
@@ -183,8 +183,12 @@ pub fn sacrifice(body: &[u8]) -> Result<SacrificeOffer> {
 /// Reads a translocate record: the offer, and its answer.
 fn translocate(body: &[u8]) -> Result<(TranslocateOffer, u32)> {
     ensure!(body.len() == TRANSLOCATE, "invalid translocate length");
-    let caster =
-        String::from_utf8_lossy(crate::world::until_nul(&body[CASTER..CASTER + NAME])).into_owned();
+    let caster = String::from_utf8_lossy(crate::world::until_nul(between(
+        body,
+        CASTER,
+        CASTER + NAME,
+    )?))
+    .into_owned();
     // The record carries y before x.
     let (y, x, z) = (
         float(body, POSITION)?,

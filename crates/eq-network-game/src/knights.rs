@@ -1,5 +1,6 @@
 //! Titanium Paladin and Shadow Knight actions use the ability casting slot.
 use crate::command::EncodedCommand;
+use crate::read::{byte, word};
 use anyhow::{ensure, Result};
 use serde::Serialize;
 use std::time::Duration;
@@ -92,9 +93,9 @@ pub fn titanium_profile(profile: &[u8]) -> Option<Duration> {
     if profile.len() != 19_592 {
         return None;
     }
-    let class = u32::from_le_bytes(profile[12..16].try_into().ok()?);
-    KnightAbility::for_player(Some(class), profile[20])?;
-    let ms = u32::from_le_bytes(profile[168..172].try_into().ok()?);
+    let class = word(profile, 12).ok()?;
+    KnightAbility::for_player(Some(class), byte(profile, 20).ok()?)?;
+    let ms = word(profile, 168).ok()?;
     (ms != u32::MAX).then(|| Duration::from_millis(u64::from(ms)))
 }
 

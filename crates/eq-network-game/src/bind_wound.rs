@@ -9,6 +9,7 @@
 //! the spawn bandaged and a type, each in a four-byte word. The client asks
 //! with type 0. The native receiver reads the full second word.
 use crate::command::EncodedCommand;
+use crate::read::word;
 use anyhow::{bail, ensure, Result};
 use serde::Serialize;
 use std::time::Duration;
@@ -144,7 +145,7 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<BindWoundUpdate>> {
 pub(crate) fn answer(body: &[u8]) -> Result<BindWoundUpdate> {
     ensure!(body.len() == 8, "invalid bind wound length");
     let ended = BindWoundUpdate::Ended;
-    Ok(match u32::from_le_bytes(body[4..8].try_into()?) {
+    Ok(match word(body, 4)? {
         0 => BindWoundUpdate::Bandaged,
         1 => ended(BindWoundEnd::Complete),
         3 => BindWoundUpdate::Unlocked,

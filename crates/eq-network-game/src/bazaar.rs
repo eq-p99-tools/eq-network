@@ -26,7 +26,7 @@
 //! `BazaarReturnDone_Struct`, `BazaarWelcome_Struct` and
 //! `BazaarDeliveryCost_Struct` (`common/eq_packet_structs.h`), packed.
 
-use crate::read::word;
+use crate::read::{between, word};
 use anyhow::{bail, ensure, Context, Result};
 use serde::Serialize;
 
@@ -378,7 +378,7 @@ fn results(body: &[u8]) -> Result<Vec<BazaarListing>> {
                 .iter()
                 .position(|byte| *byte == 0)
                 .context("bazaar item name without its end")?;
-            let (name, count) = counted(&String::from_utf8_lossy(&field[..end]));
+            let (name, count) = counted(&String::from_utf8_lossy(between(field, 0, end)?));
             Ok(BazaarListing {
                 trader: Some(trader),
                 item_id: word(row, 12)?,

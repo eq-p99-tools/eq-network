@@ -10,7 +10,7 @@
 //! its raw value under its wire name.
 //! The native environmental cache (0x40feaa) selects definitions by exact ID,
 //! checks class and required level, and adds their signed effect values.
-use crate::read::{signed_half, signed_word, word};
+use crate::read::{between, byte, half, rest, signed_half, signed_word, word};
 use anyhow::{ensure, Result};
 
 /// A received rank definition, not an owned-rank snapshot.
@@ -432,7 +432,7 @@ pub fn titanium_profile(body: &[u8]) -> Result<[Update; 2]> {
         body.len()
     );
     Ok([
-        selections(&body[304..2224])?,
+        selections(between(body, 304, 2224)?)?,
         Update::Points(Some(Points {
             aapoints_spent: word(body, 6152)?,
             aapoints: word(body, 6156)?,
@@ -475,8 +475,8 @@ pub fn titanium(opcode: u16, body: &[u8]) -> Result<Update> {
         );
         return Ok(Update::Progress(Some(Progress {
             experience: word(body, 0)?,
-            unspent: u16::from_le_bytes([body[4], body[5]]),
-            percentage: body[8],
+            unspent: half(body, 4)?,
+            percentage: byte(body, 8)?,
         })));
     }
     if opcode == CLEAR_OPCODE {
@@ -497,7 +497,7 @@ pub fn titanium(opcode: u16, body: &[u8]) -> Result<Update> {
     );
     let id = word(body, 0)?;
     ensure!(id != 0, "invalid Titanium AA definition ID");
-    let effects = body[96..]
+    let effects = rest(body, 96)?
         .as_chunks::<16>()
         .0
         .iter()
@@ -583,9 +583,9 @@ pub fn eqmac(opcode: u16, body: &[u8]) -> Result<Update> {
                 body.len()
             );
             Ok(Update::MacRanks(Some(MacRanks {
-                spent: body[0],
+                spent: byte(body, 0)?,
                 ranks: (1u8..)
-                    .zip(&body[1..])
+                    .zip(rest(body, 1)?)
                     .filter(|(_, rank)| **rank != 0)
                     .map(|(id, rank)| MacRank { id, value: *rank })
                     .collect(),
@@ -600,7 +600,7 @@ pub fn eqmac(opcode: u16, body: &[u8]) -> Result<Update> {
             Ok(Update::MacProgress(Some(MacProgress {
                 experience: signed_word(body, 0)?,
                 unspent: signed_half(body, 4)?,
-                percentage: i8::from_le_bytes([body[6]]),
+                percentage: i8::from_le_bytes([byte(body, 6)?]),
             })))
         }
         EQMAC_TIMER_OPCODE => {
@@ -641,7 +641,7 @@ pub fn eqmac_profile(body: &[u8]) -> Result<[Update; 2]> {
         "unexpected EQMac AA profile length {}",
         body.len()
     );
-    let array = &body[5612..5612 + EQMAC_PROFILE_SLOTS * 2];
+    let array = between(body, 5612, 5612 + EQMAC_PROFILE_SLOTS * 2)?;
     Ok([
         Update::MacSelections(Some(
             array
@@ -656,9 +656,9 @@ pub fn eqmac_profile(body: &[u8]) -> Result<[Update; 2]> {
                 .collect(),
         )),
         Update::MacPoints(Some(MacPoints {
-            aapoints: u16::from_le_bytes([body[5902], body[5903]]),
+            aapoints: half(body, 5902)?,
             exp_aa: word(body, 5420)?,
-            per_aa: body[5425],
+            per_aa: byte(body, 5425)?,
         })),
     ])
 }
