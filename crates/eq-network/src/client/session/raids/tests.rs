@@ -52,7 +52,7 @@ fn refused(raids: &mut Raids, world: &mut World, command: &ClientCommand) -> Opt
 /// as every message is; what the host hears of it.
 fn hear(raids: &mut Raids, world: &mut World, update: RaidUpdate) -> Vec<RaidUpdate> {
     let mut message = Message::Event(WorldEvent::Raid(update));
-    raids.explain(&mut message, world);
+    raids.explain(&mut message, world, Instant::now());
     let outcome = testing::run(|out| raids.observe(&message, world, out));
     outcome.result.unwrap();
     let mut heard: Vec<RaidUpdate> = outcome
@@ -322,7 +322,7 @@ fn a_member_taken_out_and_added_back_moved() {
     // So does any other message.
     assert_eq!(hear(&mut raids, &mut world, removed("Other")), []);
     let mut other = Message::LoggedOut;
-    raids.explain(&mut other, &world);
+    raids.explain(&mut other, &world, Instant::now());
     let told = testing::run(|out| raids.observe(&other, &mut world, out)).events;
     assert!(matches!(
         told.as_slice(),
@@ -475,7 +475,7 @@ fn the_raid_ended_and_listed_again_ended_nothing() {
         [removed("Tester")]
     );
     let mut other = Message::LoggedOut;
-    raids.explain(&mut other, &world);
+    raids.explain(&mut other, &world, Instant::now());
     let told = testing::run(|out| raids.observe(&other, &mut world, out)).events;
     assert!(matches!(
         told.as_slice(),

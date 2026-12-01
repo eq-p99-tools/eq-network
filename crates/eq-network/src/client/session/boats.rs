@@ -167,7 +167,7 @@ impl Boats {
                 spawn_id: vessel.spawn_id,
                 intent: Intent::Acquire,
             }),
-            Ok(vessel) => self.send(vessel, Intent::Acquire, Instant::now(), world, out),
+            Ok(vessel) => self.send(vessel, Intent::Acquire, out.now, world, out),
             Err(refused) => out
                 .log
                 .diagnostic(format!("Rejected boat acquisition: {}", refused.reason())),
@@ -176,7 +176,7 @@ impl Boats {
 
     fn release(&mut self, world: &World, out: &mut Out<'_, '_>) -> Result<()> {
         if let Some(vessel) = self.control.as_ref().and_then(Control::vessel) {
-            self.send(vessel, Intent::Release, Instant::now(), world, out)
+            self.send(vessel, Intent::Release, out.now, world, out)
         } else {
             out.log
                 .diagnostic("No boat control request is selected".into())
@@ -230,7 +230,7 @@ impl Feature for Boats {
                     .as_mut()
                     .and_then(|control| control.support_changed(support));
                 if let Some(vessel) = release {
-                    self.send(vessel, Intent::Release, Instant::now(), world, out)?;
+                    self.send(vessel, Intent::Release, out.now, world, out)?;
                 }
                 Ok(())
             }
@@ -309,7 +309,7 @@ impl Feature for Boats {
                 return self.release(world, out);
             }
             Message::Event(WorldEvent::BoatControl(packet)) => {
-                control.received(world.session_id(), *packet, Instant::now());
+                control.received(world.session_id(), *packet, out.now);
             }
             Message::Event(WorldEvent::Spawns(spawns)) => {
                 if let Some(vessel) = control

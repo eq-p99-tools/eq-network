@@ -70,7 +70,7 @@ impl DisciplineState {
     /// Publish staged reuse and active state without replaying a buff update
     /// that the worker's buff reducer never applied.
     pub(super) fn report(&mut self, session_id: u64, out: &mut Out<'_, '_>) -> Result<()> {
-        let now = Instant::now();
+        let now = out.now;
         let updates = self
             .reuse
             .updates(now)
@@ -136,7 +136,7 @@ impl Casting {
         if self.use_disciplines == DisciplineUse::EqMac {
             return self.use_eqmac_discipline(command, spell_id, world, out);
         }
-        let now = Instant::now();
+        let now = out.now;
         let prepared = (|| -> Result<_, Refused> {
             Refused::unless(
                 self.use_disciplines == DisciplineUse::Titanium,
@@ -180,7 +180,7 @@ impl Casting {
         world: &World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let now = Instant::now();
+        let now = out.now;
         let prepared = (|| -> Result<_, Refused> {
             let player = world.player.as_ref().ok_or("Not in the zone yet")?;
             let number = player
@@ -214,7 +214,7 @@ impl Casting {
                 out.log,
             );
         }
-        let now = Instant::now();
+        let now = out.now;
         if let Err(refused) = self.disciplines.retry_ready(now) {
             return actions::refuse(command, refused.reason(), out.log);
         }
@@ -351,12 +351,14 @@ mod tests {
             .admit(
                 &Message::Event(WorldEvent::DisciplineReuse(running)),
                 &mut world,
+                Instant::now(),
             )
             .unwrap();
         casting
             .admit(
                 &Message::Event(WorldEvent::LinkedReuse(running)),
                 &mut world,
+                Instant::now(),
             )
             .unwrap();
         for discipline in Discipline::SUPPORTED {

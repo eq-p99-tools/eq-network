@@ -42,7 +42,7 @@ fn titles_are_asked_for_once_and_chosen_only_from_the_latest_list() {
         }]))
     };
     let mut unasked = list();
-    feature.explain(&mut unasked, &world);
+    feature.explain(&mut unasked, &world, Instant::now());
     assert!(matches!(unasked, Message::Withheld));
     let told = testing::run(|out| feature.tick(Instant::now(), &mut world, out));
     assert!(told
@@ -62,7 +62,7 @@ fn titles_are_asked_for_once_and_chosen_only_from_the_latest_list() {
         |out| feature.handle(&ask, &mut world, out)
     )));
     let mut answer = list();
-    feature.explain(&mut answer, &world);
+    feature.explain(&mut answer, &world, Instant::now());
     assert!(matches!(answer, Message::Event(_)));
     // Answered, the next still waits out the settling.
     assert!(refused(&testing::run(
@@ -215,7 +215,7 @@ fn every_surname_answer_reaches_the_host_asked_or_not() {
         accepted: true,
         last_name: "Exemplum".into(),
     });
-    feature.explain(&mut unasked, &world);
+    feature.explain(&mut unasked, &world, Instant::now());
     assert!(matches!(unasked, Message::Event(_)));
 }
 
@@ -237,7 +237,7 @@ fn a_late_assist_answer_releases_the_wait_without_selecting_a_target() {
     let held = testing::run(|out| feature.handle(&command, &mut world, out));
     assert_eq!(held.sent, []);
     let mut answer = Message::Event(WorldEvent::Assisted(socials::Assisted { target: Some(7) }));
-    feature.explain(&mut answer, &world);
+    feature.explain(&mut answer, &world, Instant::now());
     assert!(matches!(answer, Message::Withheld));
     let next = testing::run(|out| feature.handle(&command, &mut world, out));
     assert_eq!(next.sent, [socials::assist(8)]);
@@ -290,7 +290,7 @@ fn eqmac_socials_roll_assist_emote_and_yell_in_the_mac_packets() {
     assert_eq!(run(&mut feature, &assist(301), &mut world).sent, []);
     // The server names the player's own spawn: it passes on as named.
     let mut answer = Message::Event(WorldEvent::Assisted(socials::Assisted { target: Some(7) }));
-    feature.explain(&mut answer, &world);
+    feature.explain(&mut answer, &world, Instant::now());
     assert!(matches!(
         answer,
         Message::Event(WorldEvent::Assisted(socials::Assisted { target: Some(7) }))
@@ -413,7 +413,7 @@ fn sheathe_and_aggressive_flip_their_bit_in_two_opcodes_and_say_nothing() {
         )]
     );
     // A new zone goes back to the spawn's states.
-    feature.explain(&mut Message::Handoff(Vec::new()), &world);
+    feature.explain(&mut Message::Handoff(Vec::new()), &world, Instant::now());
     let again = toggle(&mut feature, &mut world, Stance::Aggressive);
     assert_eq!(
         again.sent,

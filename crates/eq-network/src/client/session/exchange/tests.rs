@@ -463,7 +463,7 @@ fn quarms_echo_of_the_players_own_cancel_closes_quietly() {
         assert!(world.exchange.is_none());
         for by in echoes {
             let mut echo = news(ExchangeUpdate::Cancelled { by });
-            Exchanges::default().explain(&mut echo, &world);
+            Exchanges::default().explain(&mut echo, &world, Instant::now());
             assert!(
                 matches!(echo, Message::Withheld),
                 "echo {by} reached the host"
@@ -498,12 +498,12 @@ fn stale_exchange_updates_are_withheld_from_belongings_and_host() {
         ExchangeUpdate::Finished,
     ] {
         let mut message = news(update);
-        Exchanges::default().explain(&mut message, &world);
+        Exchanges::default().explain(&mut message, &world, Instant::now());
         assert!(matches!(message, Message::Withheld));
     }
     world.exchange.0.as_mut().unwrap().stage = Stage::Accepted;
     let mut message = news(ExchangeUpdate::Finished);
-    Exchanges::default().explain(&mut message, &world);
+    Exchanges::default().explain(&mut message, &world, Instant::now());
     assert!(matches!(
         message,
         Message::Event(WorldEvent::Exchange(ExchangeUpdate::Finished))

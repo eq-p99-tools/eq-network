@@ -77,11 +77,12 @@ fn every_dequeued_move_gets_one_stamped_result_even_when_a_send_ends_the_batch()
         world
             .body
             .admit(MotionSession::new(5, 7, original, at(1000))?.with_falls(true));
-        apply_commands(
+        apply_commands_now(
             &commands,
             &mut features,
             &mut world,
             &mut Out {
+                now: out.now,
                 sink: &mut sink,
                 log: &mut *out.log,
                 wire: out.wire,
@@ -230,7 +231,7 @@ fn a_transition_refuses_each_command_already_drained_behind_it() {
             )
         };
         let outcome = testing::run(|out| -> Result<()> {
-            let exit = apply_commands(
+            let exit = apply_commands_now(
                 &[click(1), click(2), click(3)],
                 &mut features,
                 &mut world,
@@ -243,7 +244,8 @@ fn a_transition_refuses_each_command_already_drained_behind_it() {
                 assert!(exit.is_none());
                 // The next batch starts under the same hold.
                 assert!(
-                    apply_commands(&[click(4)], &mut features, &mut world, out, true)?.is_none()
+                    apply_commands_now(&[click(4)], &mut features, &mut world, out, true)?
+                        .is_none()
                 );
             }
             Ok(())
@@ -325,7 +327,7 @@ fn settlement_failure_refuses_every_move_behind_the_completed_command() {
         movement(5),
     ];
     let outcome =
-        testing::run(|out| apply_commands(&commands, &mut features, &mut world, out, true));
+        testing::run(|out| apply_commands_now(&commands, &mut features, &mut world, out, true));
     assert_eq!(outcome.sent.len(), 1);
     assert!(outcome
         .result
@@ -438,7 +440,7 @@ fn a_refusal_answers_its_command_and_only_a_fatal_error_ends_the_batch() {
     };
     // The refused click is answered, and the click behind it goes out.
     let outcome = testing::run(|out| {
-        apply_commands(&[click(1), click(2)], &mut features, &mut world, out, true)
+        apply_commands_now(&[click(1), click(2)], &mut features, &mut world, out, true)
     });
     assert!(matches!(outcome.result, Ok(None)));
     assert_eq!(outcome.sent.len(), 1);
@@ -458,7 +460,7 @@ fn a_refusal_answers_its_command_and_only_a_fatal_error_ends_the_batch() {
     assert_eq!(noted, "Rejected ClickDoor command: That door is stuck");
     // A lost connection ends the batch: the click behind it never goes out.
     let outcome = testing::run(|out| {
-        apply_commands(&[click(9), click(3)], &mut features, &mut world, out, true)
+        apply_commands_now(&[click(9), click(3)], &mut features, &mut world, out, true)
     });
     let Err(error) = outcome.result else {
         panic!("a lost connection should end the batch");
@@ -490,7 +492,7 @@ fn a_request_the_generation_cannot_carry_refuses_its_command_and_the_batch_goes_
         point: None,
     }));
     let outcome = testing::run_on(&super::super::wire::EqMac, |out| {
-        apply_commands(&[helm, click], &mut features, &mut world, out, true)
+        apply_commands_now(&[helm, click], &mut features, &mut world, out, true)
     });
     // The session goes on, and only the click behind the refusal went out.
     assert!(matches!(outcome.result, Ok(None)));

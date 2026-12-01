@@ -78,7 +78,7 @@ impl Belt {
 
     fn run(&mut self, command: ClientCommand) -> testing::Outcome<Result<()>> {
         testing::run(|out| {
-            apply_commands(&[command], &mut self.features, &mut self.world, out, true)
+            apply_commands_now(&[command], &mut self.features, &mut self.world, out, true)
                 .map(|exit| assert!(exit.is_none()))
         })
     }

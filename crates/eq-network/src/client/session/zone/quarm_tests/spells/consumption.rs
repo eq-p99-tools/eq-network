@@ -88,6 +88,7 @@ fn scrolls() -> (Features, World, Inventory) {
         .admit(
             &Message::Event(WorldEvent::Inventory(snapshot.clone())),
             &mut world,
+            Instant::now(),
         )
         .unwrap();
     let host = (*world.inventory).clone();

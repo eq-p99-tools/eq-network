@@ -222,7 +222,7 @@ impl Feature for Camp {
             ClientCommand::Leave(Stamped {
                 stamp: Stamp { session_id, .. },
                 command: LeaveCommand::Camp,
-            }) if *session_id == world.session_id() => self.request(Instant::now(), world, out),
+            }) if *session_id == world.session_id() => self.request(out.now, world, out),
             ClientCommand::Leave(Stamped {
                 stamp: Stamp { session_id, .. },
                 command: LeaveCommand::AtOnce,
@@ -231,7 +231,7 @@ impl Feature for Camp {
                     // An explicit departure: no automatic sitting, Camp packet
                     // or countdown, but the same Logout and reply owner.
                     out.request(&Request::Logout)?;
-                    self.logout_sent(Instant::now());
+                    self.logout_sent(out.now);
                     out.log
                         .send(ClientEvent::World(WorldEvent::Camp(CampStatus::LoggingOut)))?;
                 }

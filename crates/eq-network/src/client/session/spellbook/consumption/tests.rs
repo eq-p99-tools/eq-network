@@ -60,7 +60,7 @@ fn confirmed_scribe_consumes_cursor_in_worker_and_host_without_false_correction(
     let mut worker = scroll_on_cursor();
     let mut host = worker.clone();
     let mut tracker = tracker(&worker);
-    tracker.observe(&confirmation(), true);
+    tracker.observe(&confirmation(), true, std::time::Instant::now());
     let update = tracker.reconcile(
         &worker,
         InventoryUpdate::Remove(InventorySlot(30)),
@@ -95,7 +95,7 @@ fn unrelated_replies_intervening_changes_and_unconfirmed_scribes_cannot_authoriz
         let mut inventory = scroll_on_cursor();
         let mut tracker = tracker(&inventory);
         match case {
-            0 => tracker.observe(&confirmation(), false),
+            0 => tracker.observe(&confirmation(), false, std::time::Instant::now()),
             1 => tracker.observe(
                 &SpellUpdate::Slot {
                     slot: 3,
@@ -103,6 +103,7 @@ fn unrelated_replies_intervening_changes_and_unconfirmed_scribes_cannot_authoriz
                     mode: 0,
                 },
                 true,
+                std::time::Instant::now(),
             ),
             2 => tracker.observe(
                 &SpellUpdate::Slot {
@@ -111,6 +112,7 @@ fn unrelated_replies_intervening_changes_and_unconfirmed_scribes_cannot_authoriz
                     mode: 0,
                 },
                 true,
+                std::time::Instant::now(),
             ),
             3 => tracker.observe(
                 &SpellUpdate::Slot {
@@ -119,13 +121,14 @@ fn unrelated_replies_intervening_changes_and_unconfirmed_scribes_cannot_authoriz
                     mode: 1,
                 },
                 true,
+                std::time::Instant::now(),
             ),
             4 => {
-                tracker.observe(&confirmation(), true);
+                tracker.observe(&confirmation(), true, std::time::Instant::now());
                 inventory.apply(InventoryUpdate::Invalidated);
             }
             5 => {
-                tracker.observe(&confirmation(), true);
+                tracker.observe(&confirmation(), true, std::time::Instant::now());
                 let unrelated = InventoryUpdate::Remove(InventorySlot(29));
                 assert_eq!(
                     tracker.reconcile(&inventory, unrelated.clone(), std::time::Instant::now()),
@@ -133,7 +136,7 @@ fn unrelated_replies_intervening_changes_and_unconfirmed_scribes_cannot_authoriz
                 );
             }
             6 => {
-                tracker.observe(&confirmation(), true);
+                tracker.observe(&confirmation(), true, std::time::Instant::now());
                 // Even a harmless-looking local round trip invalidates the receipt.
                 inventory.apply(InventoryUpdate::Prediction(
                     inventory.items().values().cloned().collect(),
@@ -160,7 +163,7 @@ fn late_answer() -> (Inventory, ScribeConsumption, std::time::Instant) {
     scroll.slot = InventorySlot(22);
     inventory.apply(InventoryUpdate::Remove(InventorySlot(30)));
     inventory.apply(InventoryUpdate::Set(vec![scroll]));
-    tracker.observe(&confirmation(), false);
+    tracker.observe(&confirmation(), false, std::time::Instant::now());
     let confirmed = tracker.0.as_ref().and_then(|receipt| receipt.confirmed);
     (
         inventory,
@@ -291,7 +294,7 @@ fn a_timeout_releases_only_the_unanswered_scribes_own_custody() {
     assert!(!tracker.unconfirmed());
     // A confirmed scribe awaiting its removal keeps its hold.
     let mut tracker = super::tests::tracker(&inventory);
-    tracker.observe(&confirmation(), true);
+    tracker.observe(&confirmation(), true, std::time::Instant::now());
     tracker.timed_out(2, 73);
     assert!(tracker.awaiting_cursor(std::time::Instant::now()));
     // A refusal does not drop a confirmed scribe's custody either.
@@ -337,7 +340,7 @@ fn stacked_scrolls_and_containers_are_not_treated_as_single_consumed_scrolls() {
         }
         inventory.apply(InventoryUpdate::Set(vec![item]));
         let mut tracker = tracker(&inventory);
-        tracker.observe(&confirmation(), true);
+        tracker.observe(&confirmation(), true, std::time::Instant::now());
         let removal = InventoryUpdate::Remove(InventorySlot(30));
         assert_eq!(
             tracker.reconcile(&inventory, removal.clone(), std::time::Instant::now()),

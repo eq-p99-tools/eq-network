@@ -211,7 +211,7 @@ fn an_exact_empty_discipline_record_releases_the_slot_but_preserves_received_reu
             hear(messages, &mut features, &mut world, out, true)?;
         }
         assert!(world.sight.sees_invisible());
-        apply_commands(&[use_evasive()], &mut features, &mut world, out, true)?;
+        apply_commands_now(&[use_evasive()], &mut features, &mut world, out, true)?;
         hear(timer(30), &mut features, &mut world, out, true)?;
         hear(
             slot(7, u32::MAX, 0, 3),
@@ -221,9 +221,9 @@ fn an_exact_empty_discipline_record_releases_the_slot_but_preserves_received_reu
             true,
         )?;
         assert!(!world.sight.sees_invisible());
-        apply_commands(&[use_evasive()], &mut features, &mut world, out, true)?;
+        apply_commands_now(&[use_evasive()], &mut features, &mut world, out, true)?;
         hear(timer(0), &mut features, &mut world, out, true)?;
-        apply_commands(&[use_evasive()], &mut features, &mut world, out, true)?;
+        apply_commands_now(&[use_evasive()], &mut features, &mut world, out, true)?;
         Ok(())
     });
     output.result.unwrap();

@@ -42,7 +42,7 @@ fn a_zone_change_ends_following_with_the_zone_session() {
         action: TrackAction::Follow(42),
     }));
     testing::run(|out| {
-        apply_commands(&[follow], &mut features, &mut world, out, true)
+        apply_commands_now(&[follow], &mut features, &mut world, out, true)
             .map(|exit| assert!(exit.is_none()))
     })
     .result

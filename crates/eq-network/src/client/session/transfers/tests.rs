@@ -802,7 +802,7 @@ fn zone_lines_are_crossed_from_where_the_player_stands() {
     };
     let error = |world: &World, command| {
         transfers
-            .zone_line(&command, world)
+            .zone_line(&command, world, now)
             .unwrap_err()
             .reason()
             .to_owned()
@@ -817,8 +817,9 @@ fn zone_lines_are_crossed_from_where_the_player_stands() {
     let unknown = "zone identity is unavailable";
     assert_eq!(error(&world, cross(5, here, now)), unknown);
     *world.zone = (2, 0);
-    let zoning::BoundaryRoute::Transfer(offer) =
-        transfers.zone_line(&cross(5, here, now), &world).unwrap()
+    let zoning::BoundaryRoute::Transfer(offer) = transfers
+        .zone_line(&cross(5, here, now), &world, now)
+        .unwrap()
     else {
         panic!("a boundary to another zone must start a transfer");
     };
@@ -1006,7 +1007,7 @@ fn an_ordinary_save_holds_where_the_request_goes() {
         .body
         .admit(MotionSession::new(5, 7, Position { x: 99.0, ..there }, Instant::now()).unwrap());
     assert_eq!(
-        save_on_leaving(&going(0, there), &mut world),
+        save_on_leaving(&going(0, there), &mut world, Instant::now()),
         Some(zoning::Save {
             position: Some(there),
             vehicle: None,
@@ -1014,7 +1015,10 @@ fn an_ordinary_save_holds_where_the_request_goes() {
     );
     // Carried on from the arrival wait, still no save.
     *world.carried_from = super::super::riders::CarriedFrom::Wait;
-    assert_eq!(save_on_leaving(&going(0, there), &mut world), None);
+    assert_eq!(
+        save_on_leaving(&going(0, there), &mut world, Instant::now()),
+        None
+    );
 }
 
 #[test]
@@ -1038,7 +1042,7 @@ fn a_zone_point_that_keeps_the_heading_saves_the_players_cut_to_a_whole_number()
     };
     let offer = point.request(standing).unwrap();
     let mut world = World::new(5);
-    let save = save_on_leaving(&offer, &mut world).unwrap();
+    let save = save_on_leaving(&offer, &mut world, Instant::now()).unwrap();
     assert_eq!(save.position.map(|position| position.heading), Some(479.5));
     // As recorded: the save holds 479, not 480.
     let body = zoning::titanium_save_on_zone(&save).body;
@@ -1087,7 +1091,12 @@ fn only_a_boat_transfer_saves_the_place_aboard_and_the_boat() {
         ..Position::default()
     };
     let mut world = aboard();
-    let save = save_on_leaving(&going(riders::ZONE_REASON, there), &mut world).unwrap();
+    let save = save_on_leaving(
+        &going(riders::ZONE_REASON, there),
+        &mut world,
+        Instant::now(),
+    )
+    .unwrap();
     assert_eq!(save.vehicle.as_deref(), Some("SirensBane00"));
     let local = save.position.unwrap();
     // The restore in the next zone keeps this z (read R36c).
@@ -1106,7 +1115,10 @@ fn only_a_boat_transfer_saves_the_place_aboard_and_the_boat() {
         vehicle: None,
     });
     let mut world = aboard();
-    assert_eq!(save_on_leaving(&going(0, there), &mut world), ordinary);
+    assert_eq!(
+        save_on_leaving(&going(0, there), &mut world, Instant::now()),
+        ordinary
+    );
     assert_eq!(world.vehicle, None);
     // The save's z, the destination's, is the record's third field now.
     assert_eq!(world.riding.saved_z(), Some(there.z));
@@ -1114,7 +1126,11 @@ fn only_a_boat_transfer_saves_the_place_aboard_and_the_boat() {
     let mut world = aboard();
     *world.vehicle = Some("Stormbreaker".into());
     assert_eq!(
-        save_on_leaving(&going(riders::ZONE_REASON, there), &mut world),
+        save_on_leaving(
+            &going(riders::ZONE_REASON, there),
+            &mut world,
+            Instant::now()
+        ),
         ordinary
     );
     assert_eq!(world.vehicle, None);
@@ -1125,7 +1141,11 @@ fn only_a_boat_transfer_saves_the_place_aboard_and_the_boat() {
     world.riding.saved(6.0);
     *world.carried_from = super::super::riders::CarriedFrom::Wait;
     assert_eq!(
-        save_on_leaving(&going(riders::ZONE_REASON, there), &mut world),
+        save_on_leaving(
+            &going(riders::ZONE_REASON, there),
+            &mut world,
+            Instant::now()
+        ),
         None
     );
     assert_eq!(world.vehicle.as_deref(), Some("Stormbreaker"));

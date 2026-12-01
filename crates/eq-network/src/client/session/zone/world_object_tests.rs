@@ -39,7 +39,9 @@ fn staged(protocol: ServerProtocol) -> (Features, World) {
         assert_eq!(messages.len(), 1);
         for message in messages {
             assert!(!matches!(message, Message::Unreadable { .. }));
-            features.admit(&message, &mut world).unwrap();
+            features
+                .admit(&message, &mut world, Instant::now())
+                .unwrap();
         }
     }
     (features, world)
@@ -237,6 +239,7 @@ fn projected_empty_cursor_allows_pickup_without_acknowledging_prior_moves() {
                     testing::item(30),
                 ]))),
                 &mut world,
+                Instant::now(),
             )
             .unwrap();
         *world.admitted.write(&super::OWNER) = Some(Instant::now());
@@ -323,6 +326,7 @@ fn pending_eqmac_pickup_allows_inventory_moves_and_cancellation_preserves_their_
                     testing::item(22),
                 ]))),
                 &mut world,
+                Instant::now(),
             )
             .unwrap();
         *world.admitted.write(&super::OWNER) = Some(Instant::now());

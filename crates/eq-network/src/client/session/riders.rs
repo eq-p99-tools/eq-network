@@ -238,7 +238,7 @@ impl Riders {
 
     /// Stands the player where the session decided and tells the host.
     fn place(position: Position, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
-        world.correct_own(position, Instant::now())?;
+        world.correct_own(position, out.now)?;
         out.log.send(ClientEvent::World(WorldEvent::Position {
             spawn_id: world.player.as_ref().map_or(0, |player| player.spawn_id),
             position,
@@ -339,7 +339,7 @@ impl Riders {
             GameDialect::EqMac => {}
         }
         *world.arrival.write(&OWNER) = Some(Pending::Waiting {
-            until: Instant::now() + WAIT,
+            until: out.now + WAIT,
         });
         Self::publish(Arrival::Waiting { name }, world, out)
     }
@@ -364,7 +364,7 @@ impl Riders {
             GameDialect::EqMac => {
                 let pose = world
                     .carriers
-                    .pose(sample, Instant::now())
+                    .pose(sample, out.now)
                     .context("arrival aboard a boat with no pose")?;
                 carrier_local(pose, profile)
             }
@@ -372,7 +372,7 @@ impl Riders {
         *world.arrival.write(&OWNER) = Some(Pending::Aboard {
             sample,
             local,
-            until: Instant::now() + WAIT,
+            until: out.now + WAIT,
         });
         Self::publish(
             Arrival::Aboard {
@@ -541,7 +541,7 @@ impl Feature for Riders {
         Ok(Self::placed(self.dialect, *position, *created, world, out)?)
     }
 
-    fn admit(&mut self, message: &Message, world: &mut World) -> Result<()> {
+    fn admit(&mut self, message: &Message, world: &mut World, _now: Instant) -> Result<()> {
         if let Message::VehicleName(name) = message {
             self.found = name.as_deref().and_then(|name| {
                 riders::find(
@@ -558,7 +558,7 @@ impl Feature for Riders {
     }
 
     fn admitted(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
-        self.next_tick = Some(Instant::now() + TICK);
+        self.next_tick = Some(out.now + TICK);
         self.arrive(world, out)
     }
 

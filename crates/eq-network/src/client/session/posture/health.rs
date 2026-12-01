@@ -89,12 +89,12 @@ pub(super) fn count(basis: HitPointBasis, world: &mut World, out: &mut Out<'_, '
                 .posture
                 .write(&super::OWNER)
                 .set(spawn_id, Posture::Standing, out)?;
-            world.body.resume(Instant::now());
+            world.body.resume(out.now);
         }
         let health = &mut world.posture.write(&super::OWNER).health;
         health.unconscious = unconscious;
         health.revision += 1;
-        health.changed = Some(Instant::now());
+        health.changed = Some(out.now);
     }
     world.posture.write(&super::OWNER).health.accepted = Some(basis);
     out.log

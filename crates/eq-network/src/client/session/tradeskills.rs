@@ -393,7 +393,7 @@ impl Tradeskills {
         }
         let same_placement = world.objects.placement(view.drop_id) == Some(placement);
         let current = !retired
-            && Instant::now().saturating_duration_since(submitted) < OPEN_WINDOW
+            && out.now.saturating_duration_since(submitted) < OPEN_WINDOW
             && view.player_id == u32::from(actor)
             && same_placement
             && world
@@ -412,7 +412,7 @@ impl Tradeskills {
             world.container.write(&OWNER).0 = Some(Container::Open {
                 view: view.clone(),
                 placement,
-                received: Instant::now(),
+                received: out.now,
                 scope: self.scope,
             });
         } else {
@@ -575,7 +575,7 @@ impl Feature for Tradeskills {
         }
         out.request(&Request::Combine(container))?;
         self.combining = Some(container);
-        self.combined_at = Some(Instant::now());
+        self.combined_at = Some(out.now);
         if container == WORLD_CONTAINER {
             self.station_clear_pending = true;
         }
@@ -635,7 +635,7 @@ impl Feature for Tradeskills {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        self.admit(message, world)?;
+        self.admit(message, world, out.now)?;
         match message {
             Message::Event(WorldEvent::Combine(CombineUpdate::Answered)) => {
                 self.combining = None;
@@ -701,7 +701,7 @@ impl Feature for Tradeskills {
         Ok(())
     }
 
-    fn explain(&mut self, message: &mut Message, world: &World) {
+    fn explain(&mut self, message: &mut Message, world: &World, _now: Instant) {
         let Message::Event(WorldEvent::Inventory(update)) = message else {
             return;
         };
@@ -721,14 +721,14 @@ impl Feature for Tradeskills {
         }
     }
 
-    fn admit(&mut self, message: &Message, _world: &mut World) -> Result<()> {
+    fn admit(&mut self, message: &Message, _world: &mut World, now: Instant) -> Result<()> {
         if matches!(
             message,
             Message::Event(
                 WorldEvent::Inventory(_) | WorldEvent::Coins(_) | WorldEvent::CoinsElsewhere { .. }
             )
         ) {
-            self.inventory_changed = Some(Instant::now());
+            self.inventory_changed = Some(now);
         }
         Ok(())
     }
@@ -826,7 +826,7 @@ fn open(
                 drop_id,
                 actor,
                 placement,
-                submitted: Instant::now(),
+                submitted: out.now,
                 retired: false,
             });
             None

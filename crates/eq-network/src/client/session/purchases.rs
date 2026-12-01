@@ -194,7 +194,7 @@ impl Feature for Purchases {
         matches!(command, ClientCommand::Purchase(_))
     }
 
-    fn admit(&mut self, message: &Message, _world: &mut World) -> Result<()> {
+    fn admit(&mut self, message: &Message, _world: &mut World, _now: Instant) -> Result<()> {
         if let Message::PointPurchases(eq_network_game::purchases::Message::Update(update)) =
             message
         {
@@ -294,7 +294,7 @@ impl Feature for Purchases {
                 .into());
             }
             out.request(&Request::PointPurchase(action))?;
-            self.pending_catalog = Some((merchant, Instant::now()));
+            self.pending_catalog = Some((merchant, out.now));
             self.catalog = None;
             return Ok(publish(world, Update::AdventureCatalog(None), out)?);
         }
@@ -305,7 +305,7 @@ impl Feature for Purchases {
         out.request(&Request::PointPurchase(action))?;
         self.pending = Some(Purchase {
             action,
-            at: Instant::now(),
+            at: out.now,
             expected_total,
             points_seen: false,
             item_seen: false,

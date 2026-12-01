@@ -88,7 +88,7 @@ fn stale_admission_and_unready_local_reports_never_stand_the_player() {
             }
             let outcome = testing::run(|out| -> Result<()> {
                 enter(&world, &features, out)?;
-                assert!(apply_commands(
+                assert!(apply_commands_now(
                     &[report(hazard, session_id)],
                     &mut features,
                     &mut world,
@@ -129,10 +129,14 @@ fn an_accepted_local_report_and_repeated_server_echo_send_only_one_stand() {
         };
         let outcome = testing::run(|out| -> Result<()> {
             enter(&world, &features, out)?;
-            assert!(
-                apply_commands(&[report(hazard, 5)], &mut features, &mut world, out, true,)?
-                    .is_none()
-            );
+            assert!(apply_commands_now(
+                &[report(hazard, 5)],
+                &mut features,
+                &mut world,
+                out,
+                true,
+            )?
+            .is_none());
             hear(vec![echo(), echo()], &mut features, &mut world, out, true)?;
             Ok(())
         });

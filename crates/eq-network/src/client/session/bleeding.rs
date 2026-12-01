@@ -32,6 +32,7 @@ use eq_network_game::{
     request::Request,
     world::{Capability, WorldEvent},
 };
+use std::time::Instant;
 
 /// How a server type counts the HP the player's items add, which its HP
 /// report leaves out, from what the session knows of them; or why it
@@ -103,7 +104,7 @@ impl Feature for BleedingOut {
         vec![Capability::BleedingOut]
     }
 
-    fn admit(&mut self, message: &Message, world: &mut World) -> Result<()> {
+    fn admit(&mut self, message: &Message, world: &mut World, _now: Instant) -> Result<()> {
         self.note(message, world);
         Ok(())
     }
@@ -336,7 +337,9 @@ mod tests {
     fn a_report_before_admission_counts() {
         let mut bleeding = BleedingOut::new(-11, Some(adding::<0>));
         let mut world = world();
-        bleeding.admit(&report(7, -12), &mut world).unwrap();
+        bleeding
+            .admit(&report(7, -12), &mut world, Instant::now())
+            .unwrap();
         let (sent, _) = ask(&mut bleeding, &mut world);
         assert_eq!(sent.len(), 1);
     }

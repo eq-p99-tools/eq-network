@@ -622,6 +622,7 @@ fn an_incomplete_toggle_pair_does_not_report_submission_or_success() {
             };
             let output = testing::run_on(servers::server_type(protocol).wire(), |out| {
                 let mut failing = Out {
+                    now: out.now,
                     sink: &mut sink,
                     log: out.log,
                     wire: out.wire,

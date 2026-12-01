@@ -358,13 +358,7 @@ impl Feature for Exchanges {
             ClientCommand::Trade(Stamped {
                 stamp: Stamp { session_id, .. },
                 command: TradeCommand::Offer { with_id, .. },
-            }) => Ok(Self::offer(
-                with_id,
-                session_id,
-                world,
-                out,
-                Instant::now(),
-            )?),
+            }) => Ok(Self::offer(with_id, session_id, world, out, out.now)?),
             ClientCommand::Trade(Stamped {
                 stamp: Stamp { session_id, .. },
                 command: TradeCommand::Accept,
@@ -374,7 +368,7 @@ impl Feature for Exchanges {
     }
 
     /// Withholds stale exchange news before any window or ledger sees it.
-    fn explain(&mut self, message: &mut Message, world: &World) {
+    fn explain(&mut self, message: &mut Message, world: &World, _now: Instant) {
         let Message::Event(WorldEvent::Exchange(update)) = message else {
             return;
         };

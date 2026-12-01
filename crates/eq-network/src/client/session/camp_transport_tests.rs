@@ -90,6 +90,7 @@ fn a_final_logout_reply_precedes_termination_in_the_camp_consumer() {
     };
     {
         let mut out = Out {
+            now: Instant::now(),
             sink: &mut connection,
             log: &mut log,
             wire: &super::super::wire::Titanium,
@@ -121,6 +122,7 @@ fn a_final_logout_reply_precedes_termination_in_the_camp_consumer() {
             &message,
             &mut world,
             &mut Out {
+                now: Instant::now(),
                 sink: &mut connection,
                 log: &mut log,
                 wire: &super::super::wire::Titanium,

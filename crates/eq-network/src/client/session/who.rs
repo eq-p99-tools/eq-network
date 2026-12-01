@@ -179,7 +179,7 @@ impl Feature for PacedWho {
         _world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Handled {
-        Ok(self.handle_at(command, out, Instant::now())?)
+        Ok(self.handle_at(command, out, out.now)?)
     }
 
     /// The answer, or the zone's word that nobody matched, ends the wait.

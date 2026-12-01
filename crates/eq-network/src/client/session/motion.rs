@@ -189,7 +189,7 @@ impl Body {
             .motion
             .as_mut()
             .context("pad entry before movement admission")?
-            .cross_pad(pad, created, Instant::now(), |sample| {
+            .cross_pad(pad, created, out.now, |sample| {
                 // Titanium's explicit entry report uses send mode 4 (0x48ab25–0x48ab37).
                 out.request_or_end(&Request::Position(*sample))
             })?;
@@ -206,13 +206,14 @@ impl Body {
         revision: u64,
         step: eq_network_game::zoning::PadArrivalStep,
         created: Instant,
+        now: Instant,
     ) -> Result<eq_network_game::zoning::LocalPadCompletion> {
         use anyhow::Context;
         let completed = self
             .motion
             .as_mut()
             .context("pad completion before movement admission")?
-            .finish_pad(session_id, revision, step, created, Instant::now())?;
+            .finish_pad(session_id, revision, step, created, now)?;
         player.position = completed.position;
         self.place(player.position);
         Ok(completed)
@@ -672,7 +673,7 @@ impl Motion {
         // grant for the host's receipt.
         if speeds.rooted {
             if !motion.rooted() {
-                if let Err(error) = motion.root(Instant::now()) {
+                if let Err(error) = motion.root(out.now) {
                     self.grant_in_force = false;
                     return out
                         .log
@@ -696,7 +697,7 @@ impl Motion {
             self.withdraw_input(world, out)?;
             return Ok(false);
         };
-        match motion.calibrate(speeds, Instant::now()) {
+        match motion.calibrate(speeds, out.now) {
             Ok(()) => {
                 self.grant_in_force = true;
                 // A fresh calibration follows a withdrawal the host heard: a
@@ -941,7 +942,7 @@ impl Motion {
         if !self.holds_grant(world) {
             return self.require_inputs(world, out);
         }
-        self.keep_and_ask(world);
+        self.keep_and_ask(world, out.now);
         self.grant(world, out)
     }
 
@@ -957,12 +958,12 @@ impl Motion {
         if !self.holds_grant(world) {
             return self.require_inputs(world, out);
         }
-        self.keep_and_ask(world);
+        self.keep_and_ask(world, out.now);
         Ok(())
     }
 
-    fn keep_and_ask(&mut self, world: &mut World) {
-        self.kept_since.get_or_insert_with(Instant::now);
+    fn keep_and_ask(&mut self, world: &mut World, now: Instant) {
+        self.kept_since.get_or_insert(now);
         self.input_report_id = None;
         self.accepted_inputs = None;
         self.revision = self.revision.wrapping_add(1);
@@ -992,7 +993,7 @@ impl Motion {
                 out.log,
             );
         }
-        Self::step_at(request, Instant::now(), world, out)
+        Self::step_at(request, out.now, world, out)
     }
 
     fn step_at(
@@ -1269,7 +1270,7 @@ impl Motion {
                 .log
                 .diagnostic("Rejected movement configuration: the player cannot move yet".into());
         };
-        match motion.calibrate_fresh(*calibration, *created, Instant::now()) {
+        match motion.calibrate_fresh(*calibration, *created, out.now) {
             Ok(()) => out.log.send(ClientEvent::World(granted(
                 session_id,
                 calibration,
@@ -1371,7 +1372,7 @@ impl Feature for Motion {
         caps
     }
 
-    fn admit(&mut self, message: &Message, _world: &mut World) -> Result<()> {
+    fn admit(&mut self, message: &Message, _world: &mut World, _now: Instant) -> Result<()> {
         if let Message::Event(WorldEvent::Nourishment(value)) = message {
             self.fatigue = value.fatigue;
         }
@@ -1459,7 +1460,7 @@ impl Feature for Motion {
                 request_id,
                 run_id: out.log.spell_tables.run_id(),
                 sent: out.log.movement_packets_sent,
-                observed: Instant::now(),
+                observed: out.now,
                 unix_timestamp_ms: jiff::Timestamp::now().as_millisecond(),
             })?);
         }
@@ -1484,7 +1485,7 @@ impl Feature for Motion {
                     stamp.on(request),
                     None,
                     Some(controls),
-                    Instant::now(),
+                    out.now,
                     world,
                     out,
                 )?;
@@ -1501,7 +1502,7 @@ impl Feature for Motion {
                 Ok(Self::step_with_ground(
                     stamp.on(request),
                     Some(*state),
-                    Instant::now(),
+                    out.now,
                     world,
                     out,
                 )?)
@@ -1602,7 +1603,7 @@ impl Feature for Motion {
             WorldEvent::Position {
                 spawn_id, position, ..
             } if world.is_player(*spawn_id) => {
-                world.correct_own(*position, Instant::now())?;
+                world.correct_own(*position, out.now)?;
                 self.server_moved(world, out)
             }
             // The transfers feature has already moved the player.

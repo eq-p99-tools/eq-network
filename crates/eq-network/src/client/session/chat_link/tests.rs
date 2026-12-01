@@ -160,8 +160,22 @@ fn link_waiting(stub: Option<Stub>, wait: Duration) -> (Arc<ChatLink>, Sent, Arc
     (Arc::new(link), sent, connects)
 }
 
-/// Drains the link until `done` holds of all it told, or a second
-/// passes.
+/// Whether `holds` comes true within two seconds, checked every 5 ms: a
+/// wait for the link's own thread that ends as soon as the thread got
+/// there, however loaded the machine is.
+fn eventually(holds: impl Fn() -> bool) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !holds() {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    true
+}
+
+/// Drains the link until `done` holds of all it told, or two seconds
+/// pass.
 fn until(link: &ChatLink, done: impl Fn(&[News]) -> bool) -> Vec<News> {
     let deadline = Instant::now() + Duration::from_secs(2);
     let mut all = Vec::new();
@@ -281,8 +295,7 @@ fn a_second_offer_closes_the_first_link_and_a_drop_ends_the_thread() {
     let (link, sent, connects) = link(Some(Stub::Stalls));
     link.open(login(), false);
     link.open(login(), false);
-    std::thread::sleep(Duration::from_millis(20));
-    assert_eq!(*connects.lock().unwrap(), 2);
+    assert!(eventually(|| *connects.lock().unwrap() == 2));
     assert!(link.running());
     // Dropping the session's link, as a camp, the character list, a
     // stop or a lost world or zone connection does, ends the thread:
@@ -356,8 +369,7 @@ fn a_link_ends_once_after_more_than_30_seconds_of_silence_and_not_at_30() {
             })
         ]
     );
-    std::thread::sleep(Duration::from_millis(20));
-    assert!(!silent.running());
+    assert!(eventually(|| !silent.running()));
     let sent = sent.lock().unwrap().clone();
     assert_eq!(sent.len(), 2, "the login and the close only");
     assert_eq!(sent[1].0, CLOSED);
@@ -396,8 +408,7 @@ fn an_unanswered_login_ends_once_past_its_bound_and_says_so() {
             })
         ]
     );
-    std::thread::sleep(Duration::from_millis(20));
-    assert!(!link.running());
+    assert!(eventually(|| !link.running()));
     assert!(sent
         .lock()
         .unwrap()

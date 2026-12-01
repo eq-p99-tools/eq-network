@@ -35,6 +35,7 @@ fn setup(items: Vec<InventoryItem>) -> (Features, World) {
         .admit(
             &Message::Event(WorldEvent::Inventory(InventoryUpdate::Snapshot(items))),
             &mut world,
+            Instant::now(),
         )
         .unwrap();
     testing::run_on(server.wire(), |out| features.admitted(&mut world, out))
@@ -820,7 +821,9 @@ fn quarm_assembly_decodes_stack_flags_before_admission_and_later_replacements() 
         );
         assert_eq!(messages.len(), 1);
         if flag == 3 {
-            features.admit(&messages[0], &mut world).unwrap();
+            features
+                .admit(&messages[0], &mut world, Instant::now())
+                .unwrap();
         } else {
             testing::run_on(servers::server_type(ServerProtocol::Quarm).wire(), |out| {
                 features.observe(&messages[0], &mut world, out)

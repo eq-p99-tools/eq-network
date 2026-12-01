@@ -548,7 +548,7 @@ impl Feature for Abilities {
     /// A bandaging's end leaves Bind Wound's timer running: the official
     /// client waits it out in full since the last use
     /// ([`Ability::reuse`]).
-    fn admit(&mut self, message: &Message, world: &mut World) -> Result<()> {
+    fn admit(&mut self, message: &Message, world: &mut World, _now: Instant) -> Result<()> {
         match message {
             Message::Event(WorldEvent::SkillReady(skill)) => {
                 if let Some(recovery) = Ability::from_skill(*skill)
@@ -572,7 +572,7 @@ impl Feature for Abilities {
         &mut self,
         message: &Message,
         world: &mut World,
-        _out: &mut Out<'_, '_>,
+        out: &mut Out<'_, '_>,
     ) -> Result<()> {
         if let Some(update) = self
             .self_bandage
@@ -581,7 +581,7 @@ impl Feature for Abilities {
         {
             world.happened(Message::Event(WorldEvent::Inventory(update)));
         }
-        self.admit(message, world)
+        self.admit(message, world, out.now)
     }
 
     fn carry_out(
@@ -636,10 +636,10 @@ impl Feature for Abilities {
                 in_liquid,
                 world,
                 out,
-                Instant::now(),
+                out.now,
             )?);
         }
-        Ok(self.use_ability((session_id, ability), world, out, Instant::now())?)
+        Ok(self.use_ability((session_id, ability), world, out, out.now)?)
     }
 }
 

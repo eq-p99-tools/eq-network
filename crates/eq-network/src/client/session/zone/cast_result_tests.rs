@@ -97,7 +97,7 @@ impl CastStream {
     }
 
     fn time_out(&mut self, command: ClientCommand, out: &mut Out<'_, '_>) -> Result<()> {
-        apply_commands(&[command], &mut self.features, &mut self.world, out, true)?;
+        apply_commands_now(&[command], &mut self.features, &mut self.world, out, true)?;
         assert!(self.held());
         self.features.tick(
             Instant::now() + Duration::from_secs(5),

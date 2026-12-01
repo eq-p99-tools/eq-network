@@ -196,7 +196,7 @@ impl Feature for Buffs {
         vec![crate::world::Capability::CancellingBuffs]
     }
 
-    fn admit(&mut self, message: &Message, _world: &mut World) -> Result<()> {
+    fn admit(&mut self, message: &Message, _world: &mut World, _now: Instant) -> Result<()> {
         if let Message::Event(WorldEvent::BuffSnapshot(buffs)) = message {
             self.snapshot(buffs);
         }
@@ -234,7 +234,7 @@ impl Feature for Buffs {
         let session_id = stamp.session_id;
         let (first, second) = self.cancellation_packets(request, world)?;
         out.send(&first)?;
-        self.pending = Some((session_id, request.clone(), Instant::now()));
+        self.pending = Some((session_id, request.clone(), out.now));
         if let Err(error) = second.map_or(Ok(()), |packet| out.send(&packet)) {
             Self::report(session_id, request, Progress::PartiallySubmitted, out)?;
             return Err(error.into());

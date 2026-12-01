@@ -132,10 +132,10 @@ impl Features {
     }
 
     /// Lets every feature explain a message its own action caused.
-    fn explain(&mut self, message: &mut Message, world: &World) {
+    fn explain(&mut self, message: &mut Message, world: &World, now: Instant) {
         own_skill(message, world);
         for feature in &mut self.provided {
-            feature.explain(message, world);
+            feature.explain(message, world, now);
         }
         // Where no feature keeps the inventory, a merchant's item is still
         // the merchant's.
@@ -144,9 +144,9 @@ impl Features {
 
     /// Lets every feature record a message from before the zone admitted the
     /// player.
-    fn admit(&mut self, message: &Message, world: &mut World) -> Result<()> {
+    fn admit(&mut self, message: &Message, world: &mut World, now: Instant) -> Result<()> {
         for feature in &mut self.provided {
-            feature.admit(message, world)?;
+            feature.admit(message, world, now)?;
         }
         Ok(())
     }
@@ -479,6 +479,7 @@ fn run_connected(
         let speaker = sender(&config.character, &world);
         {
             let mut out = Out {
+                now: Instant::now(),
                 sink: session,
                 log: &mut *log,
                 wire: server.wire(),
@@ -490,10 +491,10 @@ fn run_connected(
                     && !entry_position_superseded
                     && out.sink.termination().is_none()
                 {
-                    world.body.heartbeat(Instant::now(), &mut out)?;
+                    world.body.heartbeat(out.now, &mut out)?;
                 }
             } else {
-                features.tick(Instant::now(), &mut world, &mut out)?;
+                features.tick(out.now, &mut world, &mut out)?;
                 if let Some(exit) = settle(&mut features, &mut world, &mut out, follows_zones)? {
                     session.close()?;
                     return Ok(exit);
@@ -545,6 +546,7 @@ fn run_connected(
             &mut features,
             &mut world,
             &mut Out {
+                now: Instant::now(),
                 sink: session,
                 log: &mut *log,
                 wire: server.wire(),
@@ -567,6 +569,7 @@ fn run_connected(
                         config.protocol,
                         &mut world,
                         &mut Out {
+                            now: Instant::now(),
                             sink: session,
                             log: &mut *log,
                             wire: server.wire(),
@@ -659,6 +662,7 @@ fn run_connected(
             let speaker = sender(&config.character, &world);
             let exit = {
                 let mut out = Out {
+                    now: Instant::now(),
                     sink: session,
                     log: &mut *log,
                     wire: server.wire(),
@@ -728,6 +732,7 @@ fn run_connected(
             &mut features,
             &mut world,
             &mut Out {
+                now: Instant::now(),
                 sink: session,
                 log: &mut *log,
                 wire: server.wire(),
@@ -871,7 +876,7 @@ fn hear(
     let mut queue = std::collections::VecDeque::from(messages);
     let mut news = 0;
     while let Some(mut message) = queue.pop_front() {
-        features.explain(&mut message, world);
+        features.explain(&mut message, world, out.now);
         // Mac 0x4e06ef does nothing for an equal/lower character level.
         // Drop it before other consumers or the host see a fictitious loss,
         // experience change or practice-point change. Appearance remains news.
@@ -899,7 +904,7 @@ fn hear(
         if world.ready() {
             features.observe(&message, world, out)?;
         } else {
-            features.admit(&message, world)?;
+            features.admit(&message, world, out.now)?;
         }
         if let Some(exit) = world.take_exit() {
             return Ok(Some(exit));
@@ -985,7 +990,7 @@ fn apply_commands(
 ) -> Result<Option<ZoneExit>> {
     let mut pending = commands.iter();
     while let Some(command) = pending.next() {
-        if let Some(reason) = features.refusal(command, world, Instant::now()) {
+        if let Some(reason) = features.refusal(command, world, out.now) {
             actions::refuse(command, reason, out.log)?;
             continue;
         }
@@ -1023,6 +1028,21 @@ fn apply_commands(
     Ok(None)
 }
 
+/// Serves a batch a test stamped inside its own step, as the loop serves
+/// one: the step begins once the batch is in hand, so no command in it is
+/// newer than the step.
+#[cfg(test)]
+fn apply_commands_now(
+    commands: &[ClientCommand],
+    features: &mut Features,
+    world: &mut World,
+    out: &mut Out<'_, '_>,
+    follows_zones: bool,
+) -> Result<Option<ZoneExit>> {
+    out.now = Instant::now();
+    apply_commands(commands, features, world, out, follows_zones)
+}
+
 /// Terminal failures can abandon already-dequeued moves. Publish their
 /// refusals before returning the original error if the event sink still works.
 fn abort_commands<'a>(
@@ -1052,7 +1072,7 @@ fn admit(
     features.shape(&mut player);
     out.sender.spawn_id = Some(player.spawn_id);
     world.player.admit(player.clone());
-    *world.admitted.write(&OWNER) = Some(Instant::now());
+    *world.admitted.write(&OWNER) = Some(out.now);
     world.zone_name.write(&OWNER).clone_from(&zone.name);
     out.log
         .send(ClientEvent::World(crate::world::WorldEvent::Entered {

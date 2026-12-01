@@ -62,7 +62,9 @@ fn setup(protocol: ServerProtocol) -> (Features, World) {
         }),
         WorldEvent::Coins(Coins::default()),
     ] {
-        features.admit(&Message::Event(news), &mut world).unwrap();
+        features
+            .admit(&Message::Event(news), &mut world, Instant::now())
+            .unwrap();
     }
     testing::run_on(server.wire(), |out| features.admitted(&mut world, out))
         .result
@@ -85,20 +87,26 @@ fn asked(world: &mut World) -> Option<u64> {
         .next_back()
 }
 
-fn ready(revision: u64, weight: u16) -> ClientCommand {
-    ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
-        revision,
-        report_id: revision,
-        state: SpeedInputState::Ready(SpeedInputs {
-            eqmac_fatigue: Some(eq_network_game::movement::EqMacFatigueInputs {
-                strength: 100,
-                stamina: Some(100),
+fn ready(revision: u64, weight: u16, at: Instant) -> ClientCommand {
+    ClientCommand::Motion(
+        Stamp {
+            session_id: 5,
+            created: at,
+        }
+        .on(MotionCommand::SpeedInputs {
+            revision,
+            report_id: revision,
+            state: SpeedInputState::Ready(SpeedInputs {
+                eqmac_fatigue: Some(eq_network_game::movement::EqMacFatigueInputs {
+                    strength: 100,
+                    stamina: Some(100),
+                }),
+                rate: 0,
+                weight,
+                capacity: 100,
             }),
-            rate: 0,
-            weight,
-            capacity: 100,
         }),
-    }))
+    )
 }
 
 fn speed(world: &mut World) -> Option<f32> {
@@ -126,19 +134,25 @@ fn withdrew(events: &[ClientEvent]) -> bool {
     })
 }
 
-/// Runs one step of the zone loop: what arrived, then the tick after it.
+/// Runs one step of the zone loop at `at`: what arrived, then the tick
+/// after it.
 fn arrive(
     features: &mut Features,
     world: &mut World,
     protocol: ServerProtocol,
     news: WorldEvent,
+    at: Instant,
 ) -> (Vec<u16>, Vec<ClientEvent>) {
     let wire = servers::server_type(protocol).wire();
     let seen = testing::run_on(wire, |out| {
+        out.now = at;
         features.observe(&Message::Event(news), world, out)
     });
     seen.result.unwrap();
-    let ticked = testing::run_on(wire, |out| features.tick(Instant::now(), world, out));
+    let ticked = testing::run_on(wire, |out| {
+        out.now = at;
+        features.tick(at, world, out)
+    });
     ticked.result.unwrap();
     let mut opcodes: Vec<u16> = seen
         .sent
@@ -154,22 +168,26 @@ fn arrive(
     (opcodes, events)
 }
 
-/// A forward step and a jump, as the host sends them while autorun runs
-/// and a jump is pressed: the step is taken and the jump is sent.
-fn move_and_jump(features: &mut Features, world: &mut World, protocol: ServerProtocol, turn: f32) {
+/// A forward step and a jump at `at`, as the host sends them while autorun
+/// runs and a jump is pressed: the step is taken and the jump is sent.
+fn move_and_jump(
+    features: &mut Features,
+    world: &mut World,
+    protocol: ServerProtocol,
+    turn: f32,
+    at: Instant,
+) {
     let wire = servers::server_type(protocol).wire();
-    // Samples come at least 50 ms apart (eq-network-game's movement rule);
-    // the step measures that by the clock, so wait it out.
-    std::thread::sleep(Duration::from_millis(60));
     let mut position = world.body.position().unwrap();
     // A turn in place needs no wall-clock allowance for distance.
     position.heading = turn;
     let step = testing::run_on(wire, |out| {
+        out.now = at;
         features.handle(
             &ClientCommand::Step(
                 Stamp {
                     session_id: 5,
-                    created: Instant::now(),
+                    created: at,
                 }
                 .on(StepCommand::Move(MovementRequest {
                     mode: MovementMode::Forward,
@@ -199,11 +217,12 @@ fn move_and_jump(features: &mut Features, world: &mut World, protocol: ServerPro
     // Whether this sample goes out now is the generation's pacing; that it
     // is taken is what a withdrawn grant would end.
     let jump = testing::run_on(wire, |out| {
+        out.now = at;
         features.handle(
             &ClientCommand::Posture(
                 Stamp {
                     session_id: 5,
-                    created: Instant::now(),
+                    created: at,
                 }
                 .on(PostureCommand::Jump {
                     posture: eq_network_game::command::JumpPosture::Keep,
@@ -224,25 +243,19 @@ fn an_auto_drink_an_auto_eat_or_coins_arriving_keep_autorun_and_a_jump_going() {
         assert!(features.capabilities().contains(&Capability::Moving));
         let first = asked(&mut world).expect("inputs asked at admission");
         let wire = servers::server_type(protocol).wire();
+        // The test's own clock: samples come at least 50 ms apart
+        // (eq-network-game's movement rule), so each move is served 60 ms
+        // after the step before it, with no waiting.
+        let mut at = Instant::now();
         let granted = testing::run_on(wire, |out| {
-            features.handle(&ready(first, 0), &mut world, out)
+            out.now = at;
+            features.handle(&ready(first, 0, at), &mut world, out)
         });
         assert!(granted.result.unwrap(), "{protocol:?}");
         let full = speed(&mut world).expect("granted");
-        // Leave a physics step between calibration and input without
-        // sleeping, as the Quarm movement test does.
-        let motion = world.body.motion_mut().unwrap();
-        let calibration = motion.calibration().unwrap();
-        motion.withdraw();
-        motion
-            .calibrate(
-                calibration,
-                Instant::now()
-                    .checked_sub(Duration::from_millis(200))
-                    .unwrap(),
-            )
-            .unwrap();
-        move_and_jump(&mut features, &mut world, protocol, 2.0);
+        // Leave a physics step between calibration and input.
+        at += Duration::from_millis(200);
+        move_and_jump(&mut features, &mut world, protocol, 2.0, at);
         let consume = match wire.dialect() {
             eq_network_game::GameDialect::EqMac => eq_network_game::food::EQMAC_CONSUME_OPCODE,
             eq_network_game::GameDialect::Titanium | eq_network_game::GameDialect::Rof2 => {
@@ -270,7 +283,8 @@ fn an_auto_drink_an_auto_eat_or_coins_arriving_keep_autorun_and_a_jump_going() {
                 Vec::new(),
             ),
         ]) {
-            let (opcodes, events) = arrive(&mut features, &mut world, protocol, news);
+            // The news comes right behind the move, in the same moment.
+            let (opcodes, events) = arrive(&mut features, &mut world, protocol, news, at);
             // Only the meal goes out: no stop, no other movement packet.
             assert_eq!(opcodes, expected, "{protocol:?} {index}");
             assert!(!withdrew(&events), "{protocol:?} {index}: {events:?}");
@@ -280,10 +294,18 @@ fn an_auto_drink_an_auto_eat_or_coins_arriving_keep_autorun_and_a_jump_going() {
             // The grant in force goes on meanwhile.
             assert_eq!(speed(&mut world), Some(full), "{protocol:?} {index}");
             // Autorun's next step and a jump press are taken and sent.
-            move_and_jump(&mut features, &mut world, protocol, 3.0 + f32::from(index));
+            at += Duration::from_millis(60);
+            move_and_jump(
+                &mut features,
+                &mut world,
+                protocol,
+                3.0 + f32::from(index),
+                at,
+            );
             // The answer replaces the speeds in place.
             let answered = testing::run_on(wire, |out| {
-                features.handle(&ready(revision, 0), &mut world, out)
+                out.now = at;
+                features.handle(&ready(revision, 0, at), &mut world, out)
             });
             assert!(answered.result.unwrap(), "{protocol:?} {index}");
             assert!(!withdrew(&answered.events), "{protocol:?} {index}");

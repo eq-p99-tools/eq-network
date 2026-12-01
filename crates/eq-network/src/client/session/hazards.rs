@@ -323,7 +323,7 @@ impl Feature for Hazards {
         capabilities
     }
 
-    fn admit(&mut self, message: &Message, world: &mut World) -> Result<()> {
+    fn admit(&mut self, message: &Message, world: &mut World, _now: Instant) -> Result<()> {
         self.note(message, world);
         Ok(())
     }

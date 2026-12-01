@@ -102,6 +102,7 @@ impl Transfers {
         &self,
         command: &ClientCommand,
         world: &World,
+        now: Instant,
     ) -> Result<zoning::BoundaryRoute, Refused> {
         let ClientCommand::Zoning(Stamped {
             stamp: Stamp { created, .. },
@@ -143,8 +144,7 @@ impl Transfers {
                     == Some(destination),
                 "no matching pad entrance in the installed zone",
             )?;
-            if let Some(reason) = super::actions::stale(command, world.session_id(), Instant::now())
-            {
+            if let Some(reason) = super::actions::stale(command, world.session_id(), now) {
                 return Err(Refused::because(reason));
             }
         }
@@ -161,7 +161,7 @@ impl Transfers {
         // The program flushes the movement history before its zone-change
         // request, whatever the records' age (0x4ab056).
         let allowed = !*world.validated;
-        world.body.flush_history(Instant::now(), allowed, out)?;
+        world.body.flush_history(out.now, allowed, out)?;
         noted(
             out,
             &Request::AnswerZoneOffer {
@@ -172,7 +172,7 @@ impl Transfers {
             },
             "the zone change",
         )?;
-        world.transfer_offered(offer.clone(), Instant::now())?;
+        world.transfer_offered(offer.clone(), out.now)?;
         out.log
             .send(ClientEvent::World(WorldEvent::ZoneTransfer(offer)))?;
         out.log
@@ -217,7 +217,7 @@ impl Transfers {
         if let Some(position) = offer.local_position(*world.zone) {
             // The explicit movement instruction supplies its own absolute
             // landing. Preserve-value sentinels belong to zone-point routes.
-            return relocate(position, world);
+            return relocate(position, world, out.now);
         }
         if let Some(pending) = world.lifecycle.pending() {
             ensure!(pending == &offer, "conflicting zone transfer offer");
@@ -256,8 +256,8 @@ impl Transfers {
         }
         let reply = zoning::reply(&answer, &self.character, pending, *world.zone, heading)?;
         if reply == zoning::ZoneReply::Approved {
-            let save = save_on_leaving(&pending.clone(), world);
-            world.lifecycle.write(&OWNER).finish(true, Instant::now())?;
+            let save = save_on_leaving(&pending.clone(), world, out.now);
+            world.lifecycle.write(&OWNER).finish(true, out.now)?;
             if let Some(save) = save {
                 noted(out, &Request::SaveOnZone(save), "the save before leaving")?;
             }
@@ -269,7 +269,7 @@ impl Transfers {
         // The player stays, so movement resumes before anyone hears of the
         // rewind or the refusal: a calibration sent in answer postdates it.
         let from_wait = world.carried_from == super::riders::CarriedFrom::Wait;
-        world.transfer_refused(Instant::now())?;
+        world.transfer_refused(out.now)?;
         let reason = match &reply {
             zoning::ZoneReply::Denied(reason) => *reason,
             zoning::ZoneReply::Rewind(_) => zoning::ZoneRejection::Cancelled,
@@ -277,7 +277,7 @@ impl Transfers {
         };
         let alive = !world.lifecycle.is_dead();
         if let zoning::ZoneReply::Rewind(position) = reply {
-            world.correct_own(position, Instant::now())?;
+            world.correct_own(position, out.now)?;
             out.log.send(ClientEvent::World(WorldEvent::Position {
                 spawn_id: world.player.as_ref().map_or(0, |player| player.spawn_id),
                 position,
@@ -315,7 +315,11 @@ impl Transfers {
 ///   keeping the player's): the program fills every save from the profile
 ///   (R49-36b), and that the profile then holds the request's place and
 ///   heading is capture-derived (every recorded official save holds them).
-fn save_on_leaving(pending: &zoning::ZoneOffer, world: &mut World) -> Option<zoning::Save> {
+fn save_on_leaving(
+    pending: &zoning::ZoneOffer,
+    world: &mut World,
+    now: Instant,
+) -> Option<zoning::Save> {
     let reason = pending.reason;
     if world.carried_from.take() == super::riders::CarriedFrom::Wait {
         return None;
@@ -333,7 +337,7 @@ fn save_on_leaving(pending: &zoning::ZoneOffer, world: &mut World) -> Option<zon
                     .map(|spawn| (spawn.spawn_id, spawn.name.as_str())),
             )?;
             let report = world.carriers.latest(id)?;
-            let pose = world.carriers.pose(report.sample(), Instant::now())?;
+            let pose = world.carriers.pose(report.sample(), now)?;
             Some((name, carrier_local(pose, position?)))
         });
     let save = if let Some((name, local)) = aboard {
@@ -370,13 +374,13 @@ fn noted(out: &mut Out<'_, '_>, request: &Request, what: &str) -> Result<()> {
 }
 
 /// Moves the player within the zone, as the server asked.
-fn relocate(position: Position, world: &mut World) -> Result<()> {
+fn relocate(position: Position, world: &mut World, now: Instant) -> Result<()> {
     ensure!(
         !world.lifecycle.blocks_motion(),
         "same-zone relocation conflicts with death or transfer"
     );
     let (spawn_id, _) = world.player_at().context("relocation before admission")?;
-    world.correct_own(position, Instant::now())?;
+    world.correct_own(position, now)?;
     // The motion feature hears it next and keeps a grant in force (read
     // R18, the same-zone warp 0x48aaa6); the host hears it after.
     world.happened(Message::Event(WorldEvent::SameZoneRelocated(
@@ -425,7 +429,7 @@ impl Feature for Transfers {
                 "pad completion outside active admission",
             )?;
             let completed = world
-                .finish_pad(*session_id, *revision, *step, *created)
+                .finish_pad(*session_id, *revision, *step, *created, out.now)
                 .map_err(Refused::by_rule)?;
             world.happened(Message::Event(WorldEvent::LocalPadCompleted(completed)));
             return Ok(());
@@ -440,7 +444,7 @@ impl Feature for Transfers {
         else {
             return Ok(());
         };
-        match self.zone_line(command, world) {
+        match self.zone_line(command, world, out.now) {
             Ok(zoning::BoundaryRoute::Transfer(offer)) => Self::start(offer, world, out)?,
             Ok(zoning::BoundaryRoute::SameZone(pad)) => {
                 let (revision, spawn_id) = world.cross_pad(pad, *created, out)?;
@@ -469,7 +473,7 @@ impl Feature for Transfers {
 
     /// The zone points arrive while the zone admits the player; the server
     /// moves no one before then.
-    fn admit(&mut self, message: &Message, _world: &mut World) -> Result<()> {
+    fn admit(&mut self, message: &Message, _world: &mut World, _now: Instant) -> Result<()> {
         if !self.note_points(message) && matches!(message, Message::Handoff(_)) {
             bail!("zone handoff without a pending transfer");
         }
@@ -558,7 +562,7 @@ impl Feature for Transfers {
                     // after the client's own report, changes nothing.
                     Home::Asked if already => Ok(()),
                     Home::Asked => {
-                        self.going_home = Some(Instant::now() + DEATH_PAUSE);
+                        self.going_home = Some(out.now + DEATH_PAUSE);
                         out.log.diagnostic(
                             "Own character died; asking for the bind point after the death pause"
                                 .into(),

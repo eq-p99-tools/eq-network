@@ -194,16 +194,15 @@ impl Feature for Corpses {
                 return Err(Refused::because(reason).into());
             }
             if matches!(stamped.command, CorpseCommand::Summon { .. }) {
-                if eqmac
-                    .last_summon
-                    .is_some_and(|last| last.elapsed() < EQMAC_SUMMON_FLOOR)
-                {
+                if eqmac.last_summon.is_some_and(|last| {
+                    out.now.saturating_duration_since(last) < EQMAC_SUMMON_FLOOR
+                }) {
                     return Ok(out.log.diagnostic(
                         "Corpse summon withheld: the last went under 250 ms ago".into(),
                     )?);
                 }
                 if send(command, world, false, out)? {
-                    eqmac.last_summon = Some(Instant::now());
+                    eqmac.last_summon = Some(out.now);
                 }
                 return Ok(());
             }

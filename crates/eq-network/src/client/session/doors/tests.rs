@@ -30,7 +30,9 @@ fn titanium_follows_its_lifts_and_returns_forty_and_forty_five_by_a_click() {
         titanium_door(2, 40, 300),
         titanium_door(3, 50, 300),
     ]));
-    doors.admit(&Message::Event(spawn), &mut world).unwrap();
+    doors
+        .admit(&Message::Event(spawn), &mut world, Instant::now())
+        .unwrap();
     let start = Instant::now();
     assert_eq!(world.lifts.offset(1, start), Some(0.0));
     for id in 1..=3 {
@@ -74,7 +76,9 @@ fn a_door_in_state_1_marked_minus_2_ignores_clicks_silently() {
     let mut opened = titanium_door(3, 0, marked);
     opened.state_at_spawn = 1;
     let spawn = WorldEvent::Doors(DoorUpdate::Spawn(vec![lift, hinged, opened]));
-    doors.admit(&Message::Event(spawn), &mut world).unwrap();
+    doors
+        .admit(&Message::Event(spawn), &mut world, Instant::now())
+        .unwrap();
     let click = |door_id| {
         ClientCommand::Door(
             Stamp {
@@ -116,7 +120,9 @@ fn the_hosts_door_radii_set_each_lifts_rider_reach_and_outlast_a_door_removal() 
     let mut world = World::new(5);
     let lift = titanium_door(1, 59, 45);
     let spawn = WorldEvent::Doors(DoorUpdate::Spawn(vec![lift.clone()]));
-    doors.admit(&Message::Event(spawn), &mut world).unwrap();
+    doors
+        .admit(&Message::Event(spawn), &mut world, Instant::now())
+        .unwrap();
     let radii = ClientCommand::Door(Stamp::now(5).on(DoorCommand::Radii {
         radii: vec![eq_network_game::doors::DoorRadius {
             door_id: 1,
@@ -153,7 +159,9 @@ fn a_lift_is_clicked_where_it_stands_now() {
     let mut lift = titanium_door(1, 59, 45);
     lift.state_at_spawn = 1;
     let spawn = WorldEvent::Doors(DoorUpdate::Spawn(vec![lift.clone()]));
-    doors.admit(&Message::Event(spawn), &mut world).unwrap();
+    doors
+        .admit(&Message::Event(spawn), &mut world, Instant::now())
+        .unwrap();
     let six_ago = Instant::now().checked_sub(Duration::from_secs(6)).unwrap();
     world.lifts.spawned(&lift, six_ago);
     let click = ClientCommand::Door(
@@ -197,7 +205,9 @@ fn clicked_from(race: u32, at: Position, point: Option<Position>) -> (Doors, Wor
     let mut doors = Doors::default();
     let mut world = World::new(5);
     let spawn = WorldEvent::Doors(DoorUpdate::Spawn(vec![titanium_door(1, 0, 0)]));
-    doors.admit(&Message::Event(spawn), &mut world).unwrap();
+    doors
+        .admit(&Message::Event(spawn), &mut world, Instant::now())
+        .unwrap();
     let mut player = testing::player(7);
     player.race = race;
     player.position = at;
@@ -326,7 +336,9 @@ fn a_lift_resting_above_is_called_from_the_point_clicked_on_it() {
     let mut lift = titanium_door(1, 59, 45);
     lift.state_at_spawn = 1;
     let spawn = WorldEvent::Doors(DoorUpdate::Spawn(vec![lift]));
-    doors.admit(&Message::Event(spawn), &mut world).unwrap();
+    doors
+        .admit(&Message::Event(spawn), &mut world, Instant::now())
+        .unwrap();
     let mut player = testing::player(7);
     player.race = 1;
     player.position = place(30.0, 0.0, 45.0);
@@ -371,7 +383,9 @@ fn a_point_that_is_no_place_or_far_from_the_door_is_refused_in_our_words() {
         let mut doors = Doors::default();
         let mut world = World::new(5);
         let spawn = WorldEvent::Doors(DoorUpdate::Spawn(vec![titanium_door(1, 0, 0)]));
-        doors.admit(&Message::Event(spawn), &mut world).unwrap();
+        doors
+            .admit(&Message::Event(spawn), &mut world, Instant::now())
+            .unwrap();
         let mut player = testing::player(7);
         player.race = 1;
         player.position = at;
@@ -417,7 +431,9 @@ fn each_generation_reaches_a_door_as_its_program_does() {
         action: None,
     }]));
     let mut world = World::new(5);
-    doors.admit(&Message::Event(spawn), &mut world).unwrap();
+    doors
+        .admit(&Message::Event(spawn), &mut world, Instant::now())
+        .unwrap();
     world.player.admit(testing::player(7));
     let click = ClientCommand::Door(
         Stamp {
@@ -445,7 +461,12 @@ fn each_generation_reaches_a_door_as_its_program_does() {
     // EQMac's conservative base door reach is 2-D.
     assert_eq!(
         doors
-            .click(&click, &world, eq_network_game::reach::EQMAC.doors)
+            .click(
+                &click,
+                &world,
+                eq_network_game::reach::EQMAC.doors,
+                Instant::now()
+            )
             .unwrap(),
         Some(Request::ClickDoor {
             door_id: 1,
@@ -470,7 +491,7 @@ fn a_fresh_click_on_a_door_in_reach_sends_the_click_and_reports_it() {
         action: None,
     }]));
     doors
-        .admit(&Message::Event(spawn), &mut World::new(5))
+        .admit(&Message::Event(spawn), &mut World::new(5), Instant::now())
         .unwrap();
     let mut world = World::new(5);
     let click = ClientCommand::Door(
@@ -558,7 +579,7 @@ fn a_titanium_click_names_the_cursor_item_from_the_sessions_inventory() {
         let mut doors = Doors::default();
         let mut world = World::new(5);
         doors
-            .admit(&Message::Event(spawn.clone()), &mut world)
+            .admit(&Message::Event(spawn.clone()), &mut world, Instant::now())
             .unwrap();
         world.player.admit(testing::player(7));
         *world.inventory = inventory.into();
@@ -588,14 +609,21 @@ fn a_titanium_click_names_the_cursor_item_from_the_sessions_inventory() {
         ..Doors::default()
     };
     let mut world = World::new(5);
-    doors.admit(&Message::Event(spawn), &mut world).unwrap();
+    doors
+        .admit(&Message::Event(spawn), &mut world, Instant::now())
+        .unwrap();
     world.player.admit(testing::player(7));
     let mut key = testing::item(InventorySlot::CURSOR.0);
     key.details.id = 0x0B1E_55ED;
     *world.inventory = loaded(vec![key]).into();
     assert_eq!(
         doors
-            .click(&click(), &world, eq_network_game::reach::TITANIUM.doors)
+            .click(
+                &click(),
+                &world,
+                eq_network_game::reach::TITANIUM.doors,
+                Instant::now()
+            )
             .unwrap(),
         Some(Request::ClickDoor {
             door_id: 1,
@@ -633,7 +661,7 @@ fn a_titanium_click_with_a_lockpick_carries_the_pick_lock_value() {
         let mut doors = Doors::default();
         let mut world = World::new(5);
         doors
-            .admit(&Message::Event(spawn.clone()), &mut world)
+            .admit(&Message::Event(spawn.clone()), &mut world, Instant::now())
             .unwrap();
         let mut player = testing::player(7);
         let mut skills = vec![0; 100];
@@ -668,7 +696,12 @@ fn clicks_made_before_the_doors_last_changed_are_stale() {
     };
     let error = |command: &ClientCommand| {
         doors
-            .click(command, &world, eq_network_game::reach::TITANIUM.doors)
+            .click(
+                command,
+                &world,
+                eq_network_game::reach::TITANIUM.doors,
+                Instant::now(),
+            )
             .unwrap_err()
             .reason()
             .to_owned()
@@ -702,6 +735,7 @@ fn the_snapshot_carries_every_static_object_and_none_is_clicked() {
         .admit(
             &Message::Event(WorldEvent::Doors(DoorUpdate::Spawn(table))),
             &mut world,
+            Instant::now(),
         )
         .unwrap();
     let outcome = testing::run(|out| doors.admitted(&mut world, out));

@@ -190,6 +190,7 @@ fn admitted() -> (Features, World) {
         .admit(
             &Message::Event(WorldEvent::Inventory(InventoryUpdate::Snapshot(vec![]))),
             &mut world,
+            Instant::now(),
         )
         .unwrap();
     testing::run_on(server.wire(), |out| features.admitted(&mut world, out))
@@ -306,7 +307,7 @@ fn quarm_moves_and_jumps_with_eqmac_packets_and_obeys_corrections() {
             &ClientCommand::Step(
                 Stamp {
                     session_id: 5,
-                    created: Instant::now(),
+                    created: out.now,
                 }
                 .on(StepCommand::Move(MovementRequest {
                     mode: MovementMode::Forward,

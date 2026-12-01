@@ -232,10 +232,10 @@ impl AlternateAdvancement {
             )))
     }
 
-    fn waiting(&self) -> bool {
+    fn waiting(&self, now: Instant) -> bool {
         self.training
             .as_ref()
-            .is_some_and(|training| training.sent.elapsed() < TRAIN_WAIT)
+            .is_some_and(|training| now.saturating_duration_since(training.sent) < TRAIN_WAIT)
     }
 }
 
@@ -297,7 +297,7 @@ impl Feature for AlternateAdvancement {
         self.sends && matches!(command, ClientCommand::Advancement(_))
     }
 
-    fn admit(&mut self, message: &Message, _world: &mut World) -> Result<()> {
+    fn admit(&mut self, message: &Message, _world: &mut World, _now: Instant) -> Result<()> {
         if let Message::AlternateAdvancement(update) = message {
             if self.staged.len() == MAX_STAGED {
                 self.staged.clear();
@@ -344,7 +344,7 @@ impl Feature for AlternateAdvancement {
                 command: AdvancementCommand::Train { rank_id, .. },
                 ..
             }) => {
-                if self.waiting() {
+                if self.waiting(out.now) {
                     return Ok(refuse(command, Refusal::AwaitingAnswer, out)?);
                 }
                 let refusal = match dialect {
@@ -367,7 +367,10 @@ impl Feature for AlternateAdvancement {
                     },
                 ..
             }) => {
-                if self.activated.is_some_and(|at| at.elapsed() < PACE) {
+                if self
+                    .activated
+                    .is_some_and(|at| out.now.saturating_duration_since(at) < PACE)
+                {
                     return Ok(refuse(command, Refusal::TooSoon, out)?);
                 }
                 if target == Some(0) {
@@ -394,7 +397,10 @@ impl Feature for AlternateAdvancement {
                 command: AdvancementCommand::SetSplit { percentage, .. },
                 ..
             }) => {
-                if self.split.is_some_and(|at| at.elapsed() < PACE) {
+                if self
+                    .split
+                    .is_some_and(|at| out.now.saturating_duration_since(at) < PACE)
+                {
                     return Ok(refuse(command, Refusal::TooSoon, out)?);
                 }
                 // `EQEmu` would quietly set 0 instead; the program's own
@@ -424,7 +430,7 @@ impl Feature for AlternateAdvancement {
             _ => return Err(Refused::because("Not an AA request").into()),
         };
         out.request(&Request::AlternateAdvancement(action))?;
-        let now = Instant::now();
+        let now = out.now;
         match action {
             Action::Train { .. } => {
                 self.training = Some(Training {

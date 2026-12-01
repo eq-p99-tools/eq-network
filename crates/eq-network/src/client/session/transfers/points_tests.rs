@@ -36,7 +36,7 @@ fn zone_references_are_published_only_after_admission() {
     let mut feature = Transfers::new("Tester", Home::Offered);
     let mut world = World::new(5);
     feature
-        .admit(&table(&[(3, 54), (54, 61)]), &mut world)
+        .admit(&table(&[(3, 54), (54, 61)]), &mut world, Instant::now())
         .unwrap();
     let outcome = testing::run(|out| feature.admitted(&mut world, out));
     outcome.result.unwrap();
@@ -60,7 +60,9 @@ fn received_tables_replace_instead_of_extending_the_zone_mapping() {
 fn an_unreadable_table_clears_the_projected_mapping_and_internal_lookup() {
     let mut feature = Transfers::new("Tester", Home::Offered);
     let mut world = World::new(5);
-    feature.admit(&table(&[(3, 54)]), &mut world).unwrap();
+    feature
+        .admit(&table(&[(3, 54)]), &mut world, Instant::now())
+        .unwrap();
     let outcome = testing::run(|out| {
         feature.observe(
             &Message::Unreadable {
@@ -83,7 +85,8 @@ fn an_unreadable_table_clears_the_projected_mapping_and_internal_lookup() {
 fn a_new_zone_without_a_table_publishes_no_previous_zone_references() {
     let mut old = Transfers::new("Tester", Home::Offered);
     let mut world = World::new(5);
-    old.admit(&table(&[(3, 54)]), &mut world).unwrap();
+    old.admit(&table(&[(3, 54)]), &mut world, Instant::now())
+        .unwrap();
     let mut next = Transfers::new("Tester", Home::Offered);
     let mut next_world = World::new(6);
     let outcome = testing::run(|out| next.admitted(&mut next_world, out));

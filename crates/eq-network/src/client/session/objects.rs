@@ -131,15 +131,14 @@ impl std::ops::Deref for ZoneObjects {
 impl From<Objects> for ZoneObjects {
     fn from(objects: Objects) -> Self {
         let mut state = Self::default();
-        state.apply(&objects.admission());
+        state.apply(&objects.admission(), Instant::now());
         state
     }
 }
 
 impl ZoneObjects {
     /// Records placements alongside the table through this module's one owner.
-    fn apply(&mut self, update: &ObjectUpdate) {
-        let now = Instant::now();
+    fn apply(&mut self, update: &ObjectUpdate, now: Instant) {
         match update {
             ObjectUpdate::Snapshot(objects) => {
                 self.placed_at = objects.iter().map(|object| (object.drop_id, now)).collect();
@@ -229,9 +228,9 @@ impl Feature for GroundObjects {
         vec![Capability::GroundItems]
     }
 
-    fn admit(&mut self, message: &Message, world: &mut World) -> Result<()> {
+    fn admit(&mut self, message: &Message, world: &mut World, now: Instant) -> Result<()> {
         if let Message::Event(WorldEvent::Objects(update)) = message {
-            world.objects.write(&OWNER).apply(update);
+            world.objects.write(&OWNER).apply(update, now);
         }
         Ok(())
     }
@@ -317,7 +316,7 @@ impl Feature for GroundObjects {
                     .ok_or_else(|| anyhow!("player is unavailable"))?;
                 out.request(&request)?;
                 world.objects.write(&OWNER).pickup =
-                    self.results.sent(*drop_id, player_id, Instant::now());
+                    self.results.sent(*drop_id, player_id, out.now);
                 None
             }
             Err(refused) => Some(refused.reason().to_owned()),
@@ -348,7 +347,7 @@ impl Feature for GroundObjects {
         let WorldEvent::Objects(update) = event else {
             return Ok(());
         };
-        world.objects.write(&OWNER).apply(update);
+        world.objects.write(&OWNER).apply(update, out.now);
         let ObjectUpdate::Container(view) = update else {
             return Ok(());
         };
@@ -419,7 +418,7 @@ mod tests {
             object_type: 0,
         }));
         GroundObjects::default()
-            .admit(&Message::Event(spawn), &mut world)
+            .admit(&Message::Event(spawn), &mut world, Instant::now())
             .unwrap();
         std::mem::take(&mut world.objects.table)
     }

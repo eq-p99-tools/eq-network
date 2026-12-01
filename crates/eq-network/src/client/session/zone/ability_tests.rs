@@ -37,6 +37,7 @@ fn setup(protocol: ServerProtocol, class: u32) -> (Features, World) {
                 shield, weapon,
             ]))),
             &mut world,
+            Instant::now(),
         )
         .unwrap();
     let output = testing::run_on(server.wire(), |out| {

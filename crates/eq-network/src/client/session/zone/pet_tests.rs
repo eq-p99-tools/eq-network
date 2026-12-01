@@ -102,7 +102,7 @@ impl Session {
 
     fn send(&mut self, command: ClientCommand) -> testing::Outcome<Result<Option<ZoneExit>>> {
         testing::run(|out| {
-            apply_commands(&[command], &mut self.features, &mut self.world, out, true)
+            apply_commands_now(&[command], &mut self.features, &mut self.world, out, true)
         })
     }
 }
@@ -411,7 +411,7 @@ fn mac_servers_send_every_order_they_know_on_their_own_opcode() {
         ] {
             let command = zone.order(order, pet);
             let outcome = testing::run_on(&super::super::wire::EqMac, |out| {
-                apply_commands(&[command], &mut zone.features, &mut zone.world, out, true)
+                apply_commands_now(&[command], &mut zone.features, &mut zone.world, out, true)
             });
             assert!(outcome.result.unwrap().is_none());
             assert_eq!(

@@ -12,6 +12,7 @@ use eq_network_game::{
 };
 use eq_network_game::{stamp::Admitted, targets::TargetAnswer};
 use eq_network_game::{stamp::Stamp, stamp::Stamped, targets::TargetCommand};
+use std::time::Instant;
 
 /// What lets this feature, and no other, write its part of the shared world.
 pub(super) struct Owner(());
@@ -234,7 +235,7 @@ impl Feature for Targeting {
         Ok(())
     }
 
-    fn admit(&mut self, message: &Message, world: &mut World) -> Result<()> {
+    fn admit(&mut self, message: &Message, world: &mut World, _now: Instant) -> Result<()> {
         if let Message::Event(event) = message {
             if !Self::apply(event, world) {
                 Self::lost_visibility(world);
@@ -287,13 +288,17 @@ impl Feature for Targeting {
             // zone/client_packet.cpp at 4aceae18), and abilities act on the
             // server's stored target. It does not toggle auto-attack.
             if world.visible(*id) {
-                let select = ClientCommand::Target(Stamp::now(world.session_id()).on(
-                    TargetCommand::Select {
+                let select = ClientCommand::Target(
+                    Stamp {
+                        session_id: world.session_id(),
+                        created: out.now,
+                    }
+                    .on(TargetCommand::Select {
                         request_id: world.target.request_id,
                         spawn_id: Some(*id),
                         expected_pet: None,
-                    },
-                ));
+                    }),
+                );
                 if out.command(&select)? {
                     world.target.write(&OWNER).set(Some(*id), true, false);
                     world.happened(Message::Event(Self::target_event(world)));

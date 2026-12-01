@@ -285,14 +285,14 @@ impl Feature for Looting {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Handled {
-        Ok(self.handle_at(command, world, out, Instant::now())?)
+        Ok(self.handle_at(command, world, out, out.now)?)
     }
 
     /// Correlates loot-only messages before the inventory owner hears coins.
     /// A close request retains correlation until the server closes: coins
     /// already transferred still count, and late item deliveries still pass
     /// through the ordinary inventory owner.
-    fn explain(&mut self, message: &mut Message, world: &World) {
+    fn explain(&mut self, message: &mut Message, world: &World, _now: Instant) {
         let Message::Event(WorldEvent::Loot(update)) = message else {
             return;
         };

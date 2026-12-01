@@ -82,12 +82,12 @@ fn a_search_goes_as_built_and_its_answer_passes() {
     };
     assert_eq!(outcome.sent[0].body, bazaar::search(&criteria).unwrap());
     let mut rows = results();
-    feature.explain(&mut rows, &world);
+    feature.explain(&mut rows, &world, Instant::now());
     assert!(matches!(rows, Message::Event(_)));
     // Results alone keep the search in flight; its end frees it.
     assert_eq!(feature.waiting(Instant::now()), Some(Asked::Search));
     let mut end = done();
-    feature.explain(&mut end, &world);
+    feature.explain(&mut end, &world, Instant::now());
     assert!(matches!(end, Message::Event(_)));
     assert!(feature.asked.is_none());
 }
@@ -113,7 +113,7 @@ fn one_search_at_a_time_with_a_floor_between() {
         Some("Wait for the last search to finish.")
     );
     // Ended, but too soon after the last.
-    feature.explain(&mut done(), &world);
+    feature.explain(&mut done(), &world, Instant::now());
     assert_eq!(
         refused(&testing::run(|out| feature.handle(
             &search(),
@@ -140,7 +140,7 @@ fn one_search_at_a_time_with_a_floor_between() {
         traders: 2,
         items: 9,
     }));
-    feature.explain(&mut hello, &world);
+    feature.explain(&mut hello, &world, Instant::now());
     assert!(matches!(hello, Message::Event(_)) && feature.asked.is_none());
     feature.sent = Instant::now().checked_sub(FLOOR);
     testing::run(|out| feature.handle(&search(), &mut world, out));
@@ -176,7 +176,7 @@ fn an_answer_nobody_asked_for_is_withheld_and_a_gap_without_its_body() {
     let mut world = in_bazaar();
     let mut feature = Bazaar::titanium();
     let mut rows = results();
-    feature.explain(&mut rows, &world);
+    feature.explain(&mut rows, &world, Instant::now());
     assert!(matches!(rows, Message::Withheld));
     // A welcome while a search is in flight is no answer to it.
     testing::run(|out| feature.handle(&search(), &mut world, out));
@@ -184,7 +184,7 @@ fn an_answer_nobody_asked_for_is_withheld_and_a_gap_without_its_body() {
         traders: 2,
         items: 9,
     }));
-    feature.explain(&mut hello, &world);
+    feature.explain(&mut hello, &world, Instant::now());
     assert!(matches!(hello, Message::Withheld));
     let told = testing::run(|out| feature.tick(Instant::now(), &mut world, out));
     let gaps: Vec<_> = told
@@ -213,7 +213,7 @@ fn zoning_or_a_new_admission_forgets_the_search_in_flight() {
     testing::run(|out| feature.admitted(&mut world, out));
     assert!(feature.asked.is_none());
     let mut end = done();
-    feature.explain(&mut end, &world);
+    feature.explain(&mut end, &world, Instant::now());
     assert!(matches!(end, Message::Withheld));
 }
 
@@ -278,7 +278,7 @@ mod eqmac {
             (0x1142, &bazaar::eqmac::search(&criteria).unwrap())
         );
         // The floor holds as on Titanium.
-        feature.explain(&mut done(), &world);
+        feature.explain(&mut done(), &world, Instant::now());
         let again = testing::run_on(&super::super::super::wire::EqMac, |out| {
             feature.handle(&search(), &mut world, out)
         });
@@ -314,14 +314,14 @@ mod eqmac {
         });
         for _ in 0..bazaar::MOST_ROWS {
             let mut one = row("Bone Chips");
-            feature.explain(&mut one, &world);
+            feature.explain(&mut one, &world, Instant::now());
             assert!(matches!(one, Message::Event(_)));
         }
         let mut past = row("Bone Chips");
-        feature.explain(&mut past, &world);
+        feature.explain(&mut past, &world, Instant::now());
         assert!(matches!(past, Message::Withheld));
         let mut end = done();
-        feature.explain(&mut end, &world);
+        feature.explain(&mut end, &world, Instant::now());
         assert!(matches!(end, Message::Event(_)) && feature.asked.is_none());
         let told = testing::run(|out| feature.tick(Instant::now(), &mut world, out));
         let told = gaps(&told);
@@ -336,7 +336,7 @@ mod eqmac {
             feature.handle(&search(), &mut world, out)
         });
         let mut one = row("Bone Chips");
-        feature.explain(&mut one, &world);
+        feature.explain(&mut one, &world, Instant::now());
         assert!(matches!(one, Message::Event(_)));
     }
 
@@ -345,7 +345,7 @@ mod eqmac {
         let mut world = in_bazaar();
         let mut feature = Bazaar::eqmac();
         let mut unasked = done();
-        feature.explain(&mut unasked, &world);
+        feature.explain(&mut unasked, &world, Instant::now());
         assert!(matches!(unasked, Message::Withheld));
         let told = testing::run(|out| feature.tick(Instant::now(), &mut world, out));
         assert_eq!(
@@ -359,7 +359,7 @@ mod eqmac {
             feature.handle(&search(), &mut world, out)
         });
         let mut end = done();
-        feature.explain(&mut end, &world);
+        feature.explain(&mut end, &world, Instant::now());
         assert!(matches!(end, Message::Event(_)) && feature.asked.is_none());
     }
 }
@@ -399,6 +399,7 @@ mod browsing {
                 on: true,
             }),
             world,
+            Instant::now(),
         );
         feature
     }
@@ -464,7 +465,7 @@ mod browsing {
             trader: TRADER,
             approved: true,
         });
-        feature.explain(&mut admitted, world);
+        feature.explain(&mut admitted, world, Instant::now());
         assert!(matches!(admitted, Message::Event(_)));
         assert!(feature.browse.is_some());
         feature
@@ -565,6 +566,7 @@ mod browsing {
                 approved: false,
             }),
             &world,
+            Instant::now(),
         );
         assert_eq!(
             reason(&mut world, &mut feature).as_deref(),
@@ -583,6 +585,7 @@ mod browsing {
             feature.explain(
                 &mut event(BazaarEvent::TraderSign { spawn, on: true }),
                 &world,
+                Instant::now(),
             );
         }
         assert_eq!(feature.traders, BTreeSet::new());
@@ -604,6 +607,7 @@ mod browsing {
                 row(None),
             ])),
             &world,
+            Instant::now(),
         );
         assert_eq!(feature.traders, BTreeSet::from([TRADER]));
         feature.explain(
@@ -612,6 +616,7 @@ mod browsing {
                 on: false,
             }),
             &world,
+            Instant::now(),
         );
         assert_eq!(feature.traders, BTreeSet::new());
     }
@@ -625,12 +630,12 @@ mod browsing {
             trader: TRADER,
             approved: false,
         });
-        feature.explain(&mut answer, &world);
+        feature.explain(&mut answer, &world, Instant::now());
         assert!(matches!(answer, Message::Event(_)));
         assert!(feature.browse.is_none() && feature.click.is_none());
         // Items after it stay the merchant's.
         let mut item = view(Some(90), 1250);
-        feature.explain(&mut item, &world);
+        feature.explain(&mut item, &world, Instant::now());
         assert!(matches!(item, Message::MerchantView { .. }));
     }
 
@@ -639,7 +644,7 @@ mod browsing {
         let mut world = bazaar_world();
         let mut feature = browsing(&mut world);
         let mut item = view(Some(90), 1250);
-        feature.explain(&mut item, &world);
+        feature.explain(&mut item, &world, Instant::now());
         let Message::Event(WorldEvent::Bazaar(BazaarEvent::Listed(listing))) = &item else {
             panic!("listed: {item:?}");
         };
@@ -649,7 +654,7 @@ mod browsing {
         );
         // A price cut replaces the entry.
         let mut cut = view(Some(90), 1000);
-        feature.explain(&mut cut, &world);
+        feature.explain(&mut cut, &world, Instant::now());
         assert!(
             matches!(&cut, Message::Event(WorldEvent::Bazaar(BazaarEvent::Listed(l))) if l.price == 1000)
         );
@@ -659,7 +664,7 @@ mod browsing {
             merchant_id: 0,
             update: MerchantUpdate::Removed { slot: 90 },
         };
-        feature.explain(&mut gone, &world);
+        feature.explain(&mut gone, &world, Instant::now());
         assert!(matches!(
             gone,
             Message::Event(WorldEvent::Bazaar(BazaarEvent::Delisted {
@@ -667,9 +672,9 @@ mod browsing {
                 serial: 90
             }))
         ));
-        feature.explain(&mut view(Some(91), 5), &world);
+        feature.explain(&mut view(Some(91), 5), &world, Instant::now());
         let mut zero = view(Some(91), 0);
-        feature.explain(&mut zero, &world);
+        feature.explain(&mut zero, &world, Instant::now());
         assert!(matches!(
             zero,
             Message::Event(WorldEvent::Bazaar(BazaarEvent::Delisted { serial: 91, .. }))
@@ -689,7 +694,7 @@ mod browsing {
         );
         assert!(ended(&outcome));
         let mut merchant = view(Some(4), 12);
-        feature.explain(&mut merchant, &world);
+        feature.explain(&mut merchant, &world, Instant::now());
         super::super::super::inventory::merchant_view(&mut merchant);
         assert!(matches!(
             merchant,
@@ -699,7 +704,7 @@ mod browsing {
             merchant_id: 0,
             update: MerchantUpdate::Removed { slot: 4 },
         };
-        feature.explain(&mut removal, &world);
+        feature.explain(&mut removal, &world, Instant::now());
         assert!(matches!(removal, Message::MerchantScoped { .. }));
         assert_eq!(
             refused(&testing::run(|out| feature.handle(
@@ -719,10 +724,10 @@ mod browsing {
             let mut feature = browsing(&mut world);
             if overflow {
                 for serial in 0..80 {
-                    feature.explain(&mut view(Some(serial), 10), &world);
+                    feature.explain(&mut view(Some(serial), 10), &world, Instant::now());
                 }
                 // A known serial is a change, not a new entry.
-                feature.explain(&mut view(Some(79), 9), &world);
+                feature.explain(&mut view(Some(79), 9), &world, Instant::now());
                 assert!(feature.browse.is_some());
             }
             let mut last = if unreadable {
@@ -736,7 +741,7 @@ mod browsing {
             } else {
                 view(None, 10)
             };
-            feature.explain(&mut last, &world);
+            feature.explain(&mut last, &world, Instant::now());
             assert!(matches!(last, Message::Withheld));
             assert!(feature.browse.is_none());
             let outcome = testing::run(|out| feature.tick(Instant::now(), &mut world, out));
@@ -757,7 +762,7 @@ mod browsing {
         let ends: [End; 3] = [
             |feature, world| {
                 let mut end = event(BazaarEvent::ShopEnded);
-                feature.explain(&mut end, world);
+                feature.explain(&mut end, world, Instant::now());
                 assert!(matches!(end, Message::Withheld));
                 testing::run(|out| feature.observe(&end, world, out))
             },
@@ -766,7 +771,7 @@ mod browsing {
                     spawn: TRADER,
                     on: false,
                 });
-                feature.explain(&mut off, world);
+                feature.explain(&mut off, world, Instant::now());
                 testing::run(|out| feature.observe(&off, world, out))
             },
             |feature, world| {
@@ -792,7 +797,7 @@ mod browsing {
             trader: TRADER,
             approved: true,
         });
-        feature.explain(&mut unasked, &world);
+        feature.explain(&mut unasked, &world, Instant::now());
         assert!(matches!(unasked, Message::Withheld));
         let outcome = testing::run(|out| feature.tick(Instant::now(), &mut world, out));
         assert_eq!(outcome.sent, Vec::new());
@@ -809,7 +814,7 @@ mod browsing {
             trader: TRADER,
             approved: true,
         });
-        feature.explain(&mut late, &world);
+        feature.explain(&mut late, &world, Instant::now());
         assert!(matches!(late, Message::Withheld));
         assert!(feature.browse.is_none());
         let outcome = testing::run(|out| feature.tick(Instant::now(), &mut world, out));
@@ -825,7 +830,7 @@ mod browsing {
         let mut world = bazaar_world();
         let mut feature = browsing(&mut world);
         let mut handoff = Message::Handoff(Vec::default());
-        feature.explain(&mut handoff, &world);
+        feature.explain(&mut handoff, &world, Instant::now());
         // Paid as the handoff is heard, on this zone's connection.
         let outcome = testing::run(|out| feature.observe(&handoff, &mut world, out));
         assert_eq!(
@@ -838,13 +843,17 @@ mod browsing {
         let mut world = bazaar_world();
         let mut feature = signed(&world);
         testing::run(|out| feature.handle(&click(), &mut world, out));
-        feature.explain(&mut Message::Handoff(Vec::default()), &world);
+        feature.explain(
+            &mut Message::Handoff(Vec::default()),
+            &world,
+            Instant::now(),
+        );
         assert_eq!((feature.click, &feature.lapsed[..]), (None, &[TRADER][..]));
         let mut late = event(BazaarEvent::Admitted {
             trader: TRADER,
             approved: true,
         });
-        feature.explain(&mut late, &world);
+        feature.explain(&mut late, &world, Instant::now());
         let outcome = testing::run(|out| feature.tick(Instant::now(), &mut world, out));
         assert_eq!(outcome.sent[0].opcode, bazaar::TRADER_OPCODE);
         // Only a new admission forgets, and sends nothing.
@@ -870,11 +879,12 @@ mod browsing {
                     approved: true,
                 }),
                 &world,
+                Instant::now(),
             );
             testing::run(|out| feature.tick(Instant::now(), &mut world, out));
             for serial in [90, 91] {
                 let mut item = view(Some(serial), 1250);
-                feature.explain(&mut item, &world);
+                feature.explain(&mut item, &world, Instant::now());
                 assert!(matches!(item, Message::Withheld));
             }
             let outcome = testing::run(|out| feature.tick(Instant::now(), &mut world, out));
@@ -882,9 +892,9 @@ mod browsing {
             assert!(gaps(&outcome)[0].sample.is_none());
             // Anything else ends the run: a merchant's item is the
             // merchant's again.
-            feature.explain(&mut Message::Withheld, &world);
+            feature.explain(&mut Message::Withheld, &world, Instant::now());
             let mut merchant = view(Some(4), 12);
-            feature.explain(&mut merchant, &world);
+            feature.explain(&mut merchant, &world, Instant::now());
             assert!(matches!(merchant, Message::MerchantView { .. }));
         }
     }
@@ -944,7 +954,7 @@ mod browsing {
         let mut world = bazaar_world();
         let mut feature = Browsing::default();
         let mut end = event(BazaarEvent::ShopEnded);
-        feature.explain(&mut end, &world);
+        feature.explain(&mut end, &world, Instant::now());
         assert!(matches!(end, Message::Withheld));
         let outcome = testing::run(|out| feature.tick(Instant::now(), &mut world, out));
         assert_eq!(gaps(&outcome).len(), 1);

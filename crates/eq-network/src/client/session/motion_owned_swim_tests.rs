@@ -282,6 +282,7 @@ fn owned_trial_send_failure_does_not_commit_or_increment_the_counter() {
         {
             let mut broken = Broken;
             let mut failing = Out {
+                now: out.now,
                 sink: &mut broken,
                 log: &mut *out.log,
                 wire: out.wire,

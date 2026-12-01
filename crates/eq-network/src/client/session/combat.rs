@@ -15,7 +15,6 @@ use eq_network_game::{
     request::Request,
     world::WorldEvent,
 };
-use std::time::Instant;
 
 /// What lets this feature, and no other, write its part of the shared world.
 pub(super) struct Owner(());
@@ -169,7 +168,7 @@ impl Feature for Combat {
             let Some(shots) = &mut self.shots else {
                 return Err(Refused::because("Ranged attacks are unavailable").into());
             };
-            shots.send(attack, command, world, out, Instant::now())?
+            shots.send(attack, command, world, out, out.now)?
         } else {
             out.command(command)?
         };

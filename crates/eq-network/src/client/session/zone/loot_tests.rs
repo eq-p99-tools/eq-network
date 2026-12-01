@@ -27,6 +27,7 @@ fn setup(kind: SpawnKind) -> (Features, World) {
         .admit(
             &Message::Event(WorldEvent::Inventory(InventoryUpdate::Snapshot(Vec::new()))),
             &mut world,
+            Instant::now(),
         )
         .unwrap();
     testing::run_on(server.wire(), |out| features.admitted(&mut world, out))

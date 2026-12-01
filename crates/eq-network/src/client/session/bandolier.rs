@@ -349,7 +349,7 @@ impl Feature for Bandolier {
         .collect()
     }
 
-    fn admit(&mut self, message: &Message, world: &mut World) -> Result<()> {
+    fn admit(&mut self, message: &Message, world: &mut World, _now: Instant) -> Result<()> {
         self.hear(message, world);
         Ok(())
     }
@@ -391,7 +391,7 @@ impl Feature for Bandolier {
         let ClientCommand::Bandolier(stamped) = command else {
             return Ok(());
         };
-        let now = Instant::now();
+        let now = out.now;
         let Known::Read { sets, belt } = &mut self.known else {
             return Err(Refused::because(UNKNOWN).into());
         };

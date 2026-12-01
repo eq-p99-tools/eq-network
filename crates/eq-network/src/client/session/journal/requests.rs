@@ -78,7 +78,7 @@ impl Requests {
         world: &World,
         out: &mut Out<'_, '_>,
     ) -> Handled {
-        let now = Instant::now();
+        let now = out.now;
         let ClientCommand::Task(stamped) = command else {
             return Ok(());
         };

@@ -4,6 +4,7 @@ use eq_network_game::{
     inventory::{Inventory, InventorySlot, InventoryUpdate},
     spells::SpellUpdate,
 };
+use std::time::Instant;
 
 #[derive(Default)]
 pub(super) struct ScribeConsumption(Option<Receipt>);
@@ -44,14 +45,14 @@ impl ScribeConsumption {
     /// Requires both the exact book update and the outstanding edit's
     /// confirmation, or, for a scribe that timed out, the exact book update
     /// alone: the server's late word that its cursor removal follows.
-    pub fn observe(&mut self, update: &SpellUpdate, edit_confirmed: bool) {
+    pub fn observe(&mut self, update: &SpellUpdate, edit_confirmed: bool, now: Instant) {
         if let Some(receipt) = self.0.as_mut() {
             if (edit_confirmed || receipt.timed_out)
                 && receipt.confirmed.is_none()
                 && matches!(update, SpellUpdate::Slot { slot, spell_id, mode: 0 }
                 if *slot == receipt.book_slot && *spell_id == receipt.spell_id)
             {
-                receipt.confirmed = Some(std::time::Instant::now());
+                receipt.confirmed = Some(now);
             }
         }
     }
@@ -78,7 +79,7 @@ impl ScribeConsumption {
     /// Whether a confirmed scribe still waits for its cursor removal. The
     /// server confirms first and removes the scroll next, so moving items in
     /// between would move a scroll it has already consumed.
-    pub fn awaiting_cursor(&self, now: std::time::Instant) -> bool {
+    pub fn awaiting_cursor(&self, now: Instant) -> bool {
         self.0.as_ref().is_some_and(|receipt| {
             receipt
                 .confirmed

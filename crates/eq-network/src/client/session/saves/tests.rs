@@ -175,7 +175,7 @@ fn the_servers_end_of_an_open_loot_saves_and_a_stray_one_does_not() {
     let closed = || Message::Event(WorldEvent::Loot(LootUpdate::Closed));
     let deliver = |looting: &mut Looting, world: &mut World| {
         let mut message = closed();
-        looting.explain(&mut message, world);
+        looting.explain(&mut message, world, Instant::now());
         let outcome = testing::run(|out| looting.observe(&message, world, out));
         outcome.result.unwrap();
         outcome.sent

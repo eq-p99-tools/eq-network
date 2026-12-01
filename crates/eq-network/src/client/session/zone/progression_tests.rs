@@ -62,7 +62,7 @@ impl Visit {
 
     fn command(&mut self, command: ClientCommand) -> testing::Outcome<Result<Option<ZoneExit>>> {
         testing::run(|out| {
-            apply_commands(&[command], &mut self.features, &mut self.world, out, true)
+            apply_commands_now(&[command], &mut self.features, &mut self.world, out, true)
         })
     }
 

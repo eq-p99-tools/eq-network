@@ -62,6 +62,7 @@ fn with_out<R>(
         };
         let mut log = Events::new(&config, &mut handler);
         step(&mut Out {
+            now: Instant::now(),
             wire,
             sink,
             log: &mut log,
@@ -637,6 +638,7 @@ fn invalidation_clears_waiting_before_a_failed_notification_and_never_replays() 
             at(start, 350),
             &mut world,
             &mut Out {
+                now: Instant::now(),
                 wire: &EqMac,
                 sink: &mut sink,
                 log: &mut log,

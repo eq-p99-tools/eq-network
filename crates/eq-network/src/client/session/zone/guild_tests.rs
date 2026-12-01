@@ -54,7 +54,7 @@ impl Visit {
 
     fn invite(&mut self) -> testing::Outcome<Result<Option<ZoneExit>>> {
         testing::run(|out| {
-            apply_commands(
+            apply_commands_now(
                 &[ClientCommand::Guild(Stamp::now(5).on(
                     GuildCommand::Invite {
                         name: "Friend".into(),

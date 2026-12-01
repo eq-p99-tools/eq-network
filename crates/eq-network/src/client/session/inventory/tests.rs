@@ -49,7 +49,11 @@ fn an_observer_keeps_inventory_and_coins_without_sending_actions() {
         ..Coins::default()
     };
     belongings
-        .admit(&Message::Event(WorldEvent::Coins(coins)), &mut world)
+        .admit(
+            &Message::Event(WorldEvent::Coins(coins)),
+            &mut world,
+            Instant::now(),
+        )
         .unwrap();
     let output = testing::run_on(&super::super::wire::EqMac, |out| -> Result<()> {
         belongings.admitted(&mut world, out)?;
@@ -130,6 +134,7 @@ fn an_observer_distinguishes_an_empty_snapshot_from_no_inventory() {
         .admit(
             &Message::Event(WorldEvent::Inventory(InventoryUpdate::Snapshot(vec![]))),
             &mut world,
+            Instant::now(),
         )
         .unwrap();
     let output = testing::run(|out| belongings.admitted(&mut world, out));
@@ -150,6 +155,7 @@ fn an_admission_without_any_inventory_news_leaves_the_player_holding_nothing() {
         .admit(
             &Message::Event(WorldEvent::Coins(Coins::default())),
             &mut world,
+            Instant::now(),
         )
         .unwrap();
     let output = testing::run(|out| belongings.admitted(&mut world, out));
@@ -214,7 +220,7 @@ fn an_unreadable_or_partial_inventory_at_admission_stays_unknown() {
     ] {
         let mut belongings = Belongings::new(eq_network_game::food::AutoEat::default());
         let mut world = World::new(5);
-        belongings.admit(&news, &mut world).unwrap();
+        belongings.admit(&news, &mut world, Instant::now()).unwrap();
         let output = testing::run(|out| belongings.admitted(&mut world, out));
         output.result.unwrap();
         assert!(!world.inventory.received());
@@ -348,7 +354,7 @@ pub(super) fn shopping_at(belongings: &mut Belongings, world: &mut World) {
     ]
     .map(|update| Message::Event(WorldEvent::Merchant(update)))
     {
-        belongings.explain(&mut news, world);
+        belongings.explain(&mut news, world, Instant::now());
     }
 }
 
@@ -358,7 +364,9 @@ pub(super) fn admitted() -> (Belongings, World) {
     let snapshot = Message::Event(WorldEvent::Inventory(InventoryUpdate::Snapshot(vec![
         item(22),
     ])));
-    belongings.admit(&snapshot, &mut world).unwrap();
+    belongings
+        .admit(&snapshot, &mut world, Instant::now())
+        .unwrap();
     *world.own_spawn = Some(7);
     world.player.admit(testing::player(7));
     testing::run(|out| belongings.admitted(&mut world, out))
@@ -387,7 +395,9 @@ fn fed(food: u32, water: u32) -> (Belongings, World) {
         typed(drink, 15),
         typed(24, 11),
     ])));
-    belongings.admit(&snapshot, &mut world).unwrap();
+    belongings
+        .admit(&snapshot, &mut world, Instant::now())
+        .unwrap();
     belongings
         .admit(
             &Message::Event(WorldEvent::Nourishment(Nourishment {
@@ -396,6 +406,7 @@ fn fed(food: u32, water: u32) -> (Belongings, World) {
                 water,
             })),
             &mut world,
+            Instant::now(),
         )
         .unwrap();
     *world.own_spawn = Some(7);
@@ -429,7 +440,9 @@ fn poisoned(
         poison(bagged),
         poison(InventorySlot(25)),
     ])));
-    belongings.admit(&snapshot, &mut world).unwrap();
+    belongings
+        .admit(&snapshot, &mut world, Instant::now())
+        .unwrap();
     *world.own_spawn = Some(7);
     let mut player = testing::player(7);
     let mut skills = vec![0; 100];
@@ -1194,7 +1207,9 @@ fn the_admission_reports_the_inventory_staged_before_it() {
     let snapshot = Message::Event(WorldEvent::Inventory(InventoryUpdate::Snapshot(vec![
         item(22),
     ])));
-    belongings.admit(&snapshot, &mut world).unwrap();
+    belongings
+        .admit(&snapshot, &mut world, Instant::now())
+        .unwrap();
     let outcome = testing::run(|out| belongings.admitted(&mut world, out));
     outcome.result.unwrap();
     assert!(
@@ -1220,7 +1235,9 @@ fn admitted_on_takp() -> (Belongings, World) {
         ration,
         item(23),
     ])));
-    belongings.admit(&snapshot, &mut world).unwrap();
+    belongings
+        .admit(&snapshot, &mut world, Instant::now())
+        .unwrap();
     *world.own_spawn = Some(7);
     world.player.admit(testing::player(7));
     world.spawns.insert(testing::spawn(9, SpawnKind::Npc));
@@ -1250,7 +1267,7 @@ fn quarm_merchant_policy_prices_buys_without_inventing_delivery() {
         accepted: true,
         rate: 1.25,
     }));
-    merchant.explain(&mut opened, &world);
+    merchant.explain(&mut opened, &world, Instant::now());
     let stock = Message::MerchantList(vec![eq_network_game::merchant::MerchantItem {
         slot: 3,
         price: 100,
@@ -1325,7 +1342,7 @@ fn quarm_purchase_withholds_unknown_capacity_without_coin_or_item_changes() {
         accepted: true,
         rate: 1.0,
     }));
-    merchant.explain(&mut opened, &world);
+    merchant.explain(&mut opened, &world, Instant::now());
     let stock = Message::MerchantList(vec![eq_network_game::merchant::MerchantItem {
         slot: 3,
         price: 25,
@@ -1388,7 +1405,7 @@ fn quarm_sale_uses_the_server_echo_and_open_rate_for_local_ledger_changes() {
         accepted: true,
         rate: 1.25,
     }));
-    merchant.explain(&mut opened, &world);
+    merchant.explain(&mut opened, &world, Instant::now());
     let sell = ClientCommand::Merchant(
         Stamp {
             session_id: 5,
@@ -1412,7 +1429,7 @@ fn quarm_sale_uses_the_server_echo_and_open_rate_for_local_ledger_changes() {
         quantity: 1,
         price: 0,
     }));
-    merchant.explain(&mut sold, &world);
+    merchant.explain(&mut sold, &world, Instant::now());
     testing::run_on(wire, |out| merchant.observe(&sold, &mut world, out))
         .result
         .unwrap();
@@ -1442,7 +1459,7 @@ fn quarm_zero_quantity_sale_refuses_without_removing_or_invalidating_items() {
         accepted: true,
         rate: 1.25,
     }));
-    merchant.explain(&mut opened, &world);
+    merchant.explain(&mut opened, &world, Instant::now());
     let before = world.inventory.items().clone();
     let sell = ClientCommand::Merchant(
         Stamp {
@@ -1498,7 +1515,7 @@ fn on_takp_a_merchant_is_told_at_its_charge_and_a_purchase_waits_for_coins_to_co
         accepted: true,
         rate: 1.25,
     }));
-    belongings.explain(&mut opened, &world);
+    belongings.explain(&mut opened, &world, Instant::now());
     let listed = |slot| eq_network_game::merchant::MerchantItem {
         slot,
         price: 100,
@@ -1599,7 +1616,7 @@ fn on_takp_a_sale_adds_what_takp_added_though_its_echo_prices_nothing() {
         accepted: true,
         rate: 1.25,
     }));
-    belongings.explain(&mut opened, &world);
+    belongings.explain(&mut opened, &world, Instant::now());
     // Item 23, worth 100 copper: TAKP adds 100 / 1.25 + 0.5, cut, for one.
     let worth = |price| {
         let mut worth = item(23);
@@ -1630,7 +1647,7 @@ fn on_takp_a_sale_adds_what_takp_added_though_its_echo_prices_nothing() {
     };
     // An echo answering no sale adds nothing.
     let mut stray = echo(23);
-    belongings.explain(&mut stray, &world);
+    belongings.explain(&mut stray, &world, Instant::now());
     assert!(matches!(
         stray,
         Message::Event(WorldEvent::Merchant(MerchantUpdate::Sold { price: 0, .. }))
@@ -1649,7 +1666,7 @@ fn on_takp_a_sale_adds_what_takp_added_though_its_echo_prices_nothing() {
         .result
         .unwrap();
     let mut sold = echo(23);
-    belongings.explain(&mut sold, &world);
+    belongings.explain(&mut sold, &world, Instant::now());
     assert!(matches!(
         sold,
         Message::Event(WorldEvent::Merchant(MerchantUpdate::Sold { price: 80, .. }))
@@ -2242,6 +2259,7 @@ fn with_gold() -> (
                 offered: Coins::default(),
             }),
             &mut world,
+            Instant::now(),
         )
         .unwrap();
     let purse = Message::Event(WorldEvent::Coins(Coins {
@@ -3183,7 +3201,7 @@ fn a_split_leaves_the_purse_at_once_until_the_money_update_or_the_wait_ends() {
         gold: 4,
         ..Coins::default()
     }));
-    belongings.explain(&mut heard, &world);
+    belongings.explain(&mut heard, &world, Instant::now());
     testing::run(|out| belongings.observe(&share, &mut world, out))
         .result
         .unwrap();
@@ -3229,7 +3247,11 @@ fn the_profiles_automatic_splitting_reaches_the_host_at_admission() {
     let mut world = World::new(5);
     // It comes with the profile, before the admission publishes news.
     belongings
-        .admit(&Message::Event(WorldEvent::AutoSplit(true)), &mut world)
+        .admit(
+            &Message::Event(WorldEvent::AutoSplit(true)),
+            &mut world,
+            Instant::now(),
+        )
         .unwrap();
     *world.own_spawn = Some(7);
     world.player.admit(testing::player(7));
@@ -3300,6 +3322,7 @@ fn a_banker_change_holds_coin_moves_and_its_answer_sets_purse_and_bank() {
     belongings.explain(
         &mut Message::Event(WorldEvent::CoinsChanged(changed)),
         &world,
+        Instant::now(),
     );
     let outcome = testing::run(|out| belongings.observe(&answer, &mut world, out));
     outcome.result.unwrap();

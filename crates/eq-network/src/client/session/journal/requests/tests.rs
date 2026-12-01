@@ -206,7 +206,9 @@ fn a_task_already_held_is_not_accepted_again() {
 fn an_offer_before_the_admission_is_refused_and_not_kept() {
     let mut journal = Journal::with_requests();
     let mut world = World::new(5);
-    journal.admit(&offer(&[1000]), &mut world).unwrap();
+    journal
+        .admit(&offer(&[1000]), &mut world, Instant::now())
+        .unwrap();
     assert!(journal.requests.as_ref().unwrap().offer.is_none());
     let told = testing::run(|out| journal.admitted(&mut world, out));
     told.result.unwrap();

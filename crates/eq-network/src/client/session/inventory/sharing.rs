@@ -178,7 +178,7 @@ impl Sharing {
         out.send(&packet)?;
         world.coins.write(&super::OWNER).0.purse = Some(purse);
         self.split = Some(Split {
-            sent: Instant::now(),
+            sent: out.now,
             before,
             asked: coins,
             refused: false,
@@ -217,7 +217,7 @@ impl Sharing {
         }
         let packet = out.encode(&Request::ChangeCoins)?;
         out.send(&packet)?;
-        self.change = Some(Instant::now());
+        self.change = Some(out.now);
         Ok(())
     }
 

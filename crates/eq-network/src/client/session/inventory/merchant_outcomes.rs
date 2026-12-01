@@ -59,7 +59,7 @@ fn hear_message(
     world: &mut World,
     mut news: Message,
 ) -> Outcome<Result<()>> {
-    belongings.explain(&mut news, world);
+    belongings.explain(&mut news, world, Instant::now());
     testing::run(|out| belongings.observe(&news, world, out))
 }
 
@@ -431,6 +431,7 @@ fn a_new_admission_discards_old_waits_and_late_trade_authority() {
         .admit(
             &Message::Event(WorldEvent::Coins(Coins::from_copper(900))),
             &mut world,
+            Instant::now(),
         )
         .unwrap();
     testing::run(|out| belongings.admitted(&mut world, out))
@@ -595,7 +596,7 @@ fn titanium_results_and_removals_keep_their_wire_merchant_identity() {
     removal[..4].copy_from_slice(&8_u32.to_le_bytes());
     removal[8..].copy_from_slice(&3_u32.to_le_bytes());
     let mut news = message::titanium(merchant::DELETE_OPCODE, &removal).remove(0);
-    belongings.explain(&mut news, &world);
+    belongings.explain(&mut news, &world, Instant::now());
     assert!(matches!(news, Message::Withheld));
 
     sent(&mut belongings, &mut world, &buy(3));
@@ -605,13 +606,13 @@ fn titanium_results_and_removals_keep_their_wire_merchant_identity() {
         message::titanium(merchant::BUY_OPCODE, &body).remove(0)
     };
     let mut stale = accepted(8);
-    belongings.explain(&mut stale, &world);
+    belongings.explain(&mut stale, &world, Instant::now());
     assert!(matches!(stale, Message::Withheld));
     assert!(belongings.trades.active());
     assert_eq!(world.coins.purse, Some(Coins::from_copper(1000)));
 
     let mut matching = accepted(9);
-    belongings.explain(&mut matching, &world);
+    belongings.explain(&mut matching, &world, Instant::now());
     assert!(matches!(
         matching,
         Message::Event(WorldEvent::Merchant(MerchantUpdate::Bought { .. }))
@@ -699,7 +700,7 @@ fn closing_a_shop_reports_unknown_and_preserves_the_late_sale() {
     body[12..].copy_from_slice(&40_u32.to_le_bytes());
     let mut reply =
         eq_network_game::message::titanium(eq_network_game::merchant::SELL_OPCODE, &body).remove(0);
-    belongings.explain(&mut reply, &world);
+    belongings.explain(&mut reply, &world, Instant::now());
     testing::run(|out| belongings.observe(&reply, &mut world, out))
         .result
         .unwrap();
@@ -722,7 +723,7 @@ fn a_bounded_stack_purchase_and_partial_sale_settle_independently() {
             item: stack.clone(),
         },
     ))));
-    belongings.explain(&mut catalog_row, &world);
+    belongings.explain(&mut catalog_row, &world, Instant::now());
     let mut purchase = buy(3);
     if let ClientCommand::Merchant(Stamped {
         command: MerchantCommand::Buy { quantity, .. },
@@ -888,7 +889,7 @@ fn a_merchant_spawn_replacement_requires_a_fresh_window_and_stock() {
         let retired = testing::run(|out| -> Result<()> {
             for event in sequence {
                 let mut news = Message::Event(event);
-                belongings.explain(&mut news, &world);
+                belongings.explain(&mut news, &world, out.now);
                 belongings.observe(&news, &mut world, out)?;
                 entities.observe(&news, &mut world, out)?;
             }

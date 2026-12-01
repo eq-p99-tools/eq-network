@@ -54,6 +54,7 @@ fn setup_on(
         .admit(
             &Message::Event(WorldEvent::Inventory(InventoryUpdate::Snapshot(items))),
             &mut world,
+            Instant::now(),
         )
         .unwrap();
     testing::run_on(server.wire(), |out| features.admitted(&mut world, out))
@@ -157,7 +158,7 @@ fn titanium_cancel_pipeline(protocol: ServerProtocol, accepted: bool, by: u32) {
     let (mut features, mut world) = setup(protocol, vec![offered.clone(), separate.clone()]);
     world.spawns.insert(testing::spawn(42, SpawnKind::Npc));
     let outcome = testing::run_on(wire, |out| -> anyhow::Result<()> {
-        apply_commands(
+        apply_commands_now(
             &[ClientCommand::Trade(
                 Stamp {
                     session_id: 5,
@@ -182,9 +183,9 @@ fn titanium_cancel_pipeline(protocol: ServerProtocol, accepted: bool, by: u32) {
             true,
         )?;
         let place = command(&world, 30, 3000, MoveQuantity::Whole);
-        apply_commands(&[place], &mut features, &mut world, out, true)?;
+        apply_commands_now(&[place], &mut features, &mut world, out, true)?;
         if accepted {
-            apply_commands(
+            apply_commands_now(
                 &[ClientCommand::Trade(
                     Stamp {
                         session_id: 5,
@@ -332,7 +333,7 @@ fn p99_bandage_result_or_expiry_releases_unrelated_moves_but_keeps_stock_uncerta
         };
         let attempt = bind(&world);
         let sent = testing::run_on(wire, |out| {
-            apply_commands(&[attempt], &mut features, &mut world, out, true)
+            apply_commands_now(&[attempt], &mut features, &mut world, out, true)
         });
         sent.result.unwrap();
         assert_eq!(sent.sent, [bind_wound::encode(7)]);
@@ -505,7 +506,7 @@ fn p99_one_bandage_decrease_settles_every_carried_stack() {
         }),
     );
     let sent = testing::run_on(wire, |out| {
-        apply_commands(&[attempt], &mut features, &mut world, out, true)
+        apply_commands_now(&[attempt], &mut features, &mut world, out, true)
     });
     sent.result.unwrap();
     assert_eq!(sent.sent, [bind_wound::encode(7)]);
@@ -588,7 +589,7 @@ fn p99_can_open_a_forge_after_received_custody_resolves_an_npc_give() {
             out,
             true,
         )?;
-        apply_commands(
+        apply_commands_now(
             &[ClientCommand::Trade(
                 Stamp {
                     session_id: 5,
@@ -613,8 +614,8 @@ fn p99_can_open_a_forge_after_received_custody_resolves_an_npc_give() {
             true,
         )?;
         let place = command(&world, 30, 3000, MoveQuantity::Whole);
-        apply_commands(&[place], &mut features, &mut world, out, true)?;
-        apply_commands(
+        apply_commands_now(&[place], &mut features, &mut world, out, true)?;
+        apply_commands_now(
             &[ClientCommand::Trade(
                 Stamp {
                     session_id: 5,
@@ -645,7 +646,7 @@ fn p99_can_open_a_forge_after_received_custody_resolves_an_npc_give() {
                 .on(ContainerCommand::Open { drop_id: 71 }),
             )
         };
-        apply_commands(&[open()], &mut features, &mut world, out, true)?;
+        apply_commands_now(&[open()], &mut features, &mut world, out, true)?;
         assert!(!world.inventory.custody_known(InventorySlot::CURSOR));
         assert!(!world.container.expects(71));
 
@@ -659,7 +660,7 @@ fn p99_can_open_a_forge_after_received_custody_resolves_an_npc_give() {
             out,
             true,
         )?;
-        apply_commands(&[open()], &mut features, &mut world, out, true)?;
+        apply_commands_now(&[open()], &mut features, &mut world, out, true)?;
         assert!(world.inventory.custody_known(InventorySlot::CURSOR));
         assert!(world.container.expects(71));
         Ok(())
@@ -957,7 +958,7 @@ fn an_equip_invalidates_a_liquid_sample_at_the_same_position() {
         }));
         let equip = command(&world, cursor.0, worn.0, MoveQuantity::Whole);
         assert!(
-            apply_commands(&[equip, old_heat], &mut features, &mut world, out, true)?.is_none()
+            apply_commands_now(&[equip, old_heat], &mut features, &mut world, out, true)?.is_none()
         );
         Ok(())
     });
@@ -1213,7 +1214,7 @@ fn direct_drop_command_is_refused_on_unoffered_providers() {
         ));
         let before = world.inventory.clone();
         let output = testing::run_on(servers::server_type(protocol).wire(), |out| {
-            apply_commands(&[command], &mut features, &mut world, out, false)
+            apply_commands_now(&[command], &mut features, &mut world, out, false)
         });
         assert!(output.result.unwrap().is_none());
         assert!(output.sent.is_empty() && output.unreliable.is_empty());
@@ -1331,6 +1332,7 @@ fn cursor_actions_attempt_transport_once_and_uncertain_drop_never_restores_or_re
                 &command,
                 &mut world,
                 &mut Out {
+                    now: out.now,
                     sink: &mut sink,
                     log: out.log,
                     wire: out.wire,
@@ -1352,6 +1354,7 @@ fn cursor_actions_attempt_transport_once_and_uncertain_drop_never_restores_or_re
                     &command,
                     &mut world,
                     &mut Out {
+                        now: out.now,
                         sink: &mut sink,
                         log: out.log,
                         wire: out.wire,
@@ -1795,6 +1798,7 @@ fn transport_failure_reports_no_submitted_prediction_and_leaves_inventory_unchan
                 ),
                 &mut world,
                 &mut Out {
+                    now: out.now,
                     sink: &mut sink,
                     log: out.log,
                     wire: out.wire,

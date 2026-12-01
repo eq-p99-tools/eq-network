@@ -159,7 +159,7 @@ impl Feature for MacInspectAnswer {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         if let Message::Event(WorldEvent::InspectRequest { inspector_id, .. }) = message {
-            return self.answer_at(*inspector_id, Instant::now(), world, out);
+            return self.answer_at(*inspector_id, out.now, world, out);
         }
         Ok(())
     }

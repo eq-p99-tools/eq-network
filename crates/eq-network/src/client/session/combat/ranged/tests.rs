@@ -228,6 +228,7 @@ fn a_failed_submission_does_not_start_the_ranged_wait() {
     let command = asked(&world, attack, now);
     let result = testing::run(|out| {
         let mut failing = Out {
+            now: out.now,
             sink: &mut Fails,
             log: out.log,
             wire: out.wire,

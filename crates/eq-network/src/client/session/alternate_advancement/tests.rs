@@ -73,7 +73,11 @@ fn staged_facts_are_one_ordered_batch_between_admission_and_ready() {
     let before = testing::run(|_| {
         for update in &facts {
             feature
-                .admit(&Message::AlternateAdvancement(update.clone()), &mut world)
+                .admit(
+                    &Message::AlternateAdvancement(update.clone()),
+                    &mut world,
+                    Instant::now(),
+                )
                 .unwrap();
         }
     });
@@ -144,13 +148,21 @@ fn the_staging_bound_retains_exact_limit_then_withdraws_on_overflow() {
         assert_eq!(facts.len(), MAX_STAGED);
         for update in &facts {
             feature
-                .admit(&Message::AlternateAdvancement(update.clone()), &mut world)
+                .admit(
+                    &Message::AlternateAdvancement(update.clone()),
+                    &mut world,
+                    Instant::now(),
+                )
                 .unwrap();
         }
         if overflow {
             for update in [Update::Unknown, Update::Selections(Some(Vec::new()))] {
                 feature
-                    .admit(&Message::AlternateAdvancement(update), &mut world)
+                    .admit(
+                        &Message::AlternateAdvancement(update),
+                        &mut world,
+                        Instant::now(),
+                    )
                     .unwrap();
             }
         }
@@ -225,7 +237,11 @@ fn admitted(facts: &[Update]) -> (AlternateAdvancement, World) {
     let mut feature = AlternateAdvancement::listed();
     for update in facts {
         feature
-            .admit(&Message::AlternateAdvancement(update.clone()), &mut world)
+            .admit(
+                &Message::AlternateAdvancement(update.clone()),
+                &mut world,
+                Instant::now(),
+            )
             .unwrap();
     }
     testing::run(|out| feature.admitted(&mut world, out))
