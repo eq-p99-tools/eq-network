@@ -135,21 +135,24 @@ pub enum Action {
     },
 }
 
-/// The next-cost table for the stock Titanium `EQEmu` backend. Reserved and
-/// cross-client alias slots are excluded from the interactive Titanium list.
+/// The next-rank cost of each ability the Titanium Leadership window lists,
+/// keyed by the Titanium table ids it sends (eqgame.exe 0x4b5085: current
+/// rank times step plus base). Ids without a row are excluded: 2 and 18 are
+/// hidden table entries, and Delegate Main Assist is 3 (group) and 19
+/// (raid). `EQEmu` takes these ids as sent and charges from its own table.
 #[must_use]
 pub fn leadership_cost(ability: u8, rank: u8) -> Option<u8> {
     let costs: &[u8] = match ability {
         0 => &[1, 2, 3],
         1 => &[2],
-        2 | 4 | 13 | 17 => &[4],
+        3 | 4 | 13 | 17 => &[4],
         6 => &[4, 6],
         8 => &[6],
         9 => &[4, 5, 6, 7, 8],
         10..=12 => &[4, 6, 8],
         14 => &[7],
         16 => &[5, 6, 7],
-        18 => &[6, 7, 8],
+        19 => &[6, 7, 8],
         20 => &[6, 6, 6],
         23 => &[8],
         24 => &[6, 7, 8, 9, 10],
@@ -425,6 +428,33 @@ mod tests {
             ability: 16,
             rank: 0,
             cost: 1
+        })
+        .is_err());
+    }
+
+    /// Delegate Main Assist is Titanium id 3 (group) and 19 (raid); 2 and 18
+    /// are hidden table entries the window never lists or sends.
+    #[test]
+    fn delegate_main_assist_uses_the_titanium_ids() {
+        assert_eq!(leadership_cost(3, 0), Some(4));
+        assert_eq!(leadership_cost(3, 1), None);
+        assert_eq!(
+            [0, 1, 2, 3].map(|rank| leadership_cost(19, rank)),
+            [Some(6), Some(7), Some(8), None]
+        );
+        assert_eq!(leadership_cost(2, 0), None);
+        assert_eq!(leadership_cost(18, 0), None);
+        let train = titanium_request(Action::TrainLeadership {
+            ability: 3,
+            rank: 0,
+            cost: 4,
+        })
+        .unwrap();
+        assert_eq!((train.opcode, train.body), (LEADERSHIP_BUY, words([3])));
+        assert!(titanium_request(Action::TrainLeadership {
+            ability: 2,
+            rank: 0,
+            cost: 4
         })
         .is_err());
     }
