@@ -228,6 +228,10 @@ fn command(action: u32, player: &str, leader: &str) -> Result<EncodedCommand> {
 }
 
 /// A command with its parameter.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the length checks above keep each text inside the buffer this function sized"
+)]
 fn with_parameter(
     action: u32,
     player: &str,

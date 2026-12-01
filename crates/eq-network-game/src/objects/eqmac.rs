@@ -33,6 +33,10 @@ const PLACES: u8 = 10;
 /// places and icon); what the `EQMac` program writes there is unread
 /// (row 6.598a).
 #[must_use]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset is a constant inside the buffer this function sized"
+)]
 pub fn close(player_id: u16, drop_id: u32, object_type: u32, icon: u32) -> EncodedCommand {
     let mut body = vec![0; ACTION_LENGTH];
     body[..4].copy_from_slice(&u32::from(player_id).to_le_bytes());

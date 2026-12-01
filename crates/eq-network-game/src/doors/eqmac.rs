@@ -34,6 +34,10 @@ const MAX_DOORS: usize = 255;
 ///
 /// # Errors
 /// Rejects static objects and an unknown player ID.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the eight bytes are written out in this function"
+)]
 pub fn click(id: u8, player_id: u16) -> Result<EncodedCommand> {
     ensure!(id != STATIC_ID, "a static object cannot be used");
     ensure!(player_id != 0, "player position is unavailable");

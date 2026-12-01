@@ -155,6 +155,10 @@ impl Request {
 ///
 /// # Errors
 /// Refuses a missing own-player identity or a sentinel spell.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset is a constant inside the buffer this function sized"
+)]
 pub fn titanium_packet(own_id: u16, slot: u32, buff: &Buff) -> Result<EncodedCommand> {
     ensure!(
         own_id != 0 && !matches!(buff.spell_id, 0 | 0xffff | u32::MAX),
@@ -187,6 +191,10 @@ pub fn titanium_packet(own_id: u16, slot: u32, buff: &Buff) -> Result<EncodedCom
 /// # Errors
 /// Refuses a missing own-player identity, a sentinel spell, and a value
 /// wider than its 16-bit field.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset is a constant inside the buffer this function sized"
+)]
 pub fn eqmac_packet(own_id: u16, slot: u32, buff: &Buff) -> Result<EncodedCommand> {
     ensure!(
         own_id != 0 && !matches!(buff.spell_id, 0 | 0xffff | u32::MAX),
@@ -229,6 +237,10 @@ pub fn eqmac_packet(own_id: u16, slot: u32, buff: &Buff) -> Result<EncodedComman
 ///
 /// # Errors
 /// Refuses a missing own-player identity, a non-player slot or a sentinel spell.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset is a constant inside the buffer this function sized"
+)]
 pub fn project1999_packets(own_id: u16, slot: u32, spell_id: u32) -> Result<[EncodedCommand; 2]> {
     ensure!(
         own_id != 0 && slot < 38 && !matches!(spell_id, 0 | 0xffff | u32::MAX),

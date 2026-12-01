@@ -113,6 +113,10 @@ pub struct ZoneOffer {
 /// # Errors
 /// Rejects names that cannot fit the NUL-terminated Titanium name field, and
 /// non-finite coordinates.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the length checks above keep each text inside the buffer this function sized"
+)]
 pub fn titanium_answer(
     character: &str,
     (zone_id, instance_id): (u16, u16),
@@ -236,6 +240,10 @@ pub fn titanium_event_save(save: &Save, reason: u8) -> EncodedCommand {
 }
 
 /// Both saves' body: one encoder (6.615 P4).
+#[expect(
+    clippy::indexing_slicing,
+    reason = "constant offsets, and the vehicle's name is checked against its field, inside the buffer this function sized"
+)]
 fn titanium_save(save: &Save, opcode: u16, reason: u8) -> EncodedCommand {
     let mut body = vec![0; 192];
     body[SAVE_REASON] = reason;

@@ -34,6 +34,10 @@ const KEY_LIMIT: usize = 15;
 /// # Errors
 /// Refuses an empty account, an account or key longer than the world reads,
 /// and one holding a NUL, rather than cut either short.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the account and the key are checked against limits that fit the record this function sized"
+)]
 pub fn rof2(account: &str, key: &[u8], zoning: bool) -> Result<Zeroizing<Vec<u8>>> {
     ensure!(
         !account.is_empty() && account.len() <= ACCOUNT_LIMIT && !account.contains('\0'),

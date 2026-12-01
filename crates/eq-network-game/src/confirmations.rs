@@ -380,7 +380,10 @@ pub fn eqmac_translocate_answer(offer: &TranslocateOffer, accept: bool) -> Encod
 /// The offer as it came, with the answer at `at`.
 fn answer(opcode: u16, offer: &[u8], at: usize, value: u32) -> EncodedCommand {
     let mut body = offer.to_vec();
-    body[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    // A decoded offer always holds the field: its length was checked.
+    if let Some(field) = body.get_mut(at..at + 4) {
+        field.copy_from_slice(&value.to_le_bytes());
+    }
     EncodedCommand { opcode, body }
 }
 

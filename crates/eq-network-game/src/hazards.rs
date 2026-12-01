@@ -188,6 +188,10 @@ fn check(spawn_id: u16, amount: u32) -> Result<()> {
 /// # Errors
 /// Refuses a report for no spawn, no damage, and more than `i32::MAX`
 /// points of it.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset is a constant inside the buffer this function sized"
+)]
 pub fn titanium_damage(spawn_id: u16, hazard: Hazard, amount: u32) -> Result<EncodedCommand> {
     check(spawn_id, amount)?;
     let Some(code) = hazard.code(true) else {
@@ -214,6 +218,10 @@ pub fn titanium_damage(spawn_id: u16, hazard: Hazard, amount: u32) -> Result<Enc
 /// # Errors
 /// Refuses a report for no spawn, no damage, and more than `i32::MAX`
 /// points of it.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset is a constant inside the buffer this function sized"
+)]
 pub fn titanium_damage_record(
     spawn_id: u16,
     hazard: Hazard,
@@ -243,6 +251,10 @@ pub fn titanium_damage_record(
 /// # Errors
 /// Refuses a report for no spawn, no damage, and more than `i32::MAX`
 /// points of it.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset is a constant inside the buffer this function sized"
+)]
 pub fn eqmac_notice(spawn_id: u16, hazard: Hazard, amount: u32) -> Result<EncodedCommand> {
     check(spawn_id, amount)?;
     let Some(code) = hazard.code(false) else {
@@ -268,6 +280,10 @@ pub fn eqmac_notice(spawn_id: u16, hazard: Hazard, amount: u32) -> Result<Encode
 /// # Errors
 /// Refuses a report for no spawn, no damage, and more than `i32::MAX`
 /// points of it.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset is a constant inside the buffer this function sized"
+)]
 pub fn eqmac_damage(spawn_id: u16, hazard: Hazard, amount: u32) -> Result<EncodedCommand> {
     check(spawn_id, amount)?;
     let Some(code) = hazard.code(false) else {

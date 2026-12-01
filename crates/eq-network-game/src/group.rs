@@ -305,6 +305,10 @@ fn invitation_name(body: &[u8], at: usize) -> Result<String> {
 }
 
 /// Two names, each in its own 64-byte field.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the length checks above keep each text inside the buffer this function sized"
+)]
 fn names(first: &str, second: &str) -> Result<Vec<u8>> {
     let mut body = vec![0; NAME * 2];
     for (at, text) in [(0, first), (NAME, second)] {

@@ -141,6 +141,10 @@ pub fn titanium_combine(container: InventorySlot) -> Result<EncodedCommand> {
 ///
 /// # Errors
 /// Rejects anything other than a carried pack or the open world container.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset is a constant inside the buffer this function sized"
+)]
 pub fn eqmac_combine(container: InventorySlot) -> Result<EncodedCommand> {
     ensure!(
         container.is_pack() || container == WORLD_CONTAINER,

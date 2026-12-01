@@ -36,6 +36,10 @@ pub enum Request {
 ///
 /// # Errors
 /// Rejects the zero entity ID. This does not establish vessel eligibility.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset is a constant inside the buffer this function sized"
+)]
 pub fn titanium(spawn_id: u16, intent: Intent) -> Result<crate::command::EncodedCommand> {
     ensure!(spawn_id != 0, "boat control requires a vessel ID");
     let mut body = vec![0; 8];
@@ -61,6 +65,10 @@ pub const EQMAC_OPCODE: u16 = 0x2641;
 ///
 /// # Errors
 /// Rejects the zero entity ID. This does not establish vessel eligibility.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset is a constant inside the buffer this function sized"
+)]
 pub fn eqmac(spawn_id: u16, intent: Intent) -> Result<crate::command::EncodedCommand> {
     ensure!(spawn_id != 0, "boat control requires a vessel ID");
     let mut body = vec![0; 4];

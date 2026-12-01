@@ -980,6 +980,10 @@ pub fn player(profile_body: &[u8], spawn_body: &[u8], revolution: f32) -> Result
 /// Bodies built from the field list, for tests here and in the session.
 #[cfg(any(test, feature = "test-bodies"))]
 #[doc(hidden)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "test-only bodies behind the test-bodies feature, which the crate's not(test) deny cannot tell from shipped code"
+)]
 pub mod samples;
 #[cfg(test)]
 mod tests;

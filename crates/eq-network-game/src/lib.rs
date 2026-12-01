@@ -1,4 +1,10 @@
 //! World, zone, validation, and chat codecs for EverQuest-compatible servers.
+//!
+//! Nothing here but its tests may index or slice by position: a record is
+//! read through [`read`], a table through `get`, and an encoder that writes
+//! into a buffer it sized says so with an `#[expect]` on the function and
+//! the reason the positions hold.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 /// Abilities: kick, bash, taunt, hide, sneak, forage and the like.
 pub mod abilities;

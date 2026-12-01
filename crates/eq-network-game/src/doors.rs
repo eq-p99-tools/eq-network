@@ -360,6 +360,10 @@ const MOST_SKILL: u32 = 0xfe;
 /// the stack, and the official client's recordings show 3 in byte 1, which
 /// this keeps. No server reads them.
 #[must_use]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset is a constant inside the buffer this function sized"
+)]
 pub fn titanium_click(id: u8, player_id: u16, held: Option<HeldItem>) -> EncodedCommand {
     let mut body = vec![0; 16];
     body[0] = id;

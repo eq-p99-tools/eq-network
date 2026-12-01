@@ -208,6 +208,10 @@ impl NewCharacter {
     ///
     /// # Errors
     /// Rejects invalid characters.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "validate keeps the name to 15 letters of the buffer this function sized"
+    )]
     pub fn name_approval(&self) -> Result<[u8; 76]> {
         self.validate()?;
         let mut body = [0; 76];
@@ -222,6 +226,10 @@ impl NewCharacter {
     ///
     /// # Errors
     /// Rejects invalid characters.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "every offset is a constant inside the buffer this function sized"
+    )]
     pub fn create_request(&self) -> Result<[u8; 80]> {
         self.validate()?;
         ensure!(
@@ -269,6 +277,10 @@ impl NewCharacter {
     ///
     /// # Errors
     /// Rejects invalid characters.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "validate keeps the name to 15 letters of the buffer this function sized"
+    )]
     pub fn eqmac_name_approval(&self) -> Result<[u8; EQMAC_APPROVAL_SIZE]> {
         self.validate_eqmac()?;
         let mut body = [0; EQMAC_APPROVAL_SIZE];
@@ -285,6 +297,10 @@ impl NewCharacter {
     ///
     /// # Errors
     /// Rejects invalid characters.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "every offset is a constant, and validate keeps the name to 15 letters, inside the buffer this function sized"
+    )]
     pub fn eqmac_create_request(&self) -> Result<Vec<u8>> {
         self.validate_eqmac()?;
         ensure!(

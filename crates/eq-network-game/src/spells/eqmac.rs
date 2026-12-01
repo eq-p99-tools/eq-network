@@ -177,6 +177,10 @@ pub fn eqmac_scribe(slot: u16, spell_id: u32) -> Result<EncodedCommand> {
 ///
 /// # Errors
 /// Refuses a slot past the 256-slot book.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset is a constant inside the buffer this function sized"
+)]
 pub fn eqmac_delete(slot: u16) -> Result<EncodedCommand> {
     let slot = book_slot(u32::from(slot))?;
     let mut body = vec![0; 8];

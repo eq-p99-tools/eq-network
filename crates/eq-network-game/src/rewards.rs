@@ -40,6 +40,10 @@ const ITEMS: usize = 8;
 /// `Client::SendSound`'s fixed record, set byte by byte
 /// (`zone/client.cpp`): item IDs 1 to 7 are -1, and the rest of what it
 /// sets names no spawn, experience or faction the server gives.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "evaluated at compile time, where an index past the array fails the build"
+)]
 pub(crate) const DING: [u8; 68] = {
     let mut body = [0; 68];
     body[0] = 0x22;

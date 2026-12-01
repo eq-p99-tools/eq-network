@@ -341,6 +341,10 @@ pub enum Refusal {
 ///
 /// # Errors
 /// Refuses a split above 100, a target of spawn 0 and a rank id of 0.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the four words fill the 16 bytes this function sized"
+)]
 pub fn titanium_action(action: Action) -> Result<[u8; 16]> {
     let (kind, ability, target, share) = match action {
         Action::Train { rank_id } => {
@@ -375,6 +379,10 @@ pub fn titanium_action(action: Action) -> Result<[u8; 16]> {
 ///
 /// # Errors
 /// Refuses a Mac AA id outside 1 to 226, any target, and a split above 100.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the text is at most 12 bytes of the 256 this function sized"
+)]
 pub fn eqmac_action(action: Action) -> Result<[u8; EQMAC_ACTION_LENGTH]> {
     let mac_id = |id: u32| {
         ensure!(

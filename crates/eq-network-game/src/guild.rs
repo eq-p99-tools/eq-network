@@ -581,6 +581,10 @@ pub const DEMOTE_OPCODE: u16 = 0x4eb9;
 const MOTD: usize = 512;
 
 /// A name in a field of its size, ended by a NUL within it.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the length checks above keep each text inside the buffer this function sized"
+)]
 fn name_field(name: &str, size: usize) -> Result<Vec<u8>> {
     ensure!(
         !name.is_empty() && name.len() < size && !name.chars().any(char::is_control),
@@ -725,6 +729,10 @@ pub fn titanium_remove(
 ///
 /// # Errors
 /// Rejects a message of control characters or too long for its field.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the length checks above keep each text inside the buffer this function sized"
+)]
 pub fn titanium_set_motd(player: &str, motd: &str) -> Result<crate::command::EncodedCommand> {
     ensure!(
         motd.len() < MOTD && !motd.chars().any(char::is_control),

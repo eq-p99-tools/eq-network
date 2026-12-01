@@ -65,6 +65,10 @@ const ANY: u16 = u16::MAX;
 /// Refuses a level bound, which the record has no room for; a criterion
 /// past 16 bits or equal to the server's "any"; and the name and price
 /// bounds every search has (as [`super::search`] checks them).
+#[expect(
+    clippy::indexing_slicing,
+    reason = "check_name_and_prices keeps the name shorter than its field"
+)]
 pub fn search(criteria: &BazaarCriteria) -> Result<Vec<u8>> {
     ensure!(
         criteria.min_level.is_none() && criteria.max_level.is_none(),
@@ -105,6 +109,10 @@ pub fn search(criteria: &BazaarCriteria) -> Result<Vec<u8>> {
 /// Builds the welcome request: the action, then zeros to the record's
 /// length. The servers read only the action.
 #[must_use]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset is a constant inside the buffer this function sized"
+)]
 pub fn welcome() -> Vec<u8> {
     let mut body = vec![0; WELCOME_LENGTH];
     body[..2].copy_from_slice(&WELCOME.to_le_bytes());

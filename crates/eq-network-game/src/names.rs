@@ -165,6 +165,10 @@ pub const SURNAME_FIELD: usize = 32;
 /// # Errors
 /// Refuses an empty surname or player name, a control character or
 /// anything outside ASCII, and either one too long for its field.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the length checks above keep each text inside the buffer this function sized"
+)]
 pub fn surname_request(player: &str, surname: &str) -> Result<Vec<u8>> {
     ensure!(!surname.is_empty(), "a surname needs a word");
     ensure!(
