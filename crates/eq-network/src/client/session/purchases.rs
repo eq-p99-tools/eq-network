@@ -15,10 +15,7 @@ use eq_network_game::{
     world::{Capability, SpawnKind, WorldEvent},
 };
 
-use super::{
-    actions,
-    feature::{Feature, Out, World},
-};
+use super::feature::{Feature, Handled, Out, Refused, World};
 use crate::client::{ClientCommand, ClientEvent};
 
 const WAIT: Duration = Duration::from_secs(5);
@@ -264,12 +261,12 @@ impl Feature for Purchases {
         }
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let ClientCommand::Purchase(Stamped {
             stamp: Stamp { session_id, .. },
             command: PurchaseCommand::Points { action },
@@ -278,42 +275,32 @@ impl Feature for Purchases {
             return Ok(());
         };
         if session_id != world.session_id() {
-            return actions::refuse(
-                command,
-                "That purchase belongs to another admission.",
-                out.log,
-            );
+            return Err(Refused::because("That purchase belongs to another admission.").into());
         }
         if self.pending.is_some() {
-            return actions::refuse(
-                command,
-                "Wait for the result of the previous purchase.",
-                out.log,
-            );
+            return Err(Refused::because("Wait for the result of the previous purchase.").into());
         }
         if let Action::OpenAdventure { merchant } = action {
             if self.pending_catalog.is_some() || self.answering_old_catalog {
-                return actions::refuse(
-                    command,
+                return Err(Refused::because(
                     "The previous unkeyed merchant list has not arrived.",
-                    out.log,
-                );
+                )
+                .into());
             }
             if !merchant_near(world, merchant) {
-                return actions::refuse(
-                    command,
+                return Err(Refused::because(
                     "That adventure merchant is unavailable or out of reach.",
-                    out.log,
-                );
+                )
+                .into());
             }
             out.request(&Request::PointPurchase(action))?;
             self.pending_catalog = Some((merchant, Instant::now()));
             self.catalog = None;
-            return publish(world, Update::AdventureCatalog(None), out);
+            return Ok(publish(world, Update::AdventureCatalog(None), out)?);
         }
         let expected_total = match self.buying(action, world) {
             Ok(expected) => expected,
-            Err(reason) => return actions::refuse(command, reason, out.log),
+            Err(reason) => return Err(Refused::because(reason).into()),
         };
         out.request(&Request::PointPurchase(action))?;
         self.pending = Some(Purchase {

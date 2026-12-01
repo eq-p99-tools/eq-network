@@ -1,4 +1,4 @@
-use super::super::feature::testing;
+use super::super::{actions, feature::testing};
 use super::*;
 use crate::client::ConnectionStage;
 use eq_network_game::alternate_advancement::{Points, Progress, Rank, Selection, Timer};

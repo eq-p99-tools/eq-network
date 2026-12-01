@@ -22,7 +22,7 @@ mod sharing;
 
 use super::{
     actions::Resource,
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     ClientCommand, ClientEvent,
 };
 use anyhow::{Context, Result};
@@ -1394,12 +1394,12 @@ impl Feature for Belongings {
         }
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         if !self.owns(command) {
             return Ok(());
         }
@@ -1407,45 +1407,45 @@ impl Feature for Belongings {
             ClientCommand::Inventory(Stamped {
                 stamp,
                 command: InventoryCommand::Move(request),
-            }) => self.move_item(*stamp, request, world, out),
+            }) => Ok(self.move_item(*stamp, request, world, out)?),
             ClientCommand::Inventory(Stamped {
                 stamp,
                 command: InventoryCommand::Destroy(request),
-            }) => self.destroy_item(stamp.session_id, request, world, out),
+            }) => Ok(self.destroy_item(stamp.session_id, request, world, out)?),
             ClientCommand::Inventory(Stamped {
                 stamp,
                 command: InventoryCommand::Drop(request),
-            }) => Self::drop_item(stamp.session_id, request, world, out),
+            }) => Ok(Self::drop_item(stamp.session_id, request, world, out)?),
             ClientCommand::Coins(Stamped {
                 command: CoinCommand::Move { .. } | CoinCommand::Destroy { .. },
                 ..
             }) if self.sharing.changing() => {
-                super::actions::refuse(command, "Wait for the banker's change.", out.log)
+                Err(Refused::because("Wait for the banker's change.").into())
             }
             ClientCommand::Coins(Stamped {
                 command: CoinCommand::Move { .. },
                 ..
-            }) => Self::move_coins(command, world, out),
+            }) => Ok(Self::move_coins(command, world, out)?),
             ClientCommand::Coins(Stamped {
                 command: CoinCommand::Destroy { .. },
                 ..
-            }) => Self::destroy_coins(command, world, out),
+            }) => Ok(Self::destroy_coins(command, world, out)?),
             ClientCommand::Coins(Stamped {
                 command: CoinCommand::Split { coins, .. },
                 ..
-            }) => self.sharing.split(command, *coins, world, out),
+            }) => Ok(self.sharing.split(command, *coins, world, out)?),
             ClientCommand::Coins(Stamped {
                 command: CoinCommand::SetAutoSplit { on, .. },
                 ..
-            }) => sharing::Sharing::auto_split(command, *on, world, out),
+            }) => Ok(sharing::Sharing::auto_split(command, *on, world, out)?),
             ClientCommand::Coins(Stamped {
                 command: CoinCommand::Change,
                 ..
-            }) => self.sharing.change(command, world, out),
+            }) => Ok(self.sharing.change(command, world, out)?),
             ClientCommand::Merchant(Stamped {
                 command: MerchantCommand::Shop { .. },
                 ..
-            }) => self.shop(command, world, out),
+            }) => Ok(self.shop(command, world, out)?),
             ClientCommand::Food(Stamped {
                 command: FoodCommand::AutoEat { auto_eat, .. },
                 ..
@@ -1465,14 +1465,15 @@ impl Feature for Belongings {
                 command: FoodCommand::Consume { slot, .. },
             }) => match self.meals.by_hand(*slot, world, out)? {
                 Some((reason, string_id)) => {
-                    out.log
+                    Ok(out
+                        .log
                         .send(ClientEvent::World(WorldEvent::FoodAnswer(Admitted {
                             session_id: *session_id,
                             event: FoodAnswer::Refused {
                                 reason: reason.into(),
                                 string_id,
                             },
-                        })))
+                        })))?)
                 }
                 None => Ok(()),
             },
@@ -1481,18 +1482,19 @@ impl Feature for Belongings {
                 command: PoisonCommand::Apply { slot, .. },
             }) => match self.poisons.apply(*slot, world, out)? {
                 Some((reason, string_id)) => {
-                    out.log
+                    Ok(out
+                        .log
                         .send(ClientEvent::World(WorldEvent::PoisoningAnswer(Admitted {
                             session_id: *session_id,
                             event: PoisoningAnswer::Refused {
                                 reason: reason.into(),
                                 string_id,
                             },
-                        })))
+                        })))?)
                 }
                 None => Ok(()),
             },
-            _ => self.trade(command, world, out),
+            _ => Ok(self.trade(command, world, out)?),
         }
     }
 

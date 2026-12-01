@@ -6,8 +6,7 @@
 //! the requests until their own local live rows pass. Every Titanium
 //! session reads the facts, unlisted, for the air counter (6.491).
 use super::{
-    actions,
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
@@ -333,12 +332,12 @@ impl Feature for AlternateAdvancement {
         Ok(())
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let dialect = out.wire.dialect();
         let action = match *command {
             ClientCommand::Advancement(Stamped {
@@ -346,7 +345,7 @@ impl Feature for AlternateAdvancement {
                 ..
             }) => {
                 if self.waiting() {
-                    return refuse(command, Refusal::AwaitingAnswer, out);
+                    return Ok(refuse(command, Refusal::AwaitingAnswer, out)?);
                 }
                 let refusal = match dialect {
                     GameDialect::Titanium => self.view.train(rank_id, world),
@@ -357,7 +356,7 @@ impl Feature for AlternateAdvancement {
                     GameDialect::Rof2 => Some(Refusal::NotOffered),
                 };
                 if let Some(refusal) = refusal {
-                    return refuse(command, refusal, out);
+                    return Ok(refuse(command, refusal, out)?);
                 }
                 Action::Train { rank_id }
             }
@@ -369,10 +368,10 @@ impl Feature for AlternateAdvancement {
                 ..
             }) => {
                 if self.activated.is_some_and(|at| at.elapsed() < PACE) {
-                    return refuse(command, Refusal::TooSoon, out);
+                    return Ok(refuse(command, Refusal::TooSoon, out)?);
                 }
                 if target == Some(0) {
-                    return refuse(command, Refusal::OutOfRange, out);
+                    return Ok(refuse(command, Refusal::OutOfRange, out)?);
                 }
                 let refusal = match dialect {
                     GameDialect::Titanium => self.view.activate(rank_id),
@@ -387,7 +386,7 @@ impl Feature for AlternateAdvancement {
                     GameDialect::Rof2 => Some(Refusal::NotOffered),
                 };
                 if let Some(refusal) = refusal {
-                    return refuse(command, refusal, out);
+                    return Ok(refuse(command, refusal, out)?);
                 }
                 Action::Activate { rank_id, target }
             }
@@ -396,12 +395,12 @@ impl Feature for AlternateAdvancement {
                 ..
             }) => {
                 if self.split.is_some_and(|at| at.elapsed() < PACE) {
-                    return refuse(command, Refusal::TooSoon, out);
+                    return Ok(refuse(command, Refusal::TooSoon, out)?);
                 }
                 // `EQEmu` would quietly set 0 instead; the program's own
                 // bounds, and any level floor, are read R49-39c.
                 if percentage > 100 {
-                    return refuse(command, Refusal::OutOfRange, out);
+                    return Ok(refuse(command, Refusal::OutOfRange, out)?);
                 }
                 let refusal = match dialect {
                     GameDialect::Titanium => None,
@@ -418,11 +417,11 @@ impl Feature for AlternateAdvancement {
                     GameDialect::Rof2 => Some(Refusal::NotOffered),
                 };
                 if let Some(refusal) = refusal {
-                    return refuse(command, refusal, out);
+                    return Ok(refuse(command, refusal, out)?);
                 }
                 Action::Split { percentage }
             }
-            _ => return actions::refuse(command, "Not an AA request", out.log),
+            _ => return Err(Refused::because("Not an AA request").into()),
         };
         out.request(&Request::AlternateAdvancement(action))?;
         let now = Instant::now();

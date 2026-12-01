@@ -26,7 +26,7 @@
 //! the admitted player, so one heard before the admission is refused. The
 //! player's requests are in [`requests`].
 
-use super::feature::{Feature, Out, World};
+use super::feature::{Feature, Handled, Out, World};
 use super::ClientCommand;
 use crate::client::{ClientEvent, GapKind};
 use anyhow::Result;
@@ -212,22 +212,22 @@ impl Feature for Journal {
         self.requests.is_some() && requests::Requests::owns(command)
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let Some(requests) = &mut self.requests else {
             return Ok(());
         };
-        requests.handle(
+        Ok(requests.handle(
             command,
             &self.entries,
             self.completed.as_deref(),
             world,
             out,
-        )
+        )?)
     }
 
     fn admit(&mut self, message: &Message, world: &mut World) -> Result<()> {

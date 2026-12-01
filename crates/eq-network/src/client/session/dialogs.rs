@@ -1,7 +1,7 @@
 //! Admission-scoped Titanium dialogs and player inspection.
 use super::{
     actions,
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
@@ -270,12 +270,12 @@ impl Feature for Dialogs {
         )
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         match command {
             ClientCommand::Answer(Stamped {
                 stamp: Stamp { session_id, .. },
@@ -287,29 +287,27 @@ impl Feature for Dialogs {
                         && offer.serial == *serial
                         && offer.popup.allows(*action)
                 }) else {
-                    return actions::refuse(
-                        command,
-                        "That dialog or button is no longer available.",
-                        out.log,
+                    return Err(
+                        Refused::because("That dialog or button is no longer available.").into(),
                     );
                 };
                 if let Some(packet) = popups::titanium_response(&offer.popup, *action) {
                     out.send(&packet)?;
                 }
-                self.close_popup(out)
+                Ok(self.close_popup(out)?)
             }
             ClientCommand::Inspect(Stamped {
                 command: InspectCommand::Player { target, .. },
                 ..
-            }) => self.inspect(command, *target, world, out),
+            }) => Ok(self.inspect(command, *target, world, out)?),
             ClientCommand::Inspect(Stamped {
                 command: InspectCommand::Spawn { spawn_id, .. },
                 ..
             }) => {
                 let Some(at) = world.player_at() else {
-                    return actions::refuse(command, "The player's spawn is unknown.", out.log);
+                    return Err(Refused::because("The player's spawn is unknown.").into());
                 };
-                self.inspect_spawn(command, *spawn_id, at, world, out)
+                Ok(self.inspect_spawn(command, *spawn_id, at, world, out)?)
             }
             ClientCommand::Inspect(Stamped {
                 command: InspectCommand::SetNote { note, .. },
@@ -319,11 +317,10 @@ impl Feature for Dialogs {
                     .as_ref()
                     .is_some_and(|note| note.len() >= 256 || note.as_bytes().contains(&0))
                 {
-                    return actions::refuse(
-                        command,
+                    return Err(Refused::because(
                         "The inspect note must be under 256 bytes with no NUL.",
-                        out.log,
-                    );
+                    )
+                    .into());
                 }
                 self.note.clone_from(note);
                 Ok(())

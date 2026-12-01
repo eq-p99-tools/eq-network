@@ -4,8 +4,7 @@
 //! server still owns the outcome, and transfers follow its movement messages.
 //! A challenge to a duel is the program's own ([`super::duel`]).
 use super::{
-    actions,
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
@@ -176,12 +175,12 @@ impl Feature for Sacrifice {
         )
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         _world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let ClientCommand::Consent(Stamped {
             command: ConsentCommand::Sacrifice { accept, .. },
             ..
@@ -190,9 +189,9 @@ impl Feature for Sacrifice {
             return Ok(());
         };
         let Some(offer) = self.offer.take() else {
-            return actions::refuse(command, "No sacrifice is waiting for an answer.", out.log);
+            return Err(Refused::because("No sacrifice is waiting for an answer.").into());
         };
-        out.request(&Request::AnswerSacrifice { offer, accept })
+        Ok(out.request(&Request::AnswerSacrifice { offer, accept })?)
     }
 
     fn observe(
@@ -273,12 +272,12 @@ impl Feature for Translocate {
         )
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let ClientCommand::Consent(Stamped {
             command:
                 ConsentCommand::Translocate {
@@ -291,11 +290,7 @@ impl Feature for Translocate {
         };
         self.tick(Instant::now(), world, out)?;
         let Some(question) = self.pending.take(offer_id, world) else {
-            return actions::refuse(
-                command,
-                "That translocate offer is no longer current.",
-                out.log,
-            );
+            return Err(Refused::because("That translocate offer is no longer current.").into());
         };
         out.request(&Request::AnswerTranslocate {
             offer: question.offer.clone(),
@@ -304,7 +299,11 @@ impl Feature for Translocate {
         if self.p99 && accept {
             self.accepted = Some(question);
         }
-        closed(out, offer_id, ConsentClosure::AnswerSent { accept })
+        Ok(closed(
+            out,
+            offer_id,
+            ConsentClosure::AnswerSent { accept },
+        )?)
     }
 
     fn observe(

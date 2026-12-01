@@ -2,7 +2,7 @@
 //! closing it. Taken items arrive as item updates for the inventory.
 use super::{
     actions,
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, World},
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
@@ -276,13 +276,13 @@ impl Feature for Looting {
     }
 
     /// Opens only a corpse the player can see; the server judges the rest.
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
-        self.handle_at(command, world, out, Instant::now())
+    ) -> Handled {
+        Ok(self.handle_at(command, world, out, Instant::now())?)
     }
 
     /// Correlates loot-only messages before the inventory owner hears coins.

@@ -11,8 +11,8 @@
 //! On TAKP and Quarm a close leaves the container's items in it, and the
 //! server's empty answer ends the use (6.598).
 use super::{
-    actions::{self, Resource},
-    feature::{Feature, Out, World},
+    actions::Resource,
+    feature::{Feature, Handled, Out, Refused, World},
     inventory,
     objects::close_request,
     ClientCommand, ClientEvent,
@@ -492,12 +492,12 @@ impl Feature for Tradeskills {
         matches!(command, ClientCommand::Container(_))
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let (session_id, container, created) = match *command {
             ClientCommand::Container(Stamped {
                 stamp:
@@ -512,52 +512,50 @@ impl Feature for Tradeskills {
                 command: ContainerCommand::Open { drop_id, .. },
             }) => {
                 let ordered_reopen = self.scope == Scope::All && self.combining.is_none();
-                return open(
+                return Ok(open(
                     drop_id,
                     created,
                     self.scope == Scope::Forge,
                     ordered_reopen,
                     world,
                     out,
-                );
+                )?);
             }
             ClientCommand::Container(Stamped {
                 stamp: Stamp { created, .. },
                 command: ContainerCommand::Close { drop_id, .. },
-            }) if world.container.may_close(drop_id, created) => return close(world, out),
+            }) if world.container.may_close(drop_id, created) => return Ok(close(world, out)?),
             ClientCommand::Container(Stamped {
                 command: ContainerCommand::Close { .. },
                 ..
             }) => {
-                return actions::refuse(command, "That container is no longer open", out.log);
+                return Err(Refused::because("That container is no longer open").into());
             }
             _ => return Ok(()),
         };
         if world.inventory.bandage_stock_uncertain(container) {
-            return actions::refuse(
-                command,
-                "Wait for current stock in the affected bandage slot",
-                out.log,
+            return Err(
+                Refused::because("Wait for current stock in the affected bandage slot").into(),
             );
         }
         if self.scope == Scope::Forge && container != WORLD_CONTAINER {
             if let Some(refusal) = self.carried_refusal(container, created, world) {
-                return out
-                    .log
-                    .send(ClientEvent::World(WorldEvent::CombineAnswer(Admitted {
+                return Ok(out.log.send(ClientEvent::World(WorldEvent::CombineAnswer(
+                    Admitted {
                         session_id,
                         event: CombineAnswer::Refused {
                             reason: refusal.reason.into(),
                             string_id: refusal.string_id,
                         },
-                    })));
+                    },
+                )))?);
             }
         }
         if container == WORLD_CONTAINER {
             if let Err(error) =
                 self.check_station_combine(world, created, out.wire.reaches().objects)
             {
-                return actions::refuse(command, &error.to_string(), out.log);
+                return Err(Refused::because(error.to_string()).into());
             }
         } else if !world
             .inventory
@@ -565,7 +563,7 @@ impl Feature for Tradeskills {
             .get(&container)
             .is_some_and(tradeskills::can_combine_in)
         {
-            return actions::refuse(command, "That is not a tradeskill container.", out.log);
+            return Err(Refused::because("That is not a tradeskill container.").into());
         }
         if world.inventory.items().contains_key(&InventorySlot::CURSOR)
             || !world.coins.cursor.is_empty()
@@ -579,7 +577,7 @@ impl Feature for Tradeskills {
                         string_id: Some(HANDS_FULL),
                     },
                 })))?;
-            return out.log.diagnostic(reason.into());
+            return Ok(out.log.diagnostic(reason.into())?);
         }
         out.request(&Request::Combine(container))?;
         self.combining = Some(container);
@@ -587,9 +585,9 @@ impl Feature for Tradeskills {
         if container == WORLD_CONTAINER {
             self.station_clear_pending = true;
         }
-        out.log.send(ClientEvent::World(WorldEvent::Combine(
+        Ok(out.log.send(ClientEvent::World(WorldEvent::Combine(
             CombineUpdate::Started(container),
-        )))
+        )))?)
     }
 
     /// Checks whether an open world container has moved out of reach.

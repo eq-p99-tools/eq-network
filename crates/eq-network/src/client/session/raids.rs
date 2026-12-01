@@ -42,7 +42,7 @@
 //! (inferred: what the official client tells the inviter is not checked).
 use super::{
     actions,
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     ClientCommand, ClientEvent,
 };
 use crate::client::RecordEvent;
@@ -499,12 +499,12 @@ impl Feature for Raids {
         Ok(())
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         _world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let player = out.sender.name;
         self.player = Some(player.to_owned());
         let ClientCommand::Raid(stamped) = command else {
@@ -513,38 +513,38 @@ impl Feature for Raids {
         match &stamped.command {
             RaidCommand::Invite { name } => {
                 let name = name.trim();
-                if let Some(refusal) = self.refusal(name, player) {
-                    return actions::refuse_officially(command, refusal, out.log);
+                if let Some((reason, official)) = self.refusal(name, player) {
+                    return Err(Refused::because(reason).officially(official).into());
                 }
                 out.request(&Request::RaidInvite(name.to_owned()))?;
                 // Out of a raid, the player forms one as someone accepts.
                 self.forming = self.raid.is_none();
-                said(
+                Ok(said(
                     RaidUpdate::Inviting {
                         player: name.to_owned(),
                     },
                     out,
-                )
+                )?)
             }
             RaidCommand::Accept => {
                 let Some(inviter) = self.invitation.take() else {
-                    return actions::refuse(command, "No raid invitation is waiting.", out.log);
+                    return Err(Refused::because("No raid invitation is waiting.").into());
                 };
                 out.request(&Request::RaidAccept(inviter.clone()))?;
-                said(RaidUpdate::Accepting { inviter }, out)
+                Ok(said(RaidUpdate::Accepting { inviter }, out)?)
             }
             RaidCommand::Decline => {
                 let Some(inviter) = self.invitation.take() else {
-                    return actions::refuse(command, "No raid invitation is waiting.", out.log);
+                    return Err(Refused::because("No raid invitation is waiting.").into());
                 };
-                said(RaidUpdate::Declining { inviter }, out)
+                Ok(said(RaidUpdate::Declining { inviter }, out)?)
             }
             // Removing oneself is leaving.
-            RaidCommand::Leave => self.leave(command, out),
+            RaidCommand::Leave => Ok(self.leave(command, out)?),
             RaidCommand::Remove { name } if name.eq_ignore_ascii_case(player) => {
-                self.leave(command, out)
+                Ok(self.leave(command, out)?)
             }
-            _ => self.lead(command, out),
+            _ => Ok(self.lead(command, out)?),
         }
     }
 

@@ -4,8 +4,7 @@
 //! A submitted answer is not membership. Consent uses an admission plus a
 //! local monotonic generation, never a fabricated wire identifier.
 use super::{
-    actions,
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
@@ -278,12 +277,12 @@ impl Feature for Groups {
         matches!(command, ClientCommand::Group(_))
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         _world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let ClientCommand::Group(stamped) = command else {
             return Ok(());
         };
@@ -291,22 +290,18 @@ impl Feature for Groups {
             GroupCommand::Invite { name, .. } => {
                 let name = name.trim();
                 if self.native && !self.membership_known {
-                    return actions::refuse(
-                        command,
-                        "Group membership has not been reported yet.",
-                        out.log,
+                    return Err(
+                        Refused::because("Group membership has not been reported yet.").into(),
                     );
                 }
                 if let Some((reason, string_id)) = self.refusal(name, out.sender.name) {
-                    return actions::refuse_officially(command, (reason, Some(string_id)), out.log);
+                    return Err(Refused::because(reason).officially(string_id).into());
                 }
                 if self.native
                     && (self.joining || self.group.as_ref().is_some_and(|g| g.leader.is_none()))
                 {
-                    return actions::refuse(
-                        command,
-                        "Group leadership has not been reported yet.",
-                        out.log,
+                    return Err(
+                        Refused::because("Group leadership has not been reported yet.").into(),
                     );
                 }
                 let leading = self
@@ -326,11 +321,11 @@ impl Feature for Groups {
                     }
                 };
                 out.request(&request)?;
-                out.log.send(ClientEvent::World(WorldEvent::Group(
+                Ok(out.log.send(ClientEvent::World(WorldEvent::Group(
                     GroupUpdate::Inviting {
                         player: name.to_owned(),
                     },
-                )))
+                )))?)
             }
             GroupCommand::Follow {
                 inviter,
@@ -345,20 +340,18 @@ impl Feature for Groups {
                 if !self.invitation.as_ref().is_some_and(|offer| {
                     *invitation_id == Some(offer.id) && offer.inviter.eq_ignore_ascii_case(inviter)
                 }) {
-                    return actions::refuse(
-                        command,
-                        "That group invitation is no longer waiting.",
-                        out.log,
+                    return Err(
+                        Refused::because("That group invitation is no longer waiting.").into(),
                     );
                 }
-                self.answer(matches!(stamped.command, GroupCommand::Follow { .. }), out)
+                Ok(self.answer(matches!(stamped.command, GroupCommand::Follow { .. }), out)?)
             }
-            GroupCommand::Disband if self.invitation.is_some() => self.answer(false, out),
-            GroupCommand::Disband => out.request(&if self.native {
+            GroupCommand::Disband if self.invitation.is_some() => Ok(self.answer(false, out)?),
+            GroupCommand::Disband => Ok(out.request(&if self.native {
                 Request::TitaniumGroup(TitaniumRequest::Leave)
             } else {
                 Request::Disband
-            }),
+            })?),
         }
     }
 

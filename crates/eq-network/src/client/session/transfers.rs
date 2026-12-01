@@ -15,7 +15,7 @@
 //! `Handle_OP_DeleteSpawn`); TAKP holds the move until the spawn leaves
 //! (`zone/zoning.cpp` `HandleZoneTransferResponse`).
 use super::{
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, World},
     motion, zoning, ClientCommand, ClientEvent, ConnectionStage, ConnectionState, ZoneExit,
 };
 use anyhow::{bail, ensure, Context, Result};
@@ -401,12 +401,12 @@ impl Feature for Transfers {
     }
 
     /// Crosses the zone line the client found the player on.
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         if let ClientCommand::Zoning(Stamped {
             stamp: Stamp {
                 session_id,

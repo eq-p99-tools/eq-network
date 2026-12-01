@@ -32,11 +32,9 @@
 //! Neither the report's text nor any part of it goes into a diagnostic or a
 //! refusal reason.
 use super::{
-    actions,
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     ClientCommand, ClientEvent,
 };
-use anyhow::Result;
 use eq_network_game::reports::ReportCommand;
 use eq_network_game::{reports::ReportAnswer, stamp::Admitted};
 use eq_network_game::{
@@ -144,23 +142,23 @@ impl Feature for Reports {
         matches!(command, ClientCommand::Report(stamped) if self.listed(kind(&stamped.command)))
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         _world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let ClientCommand::Report(stamped) = command else {
             return Ok(());
         };
         let kind = kind(&stamped.command);
         let slot = Self::slot(kind);
         if self.sent[slot].is_some_and(|sent| sent.elapsed() < BETWEEN) {
-            return actions::refuse(
-                command,
-                &format!("Wait a little before sending another {}.", words(kind)),
-                out.log,
-            );
+            return Err(Refused::because(format!(
+                "Wait a little before sending another {}.",
+                words(kind)
+            ))
+            .into());
         }
         let dialect = out.wire.dialect();
         let packet = match &stamped.command {
@@ -173,16 +171,17 @@ impl Feature for Reports {
         // The encoder's refusal is a kind, never the text.
         let packet = match packet {
             Ok(packet) => packet,
-            Err(error) => return actions::refuse(command, &refusal(kind, error), out.log),
+            Err(error) => return Err(Refused::because(refusal(kind, error)).into()),
         };
         out.send(&packet)?;
         self.sent[slot] = Some(Instant::now());
         let session_id = stamped.stamp.session_id;
-        out.log
+        Ok(out
+            .log
             .send(ClientEvent::World(WorldEvent::ReportAnswer(Admitted {
                 session_id,
                 event: ReportAnswer::Sent { report: kind },
-            })))
+            })))?)
     }
 }
 

@@ -5,7 +5,7 @@
 //! this feature says whether a window is open and how many of them it has,
 //! and only it changes that.
 use super::{
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, World},
     inventory::close_exchange,
     ClientCommand, ClientEvent,
 };
@@ -339,12 +339,12 @@ impl Feature for Exchanges {
         matches!(command, ClientCommand::Trade(_))
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         match *command {
             ClientCommand::Trade(Stamped {
                 stamp: Stamp { session_id, .. },
@@ -358,12 +358,18 @@ impl Feature for Exchanges {
             ClientCommand::Trade(Stamped {
                 stamp: Stamp { session_id, .. },
                 command: TradeCommand::Offer { with_id, .. },
-            }) => Self::offer(with_id, session_id, world, out, Instant::now()),
+            }) => Ok(Self::offer(
+                with_id,
+                session_id,
+                world,
+                out,
+                Instant::now(),
+            )?),
             ClientCommand::Trade(Stamped {
                 stamp: Stamp { session_id, .. },
                 command: TradeCommand::Accept,
-            }) => Self::accept(session_id, world, out),
-            _ => Self::cancel(world, out),
+            }) => Ok(Self::accept(session_id, world, out)?),
+            _ => Ok(Self::cancel(world, out)?),
         }
     }
 

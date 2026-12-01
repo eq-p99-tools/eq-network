@@ -3,7 +3,7 @@
 //! feature's to open and close; one that opens for this player without being
 //! asked for is closed again, so the server does not keep it in use.
 use super::{
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, World},
     ClientCommand, ClientEvent,
 };
 use anyhow::{anyhow, ensure, Result};
@@ -287,12 +287,12 @@ impl Feature for GroundObjects {
     }
 
     /// Picks up an item from the ground.
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let ClientCommand::Item(Stamped {
             stamp: Stamp { created, .. },
             command: ItemCommand::PickUp { drop_id, .. },
@@ -324,14 +324,15 @@ impl Feature for GroundObjects {
             }
             Err(error) => Some(error.to_string()),
         };
-        out.log
+        Ok(out
+            .log
             .send(ClientEvent::World(WorldEvent::ObjectAnswer(Admitted {
                 session_id: world.session_id(),
                 event: ObjectAnswer::Action {
                     drop_id: *drop_id,
                     error,
                 },
-            })))
+            })))?)
     }
 
     /// Records a server update, and closes a container that opened for this

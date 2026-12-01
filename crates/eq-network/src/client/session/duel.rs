@@ -39,7 +39,7 @@
 use super::{
     actions,
     confirmations::closed,
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     ClientCommand,
 };
 use anyhow::Result;
@@ -359,39 +359,39 @@ impl Feature for ProgramDuel {
         self.clear(out)
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         // Ours: outside a zone there's no one to send to. The program has no
         // posture or motion test for `/duel`, so none is made here.
         if !world.ready() {
-            return actions::refuse(command, "You can't do that now.", out.log);
+            return Err(Refused::because("You can't do that now.").into());
         }
         match *command {
             ClientCommand::Duel(Stamped {
                 stamp: Stamp { session_id, .. },
                 command: DuelCommand::Answer { offer_id, accept },
             }) if session_id == world.session_id() => {
-                self.answer(command, (offer_id, accept), world, out)
+                Ok(self.answer(command, (offer_id, accept), world, out)?)
             }
             ClientCommand::Duel(Stamped {
                 stamp: Stamp { session_id, .. },
                 command: DuelCommand::Challenge { target, .. },
-            }) if session_id == world.session_id() => self.duel(target, world, out),
+            }) if session_id == world.session_id() => Ok(self.duel(target, world, out)?),
             ClientCommand::Duel(Stamped {
                 stamp: Stamp { session_id, .. },
                 command: DuelCommand::Decline,
-            }) if session_id == world.session_id() && self.eqmac => self.decline(out),
+            }) if session_id == world.session_id() && self.eqmac => Ok(self.decline(out)?),
             ClientCommand::Duel(Stamped {
                 command: DuelCommand::Decline,
                 ..
             }) if !self.eqmac => {
-                actions::refuse(command, "This server's client has no /decline.", out.log)
+                Err(Refused::because("This server's client has no /decline.").into())
             }
-            _ => actions::refuse(command, "That is for another session.", out.log),
+            _ => Err(Refused::because("That is for another session.").into()),
         }
     }
 

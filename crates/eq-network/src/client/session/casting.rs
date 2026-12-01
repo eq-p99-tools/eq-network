@@ -2,7 +2,7 @@
 //! until the server answers it.
 use super::{
     actions::Resource,
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, World},
     ClientCommand, ClientEvent,
 };
 use anyhow::{Context, Result};
@@ -1197,12 +1197,12 @@ impl Feature for Casting {
         self.disciplines.report(world.session_id(), out)
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let handled = match command {
             ClientCommand::Casting(Stamped {
                 command: CastCommand::StopSong,
@@ -1254,7 +1254,7 @@ impl Feature for Casting {
             _ => self.cast(command, world, out),
         };
         handled?;
-        self.report_singing(world, out)
+        Ok(self.report_singing(world, out)?)
     }
 
     /// Releases a local hold when the server sends no matching reply.

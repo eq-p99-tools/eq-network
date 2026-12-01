@@ -18,7 +18,7 @@
 //! Asking to inspect another player, and showing an answer received, are
 //! unread on the `EQMac` program and not offered.
 use super::{
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
@@ -133,19 +133,19 @@ impl Feature for MacInspectAnswer {
         )
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
-        out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+        _out: &mut Out<'_, '_>,
+    ) -> Handled {
         if let ClientCommand::Inspect(Stamped {
             stamp: Stamp { session_id, .. },
             command: InspectCommand::SetNote { note },
         }) = command
         {
             if *session_id != world.session_id() {
-                return super::actions::refuse(command, "That is for another session.", out.log);
+                return Err(Refused::because("That is for another session.").into());
             }
             self.note.clone_from(note);
         }

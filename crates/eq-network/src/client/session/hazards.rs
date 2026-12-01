@@ -8,9 +8,8 @@
 //! what the host tells it, and only the hazards its server type takes from
 //! the client.
 use super::{
-    actions,
     bleeding::ItemCount,
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     posture, ClientCommand, ClientEvent,
 };
 use anyhow::Result;
@@ -342,12 +341,12 @@ impl Feature for Hazards {
         matches!(command, ClientCommand::Hazard(_))
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let (hazard, amount, safe_fall) = match *command {
             ClientCommand::Hazard(Stamped {
                 command:
@@ -363,11 +362,10 @@ impl Feature for Hazards {
                 command: HazardCommand::Environmental { .. },
                 ..
             }) => {
-                return actions::refuse(
-                    command,
+                return Err(Refused::because(
                     "Only a completed fall is reported here; drowning, lava and cold go through LiquidDamage",
-                    out.log,
-                );
+                )
+                .into());
             }
             ClientCommand::Hazard(Stamped {
                 stamp: Stamp { session_id, .. },
@@ -388,10 +386,8 @@ impl Feature for Hazards {
                     LiquidHazard::Cold => (Hazard::Freezing, 1),
                 };
                 if !self.taken.contains(&hazard) {
-                    return actions::refuse(
-                        command,
-                        "Liquid reports are unavailable on this session",
-                        out.log,
+                    return Err(
+                        Refused::because("Liquid reports are unavailable on this session").into(),
                     );
                 }
                 let current = world.player_at().is_some_and(|(spawn_id, position)| {
@@ -402,10 +398,8 @@ impl Feature for Hazards {
                         && same_finite_xyz(current, observation.position)
                 });
                 if !world.ready() || world.lifecycle.blocks_motion() || !current {
-                    return actions::refuse(
-                        command,
-                        "The liquid observation is no longer current",
-                        out.log,
+                    return Err(
+                        Refused::because("The liquid observation is no longer current").into(),
                     );
                 }
 
@@ -415,7 +409,7 @@ impl Feature for Hazards {
                             < Duration::from_secs(1)
                     })
                 {
-                    return actions::refuse(command, "The liquid tick has no new damage", out.log);
+                    return Err(Refused::because("The liquid tick has no new damage").into());
                 }
                 self.last_liquid_sample[index] = Some(observation.sampled_at);
                 (hazard, amount, false)
@@ -423,16 +417,15 @@ impl Feature for Hazards {
             _ => return Ok(()),
         };
         if !self.taken.contains(&hazard) {
-            return actions::refuse(
-                command,
-                &format!("{hazard:?} reports are unavailable on this session"),
-                out.log,
-            );
+            return Err(Refused::because(format!(
+                "{hazard:?} reports are unavailable on this session"
+            ))
+            .into());
         }
         if let Some(reason) = self.skipped(world) {
-            return actions::refuse(command, reason, out.log);
+            return Err(Refused::because(reason).into());
         }
-        self.send_report(hazard, amount, safe_fall, world, out)
+        Ok(self.send_report(hazard, amount, safe_fall, world, out)?)
     }
 }
 

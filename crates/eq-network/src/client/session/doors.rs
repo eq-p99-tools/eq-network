@@ -2,16 +2,14 @@
 #[cfg(test)]
 mod eqmac_tests;
 use super::{
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, Refused, World},
     ClientCommand, ClientEvent,
 };
-use anyhow::{anyhow, ensure, Result};
+use anyhow::Result;
 use eq_network_game::{doors::DoorAnswer, stamp::Admitted};
 use eq_network_game::{doors::DoorCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{
-    doors::{
-        eqmac, titanium, Clicked, DoorUpdate, HeldItem, Ignored, OutOfReach, LOCKPICK_ITEM_TYPE,
-    },
+    doors::{eqmac, titanium, Clicked, DoorUpdate, HeldItem, LOCKPICK_ITEM_TYPE},
     inventory::InventorySlot,
     message::Message,
     request::Request,
@@ -137,7 +135,8 @@ impl Doors {
     }
 
     /// The request for a door in reach, clicked since the door table last
-    /// changed.
+    /// changed; none for a click the program ignores, saying nothing and
+    /// sending nothing ([`titanium::ignores_clicks`]).
     #[expect(
         clippy::match_same_arms,
         reason = "each RoF2 arm stays its own until a read of its program replaces it (6.489)"
@@ -147,7 +146,7 @@ impl Doors {
         command: &ClientCommand,
         world: &World,
         reach: eq_network_game::reach::Reach,
-    ) -> Result<Request> {
+    ) -> Result<Option<Request>, Refused> {
         let ClientCommand::Door(Stamped {
             stamp: Stamp { created, .. },
             command: DoorCommand::Click { door_id, point, .. },
@@ -155,7 +154,7 @@ impl Doors {
         else {
             unreachable!("only door clicks are clicked");
         };
-        ensure!(*created >= self.changed_at, "stale door request");
+        Refused::unless(*created >= self.changed_at, "stale door request")?;
         // A door in state 1 marked -2 takes no click at all (0x4906c5, read
         // R49-28).
         let ignores = match self.dialect {
@@ -172,11 +171,9 @@ impl Doors {
                 .get(door_id)
                 .is_some_and(titanium::ignores_clicks)
         {
-            return Err(Ignored.into());
+            return Ok(None);
         }
-        let (spawn_id, position) = world
-            .player_at()
-            .ok_or_else(|| anyhow!("player is unavailable"))?;
+        let (spawn_id, position) = world.player_at().ok_or("player is unavailable")?;
         let raised = world.lifts.offset(*door_id, Instant::now()).unwrap_or(0.0);
         // The program measures a click from where its ray hit the door, within
         // the player's size and 20 (read R16b, R16e; 6.530). With no point,
@@ -213,22 +210,22 @@ impl Doors {
                     .table
                     .entries()
                     .get(door_id)
-                    .ok_or_else(|| anyhow!("door is no longer available"))?;
-                ensure!(
+                    .ok_or("door is no longer available")?;
+                Refused::unless(
                     eqmac::ordinary(door),
-                    "this door mechanism is not supported"
-                );
+                    "this door mechanism is not supported",
+                )?;
             }
         }
         if self.dialect.requires_clear_cursor_for_doors() {
-            ensure!(
+            Refused::unless(
                 world.inventory.received() && !world.inventory.stale(),
-                "the inventory is not loaded"
-            );
-            ensure!(
+                "the inventory is not loaded",
+            )?;
+            Refused::unless(
                 !world.inventory.items().contains_key(&InventorySlot::CURSOR),
-                "put down the item on your cursor first"
-            );
+                "put down the item on your cursor first",
+            )?;
         }
         match self.dialect {
             GameDialect::Titanium => {}
@@ -239,9 +236,9 @@ impl Doors {
                     .hinges
                     .get(door_id)
                     .cloned()
-                    .ok_or_else(|| anyhow!("door motion is unavailable"))?;
+                    .ok_or("door motion is unavailable")?;
                 hinge.tick(Instant::now());
-                ensure!(hinge.settled(), "door is moving");
+                Refused::unless(hinge.settled(), "door is moving")?;
             }
         }
         let held = match self.dialect {
@@ -253,10 +250,10 @@ impl Doors {
             // The cursor is clear, checked above.
             GameDialect::EqMac => None,
         };
-        Ok(Request::ClickDoor {
+        Ok(Some(Request::ClickDoor {
             door_id: *door_id,
             held,
-        })
+        }))
     }
 }
 
@@ -313,12 +310,12 @@ impl Feature for Doors {
         matches!(command, ClientCommand::Door(_))
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         if let ClientCommand::Door(Stamped {
             command: DoorCommand::Radii { radii, .. },
             ..
@@ -337,20 +334,16 @@ impl Feature for Doors {
             return Ok(());
         };
         let (error, string_id) = match self.click(command, world, out.wire.reaches().doors) {
-            Ok(request) => {
+            Ok(Some(request)) => {
                 out.request(&request)?;
                 (None, None)
             }
             // Said nowhere and sent nowhere, as the program ignores it.
-            Err(error) if error.downcast_ref::<Ignored>().is_some() => return Ok(()),
-            Err(error) => (
-                Some(error.to_string()),
-                error
-                    .downcast_ref::<OutOfReach>()
-                    .map(|_| OutOfReach::STRING),
-            ),
+            Ok(None) => return Ok(()),
+            Err(refused) => (Some(refused.reason().to_owned()), refused.official()),
         };
-        out.log
+        Ok(out
+            .log
             .send(ClientEvent::World(WorldEvent::DoorAnswer(Admitted {
                 session_id: world.session_id(),
                 event: DoorAnswer::Action {
@@ -358,7 +351,7 @@ impl Feature for Doors {
                     error,
                     string_id,
                 },
-            })))
+            })))?)
     }
 
     fn observe(

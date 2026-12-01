@@ -37,7 +37,7 @@
 //! transfer: a Mac rider crosses the zone line standing on the deck. No
 //! Mac-era server type offers riding until an attended first ride.
 use super::{
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, World},
     transfers::Transfers,
     ClientCommand, ClientEvent,
 };
@@ -525,12 +525,12 @@ impl Feature for Riders {
         )
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let ClientCommand::Zoning(Stamped {
             stamp: Stamp { created, .. },
             command: ZoningCommand::Arrival { position, .. },
@@ -538,7 +538,7 @@ impl Feature for Riders {
         else {
             return Ok(());
         };
-        Self::placed(self.dialect, *position, *created, world, out)
+        Ok(Self::placed(self.dialect, *position, *created, world, out)?)
     }
 
     fn admit(&mut self, message: &Message, world: &mut World) -> Result<()> {

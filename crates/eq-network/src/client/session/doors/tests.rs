@@ -1,6 +1,9 @@
 use super::super::feature::testing;
 use super::*;
-use eq_network_game::{doors::Door, world::Position};
+use eq_network_game::{
+    doors::{Door, OUT_OF_REACH},
+    world::Position,
+};
 use std::time::Duration;
 
 fn titanium_door(id: u8, open_type: u8, parameter: u32) -> Door {
@@ -251,11 +254,7 @@ fn a_titanium_click_reaches_from_its_point_within_the_players_size_and_twenty() 
             clicked_from(race, place(limit.next_up(), 0.0, 10.0), Some(point));
         assert_eq!(
             outcome(&mut doors, &mut world, &click),
-            (
-                0,
-                Some(OutOfReach::STRING),
-                Some("door is out of reach".into())
-            ),
+            (0, Some(OUT_OF_REACH), Some("door is out of reach".into())),
             "race {race}"
         );
     }
@@ -348,7 +347,7 @@ fn a_lift_resting_above_is_called_from_the_point_clicked_on_it() {
     // With no point the origin rule stands: 30 is past 20.
     assert_eq!(
         outcome(&mut doors, &mut world, &click(None)).1,
-        Some(OutOfReach::STRING)
+        Some(OUT_OF_REACH)
     );
 }
 
@@ -437,7 +436,7 @@ fn each_generation_reaches_a_door_as_its_program_does() {
         outcome.events[..],
         [ClientEvent::World(WorldEvent::DoorAnswer(Admitted {
             event: DoorAnswer::Action {
-                string_id: Some(OutOfReach::STRING),
+                string_id: Some(OUT_OF_REACH),
                 ..
             },
             ..
@@ -448,10 +447,10 @@ fn each_generation_reaches_a_door_as_its_program_does() {
         doors
             .click(&click, &world, eq_network_game::reach::EQMAC.doors)
             .unwrap(),
-        Request::ClickDoor {
+        Some(Request::ClickDoor {
             door_id: 1,
             held: None
-        }
+        })
     );
 }
 
@@ -598,10 +597,10 @@ fn a_titanium_click_names_the_cursor_item_from_the_sessions_inventory() {
         doors
             .click(&click(), &world, eq_network_game::reach::TITANIUM.doors)
             .unwrap(),
-        Request::ClickDoor {
+        Some(Request::ClickDoor {
             door_id: 1,
             held: None
-        }
+        })
     );
 }
 
@@ -671,7 +670,8 @@ fn clicks_made_before_the_doors_last_changed_are_stale() {
         doors
             .click(command, &world, eq_network_game::reach::TITANIUM.doors)
             .unwrap_err()
-            .to_string()
+            .reason()
+            .to_owned()
     };
     let before = doors
         .changed_at

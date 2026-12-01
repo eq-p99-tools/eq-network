@@ -3,7 +3,7 @@
 //! from what the host already knows, as the Titanium client does.
 use super::{
     actions,
-    feature::{Feature, Out, World},
+    feature::{Feature, Handled, Out, World},
     ClientCommand,
 };
 use anyhow::Result;
@@ -29,12 +29,12 @@ impl Feature for Who {
         )
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         _world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let ClientCommand::Who(Stamped {
             command: WhoCommand::All { filter, .. },
             ..
@@ -43,10 +43,12 @@ impl Feature for Who {
             return Ok(());
         };
         match out.encode(&Request::Who(filter.clone())) {
-            Ok(request) => out.send(&request),
+            Ok(request) => Ok(out.send(&request)?),
             // The host checks the text first; a request it let through
             // anyway is not worth the session.
-            Err(error) => out.log.diagnostic(format!("Who request not sent: {error}")),
+            Err(error) => Ok(out
+                .log
+                .diagnostic(format!("Who request not sent: {error}"))?),
         }
     }
 }
@@ -70,12 +72,12 @@ impl Feature for FriendsWho {
         )
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         _world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let ClientCommand::Who(Stamped {
             command: WhoCommand::Friends { names, .. },
             ..
@@ -84,12 +86,12 @@ impl Feature for FriendsWho {
             return Ok(());
         };
         match out.encode(&Request::WhoFriends(names.clone())) {
-            Ok(request) => out.send(&request),
+            Ok(request) => Ok(out.send(&request)?),
             // The host keeps the list; one it let through that cannot be
             // sent is not worth the session.
-            Err(error) => out
+            Err(error) => Ok(out
                 .log
-                .diagnostic(format!("Friends who request not sent: {error}")),
+                .diagnostic(format!("Friends who request not sent: {error}"))?),
         }
     }
 }
@@ -170,13 +172,13 @@ impl Feature for PacedWho {
         matches!(command, ClientCommand::Who(_))
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         _world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
-        self.handle_at(command, out, Instant::now())
+    ) -> Handled {
+        Ok(self.handle_at(command, out, Instant::now())?)
     }
 
     /// The answer, or the zone's word that nobody matched, ends the wait.

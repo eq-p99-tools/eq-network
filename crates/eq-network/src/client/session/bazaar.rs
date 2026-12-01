@@ -44,8 +44,8 @@
     )
 )]
 use super::{
-    actions::{self, Resource},
-    feature::{Feature, Out, World},
+    actions::Resource,
+    feature::{Feature, Handled, Out, Refused, World},
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
@@ -228,12 +228,12 @@ impl Feature for Bazaar {
         Ok(())
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let now = Instant::now();
         let (request, asked) = match command {
             ClientCommand::Bazaar(Stamped {
@@ -247,19 +247,19 @@ impl Feature for Bazaar {
             _ => return Ok(()),
         };
         if world.zone.0 != bazaar::ZONE_ID {
-            return actions::refuse(command, "You can search only in the Bazaar.", out.log);
+            return Err(Refused::because("You can search only in the Bazaar.").into());
         }
         if self.waiting(now).is_some() {
-            return actions::refuse(command, "Wait for the last search to finish.", out.log);
+            return Err(Refused::because("Wait for the last search to finish.").into());
         }
         if self
             .sent
             .is_some_and(|sent| now.saturating_duration_since(sent) < FLOOR)
         {
-            return actions::refuse(command, "Wait a moment before searching again.", out.log);
+            return Err(Refused::because("Wait a moment before searching again.").into());
         }
         if let Err(error) = out.request(&request) {
-            return actions::refuse(command, &format!("Cannot search: {error:#}."), out.log);
+            return Err(Refused::because(format!("Cannot search: {error:#}.")).into());
         }
         self.asked = Some((asked, now));
         self.rows = 0;
@@ -778,12 +778,12 @@ impl Feature for Browsing {
         self.pay(out)
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let now = Instant::now();
         self.lapse(now);
         match command {
@@ -792,14 +792,10 @@ impl Feature for Browsing {
                 ..
             }) => {
                 if let Some(reason) = self.refusal(*trader, world, out, now) {
-                    return actions::refuse(command, reason, out.log);
+                    return Err(Refused::because(reason).into());
                 }
                 if let Err(error) = out.request(&Request::BrowseTrader(*trader)) {
-                    return actions::refuse(
-                        command,
-                        &format!("Cannot browse: {error:#}."),
-                        out.log,
-                    );
+                    return Err(Refused::because(format!("Cannot browse: {error:#}.")).into());
                 }
                 self.click = Some((*trader, now));
                 self.clicked = Some(now);
@@ -811,10 +807,10 @@ impl Feature for Browsing {
                 ..
             }) => {
                 let Some(trader) = self.browse.as_ref().map(|browse| browse.trader) else {
-                    return actions::refuse(command, "No trader's window is open.", out.log);
+                    return Err(Refused::because("No trader's window is open.").into());
                 };
                 self.close(trader, true);
-                self.pay(out)
+                Ok(self.pay(out)?)
             }
             _ => Ok(()),
         }

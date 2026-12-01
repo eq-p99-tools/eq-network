@@ -1,4 +1,7 @@
-use super::{super::feature::testing, *};
+use super::{
+    super::feature::{testing, Handled, Refused},
+    *,
+};
 use eq_network_game::movement::MotionAnswer;
 use eq_network_game::{
     command::EncodedCommand,
@@ -154,12 +157,12 @@ impl Feature for Transition {
         )
     }
 
-    fn handle(
+    fn carry_out(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<()> {
+    ) -> Handled {
         let ClientCommand::Door(Stamped {
             command: DoorCommand::Click { door_id, .. },
             ..
@@ -373,4 +376,93 @@ fn a_delivery_error_does_not_attempt_to_publish_remaining_move_results() {
     let error = abort_commands(std::iter::once(&command), delivery, &mut log);
     assert!(error.is::<crate::client::EventDeliveryError>());
     assert_eq!(deliveries, 1);
+}
+
+/// Refuses door 1, loses the connection on door 9 and clicks every other.
+struct Picky;
+
+impl Feature for Picky {
+    fn owns(&self, command: &ClientCommand) -> bool {
+        matches!(command, ClientCommand::Door(_))
+    }
+
+    fn carry_out(
+        &mut self,
+        command: &ClientCommand,
+        _world: &mut World,
+        out: &mut Out<'_, '_>,
+    ) -> Handled {
+        let ClientCommand::Door(Stamped {
+            command: DoorCommand::Click { door_id, .. },
+            ..
+        }) = *command
+        else {
+            unreachable!("only door clicks are sent here");
+        };
+        match door_id {
+            1 => Err(Refused::because("That door is stuck").into()),
+            9 => Err(anyhow::anyhow!("scripted connection failure").into()),
+            _ => Ok(out.request(&Request::ClickDoor {
+                door_id,
+                held: None,
+            })?),
+        }
+    }
+}
+
+#[test]
+fn a_refusal_answers_its_command_and_only_a_fatal_error_ends_the_batch() {
+    let mut features = Features {
+        provided: vec![Box::new(Picky)],
+        choices: Vec::new(),
+        spell_landing_flag: None,
+        answers_list_polls: false,
+        dialect: eq_network_game::GameDialect::Titanium,
+        server_filters_at_once: false,
+        gameplay_departures: true,
+    };
+    let mut world = World::new(5);
+    *world.admitted.write(&super::OWNER) = Some(Instant::now());
+    world.player.admit(testing::player(7));
+    let click = |door_id| {
+        ClientCommand::Door(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(DoorCommand::Click {
+                door_id,
+                point: None,
+            }),
+        )
+    };
+    // The refused click is answered, and the click behind it goes out.
+    let outcome = testing::run(|out| {
+        apply_commands(&[click(1), click(2)], &mut features, &mut world, out, true)
+    });
+    assert!(matches!(outcome.result, Ok(None)));
+    assert_eq!(outcome.sent.len(), 1);
+    let [ClientEvent::World(WorldEvent::DoorAnswer(Admitted {
+        session_id: 5,
+        event:
+            DoorAnswer::Action {
+                door_id: 1,
+                error: Some(reason),
+                string_id: None,
+            },
+    })), ClientEvent::Diagnostic(noted)] = outcome.events.as_slice()
+    else {
+        panic!("the refused click should be answered once and noted once");
+    };
+    assert_eq!(reason, "That door is stuck");
+    assert_eq!(noted, "Rejected ClickDoor command: That door is stuck");
+    // A lost connection ends the batch: the click behind it never goes out.
+    let outcome = testing::run(|out| {
+        apply_commands(&[click(9), click(3)], &mut features, &mut world, out, true)
+    });
+    let Err(error) = outcome.result else {
+        panic!("a lost connection should end the batch");
+    };
+    assert_eq!(error.to_string(), "scripted connection failure");
+    assert_eq!(outcome.sent, []);
 }
