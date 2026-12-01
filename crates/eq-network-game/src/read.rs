@@ -1,9 +1,9 @@
 //! One bounds-checked reader for every decoder.
 //!
 //! A server's record is read at fixed offsets. Each function here reads one
-//! field and gives [`Short`] when the record ends before the field does, so
-//! a short or odd packet becomes an unreadable-message report and never a
-//! panic on the session's thread. Numbers are little-endian, as every
+//! field and gives [`Short`](crate::read::Short) when the record ends before
+//! the field does, so a short or odd packet becomes an unreadable-message
+//! report and never a panic on the session's thread. Numbers are little-endian, as every
 //! client generation's application records are.
 
 use std::fmt;
