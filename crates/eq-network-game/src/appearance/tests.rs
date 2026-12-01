@@ -16,7 +16,7 @@ fn spawn_records_carry_materials_tints_and_features() {
     record[330] = 6;
     record[333] = 1;
     record[152..156].copy_from_slice(&(64u32 | 4).to_le_bytes());
-    let look = titanium_spawn(&record);
+    let look = titanium_spawn(&record).unwrap();
     assert_eq!(look.material(TextureSlot::Chest), 2);
     assert_eq!(look.material(TextureSlot::Primary), 10);
     assert_eq!(look.tint(TextureSlot::Chest), Some([0xc0, 0x20, 0x10]));
@@ -88,7 +88,7 @@ fn eqmac_records_carry_pvp_light_and_fly_mode() {
     record[94] = 3;
     record[100] = 2;
     assert_eq!(
-        eqmac_spawn(&record),
+        eqmac_spawn(&record).unwrap(),
         Appearance {
             pvp: true,
             light: 3,
@@ -146,7 +146,7 @@ fn eqmac_spawn_records_carry_the_gear_tints_face_and_hair() {
             hair: 21,
         },
     );
-    assert_eq!(eqmac_spawn(&record), dressed_look());
+    assert_eq!(eqmac_spawn(&record).unwrap(), dressed_look());
 }
 
 #[test]
@@ -161,7 +161,7 @@ fn eqmac_own_entries_carry_the_gear_tints_face_and_hair() {
             hair: 341,
         },
     );
-    assert_eq!(eqmac_own_spawn(&record), dressed_look());
+    assert_eq!(eqmac_own_spawn(&record).unwrap(), dressed_look());
 }
 
 #[test]

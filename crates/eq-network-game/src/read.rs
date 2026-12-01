@@ -45,6 +45,19 @@ pub fn span(body: &[u8], at: usize, width: usize) -> Result<&[u8], Short> {
         })
 }
 
+/// The bytes from `start` up to, and not including, `end`.
+///
+/// # Errors
+/// Returns [`Short`] when the record ends before `end`, or `end` comes
+/// before `start`.
+pub fn between(body: &[u8], start: usize, end: usize) -> Result<&[u8], Short> {
+    body.get(start..end).ok_or(Short {
+        at: start,
+        width: end.saturating_sub(start),
+        length: body.len(),
+    })
+}
+
 /// Everything from `at` to the record's end, which may be nothing.
 ///
 /// # Errors
@@ -97,6 +110,27 @@ pub fn signed_half(body: &[u8], at: usize) -> Result<i16, Short> {
 /// Returns [`Short`] when the record ends before the field does.
 pub fn word(body: &[u8], at: usize) -> Result<u32, Short> {
     array(body, at).map(u32::from_le_bytes)
+}
+
+/// One value for each index below `N`, in order, or the first [`Short`] that
+/// reading one gives; nothing is read after it.
+///
+/// # Errors
+/// Returns the first error `read` returns.
+pub fn each<T: Default, const N: usize>(
+    mut read: impl FnMut(usize) -> Result<T, Short>,
+) -> Result<[T; N], Short> {
+    let mut short = None;
+    let values = std::array::from_fn(|index| {
+        if short.is_some() {
+            return T::default();
+        }
+        read(index).unwrap_or_else(|error| {
+            short = Some(error);
+            T::default()
+        })
+    });
+    short.map_or(Ok(values), Err)
 }
 
 /// The 32-bit numbers at each of `offsets`, in that order.
@@ -181,6 +215,36 @@ mod tests {
         assert_eq!(span(&BODY, 8, 0), Ok(&[][..]));
         assert_eq!(rest(&BODY, 8), Ok(&[][..]));
         assert_eq!(rest(&BODY, 6), Ok(&[0x80, 0x3f][..]));
+        assert_eq!(between(&BODY, 6, 8), Ok(&[0x80, 0x3f][..]));
+        assert_eq!(between(&BODY, 8, 8), Ok(&[][..]));
+    }
+
+    #[test]
+    fn each_gives_every_value_in_order_or_the_first_short_and_reads_no_further() {
+        assert_eq!(each(|index| half(&BODY, index * 2)), Ok([0x0201, 0x8403]));
+        let mut asked = Vec::new();
+        let short: Result<[u16; 4], Short> = each(|index| {
+            asked.push(index);
+            half(&BODY, 5 + index * 2)
+        });
+        assert_eq!(
+            short,
+            Err(Short {
+                at: 7,
+                width: 2,
+                length: 8
+            })
+        );
+        assert_eq!(asked, [0, 1]);
+    }
+
+    #[test]
+    fn bytes_between_two_offsets_must_lie_in_the_record_and_in_order() {
+        assert_eq!(between(&BODY, 0, 2), Ok(&[0x01, 0x02][..]));
+        assert!(between(&BODY, 6, 9).is_err());
+        assert!(between(&BODY, 9, 9).is_err());
+        // A slice would panic on an end before its start.
+        assert!(between(&BODY, 4, 2).is_err());
     }
 
     #[test]

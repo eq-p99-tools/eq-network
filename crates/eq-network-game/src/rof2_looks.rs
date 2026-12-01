@@ -174,7 +174,7 @@ pub fn wear_change(body: &[u8]) -> Result<WearChange> {
         spawn_id,
         slot,
         material: word(body, 2)?,
-        tint: crate::appearance::tint(&body[22..26]),
+        tint: crate::appearance::tint(crate::read::array(body, 22)?),
     })
 }
 

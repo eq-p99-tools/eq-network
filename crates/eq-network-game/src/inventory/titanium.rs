@@ -1,5 +1,6 @@
 //! Layout reference: `EQEmu`'s Titanium `SerializeItem` and `patch_Titanium.conf`.
 use super::{InventoryItem, InventorySlot, InventoryUpdate, ItemPlacement};
+use crate::read::{byte, rest, signed_word, word};
 use anyhow::{ensure, Context, Result};
 use std::collections::BTreeSet;
 
@@ -15,11 +16,11 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<InventoryUpdate>> {
         0x5394 => Ok(Some(InventoryUpdate::Snapshot(parse(body)?))),
         0x3397 => {
             ensure!(body.len() >= 4, "truncated item packet");
-            let kind = u32::from_le_bytes(body[..4].try_into()?);
+            let kind = word(body, 0)?;
             if !matches!(kind, 0x67 | 0x69 | 0x6a | 0x6b) {
                 return Ok(None);
             }
-            let mut items = parse(&body[4..])?;
+            let mut items = parse(rest(body, 4)?)?;
             ensure!(!items.is_empty(), "empty item update");
             if kind == 0x6b {
                 // What an opened world container holds: Titanium numbers its
@@ -52,19 +53,19 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<InventoryUpdate>> {
         // zero clears the addressed place in the open container.
         0x21ed => {
             ensure!(body.len() == 8, "invalid world container clear length");
-            if body[0] != 0 {
+            if byte(body, 0)? != 0 {
                 Ok(Some(InventoryUpdate::WorldEmptied))
             } else {
-                let index = i32::from_le_bytes(body[4..8].try_into()?);
+                let index = signed_word(body, 4)?;
                 ensure!((0..=9).contains(&index), "invalid world container place");
                 Ok(Some(InventoryUpdate::Remove(InventorySlot(4000 + index))))
             }
         }
         0x420f | 0x4d81 | 0x1c4a => {
             ensure!(body.len() == 12, "invalid inventory mutation length");
-            let from = i32::from_le_bytes(body[..4].try_into()?);
-            let to = u32::from_le_bytes(body[4..8].try_into()?);
-            let quantity = u32::from_le_bytes(body[8..12].try_into()?);
+            let from = signed_word(body, 0)?;
+            let to = word(body, 4)?;
+            let quantity = word(body, 8)?;
             // MoveItem to the invalid destination removes the whole instance.
             // P99's scribe response uses zero; EQEmu also uses the all-ones sentinel.
             // Do not apply this interpretation to DeleteItem or DeleteCharge.

@@ -1,7 +1,7 @@
 use anyhow::{ensure, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::read::{half, word};
+use crate::read::{between, byte, half, rest, until_nul, word};
 use crate::GameDialect;
 
 const TITANIUM_CHANNEL_MESSAGE_HEADER: usize = 148;
@@ -556,16 +556,16 @@ fn titanium_special(
     include_raw: bool,
 ) -> Result<ChatEvent> {
     ensure!(body.len() >= 24, "truncated SpecialMesg");
-    let sender = cstr(&body[11..]);
+    let sender = cstr(rest(body, 11)?);
     let offset = 11 + sender.len() + 1 + 12;
     ensure!(offset < body.len(), "truncated SpecialMesg text");
     let mut event = ChatEvent::new(opcode, body, ChannelName::System, include_raw)
-        .with_message(message_for(layout, &body[offset..], include_raw));
+        .with_message(message_for(layout, rest(body, offset)?, include_raw));
     // A plain server line names no speaker.
     event.sender = (!sender.is_empty()).then(|| String::from_utf8_lossy(sender).into_owned());
-    event.speak_mode = Some(SpeakMode::from_byte(body[0]));
-    event.journal_mode = Some(body[1]);
-    event.language = Some(body[2]);
+    event.speak_mode = Some(SpeakMode::from_byte(byte(body, 0)?));
+    event.journal_mode = Some(byte(body, 1)?);
+    event.language = Some(byte(body, 2)?);
     event.message_type = Some(word(body, 3)?);
     event.target_spawn_id = Some(word(body, 7)?);
     Ok(event)
@@ -576,9 +576,9 @@ fn titanium_special(
 /// with the links and markup of any other line.
 fn colored_text(layout: Reading, opcode: u16, body: &[u8], include_raw: bool) -> Result<ChatEvent> {
     ensure!(body.len() >= 5, "truncated ColoredText");
-    ensure!(body[4..].contains(&0), "unterminated ColoredText");
+    ensure!(rest(body, 4)?.contains(&0), "unterminated ColoredText");
     let mut event = ChatEvent::new(opcode, body, ChannelName::System, include_raw)
-        .with_message(message_for(layout, &body[4..], include_raw));
+        .with_message(message_for(layout, rest(body, 4)?, include_raw));
     event.message_type = Some(word(body, 0)?);
     Ok(event)
 }
@@ -596,7 +596,7 @@ fn eqmac_world_text(opcode: u16, body: &[u8], include_raw: bool) -> ChatEvent {
 fn eqmac_spell_text(opcode: u16, body: &[u8], include_raw: bool) -> Result<ChatEvent> {
     ensure!(body.len() > 2, "truncated SpellTextMessage");
     let mut event = ChatEvent::new(opcode, body, ChannelName::System, include_raw)
-        .with_message(message_for(Reading::EqMac, &body[2..], include_raw));
+        .with_message(message_for(Reading::EqMac, rest(body, 2)?, include_raw));
     event.source_spawn_id = nonzero_spawn(half(body, 0)?);
     Ok(event)
 }
@@ -606,10 +606,10 @@ fn eqmac_spell_text(opcode: u16, body: &[u8], include_raw: bool) -> Result<ChatE
 fn eqmac_spell_text_by_number(opcode: u16, body: &[u8], include_raw: bool) -> Result<ChatEvent> {
     ensure!(body.len() > 6, "truncated SpellTextMessageStringID");
     ensure!(
-        body[6..].contains(&0),
+        rest(body, 6)?.contains(&0),
         "unterminated SpellTextMessageStringID"
     );
-    let caster_name = message_for(Reading::EqMac, &body[6..], include_raw);
+    let caster_name = message_for(Reading::EqMac, rest(body, 6)?, include_raw);
     let mut event = ChatEvent::new(opcode, body, ChannelName::System, include_raw);
     event.string_id = Some(word(body, 2)?);
     event.arguments = Some(vec![caster_name]);
@@ -623,7 +623,7 @@ fn nonzero_spawn(spawn_id: u16) -> Option<u32> {
 }
 
 fn cstr(bytes: &[u8]) -> &[u8] {
-    &bytes[..bytes.iter().position(|&v| v == 0).unwrap_or(bytes.len())]
+    until_nul(bytes)
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -644,7 +644,7 @@ fn display_text(bytes: &[u8]) -> String {
     let mut plain_start = 0;
     let mut position = 0;
     while position < bytes.len() {
-        let entity = if bytes[position] == b'&' {
+        let entity = if bytes.get(position) == Some(&b'&') {
             STML_ENTITIES.iter().find_map(|&(entity, replacement)| {
                 let end = position + entity.len();
                 (bytes
@@ -657,7 +657,9 @@ fn display_text(bytes: &[u8]) -> String {
         };
 
         if let Some((end, replacement)) = entity {
-            readable.push_str(&String::from_utf8_lossy(&bytes[plain_start..position]));
+            readable.push_str(&String::from_utf8_lossy(
+                bytes.get(plain_start..position).unwrap_or_default(),
+            ));
             readable.push(replacement);
             position = end;
             plain_start = end;
@@ -665,7 +667,9 @@ fn display_text(bytes: &[u8]) -> String {
             position += 1;
         }
     }
-    readable.push_str(&String::from_utf8_lossy(&bytes[plain_start..]));
+    readable.push_str(&String::from_utf8_lossy(
+        bytes.get(plain_start..).unwrap_or_default(),
+    ));
     readable
 }
 
@@ -682,11 +686,11 @@ fn hex_number(bytes: &[u8]) -> u32 {
 }
 
 fn item_id(layout: Reading, body: &[u8]) -> u32 {
-    let digits = &body[1..];
+    let digits = body.get(1..).unwrap_or_default();
     match layout {
         // `RoF2`'s 56-character body keeps the item at digits 1 to 5
         // (`common/say_link.cpp`).
-        Reading::Titanium | Reading::Rof2 => hex_number(&digits[..5]),
+        Reading::Titanium | Reading::Rof2 => hex_number(digits.get(..5).unwrap_or_default()),
         Reading::EqMac => std::str::from_utf8(digits)
             .ok()
             .and_then(|value| value.parse().ok())
@@ -896,14 +900,21 @@ fn message_for(layout: Reading, bytes: &[u8], include_raw: bool) -> Message {
             Reading::EqMac => 7,
             Reading::Rof2 => 56,
         };
-        if bytes[pos] == 0x12 && pos + body_size + 1 < bytes.len() {
-            let body = &bytes[pos + 1..pos + 1 + body_size];
+        if bytes.get(pos) == Some(&0x12) && pos + body_size + 1 < bytes.len() {
+            let body = bytes.get(pos + 1..pos + 1 + body_size).unwrap_or_default();
             if body.iter().all(u8::is_ascii_hexdigit) {
                 let label_start = pos + 1 + body_size;
-                if let Some(tail) = bytes[label_start..].iter().position(|&b| b == 0x12) {
+                if let Some(tail) = bytes
+                    .get(label_start..)
+                    .unwrap_or_default()
+                    .iter()
+                    .position(|&b| b == 0x12)
+                {
                     let end = label_start + tail;
-                    let label = display_text(&bytes[label_start..end]);
-                    readable.push_str(&display_text(&bytes[plain_start..pos]));
+                    let label = display_text(bytes.get(label_start..end).unwrap_or_default());
+                    readable.push_str(&display_text(
+                        bytes.get(plain_start..pos).unwrap_or_default(),
+                    ));
                     let text_start = readable.len();
                     readable.push_str(&label);
                     let text_end = readable.len();
@@ -924,7 +935,7 @@ fn message_for(layout: Reading, bytes: &[u8], include_raw: bool) -> Message {
         }
         pos += 1;
     }
-    readable.push_str(&display_text(&bytes[plain_start..]));
+    readable.push_str(&display_text(bytes.get(plain_start..).unwrap_or_default()));
     Message {
         message: include_raw.then(|| String::from_utf8_lossy(bytes).into_owned()),
         message_hex: include_raw.then(|| hex::encode(bytes)),
@@ -963,17 +974,17 @@ fn guild_motd(
         Reading::EqMac => {
             ensure!(body.len() > 68, "truncated guild MOTD");
             let mut event = ChatEvent::new(opcode, body, channel, include_raw)
-                .with_message(message_for(layout, &body[68..], include_raw));
-            event.sender = nonempty_text(&body[..64]);
+                .with_message(message_for(layout, rest(body, 68)?, include_raw));
+            event.sender = nonempty_text(between(body, 0, 64)?);
             event
         }
         // Neither generation has an encoder for it: the server's struct.
         Reading::Titanium | Reading::Rof2 => {
             ensure!(body.len() >= 137, "truncated guild MOTD");
             let mut event = ChatEvent::new(opcode, body, channel, include_raw)
-                .with_message(message_for(layout, &body[136..], include_raw));
-            event.sender = Some(text(&body[68..132]));
-            event.target = nonempty_text(&body[4..68]);
+                .with_message(message_for(layout, rest(body, 136)?, include_raw));
+            event.sender = Some(text(between(body, 68, 132)?));
+            event.target = nonempty_text(between(body, 4, 68)?);
             event
         }
     })
@@ -990,7 +1001,10 @@ fn channel_message(
 ) -> Result<ChatEvent> {
     let checked = |header: usize| -> Result<usize> {
         ensure!(body.len() > header, "truncated ChannelMessage");
-        ensure!(body[header..].contains(&0), "unterminated ChannelMessage");
+        ensure!(
+            rest(body, header)?.contains(&0),
+            "unterminated ChannelMessage"
+        );
         Ok(header)
     };
     // As sent: `EQEmu` sends 27 for a tongue the listener barely
@@ -1004,7 +1018,7 @@ fn channel_message(
         ),
         Reading::EqMac => (
             checked(MAC_CHANNEL_MESSAGE_HEADER)?,
-            u32::from(u16::from_le_bytes([body[130], body[131]])),
+            u32::from(half(body, 130)?),
             u32::from(half(body, 128)?),
             u32::from(half(body, 134)?),
         ),
@@ -1014,10 +1028,10 @@ fn channel_message(
         ChannelParts {
             opcode,
             body,
-            message: message_for(layout, &body[header..], include_raw),
+            message: message_for(layout, rest(body, header)?, include_raw),
             channel,
-            sender: text(&body[64..128]),
-            target: nonempty_text(&body[..64]),
+            sender: text(between(body, 64, 128)?),
+            target: nonempty_text(between(body, 0, 64)?),
             language,
             skill,
         },
@@ -1106,8 +1120,8 @@ fn rof2_channel_message(opcode: u16, body: &[u8], include_raw: bool) -> Result<C
             body,
             message: message_for(Reading::Rof2, &body[text_start..=text_end], include_raw),
             channel: word(body, fixed + 8)?,
-            sender: text(&body[..sender_end]),
-            target: nonempty_text(&body[sender_end + 1..target_end]),
+            sender: text(between(body, 0, sender_end)?),
+            target: nonempty_text(between(body, sender_end + 1, target_end)?),
             language: word(body, fixed + 4)?,
             skill: word(body, fixed + 17)?,
         },
@@ -1139,7 +1153,7 @@ pub fn parse_for(
             ensure!(body.len() > text_offset, "truncated Emote");
             ChatEvent::new(opcode, body, ChannelName::Emote, include_raw).with_message(message_for(
                 layout,
-                &body[text_offset..],
+                rest(body, text_offset)?,
                 include_raw,
             ))
         }
@@ -1147,7 +1161,7 @@ pub fn parse_for(
             Reading::EqMac => {
                 ensure!(body.len() > 4, "truncated SpecialMesg");
                 ChatEvent::new(opcode, body, ChannelName::System, include_raw)
-                    .with_message(message_for(layout, &body[4..], include_raw))
+                    .with_message(message_for(layout, rest(body, 4)?, include_raw))
             }
             // `ENCODE(OP_SpecialMesg)` writes Titanium's shape for `RoF2`.
             Reading::Titanium | Reading::Rof2 => {
@@ -1162,7 +1176,7 @@ pub fn parse_for(
                 Reading::EqMac => 6,
             };
             ensure!(body.len() >= arguments_offset, "truncated FormattedMessage");
-            let arguments = body[arguments_offset..]
+            let arguments = rest(body, arguments_offset)?
                 .split(|&b| b == 0)
                 .take_while(|arg| !arg.is_empty())
                 .map(|argument| message_for(layout, argument, include_raw))
