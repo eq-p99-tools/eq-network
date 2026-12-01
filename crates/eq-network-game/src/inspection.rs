@@ -1,6 +1,6 @@
 //! Titanium player inspection. The packet contains display fields and spawn
 //! identities. It contains no item IDs or inventory instances.
-use crate::read::word;
+use crate::read::{between, rest, word};
 use crate::{command::EncodedCommand, socials::INSPECT_REQUEST_OPCODE, world::until_nul};
 use anyhow::{ensure, Result};
 use serde::Serialize;
@@ -66,7 +66,8 @@ pub fn titanium_answer(body: &[u8]) -> Result<Inspection> {
             let start = 8 + index * NAME;
             let icon = word(body, ICONS + index * 4)?;
             Ok(Equipment {
-                name: String::from_utf8_lossy(until_nul(&body[start..start + NAME])).into_owned(),
+                name: String::from_utf8_lossy(until_nul(between(body, start, start + NAME)?))
+                    .into_owned(),
                 icon: (icon != u32::MAX).then_some(icon),
             })
         })
@@ -75,7 +76,7 @@ pub fn titanium_answer(body: &[u8]) -> Result<Inspection> {
         recipient_id,
         player_id,
         equipment,
-        text: String::from_utf8_lossy(until_nul(&body[TEXT..])).into_owned(),
+        text: String::from_utf8_lossy(until_nul(rest(body, TEXT)?)).into_owned(),
     })
 }
 
@@ -190,12 +191,8 @@ pub mod eqmac {
 
     /// The text's bytes before any NUL, at most `most` of them.
     fn bounded(text: &str, most: usize) -> &[u8] {
-        let bytes = text.as_bytes();
-        let bytes = bytes
-            .iter()
-            .position(|byte| *byte == 0)
-            .map_or(bytes, |nul| &bytes[..nul]);
-        &bytes[..bytes.len().min(most)]
+        let bytes = crate::read::until_nul(text.as_bytes());
+        bytes.get(..most).unwrap_or(bytes)
     }
 }
 

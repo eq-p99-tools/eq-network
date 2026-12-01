@@ -1,5 +1,6 @@
 //! Stock Titanium `EQEmu` point-purchase messages. A catalog and a balance
 //! update carry no transaction identifier, so neither is a purchase receipt.
+use crate::read::{between, rest};
 use std::collections::BTreeSet;
 
 use anyhow::{ensure, Context, Result};
@@ -219,13 +220,15 @@ pub fn titanium_profile(body: &[u8]) -> [Update; 3] {
 fn catalog(body: &[u8]) -> Option<Vec<AdventureOffer>> {
     let (&count, data) = body.split_first()?;
     let end = data.iter().position(|&b| b == 0)?;
-    if data[end..].iter().any(|&b| b != 0) {
+    if rest(data, end).ok()?.iter().any(|&b| b != 0) {
         return None;
     }
     if count == 0 {
         return (end == 0).then(Vec::new);
     }
-    let data = std::str::from_utf8(&data[..end]).ok()?.strip_prefix('^')?;
+    let data = std::str::from_utf8(between(data, 0, end).ok()?)
+        .ok()?
+        .strip_prefix('^')?;
     let mut ids = BTreeSet::new();
     let offers = data
         .split('^')

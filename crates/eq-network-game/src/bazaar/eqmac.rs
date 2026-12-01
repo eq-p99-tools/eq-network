@@ -21,7 +21,7 @@
 //! translates none of them.
 
 use super::{BazaarCriteria, BazaarEvent, BazaarListing};
-use crate::read::{half, word};
+use crate::read::{between, half, word};
 use anyhow::{bail, ensure, Context, Result};
 
 /// The Mac-era `OP_BazaarSearch` (0x4211 in TAKP's patch file, which
@@ -157,12 +157,12 @@ fn row(body: &[u8]) -> Result<BazaarListing> {
     if body.len() != ROW_LENGTH {
         bail!("invalid bazaar result length");
     }
-    let field = &body[12..12 + NAME_LENGTH];
+    let field = between(body, 12, 12 + NAME_LENGTH)?;
     let end = field
         .iter()
         .position(|byte| *byte == 0)
         .context("bazaar item name without its end")?;
-    let (name, count) = super::counted(&String::from_utf8_lossy(&field[..end]));
+    let (name, count) = super::counted(&String::from_utf8_lossy(between(field, 0, end)?));
     let name = match count {
         Some(_) => name.strip_suffix(' ').map_or(name.clone(), str::to_owned),
         None => name,

@@ -15,7 +15,7 @@
 //! command goes on one opcode and every answer on another, told apart by the
 //! action at the start.
 use crate::command::EncodedCommand;
-use crate::read::word;
+use crate::read::{byte, word};
 use anyhow::{ensure, Result};
 use serde::Serialize;
 
@@ -217,10 +217,9 @@ pub enum RaidUpdate {
 }
 
 /// The text of a name field: its bytes up to the first NUL.
-fn name(body: &[u8], at: usize) -> String {
-    let field = &body[at..at + NAME];
-    let end = field.iter().position(|byte| *byte == 0).unwrap_or(NAME);
-    String::from_utf8_lossy(&field[..end]).into_owned()
+fn name(body: &[u8], at: usize) -> Result<String, crate::read::Short> {
+    let field = crate::read::span(body, at, NAME)?;
+    Ok(String::from_utf8_lossy(crate::read::until_nul(field)).into_owned())
 }
 
 /// A command: its action, then the two names.
@@ -328,30 +327,30 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<RaidUpdate>> {
         INVITED => {
             general()?;
             Some(RaidUpdate::Invited {
-                inviter: name(body, LEADER),
+                inviter: name(body, LEADER)?,
             })
         }
         CREATE => {
             ensure!(body.len() >= PLAYER + NAME, "truncated raid creation");
             Some(RaidUpdate::Created {
-                leader: name(body, PLAYER),
+                leader: name(body, PLAYER)?,
             })
         }
         ADD_MEMBER => {
             ensure!(body.len() >= GENERAL + 3, "truncated raid member");
             let group = word(body, PARAMETER)?;
             Some(RaidUpdate::Added(RaidMember {
-                name: name(body, PLAYER),
+                name: name(body, PLAYER)?,
                 group: u8::try_from(group).ok().filter(|group| *group < 12),
-                class: body[GENERAL],
-                level: body[GENERAL + 1],
-                group_leader: body[GENERAL + 2] != 0,
+                class: byte(body, GENERAL)?,
+                level: byte(body, GENERAL + 1)?,
+                group_leader: byte(body, GENERAL + 2)? != 0,
             }))
         }
         REMOVE => {
             general()?;
             Some(RaidUpdate::Removed {
-                member: name(body, PLAYER),
+                member: name(body, PLAYER)?,
             })
         }
         DISBAND => {
@@ -361,14 +360,14 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<RaidUpdate>> {
         MAKE_LEADER => {
             general()?;
             Some(RaidUpdate::Leader {
-                name: name(body, PLAYER),
+                name: name(body, PLAYER)?,
             })
         }
         LOCKED | UNLOCKED => {
             general()?;
             Some(RaidUpdate::Locked {
                 locked: word(body, 0)? == LOCKED,
-                by: name(body, PLAYER),
+                by: name(body, PLAYER)?,
             })
         }
         _ => None,

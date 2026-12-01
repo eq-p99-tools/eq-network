@@ -15,7 +15,7 @@
 //! (`common/patches/titanium_structs.h`), and its `AppearanceType` numbers
 //! (`common/eq_constants.h`).
 use crate::command::EncodedCommand;
-use crate::read::word;
+use crate::read::{byte, rest, word};
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
 
@@ -257,13 +257,14 @@ pub(crate) fn guild(number: u32) -> Option<u32> {
 /// Rejects a record that ends before its guild.
 pub(crate) fn titanium_spawn(record: &[u8]) -> Result<Listing> {
     let guild = guild(word(record, 238)?);
+    let rank = byte(record, 193)?;
     Ok(Listing {
         guild,
-        guild_rank: guild.map(|_| GuildRank::from_wire(u32::from(record[193]))),
-        anonymity: Anonymity::from_wire(u32::from(record[5])),
-        game_master: record[1] != 0,
-        away: record[237] != 0,
-        looking: record[384] != 0,
+        guild_rank: guild.map(|_| GuildRank::from_wire(u32::from(rank))),
+        anonymity: Anonymity::from_wire(u32::from(byte(record, 5)?)),
+        game_master: byte(record, 1)? != 0,
+        away: byte(record, 237)? != 0,
+        looking: byte(record, 384)? != 0,
     })
 }
 
@@ -313,7 +314,7 @@ pub(crate) fn looking(body: &[u8]) -> Result<(u16, ListingChange)> {
     ensure!(body.len() == 8, "invalid looking-for-group length");
     let spawn_id = u16::try_from(word(body, 0)?)?;
     ensure!(spawn_id != 0, "invalid looking-for-group spawn ID");
-    Ok((spawn_id, ListingChange::Looking(body[4] != 0)))
+    Ok((spawn_id, ListingChange::Looking(byte(body, 4)? != 0)))
 }
 
 /// Decodes Titanium's `OP_GuildsList`: a heading, then each guild's name at
@@ -326,7 +327,7 @@ pub fn titanium_guilds(body: &[u8]) -> Result<Vec<(u32, String)>> {
         body.len() >= GUILD_NAME_LENGTH && body.len().is_multiple_of(GUILD_NAME_LENGTH),
         "invalid guild list length"
     );
-    Ok(body[GUILD_NAME_LENGTH..]
+    Ok(rest(body, GUILD_NAME_LENGTH)?
         .chunks(GUILD_NAME_LENGTH)
         .zip(0u32..)
         .filter_map(|(name, number)| {

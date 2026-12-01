@@ -15,6 +15,7 @@
 //! (`common/patches/titanium_structs.h`), which Titanium's wire carries as
 //! built, `AppearanceType::Split` (`common/eq_constants.h`) and the string
 //! numbers in `zone/string_ids.h`.
+use crate::read::{half, word};
 use crate::{command::EncodedCommand, world::Coins};
 use anyhow::{ensure, Result};
 
@@ -42,7 +43,7 @@ pub fn titanium_profile(profile: &[u8]) -> Result<bool> {
     let field = profile
         .get(PROFILE_AUTO_SPLIT..PROFILE_AUTO_SPLIT + 4)
         .ok_or_else(|| anyhow::anyhow!("profile too short for automatic splitting"))?;
-    Ok(u32::from_le_bytes([field[0], field[1], field[2], field[3]]) != 0)
+    Ok(word(field, 0)? != 0)
 }
 
 /// Shares coins from the purse with the group (16 bytes: platinum, gold,
@@ -112,9 +113,9 @@ pub(crate) fn eqmac_profile(profile: &[u8]) -> Result<bool> {
 #[must_use]
 pub fn eqmac_refused(opcode: u16, body: &[u8]) -> bool {
     opcode == crate::who::eqmac::FORMATTED_OPCODE
-        && body
-            .get(2..4)
-            .map(|id| u32::from(u16::from_le_bytes([id[0], id[1]])))
+        && half(body, 2)
+            .ok()
+            .map(u32::from)
             .is_some_and(|id| id == NO_GROUP || id == TOO_LITTLE)
 }
 

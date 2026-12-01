@@ -9,6 +9,7 @@ mod control;
 pub mod riders;
 pub use control::{Control, ControlState, Intent, Vessel};
 
+use crate::read::{between, byte, half, word};
 use crate::{movement::CarrierSample, world::Position};
 use anyhow::{ensure, Result};
 use serde::Serialize;
@@ -104,13 +105,13 @@ impl ControlBoat {
     pub fn titanium(body: &[u8]) -> Result<Self> {
         ensure!(body.len() == 8, "invalid boat-control length");
         Ok(Self {
-            boat_id: u32::from_le_bytes(body[..4].try_into()?),
-            action: match body[4] {
+            boat_id: word(body, 0)?,
+            action: match byte(body, 4)? {
                 0 => Action::Release,
                 1 => Action::Acquire,
                 value => Action::Unknown(value),
             },
-            unknown: body[5..8].try_into()?,
+            unknown: between(body, 5, 8)?.try_into()?,
         })
     }
 
@@ -123,13 +124,13 @@ impl ControlBoat {
     pub fn eqmac(body: &[u8]) -> Result<Self> {
         ensure!(body.len() == 4, "invalid EQMac boat-control length");
         Ok(Self {
-            boat_id: u32::from(u16::from_le_bytes([body[0], body[1]])),
-            action: match body[2] {
+            boat_id: u32::from(half(body, 0)?),
+            action: match byte(body, 2)? {
                 0 => Action::Release,
                 1 => Action::Acquire,
                 value => Action::Unknown(value),
             },
-            unknown: [body[3], 0, 0],
+            unknown: [byte(body, 3)?, 0, 0],
         })
     }
 }

@@ -9,6 +9,7 @@
 //! `Client::ReadBook` (`zone/client.cpp`) for the rules.
 //! `EQMac` uses `BookRequest_Struct` and `BookText_Struct` from TAKP/Quarm
 //! `common/eq_packet_structs.h`: a kind byte without Titanium's window byte.
+use crate::read::{between, byte, rest};
 use crate::{
     command::EncodedCommand,
     inventory::{Inventory, InventoryItem, InventorySlot},
@@ -237,15 +238,15 @@ pub fn titanium_text(body: &[u8]) -> Result<BookText> {
     ensure!(body.len() >= 3, "invalid book text length");
     // Native 0x45c617 routes 0/1 to note/book; type 2 is item information.
     // The window byte is not consulted for these two fixed windows.
-    ensure!(body[1] <= 1, "unsupported Titanium text kind");
-    let text = &body[2..];
+    ensure!(byte(body, 1)? <= 1, "unsupported Titanium text kind");
+    let text = rest(body, 2)?;
     let end = text
         .iter()
         .position(|byte| *byte == 0)
         .context("unterminated Titanium book text")?;
     Ok(BookText {
-        kind: body[1],
-        text: String::from_utf8_lossy(&text[..end]).into_owned(),
+        kind: byte(body, 1)?,
+        text: String::from_utf8_lossy(between(text, 0, end)?).into_owned(),
     })
 }
 
@@ -277,14 +278,14 @@ pub fn eqmac_request(book: &Book) -> Result<EncodedCommand> {
 /// Rejects a body too short to contain a kind and text.
 pub fn eqmac_text(body: &[u8]) -> Result<BookText> {
     ensure!(body.len() >= 2, "invalid EQMac book text length");
-    let text = &body[1..];
+    let text = rest(body, 1)?;
     let end = text
         .iter()
         .position(|byte| *byte == 0)
         .unwrap_or(text.len());
     Ok(BookText {
-        kind: body[0],
-        text: String::from_utf8_lossy(&text[..end]).into_owned(),
+        kind: byte(body, 0)?,
+        text: String::from_utf8_lossy(between(text, 0, end)?).into_owned(),
     })
 }
 

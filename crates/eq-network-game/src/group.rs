@@ -23,6 +23,7 @@
 //! 193 bytes, which TAKP's `Handle_OP_GroupInvite2` requires and passes on
 //! to the invitee unchanged).
 use crate::command::EncodedCommand;
+use crate::read::{between, byte, word};
 use anyhow::{ensure, Result};
 use serde::Serialize;
 use std::num::NonZeroU64;
@@ -283,19 +284,18 @@ pub enum GroupUpdate {
 }
 
 /// The text of a name field: its bytes up to the first NUL.
-fn name(body: &[u8], at: usize) -> String {
-    let field = &body[at..at + NAME];
-    let end = field.iter().position(|byte| *byte == 0).unwrap_or(NAME);
-    String::from_utf8_lossy(&field[..end]).into_owned()
+fn name(body: &[u8], at: usize) -> Result<String, crate::read::Short> {
+    let field = crate::read::span(body, at, NAME)?;
+    Ok(String::from_utf8_lossy(crate::read::until_nul(field)).into_owned())
 }
 
 fn invitation_name(body: &[u8], at: usize) -> Result<String> {
-    let field = &body[at..at + NAME];
+    let field = between(body, at, at + NAME)?;
     let Some(end) = field.iter().position(|byte| *byte == 0) else {
         anyhow::bail!("unterminated group invitation name");
     };
     ensure!(end > 0, "empty group invitation name");
-    let text = &field[..end];
+    let text = between(field, 0, end)?;
     ensure!(text.is_ascii(), "non-ASCII group invitation name");
     ensure!(
         !text.iter().any(u8::is_ascii_control),
@@ -327,12 +327,13 @@ fn names(first: &str, second: &str) -> Result<Vec<u8>> {
 pub fn titanium_profile(body: &[u8]) -> Result<Option<GroupUpdate>> {
     ensure!(body.len() >= 19592, "truncated Titanium profile group");
     let player = invitation_name(body, 12940)?;
-    let Some(GroupUpdate::Members { members, .. }) = profile_members(&body[13280..13664], &player)
+    let Some(GroupUpdate::Members { members, .. }) =
+        profile_members(between(body, 13280, 13664)?, &player)
     else {
         return Ok(Some(GroupUpdate::Disbanded));
     };
     Ok(Some(GroupUpdate::Members {
-        leader: name(body, 13664),
+        leader: name(body, 13664)?,
         members,
     }))
 }
@@ -478,21 +479,16 @@ pub fn decode_eqmac(opcode: u16, body: &[u8]) -> Result<Option<GroupUpdate>> {
 /// which waits for raids on `EQMac`.
 fn eqmac_update(body: &[u8]) -> Result<Option<GroupUpdate>> {
     ensure!(body.len() >= MEMBER + NAME, "truncated group update");
-    if action(body) != OUT_QUIETLY {
+    if action(body)? != OUT_QUIETLY {
         return update(body);
     }
-    let member = name(body, MEMBER);
+    let member = name(body, MEMBER)?;
     Ok((!member.is_empty()).then_some(GroupUpdate::Left { member }))
 }
 
 /// What an update does, from a body long enough to hold it.
-fn action(body: &[u8]) -> u32 {
-    u32::from_le_bytes([
-        body[ACTION],
-        body[ACTION + 1],
-        body[ACTION + 2],
-        body[ACTION + 3],
-    ])
+fn action(body: &[u8]) -> Result<u32, crate::read::Short> {
+    word(body, ACTION)
 }
 
 /// The player's group as the `EQMac` profile lists it, in its six places of
@@ -506,7 +502,7 @@ pub fn profile_members(places: &[u8], player: &str) -> Option<GroupUpdate> {
         .as_chunks::<NAME>()
         .0
         .iter()
-        .map(|place| name(place, 0))
+        .filter_map(|place| name(place, 0).ok())
         .filter(|member| !member.is_empty() && !member.eq_ignore_ascii_case(player))
         .collect();
     (!members.is_empty()).then(|| GroupUpdate::Members {
@@ -539,14 +535,14 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<GroupUpdate>> {
         FOLLOW_OPCODE => {
             ensure!(body.len() >= NAME * 2, "truncated group acceptance");
             Some(GroupUpdate::Accepted {
-                member: name(body, NAME),
+                member: name(body, NAME)?,
             })
         }
         CANCEL_OPCODE => {
             ensure!(body.len() > NAME * 2, "truncated group decline");
             Some(GroupUpdate::Declined {
-                member: name(body, NAME),
-                reason: body[NAME * 2],
+                member: name(body, NAME)?,
+                reason: byte(body, NAME * 2)?,
             })
         }
         UPDATE_OPCODE => update(body)?,
@@ -557,15 +553,15 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<GroupUpdate>> {
 /// An `OP_GroupUpdate`, by its action.
 fn update(body: &[u8]) -> Result<Option<GroupUpdate>> {
     ensure!(body.len() >= MEMBER + NAME, "truncated group update");
-    Ok(match action(body) {
+    Ok(match action(body)? {
         JOINED => Some(GroupUpdate::Joined {
-            member: name(body, MEMBER),
+            member: name(body, MEMBER)?,
         }),
         LEFT => Some(GroupUpdate::Left {
-            member: name(body, MEMBER),
+            member: name(body, MEMBER)?,
         }),
         NEW_LEADER => Some(GroupUpdate::Leader {
-            name: name(body, MEMBER),
+            name: name(body, MEMBER)?,
         }),
         DISBANDED => Some(GroupUpdate::Disbanded),
         OUT_QUIETLY => {
@@ -577,16 +573,16 @@ fn update(body: &[u8]) -> Result<Option<GroupUpdate>> {
         // Sent to the inviter alone, naming them as the member: the first
         // to join formed the group with them.
         FIRST_INVITE => Some(GroupUpdate::Formed {
-            leader: name(body, MEMBER),
+            leader: name(body, MEMBER)?,
         }),
         UPDATED => {
             ensure!(body.len() >= LEADER + NAME, "truncated group list");
             Some(GroupUpdate::Members {
-                leader: name(body, LEADER),
+                leader: name(body, LEADER)?,
                 members: (0..MEMBERS)
                     .map(|place| name(body, MEMBER + place * NAME))
-                    .filter(|member| !member.is_empty())
-                    .collect(),
+                    .filter(|member| !matches!(member, Ok(member) if member.is_empty()))
+                    .collect::<Result<_, _>>()?,
             })
         }
         _ => None,

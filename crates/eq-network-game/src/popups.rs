@@ -15,7 +15,7 @@
 //! The senders are `Client::SendPopupToClient`, `Client::SendFullPopup`,
 //! `Client::SendWindow` and `Client::SendMarqueeMessage`
 //! (`zone/client.cpp`).
-use crate::read::word;
+use crate::read::{between, rest, signed_word, word};
 use crate::{
     command::EncodedCommand,
     world::{until_nul, WorldEvent},
@@ -170,10 +170,10 @@ fn field(bytes: &[u8], what: &str) -> Result<String> {
 fn titanium_popup(body: &[u8]) -> Result<Popup> {
     ensure!(body.len() == POPUP_LENGTH, "invalid popup length");
     let words = TITLE + TEXT;
-    let duration = i32::from_le_bytes(body[words + 4..words + 8].try_into()?);
+    let duration = signed_word(body, words + 4)?;
     Ok(Popup {
-        title: field(&body[..TITLE], "popup title")?,
-        text: field(&body[TITLE..words], "popup text")?,
+        title: field(between(body, 0, TITLE)?, "popup title")?,
+        text: field(between(body, TITLE, words)?, "popup text")?,
         buttons: word(body, words)?,
         duration: u64::try_from(duration)
             .ok()
@@ -203,7 +203,7 @@ fn titanium_marquee(body: &[u8]) -> Result<Marquee> {
         fade_in: millis(12)?,
         fade_out: millis(16)?,
         duration: millis(20)?,
-        text: String::from_utf8_lossy(until_nul(&body[MARQUEE_HEADER..])).into_owned(),
+        text: String::from_utf8_lossy(until_nul(rest(body, MARQUEE_HEADER)?)).into_owned(),
     })
 }
 

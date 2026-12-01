@@ -20,7 +20,7 @@
 //! the animation speed's scale.
 use crate::appearance::{AppearanceChange, TextureSlot, WearChange};
 use crate::combat::Animation;
-use crate::read::word;
+use crate::read::{byte, half, word};
 use crate::world::{ItemHitPoints, WorldEvent};
 use anyhow::{ensure, Context, Result};
 
@@ -129,7 +129,7 @@ pub fn hit_points(body: &[u8]) -> Result<WorldEvent> {
     let maximum = word(body, 6)?.cast_signed();
     ensure!(maximum >= 0, "negative RoF2 maximum hit points");
     Ok(WorldEvent::HitPoints {
-        spawn_id: u16::from_le_bytes([body[0], body[1]]),
+        spawn_id: half(body, 0)?,
         current: word(body, 2)?.cast_signed(),
         maximum,
         items: ItemHitPoints::LeftOut,
@@ -144,12 +144,12 @@ pub fn hit_points(body: &[u8]) -> Result<WorldEvent> {
 /// Refuses any length but 3 and a percent past 100.
 pub fn health(body: &[u8]) -> Result<WorldEvent> {
     ensure!(
-        body.len() == 3 && body[2] <= 100,
+        body.len() == 3 && byte(body, 2)? <= 100,
         "invalid RoF2 health update"
     );
     Ok(WorldEvent::HealthPercent {
-        spawn_id: u16::from_le_bytes([body[0], body[1]]),
-        percent: body[2],
+        spawn_id: half(body, 0)?,
+        percent: byte(body, 2)?,
     })
 }
 
@@ -166,9 +166,9 @@ pub fn health(body: &[u8]) -> Result<WorldEvent> {
 /// ninth, as Titanium's reader does.
 pub fn wear_change(body: &[u8]) -> Result<WearChange> {
     ensure!(body.len() == 27, "invalid RoF2 wear change length");
-    let spawn_id = u16::from_le_bytes([body[0], body[1]]);
+    let spawn_id = half(body, 0)?;
     ensure!(spawn_id != 0, "RoF2 wear change without a spawn");
-    let slot = TextureSlot::from_index(usize::from(body[26]))
+    let slot = TextureSlot::from_index(usize::from(byte(body, 26)?))
         .context("RoF2 wear change for an unknown slot")?;
     Ok(WearChange {
         spawn_id,

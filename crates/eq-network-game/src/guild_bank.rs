@@ -24,7 +24,7 @@
 //! `GuildBankClear_Struct` (`common/eq_packet_structs.h`). Titanium has no
 //! translator for the opcode, so these go on the wire as they are.
 
-use crate::read::{half, word};
+use crate::read::{between, byte, half, word};
 use crate::world::until_nul;
 use anyhow::{bail, ensure, Context, Result};
 use serde::Serialize;
@@ -244,8 +244,8 @@ fn item_update(body: &[u8]) -> Result<GuildBankUpdate> {
         icon_id: word(body, 20)?,
         quantity: word(body, 24)?,
         permission: GuildBankPermission::from_wire(word(body, 28)?),
-        merges: body[32] != 0,
-        usable_for_actor: body[33] != 0,
+        merges: byte(body, 32)? != 0,
+        usable_for_actor: byte(body, 33)? != 0,
         name: text(body, 34, "item name")?,
         donor: text(body, 34 + TEXT, "donor")?,
         permitted: text(body, 34 + 2 * TEXT, "permitted member")?,
@@ -268,7 +268,7 @@ fn flag(value: u32, what: &str) -> Result<bool> {
 
 /// The text in the 64 bytes at `at`, which a NUL ends within them.
 fn text(body: &[u8], at: usize, what: &str) -> Result<String> {
-    let field = &body[at..at + TEXT];
+    let field = between(body, at, at + TEXT)?;
     ensure!(field.contains(&0), "guild bank {what} without its end");
     Ok(String::from_utf8_lossy(until_nul(field)).into_owned())
 }

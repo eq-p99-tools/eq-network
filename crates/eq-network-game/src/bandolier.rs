@@ -16,7 +16,7 @@
 //! `PotionBeltItem_Struct` (`common/patches/titanium_structs.h`), which its
 //! Titanium translator copies as is.
 
-use crate::read::word;
+use crate::read::{between, rest, span, word};
 use anyhow::{bail, ensure, Context, Result};
 use serde::Serialize;
 
@@ -222,11 +222,16 @@ pub fn titanium_profile(profile: &[u8]) -> Result<Profile> {
     );
     let mut sets: [Option<BandolierSet>; SETS] = Default::default();
     for (index, set) in sets.iter_mut().enumerate() {
-        let record = &profile[BANDOLIERS_AT + index * SET_LENGTH..][..SET_LENGTH];
-        let name = text(&record[..SET_NAME_LENGTH]).context("bandolier name without its end")?;
+        let record = span(profile, BANDOLIERS_AT + index * SET_LENGTH, SET_LENGTH)?;
+        let name =
+            text(between(record, 0, SET_NAME_LENGTH)?).context("bandolier name without its end")?;
         let mut items: [Option<BeltItem>; SET_ITEMS] = Default::default();
         for (place, item) in items.iter_mut().enumerate() {
-            *item = belt_item(&record[SET_NAME_LENGTH + place * ITEM_LENGTH..][..ITEM_LENGTH])?;
+            *item = belt_item(span(
+                record,
+                SET_NAME_LENGTH + place * ITEM_LENGTH,
+                ITEM_LENGTH,
+            )?)?;
         }
         if !name.is_empty() || items.iter().any(Option::is_some) {
             *set = Some(BandolierSet { name, items });
@@ -234,7 +239,7 @@ pub fn titanium_profile(profile: &[u8]) -> Result<Profile> {
     }
     let mut belt: [Option<BeltItem>; BELT_SLOTS] = Default::default();
     for (index, slot) in belt.iter_mut().enumerate() {
-        *slot = belt_item(&profile[BELT_AT + index * ITEM_LENGTH..][..ITEM_LENGTH])?;
+        *slot = belt_item(span(profile, BELT_AT + index * ITEM_LENGTH, ITEM_LENGTH)?)?;
     }
     Ok((sets, belt))
 }
@@ -248,14 +253,14 @@ fn belt_item(record: &[u8]) -> Result<Option<BeltItem>> {
     Ok(Some(BeltItem {
         item_id,
         icon: word(record, 4)?,
-        name: text(&record[8..]).context("bandolier item name without its end")?,
+        name: text(rest(record, 8)?).context("bandolier item name without its end")?,
     }))
 }
 
 /// A field's text, to its first NUL.
 fn text(field: &[u8]) -> Option<String> {
     let end = field.iter().position(|byte| *byte == 0)?;
-    Some(String::from_utf8_lossy(&field[..end]).into_owned())
+    Some(String::from_utf8_lossy(between(field, 0, end).ok()?).into_owned())
 }
 
 /// What the player asks of the bandolier and the potion belt. Each arrives

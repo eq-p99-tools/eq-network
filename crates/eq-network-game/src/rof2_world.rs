@@ -10,6 +10,7 @@
 //! What the `RoF2` program does with the door record's constants, with the
 //! ground object's tilts and size, and whether it reads the zone-in weather,
 //! is not read (6.539).
+use crate::read::{between, word};
 use crate::{
     doors::DoorUpdate,
     objects::{GroundObject, ObjectUpdate},
@@ -79,7 +80,7 @@ pub fn read(opcode: u16, body: &[u8]) -> Result<Option<WorldEvent>> {
 /// that is not finite), and a size past 16 bits.
 pub fn doors(body: &[u8]) -> Result<DoorUpdate> {
     crate::doors::door_table(body, DOOR_RECORD, |record| {
-        let size = u32::from_le_bytes([record[52], record[53], record[54], record[55]]);
+        let size = word(record, 52)?;
         u16::try_from(size).map_err(|_| anyhow!("invalid RoF2 door size"))
     })
 }
@@ -106,7 +107,7 @@ pub fn ground_object(body: &[u8]) -> Result<ObjectUpdate> {
         .and_then(|rest| rest.iter().position(|byte| *byte == 0))
         .map(|end| 4 + end)
         .ok_or_else(|| anyhow!("invalid RoF2 ground object model"))?;
-    let name = &body[4..name_end];
+    let name = between(body, 4, name_end)?;
     ensure!(
         name.len() <= LONGEST_MODEL,
         "invalid RoF2 ground object model"
@@ -117,26 +118,18 @@ pub fn ground_object(body: &[u8]) -> Result<ObjectUpdate> {
         body.len() == name.len() + GROUND_SPAWN_PAST_NAME,
         "invalid RoF2 ground object length"
     );
-    let written = &body[name_end + 1..name_end + 1 + GROUND_SPAWN_WRITTEN];
-    let word = |at: usize| u32::from_le_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]]);
-    let field = |at: usize| {
-        u32::from_le_bytes([
-            written[at],
-            written[at + 1],
-            written[at + 2],
-            written[at + 3],
-        ])
-    };
-    let drop_id = word(0);
+    let written = between(body, name_end + 1, name_end + 1 + GROUND_SPAWN_WRITTEN)?;
+    let field = |at: usize| word(written, at);
+    let drop_id = word(body, 0)?;
     ensure!(
-        drop_id != 0 && field(4) == drop_id,
+        drop_id != 0 && field(4)? == drop_id,
         "invalid RoF2 ground object ID"
     );
     let position = Position {
-        x: f32::from_bits(field(32)),
-        y: f32::from_bits(field(28)),
-        z: f32::from_bits(field(36)),
-        heading: f32::from_bits(field(12)),
+        x: f32::from_bits(field(32)?),
+        y: f32::from_bits(field(28)?),
+        z: f32::from_bits(field(36)?),
+        heading: f32::from_bits(field(12)?),
     };
     ensure!(
         [position.x, position.y, position.z, position.heading]
@@ -148,7 +141,7 @@ pub fn ground_object(body: &[u8]) -> Result<ObjectUpdate> {
         drop_id,
         model,
         position,
-        object_type: field(40),
+        object_type: field(40)?,
     }))
 }
 

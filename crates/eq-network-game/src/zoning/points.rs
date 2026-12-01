@@ -1,5 +1,6 @@
 //! Numbered Titanium destination routes; these are not source boundary volumes.
 use super::{finite, float, half, word, ZoneOffer};
+use crate::read::between;
 use crate::world::Position;
 use anyhow::{ensure, Result};
 use serde::Serialize;
@@ -102,7 +103,7 @@ impl ZonePoints {
             "invalid zone-point length"
         );
         let mut entries = BTreeMap::new();
-        for record in body[4..expected].as_chunks::<24>().0 {
+        for record in between(body, 4, expected)?.as_chunks::<24>().0 {
             let point = ZonePoint {
                 number: word(record, 0)?,
                 zone_id: half(record, 20)?,

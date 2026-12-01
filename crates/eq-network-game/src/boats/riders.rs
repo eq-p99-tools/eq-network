@@ -12,6 +12,7 @@
 //! - At arrival the received profile names the vehicle; the program looks
 //!   it up among the spawns, and sends 0x3710 with the name when it is not
 //!   there (0x4aba14, 0x4a8afa).
+use crate::read::{between, rest};
 use crate::{command::EncodedCommand, movement::CarrierSample, world::Position};
 use anyhow::{ensure, Result};
 use serde::Serialize;
@@ -177,11 +178,11 @@ impl Transfer {
             body.len() == TRANSFER_LENGTH,
             "invalid vehicle transfer length"
         );
-        let name = until_nul(&body[..NAME_LENGTH]);
+        let name = until_nul(between(body, 0, NAME_LENGTH)?);
         ensure!(!name.is_empty(), "vehicle transfer names no boat");
         Ok(Self {
             name: String::from_utf8_lossy(name).into_owned(),
-            zone_id: u32::from_le_bytes(body[NAME_LENGTH..].try_into()?),
+            zone_id: u32::from_le_bytes(rest(body, NAME_LENGTH)?.try_into()?),
         })
     }
 
@@ -250,10 +251,7 @@ where
 }
 
 fn until_nul(bytes: &[u8]) -> &[u8] {
-    bytes
-        .iter()
-        .position(|byte| *byte == 0)
-        .map_or(bytes, |end| &bytes[..end])
+    crate::read::until_nul(bytes)
 }
 
 #[cfg(test)]

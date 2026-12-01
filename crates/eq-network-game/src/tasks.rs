@@ -23,6 +23,7 @@
 //! description's item link. What the official program does with each field
 //! is unread (read R49-38): the names here are `EQEmu`'s.
 
+use crate::read::{between, word};
 use anyhow::{bail, ensure, Context, Result};
 use serde::Serialize;
 
@@ -281,7 +282,7 @@ impl<'a> Cursor<'a> {
 
     fn word(&mut self, what: &str) -> Result<u32> {
         let bytes = self.take(4, what)?;
-        Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+        Ok(word(bytes, 0)?)
     }
 
     fn signed(&mut self, what: &str) -> Result<i32> {
@@ -395,7 +396,7 @@ pub fn activity(body: &[u8]) -> Result<TaskActivity> {
     let group = record.word("step group")?;
     debug_assert_eq!(record.at, ACTIVITY_HEADER);
     if body.len() == HIDDEN_ACTIVITY
-        && body[ACTIVITY_HEADER..ACTIVITY_HEADER + 4] == HIDDEN_MARK.to_le_bytes()
+        && between(body, ACTIVITY_HEADER, ACTIVITY_HEADER + 4)? == HIDDEN_MARK.to_le_bytes()
     {
         record.word("hidden step's mark")?;
         let optional = match record.byte("hidden step's optional byte")? {

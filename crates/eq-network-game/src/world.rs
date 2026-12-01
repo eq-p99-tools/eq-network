@@ -1804,7 +1804,7 @@ pub fn eqmac_far_clip(new_zone: &[u8]) -> Option<f32> {
     if new_zone.len() != crate::zones::EQMAC_HEADER_LENGTH {
         return None;
     }
-    let value = f32::from_le_bytes(between(new_zone, 512, 516).ok()?.try_into().ok()?);
+    let value = crate::read::float(new_zone, 512).ok()?;
     (value.is_finite() && value > 0.0).then_some(value)
 }
 

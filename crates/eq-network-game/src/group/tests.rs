@@ -312,8 +312,8 @@ fn native_titanium_preserves_invite_kind_and_explicit_refusal() {
         )
         .unwrap();
         assert_eq!((answer.opcode, answer.body.len()), (follow_opcode, 128));
-        assert_eq!(name(&answer.body, 0), "Leader");
-        assert_eq!(name(&answer.body, 64), "Invitee");
+        assert_eq!(name(&answer.body, 0).unwrap(), "Leader");
+        assert_eq!(name(&answer.body, 64).unwrap(), "Invitee");
     }
     for (request, reason) in [
         (
@@ -342,13 +342,13 @@ fn native_titanium_preserves_invite_kind_and_explicit_refusal() {
             (declined.opcode, declined.body.len(), declined.body[128]),
             (0x1f27, 129, reason)
         );
-        assert_eq!(name(&declined.body, 0), "Leader");
-        assert_eq!(name(&declined.body, 64), "Invitee");
+        assert_eq!(name(&declined.body, 0).unwrap(), "Leader");
+        assert_eq!(name(&declined.body, 64).unwrap(), "Invitee");
     }
     let left = titanium(&TitaniumRequest::Leave, "Invitee").unwrap();
     assert_eq!(left.opcode, 0x0e76);
-    assert_eq!(name(&left.body, 0), "Invitee");
-    assert_eq!(name(&left.body, 64), "Invitee");
+    assert_eq!(name(&left.body, 0).unwrap(), "Invitee");
+    assert_eq!(name(&left.body, 64).unwrap(), "Invitee");
     // The emulator compatibility path is deliberately unchanged.
     assert_eq!(follow("Leader", "Invitee").unwrap().opcode, 0x7bc7);
     assert_eq!(decline("Leader", "Invitee").unwrap().body[128], 0);

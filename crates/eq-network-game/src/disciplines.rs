@@ -29,6 +29,7 @@
 //! padding).
 pub mod eqmac;
 
+use crate::read::byte;
 use crate::{buffs::BuffUpdate, command::EncodedCommand, spells, world::WorldEvent};
 use anyhow::{ensure, Result};
 use serde::Serialize;
@@ -274,7 +275,7 @@ pub fn titanium_linked_reuse(body: &[u8]) -> Result<Reuse> {
 /// Rejects any length other than four bytes.
 pub fn eqmac_change(body: &[u8]) -> Result<Option<u8>> {
     ensure!(body.len() == 4, "invalid discipline change length");
-    Ok((body[0] != 0).then_some(body[0]))
+    Ok((byte(body, 0)? != 0).then_some(byte(body, 0)?))
 }
 
 /// The record's 32-bit fields, for a record of exactly `N` of them.

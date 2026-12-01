@@ -5,7 +5,7 @@
 //! Prices and stock come from the server; a purchase or sale is only settled by the
 //! server's echo, its money update and the resulting inventory packets.
 use crate::inventory::InventoryItem;
-use crate::read::word;
+use crate::read::{between, rest, word};
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
 
@@ -283,8 +283,8 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<MerchantUpdate>> {
         }
         END_CONFIRM_OPCODE => MerchantUpdate::Closed,
         ITEM_PACKET_OPCODE if body.get(..4) == Some(&ITEM_PACKET_KIND.to_le_bytes()) => {
-            let header = merchant_header(&body[4..])?;
-            let mut items = crate::inventory::parse_items(&body[4..])?;
+            let header = merchant_header(rest(body, 4)?)?;
+            let mut items = crate::inventory::parse_items(rest(body, 4)?)?;
             ensure!(items.len() == 1, "merchant view must hold one item");
             MerchantUpdate::Item(Box::new(MerchantItem {
                 slot: header.0,
@@ -315,15 +315,16 @@ pub fn view_serial(body: &[u8]) -> Option<u32> {
     let rest = body.strip_prefix(&ITEM_PACKET_KIND.to_le_bytes()[..])?;
     let header = &rest[..rest.len().min(128)];
     let text = std::str::from_utf8(header)
-        .or_else(|error| std::str::from_utf8(&header[..error.valid_up_to()]))
+        .or_else(|error| std::str::from_utf8(header.get(..error.valid_up_to()).unwrap_or_default()))
         .ok()?;
     text.split('|').nth(6)?.parse().ok()
 }
 
 /// Reads the merchant slot, price and count from the serialized item header.
 fn merchant_header(body: &[u8]) -> Result<(u32, u32, u32)> {
-    let text = std::str::from_utf8(&body[..body.len().min(128)])
-        .or_else(|error| std::str::from_utf8(&body[..error.valid_up_to()]))?;
+    let text = std::str::from_utf8(between(body, 0, body.len().min(128))?).or_else(|error| {
+        std::str::from_utf8(body.get(..error.valid_up_to()).unwrap_or_default())
+    })?;
     let mut fields = text.split('|');
     let mut next = || -> Result<i64> {
         Ok(fields

@@ -5,6 +5,7 @@
 //! interruptions that name no caster. The opcodes are TAKP
 //! `utils/patches/patch_Mac.conf`'s, their bytes swapped.
 use super::{SpellBook, SpellUpdate, ITEM_CAST_SLOT};
+use crate::read::{between, byte, half, word};
 use crate::{command::EncodedCommand, inventory::InventorySlot};
 use anyhow::{ensure, Context, Result};
 
@@ -58,13 +59,12 @@ pub fn eqmac_token(body: &[u8]) -> Result<(u16, u16)> {
         matches!(body.len(), 4 | 6),
         "invalid EQMac cast-interruption length"
     );
-    let short = |at: usize| u16::from_le_bytes([body[at], body[at + 1]]);
     ensure!(
-        body.len() == 4 || short(4) == 0,
+        body.len() == 4 || half(body, 4)? == 0,
         "EQMac cast-interruption names an unread string table {}",
-        short(4)
+        half(body, 4)?
     );
-    Ok((short(0), short(2)))
+    Ok((half(body, 0)?, half(body, 2)?))
 }
 
 impl SpellBook {
@@ -79,7 +79,7 @@ impl SpellBook {
             "invalid EQMac profile length"
         );
         Ok(Self {
-            slots: profile[PROFILE_BOOK]
+            slots: between(profile, PROFILE_BOOK.start, PROFILE_BOOK.end)?
                 .as_chunks::<2>()
                 .0
                 .iter()
@@ -228,15 +228,13 @@ fn book_packet(slot: u32, spell_id: u32, mode: u32) -> EncodedCommand {
 /// # Errors
 /// Rejects malformed lengths, book slots past the book and boolean values.
 pub fn decode_eqmac(opcode: u16, body: &[u8]) -> Result<Option<SpellUpdate>> {
-    let short = |at: usize| u16::from_le_bytes([body[at], body[at + 1]]);
-    let word = |at: usize| u32::from_le_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]]);
     Ok(Some(match opcode {
         EQMAC_BEGIN_OPCODE => {
             ensure!(body.len() == 8, "invalid EQMac begin-cast length");
             SpellUpdate::Began {
-                caster_id: short(0),
-                spell_id: short(2),
-                duration_ms: u32::from(short(4)),
+                caster_id: half(body, 0)?,
+                spell_id: half(body, 2)?,
+                duration_ms: u32::from(half(body, 4)?),
             }
         }
         EQMAC_INTERRUPT_OPCODE => {
@@ -253,7 +251,7 @@ pub fn decode_eqmac(opcode: u16, body: &[u8]) -> Result<Option<SpellUpdate>> {
         }
         EQMAC_MEMORIZE_OPCODE => {
             ensure!(body.len() == 12, "invalid EQMac spell-slot length");
-            let (slot, spell_id, mode) = (word(0), word(4), word(8));
+            let (slot, spell_id, mode) = (word(body, 0)?, word(body, 4)?, word(body, 8)?);
             if mode == 3 {
                 SpellUpdate::BarRefresh {
                     slot,
@@ -271,19 +269,19 @@ pub fn decode_eqmac(opcode: u16, body: &[u8]) -> Result<Option<SpellUpdate>> {
         EQMAC_DELETE_OPCODE => {
             // A signed slot, padding, the outcome and padding.
             ensure!(
-                body.len() == 8 && body[4] <= 1,
+                body.len() == 8 && byte(body, 4)? <= 1,
                 "invalid EQMac book-deletion fields"
             );
             SpellUpdate::BookDeletion {
-                slot: book_slot(u32::from(short(0)))?,
-                success: body[4] != 0,
+                slot: book_slot(u32::from(half(body, 0)?))?,
+                success: byte(body, 4)? != 0,
             }
         }
         EQMAC_SWAP_OPCODE => {
             ensure!(body.len() == 8, "invalid EQMac book-swap length");
             SpellUpdate::BookSwap {
-                from: book_slot(word(0))?,
-                to: book_slot(word(4))?,
+                from: book_slot(word(body, 0)?)?,
+                to: book_slot(word(body, 4)?)?,
             }
         }
         _ => return Ok(None),

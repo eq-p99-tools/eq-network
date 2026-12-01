@@ -14,7 +14,7 @@
 //! before it asks or answers (the tradeable test 0x4ef773 and the request
 //! setting 0x798ad8) are unread (6.307, 6.308).
 use super::ExchangeUpdate;
-use crate::read::half;
+use crate::read::{byte, half, signed_half, word};
 use crate::{command::EncodedCommand, money::Coin};
 use anyhow::{ensure, Context, Result};
 
@@ -168,7 +168,7 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<TradeMessage>> {
         }
         ACCEPT_OPCODE => {
             needs(3)?;
-            if body[2] == 0 {
+            if byte(body, 2)? == 0 {
                 ExchangeUpdate::AcceptsReset
             } else {
                 ExchangeUpdate::Accepted {
@@ -187,14 +187,14 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<TradeMessage>> {
             needs(5)?;
             ExchangeUpdate::Busy {
                 by: half(body, 2)?.into(),
-                reason: Some(body[4]),
+                reason: Some(byte(body, 4)?),
             }
         }
         COINS_OPCODE => {
             needs(8)?;
             ExchangeUpdate::Coins {
-                coin: Coin::from_wire(body[2].into()).context("unknown coin kind")?,
-                amount: u32::from_le_bytes([body[4], body[5], body[6], body[7]]),
+                coin: Coin::from_wire(byte(body, 2)?.into()).context("unknown coin kind")?,
+                amount: word(body, 4)?,
             }
         }
         ITEM_OPCODE => return item(body).map(|item| item.map(TradeMessage::Item)),
@@ -229,9 +229,9 @@ pub enum TradeItem {
 /// An item packet: {x u16, slot u16, kind u8, record}.
 fn item(body: &[u8]) -> Result<Option<TradeItem>> {
     ensure!(body.len() >= 5, "short EQMac trade packet");
-    let kind = body[4];
+    let kind = byte(body, 4)?;
     if kind == CLEARED {
-        let slot = i16::from_le_bytes([body[2], body[3]]);
+        let slot = signed_half(body, 2)?;
         return Ok(
             their_slot(slot).map(|index| TradeItem::Read(ExchangeUpdate::Withdrawn { index }))
         );
@@ -246,7 +246,7 @@ fn item(body: &[u8]) -> Result<Option<TradeItem>> {
     // item where the whole record came; otherwise its slot is all that is
     // known.
     let Some(record) = body.get(5..5 + ITEM_RECORD) else {
-        let slot = i16::from_le_bytes([body[2], body[3]]);
+        let slot = signed_half(body, 2)?;
         return Ok(their_slot(slot).map(|index| TradeItem::Unread { index, kind }));
     };
     let Some((index, item)) = crate::inventory::eqmac_trade_view(record, their_slot)? else {

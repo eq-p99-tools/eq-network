@@ -9,7 +9,7 @@
 //! `LogServer_Struct` and Quarm's `RuleSets_Struct`; and `EQEmu`'s
 //! `ExpansionBitmask` (`common/emu_versions.h`) for the expansions.
 
-use crate::read::word;
+use crate::read::{byte, word};
 use anyhow::{ensure, Result};
 use serde::Serialize;
 
@@ -112,13 +112,13 @@ pub fn titanium_rules(body: &[u8]) -> Result<WorldRules> {
     );
     Ok(WorldRules {
         language_zero_selector: Some(LanguageZeroSelector(word(body, 0)?)),
-        pvp: u32::from(body[4]),
-        no_drop_trades: body[8] != 0,
+        pvp: u32::from(byte(body, 4)?),
+        no_drop_trades: byte(body, 8)? != 0,
         listener_garble: Some(word(body, 16)? != 0),
-        petition_window: Some(body[260] != 0),
-        voice_macros: Some(body[261] != 0),
-        mail: Some(body[262] != 0),
-        tutorial_way_home: Some(body[263] == 0),
+        petition_window: Some(byte(body, 260)? != 0),
+        voice_macros: Some(byte(body, 261)? != 0),
+        mail: Some(byte(body, 262)? != 0),
+        tutorial_way_home: Some(byte(body, 263)? == 0),
         ..WorldRules::default()
     })
 }

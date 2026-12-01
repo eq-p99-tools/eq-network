@@ -13,7 +13,7 @@
 //! `Client::Consume` and `Client::Hungry` (`zone/client.cpp`, `zone/client.h`)
 //! and `Client::DoStaminaHungerUpdate` (`zone/client_process.cpp`) for the
 //! rules.
-use crate::read::word;
+use crate::read::{byte, signed_word, word};
 use crate::{command::EncodedCommand, inventory::InventorySlot, items::ItemDetails};
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
@@ -188,19 +188,12 @@ pub fn titanium_profile(profile: &[u8]) -> Result<Nourishment> {
 /// Rejects a truncated profile. Negative food/water counts retain the empty meaning.
 pub fn eqmac_profile(profile: &[u8]) -> Result<Nourishment> {
     ensure!(profile.len() > 4962, "profile too short for EQMac fatigue");
-    let amount = |offset| {
-        let bytes = [
-            profile[offset],
-            profile[offset + 1],
-            profile[offset + 2],
-            profile[offset + 3],
-        ];
-        u32::try_from(i32::from_le_bytes(bytes).max(0)).unwrap_or(0)
-    };
+    let amount =
+        |offset| signed_word(profile, offset).map(|count| u32::try_from(count.max(0)).unwrap_or(0));
     Ok(Nourishment {
-        food: amount(3416),
-        water: amount(3420),
-        fatigue: Some(profile[4962]),
+        food: amount(3416)?,
+        water: amount(3420)?,
+        fatigue: Some(byte(profile, 4962)?),
     })
 }
 

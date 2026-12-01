@@ -9,7 +9,7 @@
 //! (`zone/client_process.cpp`), which converts between kinds and never takes
 //! more than a place holds; `Client::TakeMoneyFromPP` and
 //! `Client::AddMoneyToPP` (`zone/client.cpp`) for purchases and loot.
-use crate::read::word;
+use crate::read::{half, word};
 use crate::{command::EncodedCommand, world::Coins};
 use anyhow::{ensure, Result};
 use serde::Serialize;
@@ -455,12 +455,12 @@ pub const EQMAC_PURSE_OPCODE: u16 = 0x3d41;
 /// negative amount.
 pub fn eqmac_purse_addition(body: &[u8]) -> Result<Coins> {
     ensure!(body.len() == 8, "invalid EQMac money update length");
-    let trader = u16::from_le_bytes([body[0], body[1]]);
+    let trader = half(body, 0)?;
     ensure!(
         trader == 0,
         "EQMac money update names trader {trader}, not the player's purse"
     );
-    let coin = match u16::from_le_bytes([body[2], body[3]]) {
+    let coin = match half(body, 2)? {
         3 => Coin::Platinum,
         2 => Coin::Gold,
         1 => Coin::Silver,

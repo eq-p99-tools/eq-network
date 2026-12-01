@@ -9,6 +9,7 @@
 //! `ClientList::SendWhoAll` (`world/clientlist.cpp`), which writes the
 //! answer field by field.
 use crate::command::EncodedCommand;
+use crate::read::{between, rest, word};
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
 
@@ -212,21 +213,13 @@ impl Reader<'_> {
 /// player.
 pub fn decode(body: &[u8]) -> Result<WhoList> {
     ensure!(body.len() >= HEADING_LENGTH, "who answer too short");
-    let number = |offset: usize| {
-        u32::from_le_bytes([
-            body[offset],
-            body[offset + 1],
-            body[offset + 2],
-            body[offset + 3],
-        ])
-    };
-    let rule = &body[8..35];
+    let rule = between(body, 8, 35)?;
     let end = rule
         .iter()
         .position(|byte| *byte == 0)
         .unwrap_or(rule.len());
-    let count = number(60);
-    let mut reader = Reader(&body[HEADING_LENGTH..]);
+    let count = word(body, 60)?;
+    let mut reader = Reader(rest(body, HEADING_LENGTH)?);
     let mut players = Vec::new();
     while players.len() < usize::try_from(count).unwrap_or(usize::MAX)
         && reader.0.iter().any(|byte| *byte != 0)
@@ -234,9 +227,9 @@ pub fn decode(body: &[u8]) -> Result<WhoList> {
         players.push(reader.player()?);
     }
     Ok(WhoList {
-        heading: number(4),
-        rule: String::from_utf8_lossy(&rule[..end]).into_owned(),
-        closing: number(40),
+        heading: word(body, 4)?,
+        rule: String::from_utf8_lossy(between(rule, 0, end)?).into_owned(),
+        closing: word(body, 40)?,
         count,
         players,
     })
