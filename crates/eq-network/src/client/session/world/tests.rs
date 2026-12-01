@@ -1,0 +1,493 @@
+use super::*;
+use crate::client::ClientConfig;
+use crate::p99::{self, WorldCodec};
+
+#[test]
+fn unprotected_handoff_never_requests_installation_checksums() {
+    let source = crate::assets::InstalledAssets::new(std::path::PathBuf::from(
+        "missing-unused-installation",
+    ));
+    let config = ClientConfig::new("SYNTHETIC", "SYNTHETIC", "", "");
+    let mut handler = |_| Ok(());
+    let mut log = Events::new(&config, &mut handler);
+    let mut handoff = vec![0; 130];
+    handoff[..9].copy_from_slice(b"127.0.0.1");
+    handoff[128..130].copy_from_slice(&7000_u16.to_le_bytes());
+    assert_eq!(
+        decode_destination(None, &handoff, &source, &mut log).unwrap(),
+        ("127.0.0.1".into(), 7000, Vec::new())
+    );
+}
+
+#[test]
+fn zoning_handoff_uses_fresh_login_key_without_world_manifest_state() {
+    // Synthetic zoning admission: no approval or world manifest precedes the
+    // handoff. Neither the previous world key nor its rolling state can help.
+    let assets: Assets = serde_json::from_str(
+        r#"{"client":"test","files":{"example.s3d":{"crc32":1234,"size":5678}}}"#,
+    )
+    .unwrap();
+    let config = ClientConfig::new("EXAMPLE_ACCOUNT", "EXAMPLE_PASSWORD", "Test", "Example");
+    let mut handler = |_| Ok(());
+    let mut log = Events::new(&config, &mut handler);
+    let manifest = b"\x11\x00\x01example.s3d\0";
+    let expected = assets.file_response(manifest).unwrap().body;
+    for marker in [1, 2] {
+        let mut login = [0; 464];
+        login[0] = marker;
+        login[188] = 1;
+        let mut codec = WorldCodec::new(&login).unwrap();
+        let mut handoff = vec![0; 130 + manifest.len()];
+        handoff[..9].copy_from_slice(b"192.0.2.1");
+        handoff[128..130].copy_from_slice(&7000u16.to_le_bytes());
+        let seed = p99::packet_digest(0x61b6, &handoff).unwrap();
+        let mut encoded = manifest.to_vec();
+        p99::encode(&mut encoded, &md5::compute(login).0, &seed);
+        handoff[130..].copy_from_slice(&encoded);
+        let (host, port, mut checksums) =
+            decode_destination(Some(&codec), &handoff, &assets, &mut log).unwrap();
+        assert_eq!((host.as_str(), port), ("192.0.2.1", 7000));
+        assert_eq!(checksums, expected);
+
+        let mut entry = [0; 68];
+        entry[4..11].copy_from_slice(b"Example");
+        codec.zone_entry(&entry).unwrap();
+        assert!(codec.file_response(&mut checksums).is_err());
+        let spawn = [marker; 385];
+        codec.zone_spawn(&spawn).unwrap();
+        codec.file_response(&mut checksums).unwrap();
+        p99::decode(
+            &mut checksums,
+            &md5::compute(entry).0,
+            &p99::packet_digest(0x7213, &spawn).unwrap(),
+        );
+        assert_eq!(checksums, expected);
+    }
+}
+
+#[test]
+fn unknown_asset_warning_reaches_the_host_without_aborting_the_response() {
+    let assets: Assets =
+        serde_json::from_str(r#"{"client":"test","files":{"absent.eqg":null}}"#).unwrap();
+    let config = ClientConfig::new(
+        "EXAMPLE_ACCOUNT",
+        "EXAMPLE_PASSWORD",
+        "Test Server",
+        "ExampleCharacter",
+    );
+    let mut received = Vec::new();
+    let mut handler = |event| {
+        received.push(event);
+        Ok(())
+    };
+    let mut log = Events::new(&config, &mut handler);
+    let manifest = b"\x11\x00\x01unknown.eqg\0\x12\x00\x01absent.eqg\0";
+    let response = file_response(&assets, manifest, &mut log).unwrap();
+    let mut expected = crc32fast::hash(manifest).to_le_bytes().to_vec();
+    expected.extend(b"\x11\x00\x00\x00\x00\x00\x12\x00\x00\x00\x00\x00");
+    assert_eq!(response, expected);
+    assert_eq!(received.len(), 1);
+    let super::super::ClientEvent::Diagnostic(message) = &received[0] else {
+        panic!("expected diagnostic event");
+    };
+    assert!(message.contains("unknown.eqg") && message.contains("checksum 0"));
+    assert!(!message.contains("absent.eqg"));
+}
+
+#[test]
+fn the_world_owes_its_machine_account_once_a_week_and_only_to_p99() {
+    use crate::client::{CancellationToken, ServerProtocol};
+    use eq_network_game::sysinfo::{Machine, SysInfo, OPCODE, RECORD_BYTES};
+    use eq_network_transport::{Application, Transport};
+
+    /// A connection that remembers what the client sent, body and all.
+    #[derive(Default)]
+    struct Sent(Vec<(u16, Vec<u8>)>);
+
+    impl Transport for Sent {
+        fn send(&mut self, opcode: u16, body: &[u8]) -> Result<()> {
+            self.0.push((opcode, body.to_vec()));
+            Ok(())
+        }
+
+        fn receive(&mut self) -> Result<Option<Application>> {
+            Ok(None)
+        }
+
+        fn close(&mut self) -> Result<()> {
+            Ok(())
+        }
+
+        fn last_received_seconds(&self) -> u64 {
+            0
+        }
+    }
+
+    /// A machine never reported from, measured as a test machine.
+    #[derive(Debug)]
+    struct Fresh;
+
+    impl Machine for Fresh {
+        fn last_reported(&self) -> u64 {
+            0
+        }
+
+        fn measure(&self) -> SysInfo {
+            SysInfo {
+                cpu: "Test CPU".into(),
+                adapter: "Test Card".into(),
+                physical_mb: 1024,
+                virtual_mb: 2048,
+                ..SysInfo::default()
+            }
+        }
+    }
+
+    let mut config = ClientConfig::new("ACCOUNT", "PASSWORD", "Test Server", "Tester");
+    config.sysinfo = Some(std::sync::Arc::new(Fresh));
+    let mut quiet = config.clone();
+    quiet.sysinfo = None;
+    let identity = ClientIdentity::new("example-device", "example-user");
+    let credentials = Credentials {
+        account: "ACCOUNT".into(),
+        key: *b"0123456789",
+    };
+    let stop = CancellationToken::default();
+    let context_for = |config: &ClientConfig| CharacterSession {
+        config: config.clone(),
+        identity: &identity,
+        credentials: &credentials,
+        stop: &stop,
+        duration: None,
+        commands: None,
+        sysinfo_reported_at: std::cell::Cell::new(0),
+        answer_list_polls: std::cell::Cell::new(false),
+        player_trade: std::rc::Rc::default(),
+        server_filters: std::cell::RefCell::default(),
+        riding: std::sync::Arc::default(),
+        guild_roster: crate::client::session::guilds::RosterTransfer::default(),
+        chat: std::sync::Arc::default(),
+        chat_pace: std::sync::Arc::default(),
+        world_ruleset: std::cell::Cell::new(None),
+    };
+    let mut received = Vec::new();
+    let mut handler = |event| {
+        received.push(event);
+        Ok(())
+    };
+    let mut log = Events::new(&config, &mut handler);
+    let p99 = servers::server_type(ServerProtocol::Project1999);
+    let mut wire = Sent::default();
+
+    // The official weekly report, owed: it goes out on the world
+    // connection as the 344-byte record the capture shows, once.
+    let entering = context_for(&config);
+    report_the_machine(&mut wire, p99, &entering, &mut log).unwrap();
+    // Back through the world inside the same week — the stamp on disk
+    // has not moved, the session's own memory has — stays quiet.
+    report_the_machine(&mut wire, p99, &entering, &mut log).unwrap();
+    // A server type never watched taking the report hears nothing,
+    // however due; and a host with nothing to say about its machine
+    // says nothing even to P99.
+    report_the_machine(
+        &mut wire,
+        servers::server_type(ServerProtocol::EqEmu),
+        &context_for(&config),
+        &mut log,
+    )
+    .unwrap();
+    report_the_machine(&mut wire, p99, &context_for(&quiet), &mut log).unwrap();
+
+    assert_eq!(wire.0.len(), 1, "one report, then the week's silence");
+    assert_eq!(wire.0[0].0, OPCODE);
+    assert_eq!(wire.0[0].1.len(), RECORD_BYTES);
+    assert_eq!(received.len(), 1);
+    assert!(matches!(
+        received[0],
+        ClientEvent::World(WorldEvent::SystemInfoReported { at }) if at > 1_700_000_000
+    ));
+}
+
+#[test]
+fn validation_uses_host_metadata_and_the_current_session_key() {
+    let assets: Assets = serde_json::from_str(
+        r#"{"client":"test","files":{"spells_us.txt":{"crc32":1234,"size":5678}}}"#,
+    )
+    .unwrap();
+    let identity = ClientIdentity {
+        hostname: "TEST-DEVICE".into(),
+        username: "test-user".into(),
+    };
+    let ip = "192.0.2.10".parse().unwrap();
+    let first = crc1(&assets, ip, &identity, b"0123456789").unwrap();
+    let mut second = crc1(&assets, ip, &identity, b"abcdefghij").unwrap();
+    assert_ne!(first, second);
+    p99::session_xor(&mut second[..2048], b"abcdefghij").unwrap();
+    assert_eq!(second.len(), 2056);
+    assert_eq!(&second[..4], &(!1234u32).to_le_bytes());
+    assert_eq!(&second[4..8], &5678u32.to_le_bytes());
+    assert_eq!(cstr(&second[50..66]), b"TEST-DEVICE");
+    assert_eq!(cstr(&second[66..82]), b"test-user");
+    assert_eq!(&second[82..90], &[127, 0, 0, 1, 192, 0, 2, 10]);
+}
+
+#[test]
+fn requested_measurements_preserve_full_crc1_and_manifest_response_bytes() {
+    let directory = std::env::temp_dir().join(format!(
+        "integrity-reference-{:016x}",
+        rand::random::<u64>()
+    ));
+    std::fs::create_dir(&directory).unwrap();
+    std::fs::write(
+        directory.join("spells_us.txt"),
+        b"current synthetic spell bytes",
+    )
+    .unwrap();
+    std::fs::write(directory.join("zone.s3d"), b"current synthetic zone bytes").unwrap();
+    let fresh = Assets::scan_all(&directory).unwrap();
+    let source = crate::assets::InstalledAssets::new(directory.clone());
+    let manifest = b"\x11\x00\x01zone.s3d\0\x12\x00\x02ignored.eqg\0";
+    let config = ClientConfig::new("SYNTHETIC", "SYNTHETIC", "", "");
+    let mut handler = |_| Ok(());
+    let mut log = Events::new(&config, &mut handler);
+    let (measured, _) = files::measure(
+        &source,
+        manifest,
+        true,
+        &crate::client::CancellationToken::default(),
+        || {
+            std::thread::sleep(Duration::from_millis(1));
+            Ok(())
+        },
+        &mut log,
+    )
+    .unwrap();
+    let identity = ClientIdentity::new("SYNTHETIC-HOST", "SYNTHETIC-USER");
+    let ip = "127.0.0.1".parse().unwrap();
+    assert_eq!(
+        crc1(&measured, ip, &identity, b"0123456789").unwrap(),
+        crc1(&fresh, ip, &identity, b"0123456789").unwrap()
+    );
+    assert_eq!(
+        measured.file_response(manifest).unwrap(),
+        fresh.file_response(manifest).unwrap()
+    );
+    std::fs::remove_dir_all(directory).unwrap();
+}
+/// A connection that keeps what the client sent.
+#[derive(Default)]
+struct Kept(Vec<(u16, Vec<u8>)>);
+
+impl eq_network_transport::Transport for Kept {
+    fn send(&mut self, opcode: u16, body: &[u8]) -> Result<()> {
+        self.0.push((opcode, body.to_vec()));
+        Ok(())
+    }
+
+    fn receive(&mut self) -> Result<Option<crate::transport::Application>> {
+        Ok(None)
+    }
+
+    fn close(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    fn last_received_seconds(&self) -> u64 {
+        0
+    }
+}
+
+#[test]
+fn the_world_login_carries_the_account_and_key_and_starts_p99s_protection() {
+    let credentials = Credentials {
+        account: "12345".into(),
+        key: *b"0123456789",
+    };
+    for (protocol, zoning) in [
+        (crate::client::ServerProtocol::Project1999, false),
+        (crate::client::ServerProtocol::EqEmu, true),
+    ] {
+        let mut kept = Kept::default();
+        let shield = open_world(
+            &mut kept,
+            servers::server_type(protocol),
+            &credentials,
+            zoning,
+        )
+        .unwrap();
+        // Only P99 protects its worlds.
+        assert_eq!(
+            shield.is_some(),
+            protocol == crate::client::ServerProtocol::Project1999
+        );
+        let (opcode, body) = &kept.0[0];
+        assert_eq!(*opcode, 0x4dd0);
+        assert_eq!(body.len(), 464);
+        assert_eq!(&body[..5], b"12345");
+        assert_eq!(&body[6..16], b"0123456789");
+        assert_eq!((body[188], body[192]), (u8::from(zoning), 0xcc));
+    }
+}
+
+/// What a host hears while `run` tells it things.
+pub(super) fn heard(run: impl FnOnce(&mut Events<'_>)) -> Vec<ClientEvent> {
+    let config = ClientConfig::new("ACCOUNT", "PASSWORD", "Test Server", "Tester");
+    let mut received = Vec::new();
+    let mut handler = |event| {
+        received.push(event);
+        Ok(())
+    };
+    let mut log = Events::new(&config, &mut handler);
+    log.begin_stage(crate::client::GapStage::World).unwrap();
+    run(&mut log);
+    drop(log);
+    received
+}
+
+/// Whether `gap` is the world's, unsampled, for `opcode`, and could not
+/// be read for this reason.
+pub(super) fn unreadable_at_world(gap: &crate::client::Gap, opcode: u16, error: &str) -> bool {
+    gap.stage == crate::client::GapStage::World
+        && gap.opcode == opcode
+        && gap.count == 1
+        && gap.sample.is_none()
+        && matches!(&gap.kind, crate::client::GapKind::Unreadable { error: said, .. } if said == error)
+}
+
+#[test]
+fn an_unreadable_character_list_leaves_a_gap_without_a_name() {
+    let mut body = vec![0; 1700];
+    body[..7].copy_from_slice(b"Example");
+    let mut failed = None;
+    let events = heard(|log| {
+        failed = Some(
+            character_list(
+                servers::server_type(crate::client::ServerProtocol::EqEmu),
+                eq_network_game::GameDialect::Titanium,
+                (0x4513, &body),
+                log,
+            )
+            .unwrap_err()
+            .to_string(),
+        );
+    });
+    assert_eq!(
+        failed.as_deref(),
+        Some("invalid Titanium character list length")
+    );
+    assert!(matches!(
+        &events[..],
+        [ClientEvent::Gap(gap)]
+            if unreadable_at_world(gap, 0x4513, "invalid Titanium character list length")
+                && gap.name == Some("the character list")
+    ));
+    let json = serde_json::to_string(&events).unwrap();
+    assert!(!json.contains("Example") && !json.contains("Tester"));
+}
+
+#[test]
+fn a_titanium_world_tells_its_name_rules_expansions_and_chat_server() {
+    use eq_network_game::{
+        channels::{ChatServer, ChatService},
+        rules::Expansions,
+    };
+    let mut settings = [0_u8; 264];
+    settings[..4].copy_from_slice(&0x8000_0000_u32.to_le_bytes());
+    settings[8] = 1;
+    settings[32..41].copy_from_slice(b"testworld");
+    let events = heard(|log| {
+        news(0x0fa6, &settings, log).unwrap();
+        news(0x04ec, &15_u32.to_le_bytes(), log).unwrap();
+        news(
+            0x6536,
+            b"chat.example.test,7778,testworld.Tester,b0123ABCD\0",
+            log,
+        )
+        .unwrap();
+        assert!(news(0x00d7, b"garbled\0", log).unwrap());
+        // Anything else says nothing of the world.
+        assert!(!news(0x4513, &[0; 8], log).unwrap());
+    });
+    assert!(matches!(
+        &events[..],
+        [
+            ClientEvent::World(WorldEvent::WorldName { short_name }),
+            ClientEvent::World(WorldEvent::Rules(rules)),
+            ClientEvent::World(WorldEvent::Expansions(Expansions(15))),
+            ClientEvent::World(WorldEvent::ChatServer(ChatServer {
+                service: ChatService::Mail,
+                port: 7778,
+                ..
+            })),
+            ClientEvent::Gap(gap),
+            ClientEvent::Diagnostic(unreadable),
+        ] if short_name == "testworld"
+            && unreadable_at_world(gap, 0x00d7, "incomplete chat server offer")
+            && rules.no_drop_trades
+            && rules.language_zero_selector == Some(eq_network_game::rules::LanguageZeroSelector(0x8000_0000))
+            && unreadable == "Chat server offer unreadable: incomplete chat server offer"
+    ));
+}
+
+#[test]
+fn an_unavailable_zone_ends_the_attempt_at_once_with_its_name() {
+    let mut body = [0_u8; 24];
+    body[..5].copy_from_slice(b"misty");
+    let mut error = None;
+    let events = heard(|log| error = Some(unavailable(&body, log).unwrap()));
+    assert_eq!(
+        error.take().unwrap().to_string(),
+        "zone misty is unavailable"
+    );
+    assert!(matches!(
+        &events[..],
+        [ClientEvent::World(WorldEvent::ZoneUnavailable { zone: Some(zone) })] if zone == "misty"
+    ));
+    // A garbled one still ends the attempt, with no zone named.
+    let events = heard(|log| error = Some(unavailable(&[0; 3], log).unwrap()));
+    assert_eq!(error.unwrap().to_string(), "the zone is unavailable");
+    assert!(matches!(
+        &events[..],
+        [
+            ClientEvent::Diagnostic(_),
+            ClientEvent::World(WorldEvent::ZoneUnavailable { zone: None })
+        ]
+    ));
+}
+
+#[test]
+fn between_zones_the_world_must_name_the_character_in_play() {
+    let events = heard(|log| {
+        named(b"tester\0", "Tester", true, log).unwrap();
+        named(b"\0", "Tester", true, log).unwrap();
+        named(&[], "Tester", true, log).unwrap();
+        assert_eq!(
+            named(b"Other\0", "Tester", true, log)
+                .unwrap_err()
+                .to_string(),
+            "the world named another character between zones"
+        );
+        // From the list, a name is EQEmu's automatic login: told, and
+        // left to the session's own choice.
+        named(b"\0", "Tester", false, log).unwrap();
+        named(b"Other\0", "Tester", false, log).unwrap();
+    });
+    assert!(matches!(
+        &events[..],
+        [ClientEvent::Diagnostic(line)] if line.starts_with("The world would enter Other by itself")
+    ));
+}
+
+#[test]
+fn entering_names_the_character_in_its_72_byte_field() {
+    let config = ClientConfig::new("ACCOUNT", "PASSWORD", "Test Server", "Tester");
+    let mut handler = |_| Ok(());
+    let mut log = Events::new(&config, &mut handler);
+    let mut kept = Kept::default();
+    enter_character(&mut kept, "Tester", &mut log).unwrap();
+    let (opcode, body) = &kept.0[0];
+    assert_eq!(*opcode, 0x7cba);
+    assert_eq!(body.len(), 72);
+    assert_eq!(cstr(&body[..64]), b"Tester");
+    assert_eq!(log.character, "Tester");
+}
