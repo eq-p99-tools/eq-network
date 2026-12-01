@@ -1118,7 +1118,11 @@ fn rof2_channel_message(opcode: u16, body: &[u8], include_raw: bool) -> Result<C
         ChannelParts {
             opcode,
             body,
-            message: message_for(Reading::Rof2, &body[text_start..=text_end], include_raw),
+            message: message_for(
+                Reading::Rof2,
+                between(body, text_start, text_end + 1)?,
+                include_raw,
+            ),
             channel: word(body, fixed + 8)?,
             sender: text(between(body, 0, sender_end)?),
             target: nonempty_text(between(body, sender_end + 1, target_end)?),
