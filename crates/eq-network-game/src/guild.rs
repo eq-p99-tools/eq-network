@@ -55,6 +55,7 @@
 //! `Client::RefreshGuildInfo`; the invitations and removals pass through
 //! `Client::Handle_OP_GuildInvite` and TAKP's and Quarm's
 //! `Client::Handle_OP_GuildRemove` (`zone/client_packet.cpp`).
+use crate::read::word;
 use crate::{listing::GuildRank, world::until_nul};
 use anyhow::{bail, ensure, Context, Result};
 use serde::Serialize;
@@ -282,22 +283,22 @@ pub(crate) fn titanium(opcode: u16, body: &[u8]) -> Result<Option<GuildUpdate>> 
         MEMBER_DELETE_OPCODE => {
             sized(body, 4 + NAME, "member removal")?;
             GuildUpdate::MemberRemoved {
-                guild_id: word(body, 0),
+                guild_id: word(body, 0)?,
                 name: name(body, 4)?,
             }
         }
         MEMBER_LEVEL_OPCODE => {
             sized(body, 8 + NAME, "member level")?;
             GuildUpdate::MemberLevel {
-                guild_id: word(body, 0),
+                guild_id: word(body, 0)?,
                 name: name(body, 4)?,
-                level: word(body, 4 + NAME),
+                level: word(body, 4 + NAME)?,
             }
         }
         MEMBER_NOTE_OPCODE => {
             sized(body, 4 + NAME + NOTE, "member note")?;
             GuildUpdate::MemberNote {
-                guild_id: word(body, 0),
+                guild_id: word(body, 0)?,
                 name: name(body, 4)?,
                 note: field(&body[4 + NAME..], "public note")?,
             }
@@ -305,7 +306,7 @@ pub(crate) fn titanium(opcode: u16, body: &[u8]) -> Result<Option<GuildUpdate>> 
         MEMBER_RENAME_OPCODE => {
             sized(body, 4 + 2 * NAME, "member rename")?;
             GuildUpdate::MemberRenamed {
-                guild_id: word(body, 0),
+                guild_id: word(body, 0)?,
                 old_name: name(body, 4)?,
                 new_name: name(body, 4 + NAME)?,
             }
@@ -313,23 +314,18 @@ pub(crate) fn titanium(opcode: u16, body: &[u8]) -> Result<Option<GuildUpdate>> 
         RENAME_OPCODE => {
             sized(body, 4 + NAME, "rename")?;
             GuildUpdate::Renamed {
-                guild_id: word(body, 0),
+                guild_id: word(body, 0)?,
                 name: name(body, 4)?,
             }
         }
         DISBAND_OPCODE => {
             sized(body, 4, "disbanding")?;
             GuildUpdate::Disbanded {
-                guild_id: word(body, 0),
+                guild_id: word(body, 0)?,
             }
         }
         _ => return Ok(None),
     }))
-}
-
-/// A little-endian word of a record.
-fn word(body: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]])
 }
 
 /// Checks a record's length.
@@ -362,7 +358,7 @@ fn zone(zone_id: u16) -> Option<u16> {
 /// A zone sent in 32 bits.
 fn wide_zone(body: &[u8], at: usize) -> Result<Option<u16>> {
     Ok(zone(
-        u16::try_from(word(body, at)).context("guild member's zone out of range")?,
+        u16::try_from(word(body, at)?).context("guild member's zone out of range")?,
     ))
 }
 
@@ -381,14 +377,17 @@ fn wide_zone(body: &[u8], at: usize) -> Result<Option<u16>> {
 fn member_location(body: &[u8]) -> Result<GuildUpdate> {
     let zone_id = match body.len() {
         UPDATE_LENGTH => zone(u16::from_le_bytes([body[68], body[69]])),
-        DETAILS_LENGTH => wide_zone(body, 68)?.filter(|_| word(body, 76) == 0),
+        DETAILS_LENGTH => {
+            let online = word(body, 76)? == 0;
+            wide_zone(body, 68)?.filter(|_| online)
+        }
         _ => bail!("invalid guild member update length"),
     };
     Ok(GuildUpdate::MemberLocation {
-        guild_id: word(body, 0),
+        guild_id: word(body, 0)?,
         name: name(body, 4)?,
         zone_id,
-        last_on: word(body, 72),
+        last_on: word(body, 72)?,
     })
 }
 
@@ -403,13 +402,13 @@ fn member_location(body: &[u8]) -> Result<GuildUpdate> {
 fn member_added(body: &[u8]) -> Result<GuildUpdate> {
     sized(body, ADD_LENGTH, "member add")?;
     Ok(GuildUpdate::MemberAdded {
-        guild_id: word(body, 0),
+        guild_id: word(body, 0)?,
         name: name(body, 28)?,
-        level: word(body, 8),
-        class: word(body, 12),
-        rank: GuildRank::from_wire(word(body, 16)),
+        level: word(body, 8)?,
+        class: word(body, 12)?,
+        rank: GuildRank::from_wire(word(body, 16)?),
         zone_id: wide_zone(body, 20)?,
-        last_on: word(body, 24),
+        last_on: word(body, 24)?,
     })
 }
 
@@ -424,11 +423,11 @@ fn member_added(body: &[u8]) -> Result<GuildUpdate> {
 /// Rejects a wrong length and a name that fills its field.
 fn member_rank(body: &[u8]) -> Result<GuildUpdate> {
     sized(body, RANK_LENGTH, "rank")?;
-    let flags = word(body, 76);
+    let flags = word(body, 76)?;
     Ok(GuildUpdate::MemberRank {
-        guild_id: crate::listing::guild(word(body, 0)),
+        guild_id: crate::listing::guild(word(body, 0)?),
         name: name(body, 12)?,
-        rank: GuildRank::from_wire(word(body, 8)),
+        rank: GuildRank::from_wire(word(body, 8)?),
         banker: flags & BANKER != 0,
         alt: flags & ALT != 0,
     })
@@ -540,7 +539,7 @@ pub(crate) fn invite(body: &[u8]) -> Result<GuildUpdate> {
     Ok(GuildUpdate::Invite {
         inviter: name(body, NAME)?,
         guild_id: short_guild(body, 2 * NAME),
-        rank: GuildRank::from_wire(word(body, 2 * NAME + 4)),
+        rank: GuildRank::from_wire(word(body, 2 * NAME + 4)?),
     })
 }
 

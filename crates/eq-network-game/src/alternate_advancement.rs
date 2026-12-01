@@ -10,6 +10,7 @@
 //! its raw value under its wire name.
 //! The native environmental cache (0x40feaa) selects definitions by exact ID,
 //! checks class and required level, and adds their signed effect values.
+use crate::read::{signed_half, signed_word, word};
 use anyhow::{ensure, Result};
 
 /// A received rank definition, not an owned-rank snapshot.
@@ -399,10 +400,6 @@ pub fn eqmac_action(action: Action) -> Result<[u8; EQMAC_ACTION_LENGTH]> {
     Ok(body)
 }
 
-fn word(body: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(body[at..at + 4].try_into().unwrap())
-}
-
 fn selections(body: &[u8]) -> Result<Update> {
     ensure!(
         body.len() == SELECTION_SLOTS * 8,
@@ -414,8 +411,8 @@ fn selections(body: &[u8]) -> Result<Update> {
             .iter()
             .filter_map(|entry| {
                 let selected = Selection {
-                    id: word(entry, 0),
-                    value: word(entry, 4),
+                    id: word(entry, 0).ok()?,
+                    value: word(entry, 4).ok()?,
                 };
                 (selected.id != 0 || selected.value != 0).then_some(selected)
             })
@@ -437,9 +434,9 @@ pub fn titanium_profile(body: &[u8]) -> Result<[Update; 2]> {
     Ok([
         selections(&body[304..2224])?,
         Update::Points(Some(Points {
-            aapoints_spent: word(body, 6152),
-            aapoints: word(body, 6156),
-            exp_aa: word(body, 19_512),
+            aapoints_spent: word(body, 6152)?,
+            aapoints: word(body, 6156)?,
+            exp_aa: word(body, 19_512)?,
         })),
     ])
 }
@@ -465,9 +462,9 @@ pub fn titanium(opcode: u16, body: &[u8]) -> Result<Update> {
             body.len()
         );
         return Ok(Update::Timer(Timer {
-            begin: word(body, 0),
-            ability: word(body, 4),
-            end: word(body, 8),
+            begin: word(body, 0)?,
+            ability: word(body, 4)?,
+            end: word(body, 8)?,
         }));
     }
     if opcode == PROGRESS_OPCODE {
@@ -477,7 +474,7 @@ pub fn titanium(opcode: u16, body: &[u8]) -> Result<Update> {
             body.len()
         );
         return Ok(Update::Progress(Some(Progress {
-            experience: word(body, 0),
+            experience: word(body, 0)?,
             unspent: u16::from_le_bytes([body[4], body[5]]),
             percentage: body[8],
         })));
@@ -493,47 +490,49 @@ pub fn titanium(opcode: u16, body: &[u8]) -> Result<Update> {
         opcode == DEFINITION_OPCODE && body.len() >= 96,
         "unexpected Titanium AA definition layout"
     );
-    let count = usize::try_from(word(body, 92))?;
+    let count = usize::try_from(word(body, 92)?)?;
     ensure!(
         count <= MAX_EFFECTS && body.len() == 96 + count * 16,
         "unexpected Titanium AA effect list"
     );
-    let id = word(body, 0);
+    let id = word(body, 0)?;
     ensure!(id != 0, "invalid Titanium AA definition ID");
     let effects = body[96..]
         .as_chunks::<16>()
         .0
         .iter()
-        .map(|effect| Effect {
-            id: word(effect, 0),
-            value: word(effect, 4).cast_signed(),
-            limit: word(effect, 8).cast_signed(),
-            slot: word(effect, 12),
+        .map(|effect| {
+            Ok(Effect {
+                id: word(effect, 0)?,
+                value: signed_word(effect, 4)?,
+                limit: signed_word(effect, 8)?,
+                slot: word(effect, 12)?,
+            })
         })
-        .collect();
+        .collect::<Result<_>>()?;
     Ok(Update::Definition {
         id,
         rank: Some(Rank {
             id,
-            hotkey_sid: word(body, 8),
-            hotkey_sid2: word(body, 12),
-            title_sid: word(body, 16),
-            desc_sid: word(body, 20),
-            required_level: word(body, 24),
-            cost: word(body, 28),
-            sequence: word(body, 32),
-            rank: word(body, 36),
-            prereq_skill: word(body, 40).cast_signed(),
-            prereq_minpoints: word(body, 44),
-            kind: word(body, 48),
-            spellid: word(body, 52).cast_signed(),
-            spell_type: word(body, 56),
-            spell_refresh: word(body, 60),
-            classes: word(body, 64),
-            max_level: word(body, 68),
-            last_id: word(body, 72).cast_signed(),
-            next_id: word(body, 76).cast_signed(),
-            cost2: word(body, 80),
+            hotkey_sid: word(body, 8)?,
+            hotkey_sid2: word(body, 12)?,
+            title_sid: word(body, 16)?,
+            desc_sid: word(body, 20)?,
+            required_level: word(body, 24)?,
+            cost: word(body, 28)?,
+            sequence: word(body, 32)?,
+            rank: word(body, 36)?,
+            prereq_skill: word(body, 40)?.cast_signed(),
+            prereq_minpoints: word(body, 44)?,
+            kind: word(body, 48)?,
+            spellid: word(body, 52)?.cast_signed(),
+            spell_type: word(body, 56)?,
+            spell_refresh: word(body, 60)?,
+            classes: word(body, 64)?,
+            max_level: word(body, 68)?,
+            last_id: word(body, 72)?.cast_signed(),
+            next_id: word(body, 76)?.cast_signed(),
+            cost2: word(body, 80)?,
             effects,
         }),
     })
@@ -552,9 +551,9 @@ pub fn invalidated(opcode: u16, body: &[u8]) -> Option<Update> {
         Update::Progress(None)
     } else if opcode == SELECTIONS_OPCODE || opcode == 0x75df {
         Update::Selections(None)
-    } else if body.len() >= 4 && word(body, 0) != 0 {
+    } else if body.len() >= 4 && word(body, 0).ok()? != 0 {
         Update::Definition {
-            id: word(body, 0),
+            id: word(body, 0).ok()?,
             rank: None,
         }
     } else {
@@ -569,14 +568,6 @@ pub const fn is_eqmac(opcode: u16) -> bool {
         opcode,
         EQMAC_RANKS_OPCODE | EQMAC_PROGRESS_OPCODE | EQMAC_TIMER_OPCODE
     )
-}
-
-fn signed(body: &[u8], at: usize) -> i32 {
-    word(body, at).cast_signed()
-}
-
-fn half(body: &[u8], at: usize) -> i16 {
-    i16::from_le_bytes([body[at], body[at + 1]])
 }
 
 /// Decodes one `EQMac` AA packet as TAKP sends it (checklist 6.548).
@@ -607,8 +598,8 @@ pub fn eqmac(opcode: u16, body: &[u8]) -> Result<Update> {
                 body.len()
             );
             Ok(Update::MacProgress(Some(MacProgress {
-                experience: signed(body, 0),
-                unspent: half(body, 4),
+                experience: signed_word(body, 0)?,
+                unspent: signed_half(body, 4)?,
                 percentage: i8::from_le_bytes([body[6]]),
             })))
         }
@@ -619,9 +610,9 @@ pub fn eqmac(opcode: u16, body: &[u8]) -> Result<Update> {
                 body.len()
             );
             Ok(Update::MacTimer(MacTimer {
-                begin: signed(body, 0),
-                ability: half(body, 4),
-                end: signed(body, 8),
+                begin: signed_word(body, 0)?,
+                ability: signed_half(body, 4)?,
+                end: signed_word(body, 8)?,
             }))
         }
         _ => anyhow::bail!("not an EQMac AA opcode"),
@@ -666,7 +657,7 @@ pub fn eqmac_profile(body: &[u8]) -> Result<[Update; 2]> {
         )),
         Update::MacPoints(Some(MacPoints {
             aapoints: u16::from_le_bytes([body[5902], body[5903]]),
-            exp_aa: word(body, 5420),
+            exp_aa: word(body, 5420)?,
             per_aa: body[5425],
         })),
     ])

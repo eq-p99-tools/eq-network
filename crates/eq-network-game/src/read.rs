@@ -99,6 +99,18 @@ pub fn word(body: &[u8], at: usize) -> Result<u32, Short> {
     array(body, at).map(u32::from_le_bytes)
 }
 
+/// The 32-bit numbers at each of `offsets`, in that order.
+///
+/// # Errors
+/// Returns [`Short`] when the record ends before one of the fields does.
+pub fn words<const N: usize>(body: &[u8], offsets: [usize; N]) -> Result<[u32; N], Short> {
+    let mut words = [0; N];
+    for (word, at) in words.iter_mut().zip(offsets) {
+        *word = self::word(body, at)?;
+    }
+    Ok(words)
+}
+
 /// The signed 32-bit number at `at`.
 ///
 /// # Errors
@@ -159,6 +171,8 @@ mod tests {
         assert_eq!(long(&BODY, 0), Ok(0x3f80_0000_8403_0201));
         assert_eq!(float(&BODY, 4), Ok(1.0));
         assert_eq!(array(&BODY, 6), Ok([0x80, 0x3f]));
+        assert_eq!(words(&BODY, [4, 0]), Ok([0x3f80_0000, 0x8403_0201]));
+        assert!(words(&BODY, [0, 5]).is_err());
     }
 
     #[test]

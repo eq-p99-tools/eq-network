@@ -16,6 +16,7 @@
 //! the bounded host projection. It preserves the host's neutral encodings and
 //! leaves unresolved modifiers unavailable. Use the modifier from a received
 //! action or buff slot.
+use crate::read::word;
 use anyhow::{ensure, Result};
 use serde::Serialize;
 
@@ -207,7 +208,7 @@ pub fn titanium_spell_effect(body: &[u8]) -> Result<Option<SpellEffect>> {
         target_id: short(0),
         caster_id: short(2),
         caster_level: short(4),
-        instrument_modifier: word(body, 6),
+        instrument_modifier: word(body, 6)?,
         spell_id: short(27),
         spell_level: body[29],
         effect_flag: body[30],
@@ -233,7 +234,7 @@ pub fn eqmac_spell_effect(body: &[u8]) -> Result<Option<SpellEffect>> {
         target_id: short(0),
         caster_id: short(2),
         caster_level: short(4),
-        instrument_modifier: word(body, 8),
+        instrument_modifier: word(body, 8)?,
         spell_id: short(30),
         spell_level: 0,
         effect_flag: body[33],
@@ -349,11 +350,11 @@ pub fn titanium_profile(profile: &[u8]) -> Result<Vec<Option<Buff>>> {
 /// Rejects unexpected lengths.
 pub fn titanium_update(body: &[u8]) -> Result<BuffUpdate> {
     ensure!(body.len() == 32, "invalid Titanium buff update length");
-    let mode = word(body, 28);
-    let slot = word(body, 24);
+    let mode = word(body, 28)?;
+    let slot = word(body, 24)?;
     Ok(BuffUpdate {
-        spell_id: word(body, 8),
-        entity_id: word(body, 0),
+        spell_id: word(body, 8)?,
+        entity_id: word(body, 0)?,
         slot,
         applies: match mode {
             3 => Applies::BySlot,
@@ -371,7 +372,7 @@ pub fn titanium_update(body: &[u8]) -> Result<BuffUpdate> {
 
 /// Projects a length-checked 20-byte record; empty spell sentinels are not effects.
 fn record(bytes: &[u8]) -> Option<Buff> {
-    let spell_id = word(bytes, 4);
+    let spell_id = word(bytes, 4).ok()?;
     if bytes[0] == 0 || matches!(spell_id, 0 | 0xffff | u32::MAX) {
         return None;
     }
@@ -381,8 +382,8 @@ fn record(bytes: &[u8]) -> Option<Buff> {
         effect_type: bytes[0],
         bard_modifier: bytes[2],
         duration_ticks: i32::from_le_bytes(bytes[8..12].try_into().expect("checked record length")),
-        counters: word(bytes, 12),
-        caster_id: word(bytes, 16),
+        counters: word(bytes, 12).ok()?,
+        caster_id: word(bytes, 16).ok()?,
     })
 }
 
@@ -418,7 +419,7 @@ pub fn eqmac_profile(profile: &[u8]) -> Result<Vec<Option<Buff>>> {
 pub fn eqmac_update(body: &[u8]) -> Result<BuffUpdate> {
     ensure!(body.len() == 20, "invalid EQMac buff update length");
     let short = |offset| u16::from_le_bytes([body[offset], body[offset + 1]]);
-    let fade = word(body, 16) == 1;
+    let fade = word(body, 16)? == 1;
     Ok(BuffUpdate {
         applies: Applies::Received,
         record_type: body[2],
@@ -515,14 +516,6 @@ pub struct BuffIcons {
     pub tick_timer_ms: i32,
     /// The slots named, in the order sent.
     pub icons: Vec<BuffIcon>,
-}
-
-fn word(bytes: &[u8], offset: usize) -> u32 {
-    u32::from_le_bytes(
-        bytes[offset..offset + 4]
-            .try_into()
-            .expect("checked buff length"),
-    )
 }
 
 /// What the player does about their own effects. Each arrives under one

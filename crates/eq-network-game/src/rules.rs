@@ -9,6 +9,7 @@
 //! `LogServer_Struct` and Quarm's `RuleSets_Struct`; and `EQEmu`'s
 //! `ExpansionBitmask` (`common/emu_versions.h`) for the expansions.
 
+use crate::read::word;
 use anyhow::{ensure, Result};
 use serde::Serialize;
 
@@ -110,10 +111,10 @@ pub fn titanium_rules(body: &[u8]) -> Result<WorldRules> {
         "invalid log-server settings length"
     );
     Ok(WorldRules {
-        language_zero_selector: Some(LanguageZeroSelector(word(body, 0))),
+        language_zero_selector: Some(LanguageZeroSelector(word(body, 0)?)),
         pvp: u32::from(body[4]),
         no_drop_trades: body[8] != 0,
-        listener_garble: Some(word(body, 16) != 0),
+        listener_garble: Some(word(body, 16)? != 0),
         petition_window: Some(body[260] != 0),
         voice_macros: Some(body[261] != 0),
         mail: Some(body[262] != 0),
@@ -139,16 +140,16 @@ pub fn eqmac_rules(body: &[u8]) -> Result<WorldRules> {
         from_world || body.len() == EQMAC_ZONE_LENGTH,
         "invalid EQMac log-server settings length"
     );
-    let flag = |offset| word(body, offset) != 0;
+    let flag = |offset| -> Result<bool> { Ok(word(body, offset)? != 0) };
     Ok(WorldRules {
-        pvp: word(body, 4),
-        no_drop_trades: flag(0),
-        auto_identify: Some(flag(8)),
-        name_generator: Some(flag(12)),
-        gibberish: Some(flag(16)),
-        test_server: Some(flag(20)),
-        locale: from_world.then(|| word(body, 24)),
-        profanity_filter: from_world.then(|| flag(28)),
+        pvp: word(body, 4)?,
+        no_drop_trades: flag(0)?,
+        auto_identify: Some(flag(8)?),
+        name_generator: Some(flag(12)?),
+        gibberish: Some(flag(16)?),
+        test_server: Some(flag(20)?),
+        locale: from_world.then(|| word(body, 24)).transpose()?,
+        profanity_filter: from_world.then(|| flag(28)).transpose()?,
         ..WorldRules::default()
     })
 }
@@ -197,15 +198,7 @@ pub fn expansions(body: &[u8]) -> Result<Expansions> {
         body.len() == 4 || body.len() == P99_EXPANSIONS_LENGTH,
         "invalid expansion mask length"
     );
-    Ok(Expansions(word(body, 0)))
-}
-
-fn word(bytes: &[u8], offset: usize) -> u32 {
-    u32::from_le_bytes(
-        bytes[offset..offset + 4]
-            .try_into()
-            .expect("layout checked by caller"),
-    )
+    Ok(Expansions(word(body, 0)?))
 }
 
 #[cfg(test)]

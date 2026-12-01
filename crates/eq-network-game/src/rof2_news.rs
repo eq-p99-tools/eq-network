@@ -17,6 +17,7 @@
 //! skill update's constants; and the time of day's hours are taken as
 //! Titanium's (1 to 24).
 use crate::combat::{Consideration, Damage};
+use crate::read::word;
 use crate::world::WorldEvent;
 use anyhow::{ensure, Context, Result};
 
@@ -92,12 +93,12 @@ pub fn mana_change(body: &[u8]) -> Result<Vec<WorldEvent>> {
     );
     Ok(vec![
         WorldEvent::Spell(crate::spells::SpellUpdate::Mana {
-            spell_id: word(body, 8),
+            spell_id: word(body, 8)?,
             keep_casting: body[12] != 0,
         }),
         WorldEvent::Resources {
-            mana: word(body, 0),
-            endurance: word(body, 4),
+            mana: word(body, 0)?,
+            endurance: word(body, 4)?,
         },
     ])
 }
@@ -116,11 +117,11 @@ pub fn mana_change(body: &[u8]) -> Result<Vec<WorldEvent>> {
 /// Refuses any length but 30 and a spell past 16 bits.
 pub fn damage(body: &[u8]) -> Result<Damage> {
     ensure!(body.len() == 30, "invalid RoF2 damage length");
-    let spell_id = u16::try_from(word(body, 5)).context("invalid RoF2 damage spell ID")?;
+    let spell_id = u16::try_from(word(body, 5)?).context("invalid RoF2 damage spell ID")?;
     Ok(crate::combat::damage_from(
         body,
         spell_id,
-        word(body, 9).cast_signed(),
+        word(body, 9)?.cast_signed(),
         crate::combat::push(body, 13)?,
     ))
 }
@@ -136,14 +137,14 @@ pub fn damage(body: &[u8]) -> Result<Damage> {
 /// Refuses any length but 20 and a target that is zero or past 16 bits.
 pub fn consideration(body: &[u8]) -> Result<Consideration> {
     ensure!(body.len() == 20, "invalid RoF2 consider length");
-    let target_id = u16::try_from(word(body, 4))
+    let target_id = u16::try_from(word(body, 4)?)
         .ok()
         .filter(|id| *id != 0)
         .context("invalid RoF2 consider target")?;
     Ok(Consideration {
         target_id,
-        faction: word(body, 8),
-        color: word(body, 12).into(),
+        faction: word(body, 8)?,
+        color: word(body, 12)?.into(),
         hit_points: None,
     })
 }
@@ -157,14 +158,9 @@ pub fn consideration(body: &[u8]) -> Result<Consideration> {
 pub fn skill(body: &[u8]) -> Result<WorldEvent> {
     ensure!(body.len() == 12, "invalid RoF2 skill update length");
     Ok(WorldEvent::Skill {
-        skill_id: word(body, 0),
-        value: word(body, 4),
+        skill_id: word(body, 0)?,
+        value: word(body, 4)?,
     })
-}
-
-/// The little-endian word at `at`, which the caller's length check covers.
-fn word(body: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]])
 }
 
 #[cfg(test)]

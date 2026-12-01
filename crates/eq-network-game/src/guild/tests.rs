@@ -361,7 +361,7 @@ fn guild_requests_carry_the_records_emu_reads() {
     assert_eq!(&invite.body[..7], b"Invitee");
     assert_eq!(&invite.body[64..70], b"Player");
     assert_eq!(&invite.body[128..132], [7, 0, 0, 0]);
-    assert_eq!(word(&invite.body, 132), 0);
+    assert_eq!(word(&invite.body, 132).unwrap(), 0);
     // What the session hears back from its own record reads the same.
     assert_eq!(
         super::invite(
@@ -386,8 +386,8 @@ fn guild_requests_carry_the_records_emu_reads() {
     .unwrap();
     assert_eq!(yes.opcode, INVITE_ACCEPT_OPCODE);
     assert_eq!(yes.body.len(), 136);
-    assert_eq!(word(&yes.body, 128), 0);
-    assert_eq!(word(&yes.body, 132), 7);
+    assert_eq!(word(&yes.body, 128).unwrap(), 0);
+    assert_eq!(word(&yes.body, 132).unwrap(), 7);
     // The program's answers (R11): the rank, 5, 3, 4, or the rank plus 10.
     for (answer, rank, wire) in [
         (InviteAnswer::Accept, GuildRank::Officer, 1),
@@ -397,7 +397,7 @@ fn guild_requests_carry_the_records_emu_reads() {
         (InviteAnswer::AlreadyHeld, GuildRank::Officer, 11),
     ] {
         let sent = titanium_answer_invite("Inviter", "Player", 7, rank, answer).unwrap();
-        assert_eq!(word(&sent.body, 128), wire, "{answer:?}");
+        assert_eq!(word(&sent.body, 128).unwrap(), wire, "{answer:?}");
     }
     let remove = titanium_remove("Member", "Player", 7).unwrap();
     assert_eq!(remove.opcode, REMOVE_OPCODE);
@@ -418,7 +418,7 @@ fn guild_requests_carry_the_records_emu_reads() {
     assert!(titanium_demote("Player", &"x".repeat(64)).is_err());
     let ask = titanium_get_motd(7, "Player").unwrap();
     assert_eq!((ask.opcode, ask.body.len()), (GET_MOTD_OPCODE, 648));
-    assert_eq!(word(&ask.body, 0), 7);
+    assert_eq!(word(&ask.body, 0).unwrap(), 7);
     assert_eq!(&ask.body[4..11], b"Player\0");
 }
 

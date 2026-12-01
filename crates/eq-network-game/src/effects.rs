@@ -32,6 +32,7 @@
 //! (`zone/special_attacks.cpp`), and TAKP's and Quarm's `Client::SendSound`
 //! (`zone/client.cpp`) and their own `Mob::ProjectileAnimation`
 //! (`zone/special_attacks.cpp`).
+use crate::read::word;
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
 use std::time::Duration;
@@ -172,22 +173,17 @@ pub(crate) fn titanium(opcode: u16, body: &[u8]) -> Result<Option<Effect>> {
     }))
 }
 
-/// A little-endian word of a fixed-length record.
-fn word(body: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]])
-}
-
 /// A spawn named by a 32-bit word: never zero, and within 16 bits.
 fn spawn(body: &[u8], at: usize, what: &str) -> Result<u16> {
     let spawn_id =
-        u16::try_from(word(body, at)).with_context(|| format!("{what} spawn out of range"))?;
+        u16::try_from(word(body, at)?).with_context(|| format!("{what} spawn out of range"))?;
     ensure!(spawn_id != 0, "{what} without a spawn");
     Ok(spawn_id)
 }
 
 /// A projectile's little-endian float, which must be a number.
 fn float(body: &[u8], at: usize) -> Result<f32> {
-    let value = f32::from_bits(word(body, at));
+    let value = f32::from_bits(word(body, at)?);
     ensure!(value.is_finite(), "invalid projectile number");
     Ok(value)
 }
@@ -209,11 +205,11 @@ fn model(bytes: &[u8]) -> String {
 pub(crate) fn titanium_nimbus(body: &[u8]) -> Result<Effect> {
     ensure!(body.len() == 28, "invalid spell effect length");
     Ok(Effect::Nimbus {
-        effect: word(body, 0),
+        effect: word(body, 0)?,
         caster_id: spawn(body, 4, "spell effect")?,
         target_id: spawn(body, 8, "spell effect")?,
-        duration: Duration::from_millis(word(body, 12).into()),
-        finish_delay: Duration::from_millis(word(body, 16).into()),
+        duration: Duration::from_millis(word(body, 12)?.into()),
+        finish_delay: Duration::from_millis(word(body, 16)?.into()),
     })
 }
 
@@ -226,17 +222,20 @@ pub(crate) fn titanium_nimbus(body: &[u8]) -> Result<Effect> {
 /// Rejects a wrong length and a spawn that is zero or past 16 bits.
 pub(crate) fn titanium_particles(body: &[u8]) -> Result<Effect> {
     ensure!(body.len() == 64, "invalid level appearance length");
+    let mut effects = Vec::new();
+    for at in (0..5).map(|index| 4 + index * 12) {
+        let particle = Particle {
+            effect: word(body, at)?,
+            slot: word(body, at + 4)?,
+            ground: word(body, at + 8)?,
+        };
+        if particle.effect != 0 {
+            effects.push(particle);
+        }
+    }
     Ok(Effect::Particles {
         spawn_id: spawn(body, 0, "level appearance")?,
-        effects: (0..5)
-            .map(|index| 4 + index * 12)
-            .map(|at| Particle {
-                effect: word(body, at),
-                slot: word(body, at + 4),
-                ground: word(body, at + 8),
-            })
-            .filter(|particle| particle.effect != 0)
-            .collect(),
+        effects,
     })
 }
 
@@ -248,10 +247,10 @@ pub(crate) fn titanium_particles(body: &[u8]) -> Result<Effect> {
 /// Rejects a wrong length and an intensity that is not a number.
 pub(crate) fn titanium_camera_shake(body: &[u8]) -> Result<Effect> {
     ensure!(body.len() == 8, "invalid camera effect length");
-    let intensity = f32::from_bits(word(body, 4));
+    let intensity = f32::from_bits(word(body, 4)?);
     ensure!(intensity.is_finite(), "invalid camera shake intensity");
     Ok(Effect::CameraShake {
-        duration: Duration::from_millis(word(body, 0).into()),
+        duration: Duration::from_millis(word(body, 0)?.into()),
         intensity,
     })
 }
@@ -306,7 +305,7 @@ fn titanium_projectile(body: &[u8]) -> Result<Effect> {
         launch_angle: float(body, 44)?,
         tilt: float(body, 48)?,
         arc: float(body, 60)?,
-        item_id: Some(word(body, 84)).filter(|&item_id| item_id != 0),
+        item_id: Some(word(body, 84)?).filter(|&item_id| item_id != 0),
         item_type: body[99],
         skill: body[98],
         model: model(&body[101..117]),
@@ -339,7 +338,7 @@ pub(crate) fn eqmac_projectile(body: &[u8]) -> Result<Effect> {
         launch_angle: float(body, 24)?,
         tilt: float(body, 28)?,
         arc: float(body, 56)?,
-        item_id: Some(word(body, 72)).filter(|&item_id| item_id != 0),
+        item_id: Some(word(body, 72)?).filter(|&item_id| item_id != 0),
         item_type: body[79],
         skill: body[80],
         model: model(&body[81..97]),

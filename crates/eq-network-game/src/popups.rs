@@ -15,6 +15,7 @@
 //! The senders are `Client::SendPopupToClient`, `Client::SendFullPopup`,
 //! `Client::SendWindow` and `Client::SendMarqueeMessage`
 //! (`zone/client.cpp`).
+use crate::read::word;
 use crate::{
     command::EncodedCommand,
     world::{until_nul, WorldEvent},
@@ -151,11 +152,6 @@ pub(crate) fn titanium(opcode: u16, body: &[u8]) -> Result<Option<WorldEvent>> {
     }))
 }
 
-/// A little-endian word of a record.
-fn word(body: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]])
-}
-
 /// A text field's text, which a NUL ends within the field.
 fn field(bytes: &[u8], what: &str) -> Result<String> {
     ensure!(bytes.contains(&0), "{what} without its end");
@@ -178,13 +174,13 @@ fn titanium_popup(body: &[u8]) -> Result<Popup> {
     Ok(Popup {
         title: field(&body[..TITLE], "popup title")?,
         text: field(&body[TITLE..words], "popup text")?,
-        buttons: word(body, words),
+        buttons: word(body, words)?,
         duration: u64::try_from(duration)
             .ok()
             .filter(|duration| *duration != 0)
             .map(Duration::from_millis),
-        popup_id: word(body, words + 8),
-        negative_id: word(body, words + 12),
+        popup_id: word(body, words + 8)?,
+        negative_id: word(body, words + 12)?,
     })
 }
 
@@ -199,13 +195,14 @@ fn titanium_popup(body: &[u8]) -> Result<Popup> {
 fn titanium_marquee(body: &[u8]) -> Result<Marquee> {
     ensure!(body.len() > MARQUEE_HEADER, "truncated marquee");
     ensure!(body.last() == Some(&0), "marquee text without its end");
-    let millis = |at: usize| Duration::from_millis(word(body, at).into());
+    let millis =
+        |at: usize| -> Result<Duration> { Ok(Duration::from_millis(word(body, at)?.into())) };
     Ok(Marquee {
-        message_type: word(body, 0),
-        priority: word(body, 8),
-        fade_in: millis(12),
-        fade_out: millis(16),
-        duration: millis(20),
+        message_type: word(body, 0)?,
+        priority: word(body, 8)?,
+        fade_in: millis(12)?,
+        fade_out: millis(16)?,
+        duration: millis(20)?,
         text: String::from_utf8_lossy(until_nul(&body[MARQUEE_HEADER..])).into_owned(),
     })
 }

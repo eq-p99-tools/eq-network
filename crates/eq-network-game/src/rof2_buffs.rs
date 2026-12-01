@@ -12,6 +12,7 @@
 //! messages, is not read (6.527).
 use crate::buffs::{Applies, Buff, BuffIcon, BuffIcons, BuffUpdate, BuffWindow};
 use crate::pets::{PetBuff, PetBuffs, BUFF_SLOTS};
+use crate::read::{signed_word, word};
 use crate::world::WorldEvent;
 use anyhow::{ensure, Context, Result};
 
@@ -69,18 +70,20 @@ pub fn read(opcode: u16, body: &[u8]) -> Result<Option<WorldEvent>> {
 /// modifier that is not the server's byte over 10.
 pub fn update(body: &[u8]) -> Result<BuffUpdate> {
     ensure!(body.len() == 100, "invalid RoF2 buff update length");
-    let applies = match word(body, 96) {
+    let applies = match word(body, 96)? {
         1 => Applies::FadeBySpell,
         2 => Applies::BySpell,
         _ => anyhow::bail!("invalid RoF2 buff update fade word"),
     };
-    let bard_modifier = bard_modifier(f32::from_bits(word(body, 8)))?;
-    let spell_id = word(body, 12);
+    let bard_modifier = bard_modifier(f32::from_bits(word(body, 8)?))?;
+    let spell_id = word(body, 12)?;
     let empty = body[4] == 0 || matches!(spell_id, 0 | 0xffff | u32::MAX);
+    let duration_ticks = signed_word(body, 16)?;
+    let caster_id = word(body, 20)?;
     Ok(BuffUpdate {
         spell_id,
-        entity_id: word(body, 0),
-        slot: word(body, 92),
+        entity_id: word(body, 0)?,
+        slot: word(body, 92)?,
         applies,
         record_type: body[4],
         buff: (applies != Applies::FadeBySpell && !empty).then(|| Buff {
@@ -88,9 +91,9 @@ pub fn update(body: &[u8]) -> Result<BuffUpdate> {
             caster_level: body[5],
             effect_type: body[4],
             bard_modifier,
-            duration_ticks: word(body, 16).cast_signed(),
+            duration_ticks,
             counters: 0,
-            caster_id: word(body, 20),
+            caster_id,
         }),
     })
 }
@@ -129,7 +132,7 @@ fn bard_modifier(value: f32) -> Result<u8> {
 /// the type byte right after the last entry. The count bounds the walk.
 pub fn icons(body: &[u8]) -> Result<BuffIcons> {
     let header = body.get(..11).context("invalid RoF2 buff icons length")?;
-    let spawn_id = u16::try_from(word(header, 0))
+    let spawn_id = u16::try_from(word(header, 0)?)
         .ok()
         .filter(|id| *id != 0)
         .context("invalid RoF2 buff icons spawn ID")?;
@@ -159,7 +162,7 @@ pub fn icons(body: &[u8]) -> Result<BuffIcons> {
         spawn_id,
         window: BuffWindow::from_wire(body[at]),
         all: header[8] != 0,
-        tick_timer_ms: word(header, 4).cast_signed(),
+        tick_timer_ms: word(header, 4)?.cast_signed(),
         icons,
     })
 }
@@ -183,7 +186,7 @@ pub fn icons(body: &[u8]) -> Result<BuffIcons> {
 /// last entry.
 pub fn pet_buffs(body: &[u8]) -> Result<PetBuffs> {
     let header = body.get(..11).context("invalid RoF2 pet buffs length")?;
-    let pet = u16::try_from(word(header, 0)).context("invalid RoF2 pet buffs pet")?;
+    let pet = u16::try_from(word(header, 0)?).context("invalid RoF2 pet buffs pet")?;
     ensure!(header[8] == 1, "invalid RoF2 pet buffs list");
     let count = usize::from(u16::from_le_bytes([header[9], header[10]]));
     ensure!(count <= BUFF_SLOTS, "invalid RoF2 pet buffs count");
@@ -238,19 +241,14 @@ impl<'a> Entry<'a> {
         let name = &rest[..length];
         ensure!(name.is_ascii(), "invalid RoF2 buff entry name");
         Ok(Self {
-            slot: word(fixed, 0),
-            spell_id: word(fixed, 4),
-            ticks: word(fixed, 8).cast_signed(),
-            hits: word(fixed, 12),
+            slot: word(fixed, 0)?,
+            spell_id: word(fixed, 4)?,
+            ticks: word(fixed, 8)?.cast_signed(),
+            hits: word(fixed, 12)?,
             name,
             end: at + 16 + length + 1,
         })
     }
-}
-
-/// The little-endian word at `at`, which the caller's length check covers.
-fn word(body: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]])
 }
 
 #[cfg(test)]

@@ -3,6 +3,7 @@
 //! Layout references: EQEmu common/patches/titanium_structs.h and
 //! `common/eq_packet_structs.h`. Spatial boundary detection belongs to the client;
 //! the network layer validates its request against current admission state.
+use crate::read::{float, half, word};
 use crate::{command::EncodedCommand, world::Position};
 use anyhow::{ensure, Result};
 use serde::Serialize;
@@ -333,9 +334,9 @@ impl ZoneAnswer {
         ensure!(body.len() == 88, "invalid zone response length");
         Ok(Self {
             character: name(&body[..64])?,
-            zone_id: half(body, 64),
-            instance_id: half(body, 66),
-            position: Some((float(body, 72), float(body, 68), float(body, 76))),
+            zone_id: half(body, 64)?,
+            instance_id: half(body, 66)?,
+            position: Some((float(body, 72)?, float(body, 68)?, float(body, 76)?)),
             success: i32::from_le_bytes(body[84..88].try_into()?),
         })
     }
@@ -409,10 +410,10 @@ pub struct Death {
 pub fn death(body: &[u8]) -> Result<Death> {
     ensure!(body.len() == 32, "invalid Titanium death length");
     Ok(Death {
-        spawn_id: word(body, 0),
-        killer_id: word(body, 4),
-        corpse_id: word(body, 8),
-        bind_zone_id: word(body, 20),
+        spawn_id: word(body, 0)?,
+        killer_id: word(body, 4)?,
+        corpse_id: word(body, 8)?,
+        bind_zone_id: word(body, 20)?,
         corpse_name: None,
     })
 }
@@ -450,20 +451,20 @@ pub fn offer(opcode: u16, body: &[u8]) -> Result<ZoneOffer> {
         ensure!(body.len() == 24, "invalid zone offer length");
     }
     let position = Position {
-        x: float(body, if to_bind { 4 } else { 8 }),
-        y: float(body, if to_bind { 8 } else { 4 }),
-        z: float(body, 12),
-        heading: float(body, 16),
+        x: float(body, if to_bind { 4 } else { 8 })?,
+        y: float(body, if to_bind { 8 } else { 4 })?,
+        z: float(body, 12)?,
+        heading: float(body, 16)?,
     };
     ensure!(finite(position), "invalid zone coordinates");
     Ok(ZoneOffer {
-        zone_id: half(body, 0),
-        instance_id: half(body, 2),
+        zone_id: half(body, 0)?,
+        instance_id: half(body, 2)?,
         position,
         reason: if to_bind {
             HOME_AT_DEATH
         } else {
-            word(body, 20)
+            word(body, 20)?
         },
         to_bind,
         solicited: true,
@@ -575,15 +576,6 @@ pub fn reply(
     })
 }
 
-fn half(body: &[u8], offset: usize) -> u16 {
-    u16::from_le_bytes(body[offset..offset + 2].try_into().unwrap())
-}
-fn word(body: &[u8], offset: usize) -> u32 {
-    u32::from_le_bytes(body[offset..offset + 4].try_into().unwrap())
-}
-fn float(body: &[u8], offset: usize) -> f32 {
-    f32::from_bits(word(body, offset))
-}
 fn finite(p: Position) -> bool {
     [p.x, p.y, p.z, p.heading].iter().all(|v| v.is_finite())
 }

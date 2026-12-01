@@ -14,6 +14,7 @@
 //! before it asks or answers (the tradeable test 0x4ef773 and the request
 //! setting 0x798ad8) are unread (6.307, 6.308).
 use super::ExchangeUpdate;
+use crate::read::half;
 use crate::{command::EncodedCommand, money::Coin};
 use anyhow::{ensure, Context, Result};
 
@@ -52,10 +53,6 @@ fn pair(opcode: u16, first: u16, second: u16) -> EncodedCommand {
     body.extend_from_slice(&first.to_le_bytes());
     body.extend_from_slice(&second.to_le_bytes());
     EncodedCommand { opcode, body }
-}
-
-fn short(body: &[u8], at: usize) -> u16 {
-    u16::from_le_bytes([body[at], body[at + 1]])
 }
 
 /// The player asks `with` to trade: {target, own}.
@@ -160,13 +157,13 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<TradeMessage>> {
         REQUEST_OPCODE => {
             needs(4)?;
             ExchangeUpdate::Requested {
-                from: short(body, 2).into(),
+                from: half(body, 2)?.into(),
             }
         }
         ACKNOWLEDGE_OPCODE => {
             needs(4)?;
             ExchangeUpdate::Opened {
-                with: short(body, 2).into(),
+                with: half(body, 2)?.into(),
             }
         }
         ACCEPT_OPCODE => {
@@ -175,21 +172,21 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<TradeMessage>> {
                 ExchangeUpdate::AcceptsReset
             } else {
                 ExchangeUpdate::Accepted {
-                    by: short(body, 0).into(),
+                    by: half(body, 0)?.into(),
                 }
             }
         }
         CANCEL_OPCODE => {
             needs(2)?;
             ExchangeUpdate::Cancelled {
-                by: short(body, 0).into(),
+                by: half(body, 0)?.into(),
             }
         }
         FINISH_OPCODE => ExchangeUpdate::Finished,
         REFUSED_OPCODE => {
             needs(5)?;
             ExchangeUpdate::Busy {
-                by: short(body, 2).into(),
+                by: half(body, 2)?.into(),
                 reason: Some(body[4]),
             }
         }

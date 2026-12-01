@@ -26,6 +26,7 @@
 //! `BazaarReturnDone_Struct`, `BazaarWelcome_Struct` and
 //! `BazaarDeliveryCost_Struct` (`common/eq_packet_structs.h`), packed.
 
+use crate::read::word;
 use anyhow::{bail, ensure, Context, Result};
 use serde::Serialize;
 
@@ -328,7 +329,7 @@ pub enum Answer {
 /// welcome, end or delivery costs of another length.
 pub fn answer(body: &[u8]) -> Result<Answer> {
     ensure!(body.len() >= 4, "bazaar answer without its action");
-    Ok(match word(body, 0) {
+    Ok(match word(body, 0)? {
         SEARCH => Answer::Event(BazaarEvent::Results(results(body)?)),
         WELCOME => {
             ensure!(
@@ -336,8 +337,8 @@ pub fn answer(body: &[u8]) -> Result<Answer> {
                 "invalid bazaar welcome length"
             );
             Answer::Event(BazaarEvent::Welcome {
-                traders: word(body, 4),
-                items: word(body, 8),
+                traders: word(body, 4)?,
+                items: word(body, 8)?,
             })
         }
         SEARCH_DONE => {
@@ -370,8 +371,8 @@ fn results(body: &[u8]) -> Result<Vec<BazaarListing>> {
         .0
         .iter()
         .map(|row| {
-            ensure!(word(row, 0) == SEARCH, "bazaar result of another action");
-            let trader = u16::try_from(word(row, 4)).context("bazaar trader past a spawn id")?;
+            ensure!(word(row, 0)? == SEARCH, "bazaar result of another action");
+            let trader = u16::try_from(word(row, 4)?).context("bazaar trader past a spawn id")?;
             let field = &row[24..24 + NAME_LENGTH];
             let end = field
                 .iter()
@@ -380,12 +381,12 @@ fn results(body: &[u8]) -> Result<Vec<BazaarListing>> {
             let (name, count) = counted(&String::from_utf8_lossy(&field[..end]));
             Ok(BazaarListing {
                 trader: Some(trader),
-                item_id: word(row, 12),
-                serial: Some(word(row, 16)),
+                item_id: word(row, 12)?,
+                serial: Some(word(row, 16)?),
                 name,
                 count,
-                price: word(row, 24 + NAME_LENGTH),
-                stat: Some(word(row, 28 + NAME_LENGTH)),
+                price: word(row, 24 + NAME_LENGTH)?,
+                stat: Some(word(row, 28 + NAME_LENGTH)?),
                 listings: None,
             })
         })
@@ -471,9 +472,9 @@ pub fn admission(body: &[u8]) -> Result<BazaarEvent> {
         body.len() == BROWSE_LENGTH,
         "trader shop answer of another length"
     );
-    ensure!(word(body, 4) == 0, "trader shop answer of another action");
-    let trader = u16::try_from(word(body, 0)).context("trader past a spawn id")?;
-    let approved = match word(body, 12) {
+    ensure!(word(body, 4)? == 0, "trader shop answer of another action");
+    let trader = u16::try_from(word(body, 0)?).context("trader past a spawn id")?;
+    let approved = match word(body, 12)? {
         0 => false,
         1 => true,
         _ => bail!("trader shop approval past 1"),
@@ -488,8 +489,8 @@ pub fn admission(body: &[u8]) -> Result<BazaarEvent> {
 /// Rejects another length, another action and a spawn past 16 bits.
 pub fn sign(body: &[u8]) -> Result<BazaarEvent> {
     ensure!(body.len() == SIGN_LENGTH, "trader sign of another length");
-    let spawn = u16::try_from(word(body, 0)).context("trader sign past a spawn id")?;
-    let on = match word(body, 4) {
+    let spawn = u16::try_from(word(body, 0)?).context("trader sign past a spawn id")?;
+    let on = match word(body, 4)? {
         0 => false,
         1 => true,
         _ => bail!("trader sign of another action"),
@@ -504,10 +505,6 @@ pub fn sign(body: &[u8]) -> Result<BazaarEvent> {
 pub fn shop_end(body: &[u8]) -> Result<BazaarEvent> {
     ensure!(body.is_empty(), "shop end with a body");
     Ok(BazaarEvent::ShopEnded)
-}
-
-fn word(body: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]])
 }
 
 /// What the player asks of the Bazaar. Each arrives under one
@@ -621,8 +618,11 @@ mod tests {
         })
         .unwrap();
         assert_eq!(body.len(), SEARCH_LENGTH);
-        let words =
-            |at: usize, n: usize| (0..n).map(|i| word(&body, at + 4 * i)).collect::<Vec<_>>();
+        let words = |at: usize, n: usize| {
+            (0..n)
+                .map(|i| word(&body, at + 4 * i).unwrap())
+                .collect::<Vec<_>>()
+        };
         assert_eq!(words(0, 7), [7, 312, 4, 2, 11, 13, 10]);
         assert_eq!(&body[28..45], b"Rusty Short Sword");
         assert!(body[45..92].iter().all(|byte| *byte == 0));
@@ -662,7 +662,7 @@ mod tests {
     fn the_welcome_request_is_its_action_and_zeros() {
         let body = welcome();
         assert_eq!(body.len(), WELCOME_LENGTH);
-        assert_eq!(word(&body, 0), 9);
+        assert_eq!(word(&body, 0).unwrap(), 9);
         assert!(body[4..].iter().all(|byte| *byte == 0));
     }
 
@@ -764,16 +764,16 @@ mod tests {
         let click = browse(312);
         assert_eq!(
             [
-                word(&click, 0),
-                word(&click, 4),
-                word(&click, 8),
-                word(&click, 12)
+                word(&click, 0).unwrap(),
+                word(&click, 4).unwrap(),
+                word(&click, 8).unwrap(),
+                word(&click, 12).unwrap()
             ],
             [312, 0, 0, 0]
         );
         let end = end_browse(312);
-        assert_eq!(word(&end, 0), 4);
-        assert_eq!(word(&end, 4), 312);
+        assert_eq!(word(&end, 0).unwrap(), 4);
+        assert_eq!(word(&end, 4).unwrap(), 312);
         assert!(end[8..].iter().all(|byte| *byte == 0));
     }
 

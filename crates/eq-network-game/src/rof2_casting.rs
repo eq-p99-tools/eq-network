@@ -15,6 +15,7 @@
 //! constant at 316, and the Drakkin words.
 use crate::appearance::{AppearanceChange, Features, Illusion};
 use crate::buffs::{Action, SpellEffect};
+use crate::read::word;
 use crate::spells::SpellUpdate;
 use crate::world::WorldEvent;
 use anyhow::{ensure, Context, Result};
@@ -70,8 +71,8 @@ pub fn begin_cast(body: &[u8]) -> Result<SpellUpdate> {
     ensure!(body.len() == 10, "invalid RoF2 begin-cast length");
     Ok(SpellUpdate::Began {
         caster_id: u16::from_le_bytes([body[4], body[5]]),
-        spell_id: u16::try_from(word(body, 0)).context("invalid RoF2 begin-cast spell ID")?,
-        duration_ms: word(body, 6),
+        spell_id: u16::try_from(word(body, 0)?).context("invalid RoF2 begin-cast spell ID")?,
+        duration_ms: word(body, 6)?,
     })
 }
 
@@ -142,8 +143,8 @@ pub fn action(body: &[u8]) -> Result<Action> {
         target_id: short(0),
         caster_id: short(2),
         caster_level: short(4),
-        instrument_modifier: instrument_modifier(f32::from_bits(word(body, 10)))?,
-        spell_id: u16::try_from(word(body, 33)).context("invalid RoF2 action spell ID")?,
+        instrument_modifier: instrument_modifier(f32::from_bits(word(body, 10)?))?,
+        spell_id: u16::try_from(word(body, 33)?).context("invalid RoF2 action spell ID")?,
         spell_level: body[37],
         effect_flag: body[38],
         push: crate::combat::push(body, 14)?,
@@ -181,11 +182,11 @@ pub fn stun(body: &[u8]) -> Result<Option<std::time::Duration>> {
 /// reader does.
 pub fn illusion(body: &[u8]) -> Result<WorldEvent> {
     ensure!(body.len() == 336, "invalid RoF2 illusion length");
-    let spawn_id = u16::try_from(word(body, 0))
+    let spawn_id = u16::try_from(word(body, 0)?)
         .ok()
         .filter(|id| *id != 0)
         .context("invalid RoF2 illusion spawn ID")?;
-    let size = f32::from_bits(word(body, 88));
+    let size = f32::from_bits(word(body, 88)?);
     ensure!(
         size.is_finite() && size >= 0.0,
         "invalid RoF2 illusion size"
@@ -200,7 +201,7 @@ pub fn illusion(body: &[u8]) -> Result<WorldEvent> {
             helm_texture: texture(body[76]),
             size,
             features: Features {
-                face: u8::try_from(word(body, 80)).context("invalid RoF2 illusion face")?,
+                face: u8::try_from(word(body, 80)?).context("invalid RoF2 illusion face")?,
                 hair_style: body[84],
                 hair_color: body[85],
                 beard: body[86],
@@ -220,7 +221,7 @@ pub fn illusion(body: &[u8]) -> Result<WorldEvent> {
 /// Refuses any length but 24 and a spawn that is zero or past 16 bits.
 pub fn face_change(body: &[u8]) -> Result<WorldEvent> {
     ensure!(body.len() == 24, "invalid RoF2 face change length");
-    let spawn_id = u16::try_from(word(body, 20))
+    let spawn_id = u16::try_from(word(body, 20)?)
         .ok()
         .filter(|id| *id != 0)
         .context("invalid RoF2 face change spawn ID")?;
@@ -235,11 +236,6 @@ pub fn face_change(body: &[u8]) -> Result<WorldEvent> {
         },
         eye_colors: Some([body[2], body[3]]),
     })
-}
-
-/// The little-endian word at `at`, which the caller's length check covers.
-fn word(body: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]])
 }
 
 #[cfg(test)]

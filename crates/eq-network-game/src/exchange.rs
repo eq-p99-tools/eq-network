@@ -14,6 +14,7 @@
 //! `TradeAccept_Struct`, `CancelTrade_Struct`, `TradeBusy_Struct` and
 //! `TradeCoin_Struct` (`common/patches/titanium_structs.h`), and
 //! `zone/trading.cpp` and `zone/client_packet.cpp` for the exchange itself.
+use crate::read::word;
 use crate::{
     command::EncodedCommand,
     inventory::{InventoryItem, InventorySlot},
@@ -227,15 +228,6 @@ pub enum ExchangeUpdate {
     },
 }
 
-fn word(body: &[u8], offset: usize) -> u32 {
-    u32::from_le_bytes([
-        body[offset],
-        body[offset + 1],
-        body[offset + 2],
-        body[offset + 3],
-    ])
-}
-
 /// Decodes the exchange packets; other opcodes are not this codec's.
 ///
 /// # Errors
@@ -255,21 +247,21 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<ExchangeUpdate>> {
         // The request names the player first and the asker second; the
         // acknowledgement the asker first and the side that took it second.
         REQUEST_OPCODE => ExchangeUpdate::Requested {
-            from: word(body, 4),
+            from: word(body, 4)?,
         },
         ACKNOWLEDGE_OPCODE => ExchangeUpdate::Opened {
-            with: word(body, 4),
+            with: word(body, 4)?,
         },
-        ACCEPT_OPCODE => ExchangeUpdate::Accepted { by: word(body, 0) },
-        CANCEL_OPCODE => ExchangeUpdate::Cancelled { by: word(body, 0) },
+        ACCEPT_OPCODE => ExchangeUpdate::Accepted { by: word(body, 0)? },
+        CANCEL_OPCODE => ExchangeUpdate::Cancelled { by: word(body, 0)? },
         BUSY_OPCODE => ExchangeUpdate::Busy {
-            by: word(body, 4),
+            by: word(body, 4)?,
             reason: matches!(body[8], 1 | 0x62 | 0x63).then_some(body[8]),
         },
         // `TradeCoin_Struct`: the trader, the kind (one byte) and the amount.
         COINS_OPCODE => ExchangeUpdate::Coins {
             coin: Coin::from_wire(u32::from(body[4])).context("unknown coin kind")?,
-            amount: word(body, 8),
+            amount: word(body, 8)?,
         },
         _ => ExchangeUpdate::Finished,
     }))

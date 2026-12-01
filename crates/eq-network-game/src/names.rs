@@ -25,6 +25,7 @@
 //! (`zone/client_packet.cpp`) and `Client::ChangeFirstName`
 //! (`zone/client.cpp`).
 
+use crate::read::word;
 use crate::world::WorldEvent;
 use anyhow::{bail, ensure, Context, Result};
 use serde::Serialize;
@@ -212,7 +213,7 @@ const TITLE_TEXT_LONGEST: usize = 63;
 /// within its length, a title numbered 0 and bytes after the last title.
 pub(crate) fn title_list(body: &[u8]) -> Result<WorldEvent> {
     ensure!(body.len() >= 4, "title list without its count");
-    let count = usize::try_from(word(body, 0)).context("title count out of range")?;
+    let count = usize::try_from(word(body, 0)?).context("title count out of range")?;
     // Each title takes at least its number and two ends.
     ensure!(
         count <= (body.len() - 4) / 6,
@@ -233,7 +234,7 @@ pub(crate) fn title_list(body: &[u8]) -> Result<WorldEvent> {
     let mut seen = std::collections::HashSet::with_capacity(count);
     for _ in 0..count {
         ensure!(body.len() >= at + 4, "title without its number");
-        let id = word(body, at);
+        let id = word(body, at)?;
         ensure!(id != 0, "title numbered 0");
         at += 4;
         let prefix = string(&mut at)?;
@@ -279,7 +280,7 @@ pub(crate) fn surname_answer(body: &[u8]) -> Result<WorldEvent> {
         body.len() == SURNAME_LENGTH,
         "invalid surname answer length"
     );
-    let accepted = word(body, 64) != 0;
+    let accepted = word(body, 64)? != 0;
     let field = &body[SURNAME_AT..];
     ensure!(field.contains(&0), "surname answer without its end");
     Ok(WorldEvent::SurnameAnswer {
@@ -350,7 +351,7 @@ pub(crate) fn titanium_title(body: &[u8]) -> Result<WorldEvent> {
     ensure!(body.len() == TITLE_LENGTH, "invalid title length");
     let field = &body[4..4 + TITLE];
     ensure!(field.contains(&0), "title without its end");
-    let change = match word(body, 0) {
+    let change = match word(body, 0)? {
         0 => TitleChange::Title(text(field)),
         1 => TitleChange::Suffix(text(field)),
         _ => bail!("invalid title kind"),
@@ -412,14 +413,9 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(crate::world::until_nul(bytes)).into_owned()
 }
 
-/// A little-endian word of a fixed-length record.
-fn word(body: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([body[at], body[at + 1], body[at + 2], body[at + 3]])
-}
-
 /// A spawn named by a 32-bit word: never zero, and within 16 bits.
 fn spawn(body: &[u8], at: usize) -> Result<u16> {
-    let spawn_id = u16::try_from(word(body, at)).context("title spawn out of range")?;
+    let spawn_id = u16::try_from(word(body, at)?).context("title spawn out of range")?;
     ensure!(spawn_id != 0, "title without a spawn");
     Ok(spawn_id)
 }
