@@ -46,7 +46,7 @@
 //! `Handle_OP_DuelResponse2`), and TAKP's `Handle_OP_DuelResponse`
 //! (`zone/client_packet.cpp`); a voice macro's relay is `EQEmu`'s
 //! `WorldServer::HandleMessage` (`zone/worldserver.cpp`).
-use crate::read::word;
+use crate::read::{between, byte, half, word};
 use crate::{
     command::EncodedCommand,
     world::{until_nul, WorldEvent},
@@ -408,7 +408,7 @@ fn spawn(body: &[u8], at: usize, what: &str) -> Result<u16> {
 
 /// A spawn named by a 16-bit field: never zero.
 fn short_spawn(body: &[u8], at: usize, what: &str) -> Result<u16> {
-    let spawn_id = u16::from_le_bytes([body[at], body[at + 1]]);
+    let spawn_id = half(body, at)?;
     ensure!(spawn_id != 0, "{what} without a spawn");
     Ok(spawn_id)
 }
@@ -754,7 +754,7 @@ pub fn eqmac_assist(spawn_id: u16) -> EncodedCommand {
 /// Rejects any length but 2.
 pub(crate) fn eqmac_assist_answer(body: &[u8]) -> Result<Assisted> {
     ensure!(body.len() == 2, "invalid EQMac assist length");
-    let target = u16::from_le_bytes([body[0], body[1]]);
+    let target = half(body, 0)?;
     Ok(Assisted {
         target: (target != 0 && target != u16::MAX).then_some(target),
     })
@@ -780,10 +780,10 @@ pub fn decode_roll(opcode: u16, body: &[u8]) -> Result<Option<Roll>> {
 /// Rejects any length but 76.
 pub(crate) fn roll(body: &[u8]) -> Result<Roll> {
     ensure!(body.len() == 12 + NAME, "invalid roll length");
-    let field = &body[12..12 + NAME];
+    let field = between(body, 12, 12 + NAME)?;
     let end = field.iter().position(|byte| *byte == 0).unwrap_or(NAME);
     Ok(Roll {
-        name: String::from_utf8_lossy(&field[..end]).into_owned(),
+        name: String::from_utf8_lossy(between(field, 0, end)?).into_owned(),
         low: word(body, 0)?,
         high: word(body, 4)?,
         result: word(body, 8)?,
@@ -858,7 +858,7 @@ pub(crate) fn yell(body: &[u8]) -> Result<WorldEvent> {
 /// Rejects a wrong length and a name that fills its field.
 fn voice_macro(body: &[u8]) -> Result<VoiceMacro> {
     ensure!(body.len() == VOICE_MACRO, "invalid voice macro length");
-    let name = &body[..NAME];
+    let name = between(body, 0, NAME)?;
     ensure!(name.contains(&0), "voice macro speaker without its end");
     Ok(VoiceMacro {
         from: String::from_utf8_lossy(until_nul(name)).into_owned(),
@@ -889,7 +889,7 @@ fn titanium_inspect_request(body: &[u8]) -> Result<WorldEvent> {
 pub(crate) fn eqmac_inspect_request(body: &[u8]) -> Result<WorldEvent> {
     ensure!(body.len() == 4, "invalid inspect request length");
     Ok(WorldEvent::InspectRequest {
-        target_id: u16::from_le_bytes([body[0], body[1]]),
+        target_id: half(body, 0)?,
         inspector_id: short_spawn(body, 2, "inspect request")?,
     })
 }
@@ -929,7 +929,7 @@ fn titanium_auto_declined(body: &[u8]) -> Result<DuelUpdate> {
     ensure!(body.len() == 12, "invalid duel refusal length");
     Ok(DuelUpdate::AutoDeclined {
         by: spawn(body, 4, "duel refusal")?,
-        reason: DuelAutoDecline::from_byte(body[8]),
+        reason: DuelAutoDecline::from_byte(byte(body, 8)?),
     })
 }
 
@@ -969,7 +969,7 @@ pub(crate) fn eqmac_refused(body: &[u8]) -> Result<DuelUpdate> {
     ensure!(body.len() == 6, "invalid duel answer length");
     Ok(DuelUpdate::Refused {
         from: short_spawn(body, 2, "duel answer")?,
-        reason: DuelRefusal::from_byte(body[4].cast_signed()),
+        reason: DuelRefusal::from_byte(byte(body, 4)?.cast_signed()),
     })
 }
 

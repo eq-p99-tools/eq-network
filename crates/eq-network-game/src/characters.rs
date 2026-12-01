@@ -1,5 +1,6 @@
 //! Character-select lists contain fixed name slots, not searchable packet text.
 use crate::appearance::{Appearance, TextureSlot};
+use crate::read::{between, byte, each, half, rest, word};
 use crate::GameDialect;
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
@@ -83,7 +84,7 @@ pub fn decode(dialect: GameDialect, body: &[u8]) -> Result<Vec<CharacterChoice>>
         GameDialect::Rof2 => return rof2(body),
     };
     let mut choices: Vec<CharacterChoice> = Vec::new();
-    for (index, field) in body[layout.name..layout.name + 640]
+    for (index, field) in between(body, layout.name, layout.name + 640)?
         .as_chunks::<64>()
         .0
         .iter()
@@ -174,12 +175,12 @@ fn rof2(body: &[u8]) -> Result<Vec<CharacterChoice>> {
     let mut choices: Vec<CharacterChoice> = Vec::with_capacity(count);
     let mut at = 4;
     for index in 0..count {
-        let rest = &body[at..];
+        let rest = rest(body, at)?;
         let end = rest
             .iter()
             .position(|byte| *byte == 0)
             .context("unterminated character name")?;
-        let name = &rest[..end];
+        let name = between(rest, 0, end)?;
         ensure!(
             !name.is_empty() && name.iter().all(u8::is_ascii_alphabetic),
             "invalid character name"
@@ -194,47 +195,45 @@ fn rof2(body: &[u8]) -> Result<Vec<CharacterChoice>> {
         let fixed = rest
             .get(end + 1..end + 1 + ROF2_ENTRY)
             .context("truncated RoF2 character entry")?;
-        let word = |offset: usize| {
-            u32::from_le_bytes(fixed[offset..offset + 4].try_into().unwrap_or_default())
-        };
-        let equipment = |slot: usize, field: usize| word(rof2_at::EQUIPMENT + slot * 24 + field);
-        let materials = std::array::from_fn(|slot| match TextureSlot::from_index(slot) {
+        let equipment =
+            |slot: usize, field: usize| word(fixed, rof2_at::EQUIPMENT + slot * 24 + field);
+        let materials = each(|slot| match TextureSlot::from_index(slot) {
             // The held items' model numbers, as spawn records carry them.
-            Some(TextureSlot::Primary) => word(rof2_at::PRIMARY),
-            Some(TextureSlot::Secondary) => word(rof2_at::SECONDARY),
+            Some(TextureSlot::Primary) => word(fixed, rof2_at::PRIMARY),
+            Some(TextureSlot::Secondary) => word(fixed, rof2_at::SECONDARY),
             _ => equipment(slot, 0),
-        });
-        let tints = std::array::from_fn(|slot| {
-            let [blue, green, red, used] = equipment(slot, 20).to_le_bytes();
-            (used != 0).then_some([red, green, blue])
-        });
+        })?;
+        let tints = each(|slot| {
+            let [blue, green, red, used] = equipment(slot, 20)?.to_le_bytes();
+            Ok((used != 0).then_some([red, green, blue]))
+        })?;
         choices.push(CharacterChoice {
             slot: u8::try_from(index)?,
             name,
-            level: Some(fixed[rof2_at::LEVEL]),
-            zone_id: Some(u32::from(u16::from_le_bytes([
-                fixed[rof2_at::ZONE],
-                fixed[rof2_at::ZONE + 1],
-            ]))),
+            level: Some(byte(fixed, rof2_at::LEVEL)?),
+            zone_id: Some(u32::from(half(fixed, rof2_at::ZONE)?)),
             look: Some(CharacterLook {
-                race: word(rof2_at::RACE),
-                gender: fixed[rof2_at::GENDER],
-                class: fixed[rof2_at::CLASS],
-                deity: word(rof2_at::DEITY),
+                race: word(fixed, rof2_at::RACE)?,
+                gender: byte(fixed, rof2_at::GENDER)?,
+                class: byte(fixed, rof2_at::CLASS)?,
+                deity: word(fixed, rof2_at::DEITY)?,
                 appearance: Appearance {
                     materials,
                     tints,
-                    face: fixed[rof2_at::FACE],
-                    hair_style: fixed[rof2_at::HAIR_STYLE],
-                    hair_color: fixed[rof2_at::HAIR_COLOR],
-                    beard: fixed[rof2_at::BEARD],
-                    beard_color: fixed[rof2_at::BEARD_COLOR],
+                    face: byte(fixed, rof2_at::FACE)?,
+                    hair_style: byte(fixed, rof2_at::HAIR_STYLE)?,
+                    hair_color: byte(fixed, rof2_at::HAIR_COLOR)?,
+                    beard: byte(fixed, rof2_at::BEARD)?,
+                    beard_color: byte(fixed, rof2_at::BEARD_COLOR)?,
                     show_helm: true,
                     ..Appearance::default()
                 },
-                eye_colors: rof2_at::EYES.map(|offset| fixed[offset]),
-                go_home: fixed[rof2_at::GO_HOME] != 0,
-                tutorial: fixed[rof2_at::TUTORIAL] != 0,
+                eye_colors: {
+                    let [left, right] = rof2_at::EYES;
+                    [byte(fixed, left)?, byte(fixed, right)?]
+                },
+                go_home: byte(fixed, rof2_at::GO_HOME)? != 0,
+                tutorial: byte(fixed, rof2_at::TUTORIAL)? != 0,
             }),
         });
         at += end + 1 + ROF2_ENTRY;

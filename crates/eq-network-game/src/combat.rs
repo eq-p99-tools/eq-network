@@ -7,7 +7,7 @@
 //! consumer can show what the server says happened. Damage records and
 //! spell actions carry the push a hit or a spell gives
 //! ([`Push`](crate::combat::Push)).
-use crate::read::word;
+use crate::read::{byte, half, word};
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
 
@@ -349,7 +349,7 @@ pub fn eqmac_consider_request(own_id: u16, target_id: u16) -> Result<[u8; 24]> {
 /// Rejects a malformed answer, and one without a target.
 pub fn eqmac_consideration(body: &[u8]) -> Result<Consideration> {
     ensure!(body.len() == 24, "invalid EQMac consider length");
-    let target_id = u16::from_le_bytes([body[2], body[3]]);
+    let target_id = half(body, 2)?;
     ensure!(target_id != 0, "consider response without a target");
     let current = i32::from_le_bytes(word(body, 12)?.to_le_bytes());
     let maximum = i32::from_le_bytes(word(body, 16)?.to_le_bytes());
@@ -400,23 +400,29 @@ pub fn damage(body: &[u8]) -> Result<Damage> {
     ensure!(body.len() == 23, "invalid damage length");
     Ok(damage_from(
         body,
-        u16::from_le_bytes([body[5], body[6]]),
+        half(body, 5)?,
         i32::from_le_bytes(word(body, 7)?.to_le_bytes()),
         push(body, 11)?,
-    ))
+    )?)
 }
 
 /// The damage a record gives, from the target and source in its first
 /// four bytes and the kind at 4, which every generation `EQEmu` writes
 /// alike, and the spell, damage and push its caller read from where its
 /// generation puts them.
-pub(crate) fn damage_from(body: &[u8], spell_id: u16, raw: i32, push: Option<Push>) -> Damage {
-    let kind = body[4];
-    let spawns = (
-        u16::from_le_bytes([body[0], body[1]]),
-        u16::from_le_bytes([body[2], body[3]]),
-    );
-    Damage {
+///
+/// # Errors
+/// Returns [`Short`](crate::read::Short) when the record ends before its
+/// spawns or its kind.
+pub(crate) fn damage_from(
+    body: &[u8],
+    spell_id: u16,
+    raw: i32,
+    push: Option<Push>,
+) -> Result<Damage, crate::read::Short> {
+    let kind = byte(body, 4)?;
+    let spawns = (half(body, 0)?, half(body, 2)?);
+    Ok(Damage {
         target_id: spawns.0,
         source_id: spawns.1,
         kind,
@@ -425,7 +431,7 @@ pub(crate) fn damage_from(body: &[u8], spell_id: u16, raw: i32, push: Option<Pus
         .then_some(spell_id),
         outcome: DamageOutcome::read(kind, spawns, raw),
         push,
-    }
+    })
 }
 
 /// Decodes `EQMac`'s damage record: Titanium's fields, the type and the
@@ -437,14 +443,11 @@ pub(crate) fn damage_from(body: &[u8], spell_id: u16, raw: i32, push: Option<Pus
 /// Rejects a malformed record, and a type beyond any skill's.
 pub fn eqmac_damage(body: &[u8]) -> Result<Damage> {
     ensure!(body.len() == 24, "invalid EQMac damage length");
-    let kind = u8::try_from(u16::from_le_bytes([body[4], body[5]]))
+    let kind = u8::try_from(half(body, 4)?)
         .map_err(|_| anyhow::anyhow!("EQMac damage type beyond any skill's"))?;
-    let spell_id = u16::from_le_bytes([body[6], body[7]]);
+    let spell_id = half(body, 6)?;
     let raw = i32::from_le_bytes(word(body, 8)?.to_le_bytes());
-    let spawns = (
-        u16::from_le_bytes([body[0], body[1]]),
-        u16::from_le_bytes([body[2], body[3]]),
-    );
+    let spawns = (half(body, 0)?, half(body, 2)?);
     Ok(Damage {
         target_id: spawns.0,
         source_id: spawns.1,
@@ -488,7 +491,7 @@ pub fn eqmac_animation(body: &[u8]) -> Result<Animation> {
         "invalid EQMac animation speed"
     );
     Ok(Animation {
-        spawn_id: u16::from_le_bytes([body[0], body[1]]),
+        spawn_id: half(body, 0)?,
         action: u16::try_from(action).context("EQMac animation beyond any action")?,
         speed,
     })

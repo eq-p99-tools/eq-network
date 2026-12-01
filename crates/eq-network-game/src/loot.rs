@@ -5,6 +5,7 @@
 //! acknowledgement; the item itself then arrives as an ordinary inventory update.
 //! `loot::eqmac` keeps its unconditional item-receipt echo distinct from delivery.
 use crate::inventory::InventoryItem;
+use crate::read::{byte, half, rest, signed_word, word};
 use crate::world::Coins;
 use anyhow::{ensure, Result};
 use serde::Serialize;
@@ -188,40 +189,31 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<LootUpdate>> {
     Ok(Some(match opcode {
         MONEY_OPCODE => {
             ensure!(body.len() == 20, "invalid corpse money length");
-            let word = |offset: usize| {
-                u32::from_le_bytes([
-                    body[offset],
-                    body[offset + 1],
-                    body[offset + 2],
-                    body[offset + 3],
-                ])
-            };
             LootUpdate::Opened {
-                response: body[0].into(),
+                response: byte(body, 0)?.into(),
                 coins: Coins {
-                    platinum: word(4),
-                    gold: word(8),
-                    silver: word(12),
-                    copper: word(16),
+                    platinum: word(body, 4)?,
+                    gold: word(body, 8)?,
+                    silver: word(body, 12)?,
+                    copper: word(body, 16)?,
                 },
             }
         }
         REQUEST_OPCODE => {
             ensure!(body.len() == 4, "invalid loot request echo length");
-            let corpse_id =
-                u16::try_from(u32::from_le_bytes([body[0], body[1], body[2], body[3]]))?;
+            let corpse_id = u16::try_from(word(body, 0)?)?;
             LootUpdate::Listed { corpse_id }
         }
         ITEM_OPCODE => {
             ensure!(body.len() == 16, "invalid loot item acknowledgement length");
             LootUpdate::Taken {
-                place: place(u16::from_le_bytes([body[8], body[9]]))?,
-                accepted: i32::from_le_bytes([body[12], body[13], body[14], body[15]]) >= 0,
+                place: place(half(body, 8)?)?,
+                accepted: signed_word(body, 12)? >= 0,
             }
         }
         COMPLETE_OPCODE => LootUpdate::Closed,
         0x3397 if body.get(..4) == Some(&ITEM_PACKET_KIND.to_le_bytes()) => {
-            let mut items = crate::inventory::parse_items(&body[4..])?;
+            let mut items = crate::inventory::parse_items(rest(body, 4)?)?;
             ensure!(items.len() == 1, "loot view must hold one item");
             let item = items.remove(0);
             LootUpdate::Item {

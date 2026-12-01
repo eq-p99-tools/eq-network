@@ -5,6 +5,7 @@
 //! `utils/patches/patch_Mac.conf`'s, their bytes swapped.
 use super::{MerchantItem, MerchantUpdate};
 use crate::inventory::InventorySlot;
+use crate::read::{byte, float, half, signed_half, word};
 use anyhow::{ensure, Context, Result};
 
 /// `OP_ShopRequest`: the client asking to open a merchant, and the answer.
@@ -171,18 +172,17 @@ pub fn eqmac_list_with(
 /// finite and above 0 (a guessed rate could send a purchase TAKP refuses
 /// for want of coins), and a sale from a slot `EQMac` does not number.
 pub fn decode_eqmac(opcode: u16, body: &[u8]) -> Result<Option<Vec<MerchantUpdate>>> {
-    let short = |at: usize| u16::from_le_bytes([body[at], body[at + 1]]);
     Ok(Some(match opcode {
         EQMAC_REQUEST_OPCODE => {
             ensure!(body.len() == 12, "invalid EQMac merchant answer length");
-            let rate = f32::from_le_bytes([body[8], body[9], body[10], body[11]]);
+            let rate = float(body, 8)?;
             ensure!(
                 rate.is_finite() && rate > 0.0,
                 "invalid EQMac merchant rate"
             );
             vec![MerchantUpdate::Opened {
-                merchant_id: short(0),
-                accepted: body[4] == 1,
+                merchant_id: half(body, 0)?,
+                accepted: byte(body, 4)? == 1,
                 rate,
             }]
         }
@@ -190,25 +190,25 @@ pub fn decode_eqmac(opcode: u16, body: &[u8]) -> Result<Option<Vec<MerchantUpdat
             // The merchant, the player, the place, then a type of 0x40.
             ensure!(body.len() == 6, "invalid EQMac stock removal length");
             vec![MerchantUpdate::Removed {
-                slot: u32::from(body[4]),
+                slot: u32::from(byte(body, 4)?),
             }]
         }
         EQMAC_BUY_OPCODE => {
             ensure!(body.len() == 16, "invalid EQMac purchase echo length");
             vec![MerchantUpdate::Bought {
-                slot: u32::from(short(4)),
-                quantity: u32::from(body[8]),
-                price: u32::from_le_bytes([body[12], body[13], body[14], body[15]]),
+                slot: u32::from(half(body, 4)?),
+                quantity: u32::from(byte(body, 8)?),
+                price: word(body, 12)?,
             }]
         }
         EQMAC_SELL_OPCODE => {
             ensure!(body.len() == 16, "invalid EQMac sale echo length");
-            let slot = InventorySlot::from_eqmac(i32::from(i16::from_le_bytes([body[4], body[5]])))
+            let slot = InventorySlot::from_eqmac(i32::from(signed_half(body, 4)?))
                 .context("unknown EQMac inventory slot")?;
             vec![MerchantUpdate::Sold {
                 slot: slot.0,
-                quantity: u32::from(body[8]),
-                price: u32::from(short(6)),
+                quantity: u32::from(byte(body, 8)?),
+                price: u32::from(half(body, 6)?),
             }]
         }
         EQMAC_END_CONFIRM_OPCODE => vec![MerchantUpdate::Closed],

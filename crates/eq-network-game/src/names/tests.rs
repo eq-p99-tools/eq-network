@@ -59,14 +59,14 @@ fn spawn_records_carry_title_last_name_and_suffix() {
     record[242..246].copy_from_slice(b"Lord");
     record[292..300].copy_from_slice(b"Exemplum");
     assert_eq!(
-        titanium_spawn(&record),
+        titanium_spawn(&record).unwrap(),
         NameParts {
             title: "Lord".into(),
             last_name: "Exemplum".into(),
             suffix: "of Veeshan".into(),
         }
     );
-    assert_eq!(titanium_spawn(&[0; 385]), NameParts::default());
+    assert_eq!(titanium_spawn(&[0; 385]).unwrap(), NameParts::default());
 }
 
 #[test]

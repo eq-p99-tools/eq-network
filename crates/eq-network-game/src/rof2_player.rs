@@ -22,6 +22,7 @@
 //! 6.510). That includes whether it checks the profile's checksum, gems 9 to
 //! 12, the appearance and `/who` fields, a spawn's motion deltas, and what
 //! it does with a record the encoder rewrote for a body type of 66 and up.
+use crate::read::{between, half, rest, word};
 use crate::world::{
     profile_heading, BaseAttributes, PlayerState, Position, PostureState, SpawnKind, SpawnState,
 };
@@ -113,12 +114,12 @@ impl<'a> Cursor<'a> {
 
     fn short(&mut self) -> Result<u16> {
         let bytes = self.take(2)?;
-        Ok(u16::from_le_bytes([bytes[0], bytes[1]]))
+        Ok(half(bytes, 0)?)
     }
 
     fn word(&mut self) -> Result<u32> {
         let bytes = self.take(4)?;
-        Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+        Ok(word(bytes, 0)?)
     }
 
     fn float(&mut self) -> Result<f32> {
@@ -166,7 +167,7 @@ impl<'a> Cursor<'a> {
             .iter()
             .position(|byte| *byte == 0)
             .with_context(|| format!("unterminated RoF2 {} field", self.what))?;
-        Ok(&bytes[..end])
+        Ok(between(bytes, 0, end)?)
     }
 
     fn end(&self) -> Result<()> {
@@ -735,10 +736,10 @@ pub const DESPAWN_OPCODE: u16 = 0x7280;
 /// Refuses any length but 24 and a spawn id of zero.
 pub fn position(body: &[u8]) -> Result<crate::world::WorldEvent> {
     ensure!(body.len() == 24, "invalid RoF2 position update length");
-    let spawn_id = u16::from_le_bytes([body[0], body[1]]);
+    let spawn_id = half(body, 0)?;
     ensure!(spawn_id != 0, "invalid RoF2 position update spawn ID");
     let mut words = [0; 5];
-    for (word, bytes) in words.iter_mut().zip(body[4..].as_chunks::<4>().0) {
+    for (word, bytes) in words.iter_mut().zip(rest(body, 4)?.as_chunks::<4>().0) {
         *word = u32::from_le_bytes(*bytes);
     }
     Ok(crate::world::WorldEvent::Position {
@@ -759,7 +760,7 @@ pub fn position(body: &[u8]) -> Result<crate::world::WorldEvent> {
 /// Refuses any length but 5 and a spawn id that is zero or past 16 bits.
 pub fn despawn(body: &[u8]) -> Result<crate::world::WorldEvent> {
     ensure!(body.len() == 5, "invalid RoF2 despawn length");
-    let id = u32::from_le_bytes([body[0], body[1], body[2], body[3]]);
+    let id = word(body, 0)?;
     let spawn_id = u16::try_from(id)
         .ok()
         .filter(|id| *id != 0)

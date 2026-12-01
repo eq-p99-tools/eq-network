@@ -1,4 +1,5 @@
 //! Item-link inspection and chat composition for Titanium and `EQMac`.
+use crate::read::{between, half, rest, word};
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
 use std::num::NonZeroU16;
@@ -202,11 +203,11 @@ pub fn chat_link(dialect: crate::GameDialect, link: &crate::chat::ItemLink) -> R
     let item_id = match dialect {
         crate::GameDialect::Titanium => {
             let inspected = request(&link.body)?;
-            u32::from_le_bytes(inspected[..4].try_into()?)
+            word(&inspected, 0)?
         }
         crate::GameDialect::EqMac => {
             let inspected = eqmac_request(&link.body)?;
-            u32::from(u16::from_le_bytes(inspected[..2].try_into()?))
+            u32::from(half(&inspected, 0)?)
         }
         crate::GameDialect::Rof2 => anyhow::bail!("not built for RoF2 yet"),
     };
@@ -251,8 +252,11 @@ pub fn response(body: &[u8]) -> Result<ItemDetails> {
         body.len() >= 5 && body.len() <= 64 * 1024,
         "invalid item response length"
     );
-    ensure!(body[..4] == [0; 4], "not an item-link view response");
-    let text = std::str::from_utf8(&body[4..]).context("item definition is not UTF-8")?;
+    ensure!(
+        between(body, 0, 4)? == [0; 4],
+        "not an item-link view response"
+    );
+    let text = std::str::from_utf8(rest(body, 4)?).context("item definition is not UTF-8")?;
     let (instance, tail) = text.split_once('"').context("missing item definition")?;
     ensure!(
         instance.bytes().filter(|b| *b == b'|').count() == 11,

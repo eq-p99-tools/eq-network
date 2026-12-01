@@ -3,7 +3,7 @@
 //! Layout references: EQEmu common/patches/titanium_structs.h and
 //! `common/eq_packet_structs.h`. Spatial boundary detection belongs to the client;
 //! the network layer validates its request against current admission state.
-use crate::read::{float, half, word};
+use crate::read::{between, float, half, rest, signed_word, word};
 use crate::{command::EncodedCommand, world::Position};
 use anyhow::{ensure, Result};
 use serde::Serialize;
@@ -333,11 +333,11 @@ impl ZoneAnswer {
     pub fn titanium(body: &[u8]) -> Result<Self> {
         ensure!(body.len() == 88, "invalid zone response length");
         Ok(Self {
-            character: name(&body[..64])?,
+            character: name(between(body, 0, 64)?)?,
             zone_id: half(body, 64)?,
             instance_id: half(body, 66)?,
             position: Some((float(body, 72)?, float(body, 68)?, float(body, 76)?)),
-            success: i32::from_le_bytes(body[84..88].try_into()?),
+            success: signed_word(body, 84)?,
         })
     }
 }
@@ -351,7 +351,7 @@ pub(crate) fn name(field: &[u8]) -> Result<String> {
         .iter()
         .position(|v| *v == 0)
         .ok_or_else(|| anyhow::anyhow!("unterminated zone response name"))?;
-    Ok(String::from_utf8_lossy(&field[..end]).into_owned())
+    Ok(String::from_utf8_lossy(between(field, 0, end)?).into_owned())
 }
 
 impl ZoneOffer {
@@ -427,7 +427,7 @@ pub fn death(body: &[u8]) -> Result<Death> {
 /// Rejects any length but 24, and a name that is not plain ASCII.
 pub fn unavailable(body: &[u8]) -> Result<Option<String>> {
     ensure!(body.len() == 24, "invalid zone-unavailable length");
-    let name = crate::world::until_nul(&body[..16]);
+    let name = crate::world::until_nul(between(body, 0, 16)?);
     ensure!(
         name.iter().all(u8::is_ascii_graphic),
         "invalid unavailable zone name"
@@ -444,7 +444,7 @@ pub fn offer(opcode: u16, body: &[u8]) -> Result<ZoneOffer> {
     ensure!(to_bind || opcode == MOVE_OPCODE, "not a server zone offer");
     if to_bind {
         ensure!(
-            body.len() >= 21 && body[20..].contains(&0),
+            body.len() >= 21 && rest(body, 20)?.contains(&0),
             "invalid bind destination"
         );
     } else {

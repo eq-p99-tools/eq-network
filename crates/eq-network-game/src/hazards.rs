@@ -27,6 +27,7 @@
 //! (`eqmac_damage`). `EQMacEmu`'s `Handle_OP_EnvDamage` does nothing, and
 //! `Handle_OP_Damage` takes the amount once (`zone/client_packet.cpp`,
 //! Settle results S1), so the pair costs the player the damage once.
+use crate::read::{between, half, signed_word};
 use crate::{
     combat::{DAMAGE_OPCODE, EQMAC_DAMAGE_OPCODE},
     command::EncodedCommand,
@@ -108,18 +109,24 @@ pub struct LiquidObservation {
     pub sampled_at: std::time::Instant,
 }
 
-/// Reads environment inputs from an already length-checked Titanium profile.
-pub(crate) fn titanium_environment(profile: &[u8]) -> TitaniumEnvironment {
-    TitaniumEnvironment {
-        zone_id: u16::from_le_bytes([profile[13276], profile[13277]]),
-        base_fire_resistance: i32::from_le_bytes(profile[12876..12880].try_into().unwrap()),
-        base_cold_resistance: i32::from_le_bytes(profile[12872..12876].try_into().unwrap()),
-        has_alternate_advancement: profile[304..2224]
+/// Reads environment inputs from a Titanium profile.
+///
+/// # Errors
+/// Returns [`Short`](crate::read::Short) for a profile that ends before an
+/// input.
+pub(crate) fn titanium_environment(
+    profile: &[u8],
+) -> Result<TitaniumEnvironment, crate::read::Short> {
+    Ok(TitaniumEnvironment {
+        zone_id: half(profile, 13276)?,
+        base_fire_resistance: signed_word(profile, 12876)?,
+        base_cold_resistance: signed_word(profile, 12872)?,
+        has_alternate_advancement: between(profile, 304, 2224)?
             .as_chunks::<8>()
             .0
             .iter()
             .any(|ability| ability[4..].iter().any(|&byte| byte != 0)),
-    }
+    })
 }
 
 /// What in the world did the damage.
@@ -436,13 +443,16 @@ mod tests {
     fn titanium_environment_retains_base_resist_and_rank_presence() {
         // A synthetic zero-filled profile, then the cited encoder's value.
         let mut profile = vec![0; 19592];
-        assert_eq!(titanium_environment(&profile).base_fire_resistance, 0);
+        assert_eq!(
+            titanium_environment(&profile).unwrap().base_fire_resistance,
+            0
+        );
         profile[12876..12880].copy_from_slice(&25i32.to_le_bytes());
         // The cited encoder's block puts 1050 in the cold dword.
         profile[12872..12876].copy_from_slice(&1050i32.to_le_bytes());
         profile[13276..13278].copy_from_slice(&27u16.to_le_bytes());
         assert_eq!(
-            titanium_environment(&profile),
+            titanium_environment(&profile).unwrap(),
             TitaniumEnvironment {
                 zone_id: 27,
                 base_fire_resistance: 25,
@@ -451,9 +461,17 @@ mod tests {
             }
         );
         profile[304] = 1;
-        assert!(!titanium_environment(&profile).has_alternate_advancement);
+        assert!(
+            !titanium_environment(&profile)
+                .unwrap()
+                .has_alternate_advancement
+        );
         profile[308] = 1;
-        assert!(titanium_environment(&profile).has_alternate_advancement);
+        assert!(
+            titanium_environment(&profile)
+                .unwrap()
+                .has_alternate_advancement
+        );
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! Typed, credential-free world state decoded from Titanium zone packets.
 
-use crate::read::{signed_word, word, words};
+use crate::read::{between, byte, half, rest, signed_word, word, words};
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
 
@@ -371,7 +371,7 @@ pub fn titanium_spawns(body: &[u8]) -> Result<Vec<SpawnState>> {
             Ok(SpawnState {
                 class: Some(record[331]),
                 spawn_id,
-                name: String::from_utf8_lossy(&name[..end]).into_owned(),
+                name: String::from_utf8_lossy(between(name, 0, end)?).into_owned(),
                 kind: match record[83] {
                     0 => SpawnKind::Player,
                     1 => SpawnKind::Npc,
@@ -395,7 +395,7 @@ pub fn titanium_spawns(body: &[u8]) -> Result<Vec<SpawnState>> {
                 pet_owner: crate::pets::titanium_owner(record),
                 hp_percent: (record[86] <= 100).then_some(record[86]),
                 posture: Some(PostureState::from(u32::from(record[POSTURE_BYTE]))),
-                name_parts: crate::names::titanium_spawn(record),
+                name_parts: crate::names::titanium_spawn(record)?,
                 body_type: Some(word(record, BODY_TYPE)?),
             })
         })
@@ -1734,8 +1734,8 @@ pub fn titanium_player(profile: &[u8], spawn: &[u8], revolution: f32) -> Result<
         "invalid spawn dimensions or speeds"
     );
     Ok(PlayerState {
-        name: String::from_utf8_lossy(until_nul(&profile[12940..13004])).into_owned(),
-        titanium_environment: Some(crate::hazards::titanium_environment(profile)),
+        name: String::from_utf8_lossy(until_nul(between(profile, 12940, 13004)?)).into_owned(),
+        titanium_environment: Some(crate::hazards::titanium_environment(profile)?),
         base_attributes: Some(BaseAttributes {
             strength: i32::try_from(word(profile, 2236)?)?,
             stamina: i32::try_from(word(profile, 2240)?)?,
@@ -1755,13 +1755,17 @@ pub fn titanium_player(profile: &[u8], spawn: &[u8], revolution: f32) -> Result<
                 .collect::<Result<_, _>>()?,
         ),
         practice_points: Some(word(profile, 2224)?),
-        languages: Some(profile[TITANIUM_LANGUAGES].to_vec()),
+        languages: Some(
+            between(profile, TITANIUM_LANGUAGES.start, TITANIUM_LANGUAGES.end)?.to_vec(),
+        ),
         intoxication: Some(word(profile, 128)?),
-        disciplines: Some(crate::disciplines::titanium_list(
-            &profile[TITANIUM_DISCIPLINES],
-        )?),
+        disciplines: Some(crate::disciplines::titanium_list(between(
+            profile,
+            TITANIUM_DISCIPLINES.start,
+            TITANIUM_DISCIPLINES.end,
+        )?)?),
         gender: word(profile, 4)?,
-        level: profile[20],
+        level: byte(profile, 20)?,
         position,
         mana: word(profile, 2228)?,
         endurance: Some(word(profile, 6148)?),
@@ -1776,11 +1780,11 @@ pub fn titanium_player(profile: &[u8], spawn: &[u8], revolution: f32) -> Result<
         size,
         walk_speed,
         run_speed,
-        hp_percent: (spawn[86] <= 100).then_some(spawn[86]),
-        posture: Some(PostureState::from(u32::from(spawn[POSTURE_BYTE]))),
+        hp_percent: (byte(spawn, 86)? <= 100).then_some(byte(spawn, 86)?),
+        posture: Some(PostureState::from(u32::from(byte(spawn, POSTURE_BYTE)?))),
         appearance: crate::appearance::titanium_spawn(spawn)?,
         listing: crate::listing::titanium_spawn(spawn)?,
-        name_parts: crate::names::titanium_spawn(spawn),
+        name_parts: crate::names::titanium_spawn(spawn)?,
     })
 }
 
@@ -1800,7 +1804,7 @@ pub fn eqmac_far_clip(new_zone: &[u8]) -> Option<f32> {
     if new_zone.len() != crate::zones::EQMAC_HEADER_LENGTH {
         return None;
     }
-    let value = f32::from_le_bytes(new_zone[512..516].try_into().ok()?);
+    let value = f32::from_le_bytes(between(new_zone, 512, 516).ok()?.try_into().ok()?);
     (value.is_finite() && value > 0.0).then_some(value)
 }
 
@@ -1865,12 +1869,12 @@ pub fn titanium_update(opcode: u16, body: &[u8]) -> Result<Option<WorldEvent>> {
         }
         0x0695 => {
             ensure!(
-                body.len() == 3 && body[2] <= 100,
+                body.len() == 3 && byte(body, 2)? <= 100,
                 "invalid entity health update"
             );
             WorldEvent::HealthPercent {
-                spawn_id: u16::from_le_bytes([body[0], body[1]]),
-                percent: body[2],
+                spawn_id: half(body, 0)?,
+                percent: byte(body, 2)?,
             }
         }
         0x2e78 | 0x1860 => WorldEvent::Spawns(titanium_spawns(body)?),
@@ -1890,7 +1894,7 @@ pub fn titanium_update(opcode: u16, body: &[u8]) -> Result<Option<WorldEvent>> {
             WorldEvent::HitPoints {
                 current,
                 maximum,
-                spawn_id: u16::from_le_bytes([body[8], body[9]]),
+                spawn_id: half(body, 8)?,
                 items: ItemHitPoints::LeftOut,
             }
         }
@@ -2111,7 +2115,7 @@ fn titanium_position(body: &[u8]) -> Result<WorldEvent> {
     ensure!(body.len() == 22, "invalid server position length");
     let (position, velocity, forward) = titanium_motion(words(body, [2, 6, 10, 14, 18])?)?;
     Ok(WorldEvent::Position {
-        spawn_id: u16::from_le_bytes([body[0], body[1]]),
+        spawn_id: half(body, 0)?,
         position,
         velocity,
         forward,
@@ -2164,13 +2168,13 @@ fn signed_bits(value: u32, shift: u32, width: u32) -> i16 {
 fn p99_compact_position(body: &[u8]) -> Result<WorldEvent> {
     ensure!(body.len() == 12, "invalid compact position length");
     let mut bits = [0; 16];
-    bits[..10].copy_from_slice(&body[2..]);
+    bits[..10].copy_from_slice(rest(body, 2)?);
     let bits = u128::from_le_bytes(bits);
     // Truncation keeps the low 32 bits, which hold each 19-bit field.
     #[allow(clippy::cast_possible_truncation)]
     let field = |shift: u32| (bits >> shift) as u32;
     Ok(WorldEvent::Position {
-        spawn_id: u16::from_le_bytes([body[0], body[1]]),
+        spawn_id: half(body, 0)?,
         position: Position {
             x: signed_position(field(38)),
             y: signed_position(field(0)),
@@ -2189,10 +2193,7 @@ pub(crate) fn signed_position(value: u32) -> f32 {
     (((value & 0x7ffff) << 13) as i32 >> 13) as f32 / 8.0
 }
 pub(crate) fn until_nul(bytes: &[u8]) -> &[u8] {
-    &bytes[..bytes
-        .iter()
-        .position(|&byte| byte == 0)
-        .unwrap_or(bytes.len())]
+    crate::read::until_nul(bytes)
 }
 /// A spawn record's speed field, or zero for one that is not a finite,
 /// non-negative number, so a bad speed costs the spawn only its speed.

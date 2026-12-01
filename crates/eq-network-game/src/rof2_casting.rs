@@ -15,7 +15,7 @@
 //! constant at 316, and the Drakkin words.
 use crate::appearance::{AppearanceChange, Features, Illusion};
 use crate::buffs::{Action, SpellEffect};
-use crate::read::word;
+use crate::read::{between, byte, half, word};
 use crate::spells::SpellUpdate;
 use crate::world::WorldEvent;
 use anyhow::{ensure, Context, Result};
@@ -70,7 +70,7 @@ pub enum Casting {
 pub fn begin_cast(body: &[u8]) -> Result<SpellUpdate> {
     ensure!(body.len() == 10, "invalid RoF2 begin-cast length");
     Ok(SpellUpdate::Began {
-        caster_id: u16::from_le_bytes([body[4], body[5]]),
+        caster_id: half(body, 4)?,
         spell_id: u16::try_from(word(body, 0)?).context("invalid RoF2 begin-cast spell ID")?,
         duration_ms: word(body, 6)?,
     })
@@ -135,18 +135,17 @@ fn instrument_modifier(value: f32) -> Result<u32> {
 /// is not a whole step.
 pub fn action(body: &[u8]) -> Result<Action> {
     ensure!(body.len() == 56, "invalid RoF2 action length");
-    if body[26] != crate::combat::SPELL_DAMAGE_KIND {
+    if byte(body, 26)? != crate::combat::SPELL_DAMAGE_KIND {
         return Ok(crate::buffs::other_action(body, 26)?);
     }
-    let short = |at: usize| u16::from_le_bytes([body[at], body[at + 1]]);
     Ok(Action::Spell(SpellEffect {
-        target_id: short(0),
-        caster_id: short(2),
-        caster_level: short(4),
+        target_id: half(body, 0)?,
+        caster_id: half(body, 2)?,
+        caster_level: half(body, 4)?,
         instrument_modifier: instrument_modifier(f32::from_bits(word(body, 10)?))?,
         spell_id: u16::try_from(word(body, 33)?).context("invalid RoF2 action spell ID")?,
-        spell_level: body[37],
-        effect_flag: body[38],
+        spell_level: byte(body, 37)?,
+        effect_flag: byte(body, 38)?,
         push: crate::combat::push(body, 14)?,
     }))
 }
@@ -160,7 +159,7 @@ pub fn action(body: &[u8]) -> Result<Action> {
 /// Refuses any length but 8.
 pub fn stun(body: &[u8]) -> Result<Option<std::time::Duration>> {
     ensure!(body.len() == 8, "invalid RoF2 stun length");
-    crate::control::stun(&body[..4])
+    crate::control::stun(between(body, 0, 4)?)
 }
 
 /// A spawn's illusion: `ENCODE(OP_Illusion)` writes the 336-byte
@@ -195,17 +194,17 @@ pub fn illusion(body: &[u8]) -> Result<WorldEvent> {
     Ok(WorldEvent::Appearance {
         spawn_id,
         change: AppearanceChange::Illusion(Illusion {
-            race: u32::from(u16::from_le_bytes([body[68], body[69]])),
-            gender: body[72],
-            texture: texture(body[73]),
-            helm_texture: texture(body[76]),
+            race: u32::from(half(body, 68)?),
+            gender: byte(body, 72)?,
+            texture: texture(byte(body, 73)?),
+            helm_texture: texture(byte(body, 76)?),
             size,
             features: Features {
                 face: u8::try_from(word(body, 80)?).context("invalid RoF2 illusion face")?,
-                hair_style: body[84],
-                hair_color: body[85],
-                beard: body[86],
-                beard_color: body[87],
+                hair_style: byte(body, 84)?,
+                hair_color: byte(body, 85)?,
+                beard: byte(body, 86)?,
+                beard_color: byte(body, 87)?,
             },
         }),
     })
@@ -228,13 +227,13 @@ pub fn face_change(body: &[u8]) -> Result<WorldEvent> {
     Ok(WorldEvent::FaceChanged {
         spawn_id: Some(spawn_id),
         features: Features {
-            face: body[6],
-            hair_style: body[4],
-            hair_color: body[0],
-            beard: body[5],
-            beard_color: body[1],
+            face: byte(body, 6)?,
+            hair_style: byte(body, 4)?,
+            hair_color: byte(body, 0)?,
+            beard: byte(body, 5)?,
+            beard_color: byte(body, 1)?,
         },
-        eye_colors: Some([body[2], body[3]]),
+        eye_colors: Some([byte(body, 2)?, byte(body, 3)?]),
     })
 }
 

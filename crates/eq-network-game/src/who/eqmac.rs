@@ -13,6 +13,7 @@
 //!   string [`NO_RESULTS`] instead.
 use super::{WhoFilter, WhoList, WhoPlayer, MAX_TEXT};
 use crate::command::EncodedCommand;
+use crate::read::{between, half, rest, word};
 use anyhow::{ensure, Context, Result};
 
 /// `OP_WhoAllRequest` (the Mac program's 0x40f4).
@@ -74,8 +75,7 @@ pub fn request(filter: &WhoFilter) -> Result<EncodedCommand> {
 /// of a who answer: its string number at +2.
 #[must_use]
 pub fn unmatched(opcode: u16, body: &[u8]) -> bool {
-    opcode == FORMATTED_OPCODE
-        && body.get(2..4).map(|id| u16::from_le_bytes([id[0], id[1]])) == Some(NO_RESULTS)
+    opcode == FORMATTED_OPCODE && half(body, 2).ok() == Some(NO_RESULTS)
 }
 
 /// A 16-bit string number, widened as Titanium's reader gives it: 0xffff,
@@ -174,23 +174,22 @@ impl Reader<'_> {
 /// player.
 pub fn decode(body: &[u8]) -> Result<WhoList> {
     ensure!(body.len() >= HEADING_LENGTH, "who answer too short");
-    let short = |offset: usize| u16::from_le_bytes([body[offset], body[offset + 1]]);
-    let rule = &body[6..33];
+    let rule = between(body, 6, 33)?;
     let end = rule
         .iter()
         .position(|byte| *byte == 0)
         .unwrap_or(rule.len());
-    let count = u32::from_le_bytes([body[48], body[49], body[50], body[51]]);
-    let listed = short(56);
-    let mut reader = Reader(&body[HEADING_LENGTH..]);
+    let count = word(body, 48)?;
+    let listed = half(body, 56)?;
+    let mut reader = Reader(rest(body, HEADING_LENGTH)?);
     let mut players = Vec::new();
     while players.len() < usize::from(listed) && reader.0.iter().any(|byte| *byte != 0) {
         players.push(reader.player()?);
     }
     Ok(WhoList {
-        heading: wide(short(4)),
-        rule: String::from_utf8_lossy(&rule[..end]).into_owned(),
-        closing: wide(short(36)),
+        heading: wide(half(body, 4)?),
+        rule: String::from_utf8_lossy(between(rule, 0, end)?).into_owned(),
+        closing: wide(half(body, 36)?),
         count,
         players,
     })

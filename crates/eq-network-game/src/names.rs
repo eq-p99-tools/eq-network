@@ -25,7 +25,7 @@
 //! (`zone/client_packet.cpp`) and `Client::ChangeFirstName`
 //! (`zone/client.cpp`).
 
-use crate::read::word;
+use crate::read::{between, byte, rest, word};
 use crate::world::WorldEvent;
 use anyhow::{bail, ensure, Context, Result};
 use serde::Serialize;
@@ -104,12 +104,16 @@ pub enum TitleChange {
 
 /// The name parts of a Titanium spawn record (`Spawn_Struct`, 385 bytes):
 /// 32 bytes each of suffix at 157, title at 242 and last name at 292.
-pub(crate) fn titanium_spawn(record: &[u8]) -> NameParts {
-    NameParts {
-        title: text(&record[242..274]),
-        last_name: text(&record[292..324]),
-        suffix: text(&record[157..189]),
-    }
+///
+/// # Errors
+/// Returns [`Short`](crate::read::Short) for a record that ends before a
+/// part.
+pub(crate) fn titanium_spawn(record: &[u8]) -> Result<NameParts, crate::read::Short> {
+    Ok(NameParts {
+        title: text(between(record, 242, 274)?),
+        last_name: text(between(record, 292, 324)?),
+        suffix: text(between(record, 157, 189)?),
+    })
 }
 
 /// Decodes `OP_GMLastName` (`GMLastName_Struct`, 200 bytes): whose last
@@ -120,9 +124,9 @@ pub(crate) fn titanium_spawn(record: &[u8]) -> NameParts {
 /// Rejects a malformed length or a change for no one.
 pub(crate) fn last_name(body: &[u8]) -> Result<(String, String)> {
     ensure!(body.len() == 200, "invalid last name length");
-    let name = text(&body[..64]);
+    let name = text(between(body, 0, 64)?);
     ensure!(!name.is_empty(), "last name for no one");
-    Ok((name, text(&body[128..192])))
+    Ok((name, text(between(body, 128, 192)?)))
 }
 
 /// Decodes `EQMac`'s `OP_GMLastName` (TAKP's `GMLastName_Struct`, 196
@@ -137,11 +141,11 @@ pub(crate) fn eqmac_last_name(body: &[u8]) -> Result<WorldEvent> {
         body.len() == EQMAC_LAST_NAME_LENGTH,
         "invalid last name length"
     );
-    let name = text(&body[..64]);
+    let name = text(between(body, 0, 64)?);
     ensure!(!name.is_empty(), "last name for no one");
     Ok(WorldEvent::LastName {
         name,
-        last_name: text(&body[128..192]),
+        last_name: text(between(body, 128, 192)?),
     })
 }
 
@@ -221,14 +225,14 @@ pub(crate) fn title_list(body: &[u8]) -> Result<WorldEvent> {
     );
     let mut at = 4;
     let string = |at: &mut usize| -> Result<String> {
-        let rest = &body[*at..];
+        let rest = rest(body, *at)?;
         let end = rest
             .iter()
             .take(TITLE_TEXT_LONGEST + 1)
             .position(|byte| *byte == 0)
             .context("title text without its end within its length")?;
         *at += end + 1;
-        Ok(String::from_utf8_lossy(&rest[..end]).into_owned())
+        Ok(String::from_utf8_lossy(between(rest, 0, end)?).into_owned())
     };
     let mut titles = Vec::with_capacity(count);
     let mut seen = std::collections::HashSet::with_capacity(count);
@@ -281,7 +285,7 @@ pub(crate) fn surname_answer(body: &[u8]) -> Result<WorldEvent> {
         "invalid surname answer length"
     );
     let accepted = word(body, 64)? != 0;
-    let field = &body[SURNAME_AT..];
+    let field = rest(body, SURNAME_AT)?;
     ensure!(field.contains(&0), "surname answer without its end");
     Ok(WorldEvent::SurnameAnswer {
         accepted,
@@ -300,7 +304,7 @@ pub(crate) fn surname_answer(body: &[u8]) -> Result<WorldEvent> {
 /// Rejects a malformed length and a missing name.
 pub(crate) fn titanium_rename(body: &[u8]) -> Result<(String, String)> {
     ensure!(body.len() == 200, "invalid rename length");
-    let (old_name, new_name) = (text(&body[..64]), text(&body[128..192]));
+    let (old_name, new_name) = (text(between(body, 0, 64)?), text(between(body, 128, 192)?));
     ensure!(
         !old_name.is_empty() && !new_name.is_empty(),
         "rename without a name"
@@ -325,9 +329,9 @@ pub(crate) fn eqmac_gm_rename(body: &[u8]) -> Result<WorldEvent> {
         "invalid game master rename length"
     );
     let name = |at: usize| {
-        let field = &body[at..at + NAME];
+        let field = between(body, at, at + NAME)?;
         ensure!(
-            field[0] != 0 && field.contains(&0),
+            byte(field, 0)? != 0 && field.contains(&0),
             "game master rename without a name"
         );
         Ok(text(field))
@@ -349,7 +353,7 @@ pub(crate) fn eqmac_gm_rename(body: &[u8]) -> Result<WorldEvent> {
 /// spawn that is zero or past 16 bits.
 pub(crate) fn titanium_title(body: &[u8]) -> Result<WorldEvent> {
     ensure!(body.len() == TITLE_LENGTH, "invalid title length");
-    let field = &body[4..4 + TITLE];
+    let field = between(body, 4, 4 + TITLE)?;
     ensure!(field.contains(&0), "title without its end");
     let change = match word(body, 0)? {
         0 => TitleChange::Title(text(field)),
