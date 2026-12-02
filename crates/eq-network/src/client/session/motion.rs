@@ -28,6 +28,34 @@ use std::time::{Duration, Instant};
 /// What lets this feature, and no other, write its part of the shared world.
 pub(super) struct Owner(());
 
+/// A still body on static ground can round its floor height to the adjacent
+/// float when its feet are converted back to its origin. The observation
+/// still goes through ordinary motion validation and reporting.
+#[allow(
+    clippy::float_cmp,
+    reason = "Only an adjacent height with exact horizontal position and heading is floor roundoff"
+)]
+pub(super) fn idle_floor_roundoff(
+    from: Position,
+    request: &MovementRequest,
+    state: GroundState,
+) -> bool {
+    let to = request.position;
+    matches!(
+        request.mode,
+        eq_network_game::movement::MovementMode::Forward
+    ) && request.support.is_none()
+        && request.vertical_speed.is_none()
+        && request.history.is_none()
+        && !state.forward()
+        && state.velocity() == [0.; 2]
+        && from.x == to.x
+        && from.y == to.y
+        && from.heading == to.heading
+        && (to.z - from.z).abs() < 0.001
+        && (to.z == from.z.next_up() || to.z == from.z.next_down())
+}
+
 /// This feature's token for [`super::feature::Owned::write`].
 const OWNER: Owner = Owner(());
 
@@ -1152,7 +1180,8 @@ impl Motion {
         if let (true, Some(player)) = (
             (!world.control.stunned() || motion.options().walk_while_stunned)
                 && moves
-                && !motion.is_passive(stamped),
+                && !motion.is_passive(stamped)
+                && !ground.is_some_and(|state| idle_floor_roundoff(from, request, state)),
             world.player.as_ref(),
         ) {
             world.posture.stand_to_move(player.spawn_id, out)?;
