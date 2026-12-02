@@ -1,0 +1,1 @@
+When a hit makes a seated player stand, it now abandons an ordinary camp. Servers that offer gameplay departures also accept a camp request that keeps the player seated through hits during its countdown.
