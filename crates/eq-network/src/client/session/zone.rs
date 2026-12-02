@@ -902,6 +902,10 @@ fn hear(
             out.log.diagnostic(format!("{part} rejected: {error}"))?;
         }
         if world.ready() {
+            if let Message::Event(WorldEvent::ZoneDescription(description)) = &message {
+                *world.underworld.write(&OWNER) =
+                    super::transfers::underworld::Header::from_zone(description);
+            }
             features.observe(&message, world, out)?;
         } else {
             features.admit(&message, world, out.now)?;
@@ -1094,6 +1098,10 @@ fn admit(
             crate::world::WorldEvent::ZoneDescription(description.clone()),
         ))?;
     }
+    *world.underworld.write(&OWNER) = zone
+        .description
+        .as_ref()
+        .and_then(super::transfers::underworld::Header::from_zone);
     *world.gravity.write(&OWNER) = zone.description.as_ref().map(|zone| zone.gravity);
     *world.time_type.write(&OWNER) = zone.sky.map_or(1, |sky| sky.time_type);
     *world.safe_point.write(&OWNER) = zone.description.as_ref().map(|zone| {

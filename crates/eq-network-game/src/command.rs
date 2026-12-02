@@ -590,7 +590,10 @@ impl GameCommand {
                 ..
             }) => Capability::GroundItems,
             Self::Zoning(Stamped {
-                command: ZoningCommand::CrossLine { .. } | ZoningCommand::FinishLocalPad { .. },
+                command:
+                    ZoningCommand::CrossLine { .. }
+                    | ZoningCommand::FinishLocalPad { .. }
+                    | ZoningCommand::CheckUnderworld,
                 ..
             }) => Capability::Zoning,
             Self::Posture(Stamped {

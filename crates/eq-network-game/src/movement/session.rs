@@ -1005,6 +1005,30 @@ impl MotionSession {
         self.position
     }
 
+    /// Report this admitted player's accepted origin on crossing Titanium's
+    /// underworld threshold. Neither a target nor a destination is supplied.
+    ///
+    /// # Errors
+    /// Rejects an invalid threshold or body, and a player still above the threshold.
+    pub fn titanium_underworld_report(&self, lowest: f32, stand: f32) -> Result<EncodedCommand> {
+        ensure!(
+            lowest.is_finite() && stand.is_finite() && stand > 0.,
+            "invalid underworld geometry"
+        );
+        ensure!(
+            self.position.z - stand < lowest,
+            "the player is above the zone's underworld"
+        );
+        let mut body = u32::from(self.spawn_id).to_le_bytes().to_vec();
+        for coordinate in [self.position.x, self.position.y, self.position.z] {
+            body.extend_from_slice(&coordinate.to_le_bytes());
+        }
+        Ok(EncodedCommand {
+            opcode: 0x7186,
+            body,
+        })
+    }
+
     /// The movement segment the host's boundary observation can still name.
     #[must_use]
     pub fn pad_approach(&self, created: Instant) -> Option<Position> {

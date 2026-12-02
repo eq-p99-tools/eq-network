@@ -205,6 +205,15 @@ impl fmt::Debug for Credentials {
 /// Read the installed zone geometry for a boundary entered by ordinary motion.
 /// Only a trusted asset reader should supply this policy.
 pub trait InstalledZoneBoundaries: fmt::Debug + Send + Sync {
+    /// The standing offset for the admitted player's installed model, when known.
+    fn underworld_stand(
+        &self,
+        _player: &eq_network_game::world::PlayerState,
+        _classic_reduced: bool,
+    ) -> Option<f32> {
+        None
+    }
+
     /// Return the boundary entered between two accepted player positions in
     /// the admitted zone. Missing or unreadable geometry returns no route.
     fn entered(

@@ -594,6 +594,9 @@ fn finite(p: Position) -> bool {
 /// age.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ZoningCommand {
+    /// Check the admitted body's current position against this zone's underworld.
+    /// The session takes the spawn, report position and safe point from its own state.
+    CheckUnderworld,
     /// Stand the arriving player where the host's floor sweep found the
     /// vehicle the profile names ([`crate::boats::riders::Arrival::Aboard`]),
     /// or say it found no floor there, which sends them to the safe point.
@@ -634,6 +637,7 @@ impl ZoningCommand {
     #[must_use]
     pub const fn name(&self) -> &'static str {
         match self {
+            Self::CheckUnderworld => "CheckUnderworld",
             Self::Arrival { .. } => "ArrivalPlacement",
             Self::CrossLine { .. } => "CrossZoneLine",
             Self::FinishLocalPad { .. } => "FinishLocalPad",
@@ -669,6 +673,18 @@ impl LeaveCommand {
 /// [`Admitted`](crate::stamp::Admitted) envelope.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub enum ZoningAnswer {
+    /// The worker declined the underworld check without changing the player's position.
+    UnderworldRefused,
+    /// The local Titanium client reported its underworld position and moved to the safe point.
+    /// A later received server placement is a separate event.
+    UnderworldReturn {
+        /// The player in this admission.
+        spawn_id: u16,
+        /// The player's origin when the report was made.
+        from: Position,
+        /// The safe placement with the player's facing.
+        landing: Position,
+    },
     /// Received destination zones by authored boundary reference. Replaces the
     /// previous mapping; an unreadable or empty table supplies an empty map.
     LineZones {
