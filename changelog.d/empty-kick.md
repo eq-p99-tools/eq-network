@@ -1,0 +1,1 @@
+- Take Titanium's kick with no body as a kick that names no one, in place of rejecting it as malformed. A local EQEmu server sends one before it drops a kicked player, and the Titanium program ignores a kick that is not in its own player's name (eqgame.exe 0x45ed1a). The host sees `GmNotice::Kicked` with an empty name. Kills and the other generation's kick are unchanged.
