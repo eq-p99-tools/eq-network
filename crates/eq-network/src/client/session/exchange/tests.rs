@@ -282,7 +282,7 @@ fn the_npcs_answer_opens_the_window_and_give_or_closing_ends_it() {
         .unwrap();
     let close = ClientCommand::Trade(Stamp::now(5).on(TradeCommand::Cancel));
     let outcome = testing::run(|out| exchanges.handle(&close, &mut world, out));
-    assert_eq!(outcome.sent, [exchange::cancel(7).unwrap()]);
+    assert_eq!(outcome.sent, [exchange::cancel(7, NPC).unwrap()]);
     assert!(world.exchange.is_none());
     let outcome = testing::run(|out| exchanges.handle(&close, &mut world, out));
     assert!(
@@ -395,7 +395,7 @@ fn a_player_who_closes_the_window_gets_their_items_back_and_so_does_this_side() 
     // `EQEmu` forwards the other player's cancel with this player's ID.
     let cancelled = news(ExchangeUpdate::Cancelled { by: 7 });
     let outcome = testing::run(|out| exchanges.observe(&cancelled, &mut world, out));
-    assert_eq!(outcome.sent, [exchange::cancel(7).unwrap()]);
+    assert_eq!(outcome.sent, [exchange::cancel(7, PLAYER).unwrap()]);
     assert!(world.exchange.is_none());
     // The cancel that comes back for that one asks nothing more.
     let outcome = testing::run(|out| exchanges.observe(&cancelled, &mut world, out));

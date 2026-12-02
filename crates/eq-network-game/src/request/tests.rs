@@ -43,10 +43,10 @@ fn eqmac_trades_in_its_own_bodies_naming_the_partner() {
         eqmac(&Request::CancelTrade { with: 42 }, PLAYER).unwrap(),
         exchange::eqmac::cancel(7, 42).unwrap()
     );
-    // Titanium names the player, whoever the partner is.
+    // Titanium closes the exchange with this specific partner.
     assert_eq!(
         titanium(&Request::CancelTrade { with: 42 }, PLAYER).unwrap(),
-        exchange::cancel(7).unwrap()
+        exchange::cancel(7, 42).unwrap()
     );
 }
 
