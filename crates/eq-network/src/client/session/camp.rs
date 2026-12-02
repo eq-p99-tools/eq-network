@@ -13,7 +13,7 @@
 //! the existing paced stop to be submitted before the camp packet. Official
 //! stop/camp ordering is unverified; no rate, wire field or ACK is invented.
 use super::{
-    feature::{Feature, Handled, NotDone, Out, World},
+    feature::{Feature, Handled, NotDone, Out, Owned, World},
     ClientCommand, ClientEvent, ZoneExit,
 };
 use anyhow::Result;
@@ -38,6 +38,28 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
 /// The seconds left at which the program says how long the camp has to go.
 const COUNTDOWN: [u8; 5] = [25, 20, 15, 10, 5];
 
+pub(super) struct Owner(());
+const OWNER: Owner = Owner(());
+
+/// The seated player's policy during a submitted camp countdown.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Seat {
+    Inactive,
+    StandOnHit,
+    KeepOnHit,
+    StoodOnHit,
+}
+
+impl Owned<Seat, Owner> {
+    /// The posture owner calls this only after its normal hit handling
+    /// actually stood the seated player. A repeated hit cannot re-arm it.
+    pub(super) fn stood_on_hit(&mut self) {
+        if **self == Seat::StandOnHit {
+            *self.write(&OWNER) = Seat::StoodOnHit;
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 enum Phase {
     #[default]
@@ -56,11 +78,21 @@ enum Phase {
 #[derive(Debug, Default)]
 pub(super) struct Camp {
     phase: Phase,
+    /// The policy selected by this request, including while a stop is pending.
+    keep_seat: bool,
     /// The last of [`COUNTDOWN`] already said for this camp.
     said: Option<u8>,
 }
 
 impl Camp {
+    fn begin_seat(&self, world: &mut World) {
+        *world.camp_seat.write(&OWNER) = if self.keep_seat {
+            Seat::KeepOnHit
+        } else {
+            Seat::StandOnHit
+        };
+    }
+
     /// Whether a camp or logout is in progress.
     fn active(&self) -> bool {
         !matches!(self.phase, Phase::Idle)
@@ -154,12 +186,18 @@ impl Camp {
     /// Titanium's play loop abandons preparation while its own stun holds
     /// control (0x422198, string 12683). It does not undo a submitted logout
     /// or manufacture a Standing appearance for this cause.
-    fn stunned(&mut self, world: &World, out: &mut Out<'_, '_>) -> Result<()> {
-        if world.control.stunned() && self.cancel() {
+    fn interrupted(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
+        let by = if world.control.stunned() {
+            CampEnd::Stunned
+        } else if *world.camp_seat == Seat::StoodOnHit {
+            CampEnd::Other
+        } else {
+            return Ok(());
+        };
+        if self.cancel() {
+            *world.camp_seat.write(&OWNER) = Seat::Inactive;
             out.log.send(ClientEvent::World(WorldEvent::Camp(
-                CampStatus::Abandoned {
-                    by: CampEnd::Stunned,
-                },
+                CampStatus::Abandoned { by },
             )))?;
         }
         Ok(())
@@ -194,6 +232,10 @@ impl Camp {
 mod stop_tests;
 
 #[cfg(test)]
+#[path = "camp_hit_tests.rs"]
+mod hit_tests;
+
+#[cfg(test)]
 #[path = "camp_stun_tests.rs"]
 mod stun_tests;
 
@@ -221,8 +263,15 @@ impl Feature for Camp {
         match command {
             ClientCommand::Leave(Stamped {
                 stamp: Stamp { session_id, .. },
-                command: LeaveCommand::Camp,
-            }) if *session_id == world.session_id() => self.request(out.now, world, out),
+                command: choice @ (LeaveCommand::Camp | LeaveCommand::CampKeepingSeat),
+            }) if *session_id == world.session_id() && !self.active() => {
+                self.keep_seat = *choice == LeaveCommand::CampKeepingSeat;
+                self.request(out.now, world, out)?;
+                if matches!(self.phase, Phase::Preparing(_)) {
+                    self.begin_seat(world);
+                }
+                Ok(())
+            }
             ClientCommand::Leave(Stamped {
                 stamp: Stamp { session_id, .. },
                 command: LeaveCommand::AtOnce,
@@ -232,6 +281,7 @@ impl Feature for Camp {
                     // or countdown, but the same Logout and reply owner.
                     out.request(&Request::Logout)?;
                     self.logout_sent(out.now);
+                    *world.camp_seat.write(&OWNER) = Seat::Inactive;
                     out.log
                         .send(ClientEvent::World(WorldEvent::Camp(CampStatus::LoggingOut)))?;
                 }
@@ -337,6 +387,7 @@ impl Feature for Camp {
             _ => return Ok(()),
         };
         if self.cancel() {
+            *world.camp_seat.write(&OWNER) = Seat::Inactive;
             // Only a Standing appearance stops the server's own camp timer (EQEmu
             // client_packet.cpp, OP_SpawnAppearance); without it the server logs the
             // character out of its group and guild 29 seconds after /camp. Moving,
@@ -363,7 +414,7 @@ impl Feature for Camp {
     /// Sends the logout once the camp timer completes, and gives up on a
     /// reply that never came.
     fn tick(&mut self, now: Instant, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
-        self.stunned(world, out)?;
+        self.interrupted(world, out)?;
         if let Phase::WaitingForStop {
             session_id,
             admitted,
@@ -386,6 +437,7 @@ impl Feature for Camp {
             // Motion's timer runs before Camp's. A failed stop propagates
             // before this point and cannot advance the countdown.
             self.submit(now, out).map_err(NotDone::ends_session)?;
+            self.begin_seat(world);
         }
         if !self.logout_due(now) {
             if let Some(seconds_left) = self.countdown_due(now) {
@@ -397,6 +449,7 @@ impl Feature for Camp {
         if self.logout_due(now) {
             out.request_or_end(&Request::Logout)?;
             self.logout_sent(now);
+            *world.camp_seat.write(&OWNER) = Seat::Inactive;
             out.log
                 .send(ClientEvent::World(WorldEvent::Camp(CampStatus::LoggingOut)))?;
         }
@@ -431,7 +484,7 @@ impl Feature for Camp {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        self.stunned(world, out)?;
+        self.interrupted(world, out)?;
         match message {
             Message::Event(WorldEvent::ZoneTransfer(_))
                 if matches!(self.phase, Phase::WaitingForStop { .. }) =>
@@ -439,11 +492,13 @@ impl Feature for Camp {
                 self.abandon_wait(out)?;
             }
             Message::Event(event) if world.owns_death(event) && self.cancel() => {
+                *world.camp_seat.write(&OWNER) = Seat::Inactive;
                 out.log.send(ClientEvent::World(WorldEvent::Camp(
                     CampStatus::Abandoned { by: CampEnd::Other },
                 )))?;
             }
             Message::LoggedOut if self.active() => {
+                *world.camp_seat.write(&OWNER) = Seat::Inactive;
                 out.log
                     .send(ClientEvent::World(WorldEvent::Camp(CampStatus::Camped)))?;
                 world.end(ZoneExit::CharacterSelect);

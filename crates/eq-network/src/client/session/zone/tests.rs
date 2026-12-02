@@ -51,7 +51,7 @@ use eq_network_game::{guild::GuildCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 
 /// How many kinds of command there are.
-const KINDS: usize = 161;
+const KINDS: usize = 162;
 
 /// The kinds the login and world servers take, before any zone session.
 const BEFORE_ZONES: [usize; 5] = [0, 1, 70, 75, 113];
@@ -216,6 +216,10 @@ fn kind(command: &ClientCommand) -> usize {
             command: LeaveCommand::Camp,
             ..
         }) => 17,
+        ClientCommand::Leave(Stamped {
+            command: LeaveCommand::CampKeepingSeat,
+            ..
+        }) => 161,
         ClientCommand::Looting(Stamped {
             command: LootCommand::Open { .. },
             ..
@@ -1111,6 +1115,13 @@ fn zone_commands() -> Vec<ClientCommand> {
                 created,
             }
             .on(LeaveCommand::Camp),
+        ),
+        ClientCommand::Leave(
+            Stamp {
+                session_id,
+                created,
+            }
+            .on(LeaveCommand::CampKeepingSeat),
         ),
         ClientCommand::Vitals(
             Stamp {
@@ -2218,6 +2229,14 @@ fn the_explicit_gameplay_departures_are_gated_by_the_server_type() {
     }));
     assert_eq!(options.capability(), Some(Capability::GameplayDepartures));
     assert_eq!(book.capability(), Some(Capability::GameplayDepartures));
+    let stamp = Stamp {
+        session_id: 5,
+        created: now,
+    };
+    let camp = ClientCommand::Leave(stamp.on(LeaveCommand::Camp));
+    let keep_seat = ClientCommand::Leave(stamp.on(LeaveCommand::CampKeepingSeat));
+    assert_eq!(camp.capability(), Some(Capability::Camping));
+    assert_eq!(keep_seat.capability(), Some(Capability::GameplayDepartures));
     // Every checked server type offers them while the owner tests them.
     for protocol in [
         crate::client::ServerProtocol::EqEmu,
@@ -2242,6 +2261,11 @@ fn the_explicit_gameplay_departures_are_gated_by_the_server_type() {
             "{protocol:?}"
         );
         assert_eq!(features.refusal(&book, &world, now), None, "{protocol:?}");
+        assert_eq!(
+            features.refusal(&keep_seat, &world, now),
+            None,
+            "{protocol:?}"
+        );
     }
     // A server type that withholds them refuses the option commands
     // before any owner sees them, and ordinary movement stays ungated.
@@ -2254,7 +2278,8 @@ fn the_explicit_gameplay_departures_are_gated_by_the_server_type() {
     assert!(!withheld
         .capabilities()
         .contains(&Capability::GameplayDepartures));
-    for command in [&options, &book] {
+    assert_eq!(withheld.refusal(&camp, &world, now), None);
+    for command in [&options, &book, &keep_seat] {
         let reason = withheld
             .refusal(command, &world, now)
             .unwrap_or_else(|| panic!("takes {command:?}"));

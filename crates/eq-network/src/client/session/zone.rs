@@ -196,6 +196,9 @@ impl Features {
             }) | ClientCommand::Spellbook(Stamped {
                 command: SpellbookCommand::SetOptions { .. },
                 ..
+            }) | ClientCommand::Leave(Stamped {
+                command: eq_network_game::zoning::LeaveCommand::CampKeepingSeat,
+                ..
             })
         )
     }
