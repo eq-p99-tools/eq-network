@@ -147,6 +147,19 @@ impl Body {
         self.motion.as_ref().map(MotionSession::position)
     }
 
+    /// The admitted movement owner's underworld report, if its accepted soles
+    /// lie below the header threshold.
+    pub(super) fn underworld_report(
+        &self,
+        lowest: f32,
+        stand: f32,
+    ) -> Result<eq_network_game::command::EncodedCommand> {
+        self.motion
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("underworld check before motion admission"))?
+            .titanium_underworld_report(lowest, stand)
+    }
+
     /// The current accepted support, independent of a frontend's new floor claim.
     pub(super) const fn carrier_support(&self) -> Option<eq_network_game::movement::CarrierSample> {
         self.carrier_support
@@ -1612,6 +1625,10 @@ impl Feature for Motion {
             {
                 self.server_moved(world, out)
             }
+            WorldEvent::ZoningAnswer(eq_network_game::stamp::Admitted {
+                session_id,
+                event: eq_network_game::zoning::ZoningAnswer::UnderworldReturn { .. },
+            }) if *session_id == world.session_id() => self.server_moved(world, out),
             WorldEvent::LocalPadCrossed(crossing) if crossing.session_id == world.session_id() => {
                 self.server_moved(world, out)
             }

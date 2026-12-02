@@ -82,7 +82,7 @@ fn freshness(command: &ClientCommand) -> Duration {
         // A zone line is crossed where the player stands now, and a movement
         // calibration belongs to the movement that follows it.
         ClientCommand::Zoning(Stamped {
-            command: ZoningCommand::CrossLine { .. },
+            command: ZoningCommand::CrossLine { .. } | ZoningCommand::CheckUnderworld,
             ..
         })
         | ClientCommand::Motion(Stamped {
@@ -558,6 +558,8 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         => {
             return reasoned(command, *session_id, reason.into());
         }
+        ClientCommand::Zoning(Stamped { stamp, command: ZoningCommand::CheckUnderworld }) =>
+            WorldEvent::ZoningAnswer(Admitted { session_id: stamp.session_id, event: ZoningAnswer::UnderworldRefused }),
         ClientCommand::Raid(stamped) => {
             return reasoned(command, stamped.stamp.session_id, reason.into());
         }

@@ -33,6 +33,8 @@ use std::time::{Duration, Instant};
 /// What lets this feature, and no other, write its part of the shared world.
 pub(super) struct Owner(());
 
+pub(super) mod underworld;
+
 /// This feature's token for [`super::feature::Owned::write`].
 const OWNER: Owner = Owner(());
 
@@ -149,6 +151,32 @@ impl Transfers {
             }
         }
         Ok(crossing)
+    }
+
+    /// Cross the resolved line, whether found in the WLD or by Titanium's
+    /// special underworld lookup in zone 0x47.
+    fn cross(
+        route: zoning::BoundaryRoute,
+        created: Instant,
+        world: &mut World,
+        out: &mut Out<'_, '_>,
+    ) -> Result<()> {
+        match route {
+            zoning::BoundaryRoute::Transfer(offer) => Self::start(offer, world, out),
+            zoning::BoundaryRoute::SameZone(pad) => {
+                let (revision, spawn_id) = world.cross_pad(pad, created, out)?;
+                world.happened(Message::Event(WorldEvent::LocalPadCrossed(
+                    zoning::LocalPadCrossing {
+                        revision,
+                        session_id: world.session_id(),
+                        spawn_id,
+                        entry: pad.entry(),
+                        landing: pad.landing(),
+                    },
+                )));
+                Ok(())
+            }
+        }
     }
 
     /// Asks for a transfer: the player stops, and every later command waits
@@ -403,7 +431,9 @@ impl Feature for Transfers {
         matches!(
             command,
             ClientCommand::Zoning(Stamped {
-                command: ZoningCommand::CrossLine { .. } | ZoningCommand::FinishLocalPad { .. },
+                command: ZoningCommand::CrossLine { .. }
+                    | ZoningCommand::FinishLocalPad { .. }
+                    | ZoningCommand::CheckUnderworld,
                 ..
             })
         )
@@ -416,6 +446,13 @@ impl Feature for Transfers {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Handled {
+        if let ClientCommand::Zoning(Stamped {
+            stamp,
+            command: ZoningCommand::CheckUnderworld,
+        }) = command
+        {
+            return underworld::check(&self.points, *stamp, world, out);
+        }
         if let ClientCommand::Zoning(Stamped {
             stamp: Stamp {
                 session_id,
@@ -445,19 +482,7 @@ impl Feature for Transfers {
             return Ok(());
         };
         match self.zone_line(command, world, out.now) {
-            Ok(zoning::BoundaryRoute::Transfer(offer)) => Self::start(offer, world, out)?,
-            Ok(zoning::BoundaryRoute::SameZone(pad)) => {
-                let (revision, spawn_id) = world.cross_pad(pad, *created, out)?;
-                let crossing = zoning::LocalPadCrossing {
-                    revision,
-                    session_id: world.session_id(),
-                    spawn_id,
-                    entry: pad.entry(),
-                    landing: pad.landing(),
-                };
-                // As for a relocation: the motion feature hears it next.
-                world.happened(Message::Event(WorldEvent::LocalPadCrossed(crossing)));
-            }
+            Ok(route) => Self::cross(route, *created, world, out)?,
             Err(refused) => {
                 out.log
                     .send(ClientEvent::World(WorldEvent::ZoningAnswer(Admitted {

@@ -391,6 +391,8 @@ pub(in crate::client) struct World {
     /// An arrival aboard that holds the player's movement until the riders
     /// feature settles it.
     pub(super) arrival: Owned<Option<super::riders::Pending>, super::riders::Owner>,
+    /// Geometry facts used when the admitted player falls under the zone.
+    pub(super) underworld: Owned<Option<super::transfers::underworld::Header>, super::zone::Owner>,
     /// The zone's safe point from its header, as a position.
     pub(super) safe_point: Owned<Option<Position>, super::zone::Owner>,
     /// What the riding wire keeps across the character's zones.
@@ -457,6 +459,7 @@ impl World {
             container: Owned::new(OpenContainer::default()),
             vehicle: Owned::new(None),
             arrival: Owned::new(None),
+            underworld: Owned::new(None),
             safe_point: Owned::new(None),
             riding: Owned::new(std::sync::Arc::default()),
             carried_from: Owned::new(super::riders::CarriedFrom::Elsewhere),
