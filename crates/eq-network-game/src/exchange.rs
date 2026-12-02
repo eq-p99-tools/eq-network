@@ -350,7 +350,12 @@ pub fn accept(own_id: u16) -> Result<EncodedCommand> {
     Ok(pair(ACCEPT_OPCODE, u32::from(own_id), 1))
 }
 
-/// The player closes the Titanium window with the partner and own spawn IDs.
+/// Send the Titanium client-to-server trade cancellation.
+///
+/// In Titanium `eqgame.exe`, the reset at `0x569588` stores the partner's
+/// spawn ID at byte 0 (`0x5695a0`) and the player's at byte 4 (`0x5695b0`).
+/// It sends those eight bytes as `OP_CancelTrade` (`0x2dc1`) at `0x5695c3`.
+/// The separate sender at `0x569773` writes the same pair.
 ///
 /// # Errors
 /// Rejects the reserved zero ID.
