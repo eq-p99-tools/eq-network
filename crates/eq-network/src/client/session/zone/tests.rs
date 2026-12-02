@@ -2229,10 +2229,12 @@ fn the_explicit_gameplay_departures_are_gated_by_the_server_type() {
     }));
     assert_eq!(options.capability(), Some(Capability::GameplayDepartures));
     assert_eq!(book.capability(), Some(Capability::GameplayDepartures));
-    let camp = ClientCommand::Leave(Stamp::now(5).on(eq_network_game::zoning::LeaveCommand::Camp));
-    let keep_seat = ClientCommand::Leave(
-        Stamp::now(5).on(eq_network_game::zoning::LeaveCommand::CampKeepingSeat),
-    );
+    let stamp = Stamp {
+        session_id: 5,
+        created: now,
+    };
+    let camp = ClientCommand::Leave(stamp.on(LeaveCommand::Camp));
+    let keep_seat = ClientCommand::Leave(stamp.on(LeaveCommand::CampKeepingSeat));
     assert_eq!(camp.capability(), Some(Capability::Camping));
     assert_eq!(keep_seat.capability(), Some(Capability::GameplayDepartures));
     // Every checked server type offers them while the owner tests them.
