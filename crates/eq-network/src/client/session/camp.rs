@@ -84,6 +84,33 @@ pub(super) struct Camp {
     said: Option<u8>,
 }
 
+/// A released Forward key can still be settling before camp is sent.
+/// Once seated, only an idle report can leave the ground seat unchanged.
+#[allow(
+    clippy::float_cmp,
+    reason = "An unchanged sampled heading compares exactly"
+)]
+fn settling_ground(command: &ClientCommand, world: &World, waiting: bool) -> bool {
+    let ClientCommand::Step(Stamped {
+        command: StepCommand::Ground { request, state },
+        ..
+    }) = command
+    else {
+        return false;
+    };
+    let Some(at) = world.body.position() else {
+        return false;
+    };
+    if state.forward() || at.heading != request.position.heading {
+        return false;
+    }
+    waiting
+        || !matches!(request.support, Some(Support::Spawn(_)))
+            && state.velocity() == [0.; 2]
+            && at == request.position
+        || super::motion::idle_floor_roundoff(at, request, *state)
+}
+
 impl Camp {
     fn begin_seat(&self, world: &mut World) {
         *world.camp_seat.write(&OWNER) = if self.keep_seat {
@@ -292,10 +319,6 @@ impl Feature for Camp {
     }
 
     /// Standing up, ducking or moving abandons a camp still being prepared.
-    #[allow(
-        clippy::float_cmp,
-        reason = "An unchanged sampled heading compares exactly"
-    )]
     fn notice(
         &mut self,
         command: &ClientCommand,
@@ -308,28 +331,8 @@ impl Feature for Camp {
         {
             return Ok(());
         }
-        if let ClientCommand::Step(Stamped {
-            command: StepCommand::Ground { request, state },
-            ..
-        }) = command
-        {
-            let same_heading = world
-                .body
-                .position()
-                .is_some_and(|at| at.heading == request.position.heading);
-            // Releasing Forward leaves genuine deceleration, not a new move
-            // command. Wait for its ordinary current-state report, without
-            // manufacturing a final zero or treating redundant idle frames
-            // as fresh voluntary movement.
-            if !state.forward()
-                && same_heading
-                && (waiting
-                    || !matches!(request.support, Some(Support::Spawn(_)))
-                        && state.velocity() == [0.0; 2]
-                        && world.body.position() == Some(request.position))
-            {
-                return Ok(());
-            }
+        if settling_ground(command, world, waiting) {
+            return Ok(());
         }
         if let (
             Phase::WaitingForStop {
