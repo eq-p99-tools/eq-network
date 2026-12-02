@@ -653,6 +653,9 @@ impl ZoningCommand {
 pub enum LeaveCommand {
     /// Sit-and-wait logout to character selection, abandoned by standing or moving.
     Camp,
+    /// Ordinary camp with the offered option to keep sitting through a hit
+    /// during its countdown. Uses the same camp and logout requests.
+    CampKeepingSeat,
     /// Send the ordinary logout without the camp preparation/countdown.
     /// Server acceptance is not implied; the ordinary reply lifecycle applies.
     AtOnce,
@@ -664,6 +667,7 @@ impl LeaveCommand {
     pub const fn name(&self) -> &'static str {
         match self {
             Self::Camp => "Camp",
+            Self::CampKeepingSeat => "CampKeepingSeat",
             Self::AtOnce => "ExitAtOnce",
         }
     }
