@@ -24,7 +24,10 @@ fn stun_cancels_preparation_and_deferred_stop_once_without_a_standing_packet() {
         let mut world = World::new(12);
         world.player.admit(testing::player(7));
         *world.admitted = Some(start);
-        let mut camp = Camp { phase, said: None };
+        let mut camp = Camp {
+            phase,
+            ..Camp::default()
+        };
         let message = stun(&mut world, start + Duration::from_millis(100));
         let output = testing::run(|out| camp.observe(&message, &mut world, out));
         output.result.unwrap();

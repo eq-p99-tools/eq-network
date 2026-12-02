@@ -258,16 +258,23 @@ pub(super) fn stand_for_own_damage(
         .body
         .options()
         .is_some_and(|options| options.posture.stay_seated_when_hit);
-    let stands = matches!(
-        world.posture.current(),
-        Some(PostureState::Sitting | PostureState::Looting)
-    ) && out.wire.dialect().lying().hit_stands
+    let posture = world.posture.current();
+    let keeps_camp_seat =
+        posture == Some(PostureState::Sitting) && *world.camp_seat == super::camp::Seat::KeepOnHit;
+    let stands = matches!(posture, Some(PostureState::Sitting | PostureState::Looting))
+        && out.wire.dialect().lying().hit_stands
+        && !keeps_camp_seat
         && !stays;
     if stands {
         world
             .posture
             .write(&OWNER)
             .set(spawn_id, Posture::Standing, out)?;
+        if posture == Some(PostureState::Sitting)
+            && world.posture.current() == Some(PostureState::Standing)
+        {
+            world.camp_seat.stood_on_hit();
+        }
     }
     Ok(())
 }

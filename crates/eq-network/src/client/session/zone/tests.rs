@@ -2218,6 +2218,12 @@ fn the_explicit_gameplay_departures_are_gated_by_the_server_type() {
     }));
     assert_eq!(options.capability(), Some(Capability::GameplayDepartures));
     assert_eq!(book.capability(), Some(Capability::GameplayDepartures));
+    let camp = ClientCommand::Leave(Stamp::now(5).on(eq_network_game::zoning::LeaveCommand::Camp));
+    let keep_seat = ClientCommand::Leave(
+        Stamp::now(5).on(eq_network_game::zoning::LeaveCommand::CampKeepingSeat),
+    );
+    assert_eq!(camp.capability(), Some(Capability::Camping));
+    assert_eq!(keep_seat.capability(), Some(Capability::GameplayDepartures));
     // Every checked server type offers them while the owner tests them.
     for protocol in [
         crate::client::ServerProtocol::EqEmu,
@@ -2242,6 +2248,11 @@ fn the_explicit_gameplay_departures_are_gated_by_the_server_type() {
             "{protocol:?}"
         );
         assert_eq!(features.refusal(&book, &world, now), None, "{protocol:?}");
+        assert_eq!(
+            features.refusal(&keep_seat, &world, now),
+            None,
+            "{protocol:?}"
+        );
     }
     // A server type that withholds them refuses the option commands
     // before any owner sees them, and ordinary movement stays ungated.
@@ -2254,7 +2265,8 @@ fn the_explicit_gameplay_departures_are_gated_by_the_server_type() {
     assert!(!withheld
         .capabilities()
         .contains(&Capability::GameplayDepartures));
-    for command in [&options, &book] {
+    assert_eq!(withheld.refusal(&camp, &world, now), None);
+    for command in [&options, &book, &keep_seat] {
         let reason = withheld
             .refusal(command, &world, now)
             .unwrap_or_else(|| panic!("takes {command:?}"));

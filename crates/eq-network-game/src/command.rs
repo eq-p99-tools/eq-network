@@ -521,6 +521,10 @@ impl GameCommand {
             | Self::Spellbook(Stamped {
                 command: SpellbookCommand::SetOptions { .. },
                 ..
+            })
+            | Self::Leave(Stamped {
+                command: crate::zoning::LeaveCommand::CampKeepingSeat,
+                ..
             }) => Capability::GameplayDepartures,
             Self::Buff(Stamped {
                 command: BuffCommand::Cancel(_),
