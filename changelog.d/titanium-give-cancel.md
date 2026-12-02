@@ -1,0 +1,1 @@
+- Include both participants in Titanium trade cancellation packets.
