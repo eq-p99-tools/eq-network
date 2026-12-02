@@ -51,7 +51,7 @@ use eq_network_game::{guild::GuildCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 
 /// How many kinds of command there are.
-const KINDS: usize = 161;
+const KINDS: usize = 162;
 
 /// The kinds the login and world servers take, before any zone session.
 const BEFORE_ZONES: [usize; 5] = [0, 1, 70, 75, 113];
@@ -216,6 +216,10 @@ fn kind(command: &ClientCommand) -> usize {
             command: LeaveCommand::Camp,
             ..
         }) => 17,
+        ClientCommand::Leave(Stamped {
+            command: LeaveCommand::CampKeepingSeat,
+            ..
+        }) => 161,
         ClientCommand::Looting(Stamped {
             command: LootCommand::Open { .. },
             ..
@@ -1111,6 +1115,13 @@ fn zone_commands() -> Vec<ClientCommand> {
                 created,
             }
             .on(LeaveCommand::Camp),
+        ),
+        ClientCommand::Leave(
+            Stamp {
+                session_id,
+                created,
+            }
+            .on(LeaveCommand::CampKeepingSeat),
         ),
         ClientCommand::Vitals(
             Stamp {
