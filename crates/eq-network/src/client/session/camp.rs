@@ -19,7 +19,7 @@ use super::{
 use anyhow::Result;
 use eq_network_game::doors::DoorCommand;
 use eq_network_game::items::ItemCommand;
-use eq_network_game::movement::StepCommand;
+use eq_network_game::movement::{StepCommand, Support};
 use eq_network_game::zoning::ZoningCommand;
 use eq_network_game::{
     command::Posture,
@@ -324,7 +324,8 @@ impl Feature for Camp {
             if !state.forward()
                 && same_heading
                 && (waiting
-                    || state.velocity() == [0.0; 2]
+                    || !matches!(request.support, Some(Support::Spawn(_)))
+                        && state.velocity() == [0.0; 2]
                         && world.body.position() == Some(request.position))
             {
                 return Ok(());

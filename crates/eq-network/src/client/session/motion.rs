@@ -156,7 +156,7 @@ impl Body {
         let request = match &step.command {
             StepCommand::Move(request) => request,
             StepCommand::Ground { request, state }
-                if !state.forward() && state.velocity() == [0.; 2] =>
+                if !state.forward() && state.velocity().into_iter().all(|speed| speed == 0.) =>
             {
                 request
             }

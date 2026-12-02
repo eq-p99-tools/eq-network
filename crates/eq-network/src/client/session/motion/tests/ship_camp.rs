@@ -183,4 +183,15 @@ fn ship_camp_ends_for_the_riders_own_motion_or_unverified_support() {
     unknown.serial = u64::MAX;
     request.support = Some(Support::Spawn(unknown));
     ride.immediate_logout(StepCommand::Move(request), false);
+    // Holding a fixed world pose while the deck moves changes the rider's place on it.
+    let ride = aboard();
+    let mut request = ride.request(ride.local);
+    request.position = ride.world.body.position().unwrap();
+    ride.immediate_logout(
+        StepCommand::Ground {
+            request,
+            state: GroundState::new([0.; 2], false).unwrap(),
+        },
+        false,
+    );
 }
