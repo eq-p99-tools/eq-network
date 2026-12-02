@@ -147,6 +147,26 @@ impl Body {
         self.motion.as_ref().map(MotionSession::position)
     }
 
+    /// A still rider reports carrier travel even while sitting to camp.
+    pub(super) fn stationary_rider(
+        &self,
+        step: &Stamped<StepCommand>,
+        carriers: &eq_network_game::movement::Carriers,
+    ) -> bool {
+        let request = match &step.command {
+            StepCommand::Move(request) => request,
+            StepCommand::Ground { request, state }
+                if !state.forward() && state.velocity().into_iter().all(|speed| speed == 0.) =>
+            {
+                request
+            }
+            StepCommand::Ground { .. } | StepCommand::Swim { .. } => return false,
+        };
+        self.motion
+            .as_ref()
+            .is_some_and(|motion| motion.stationary_rider(step.stamp.on(request), carriers))
+    }
+
     /// The admitted movement owner's underworld report, if its accepted soles
     /// lie below the header threshold.
     pub(super) fn underworld_report(
