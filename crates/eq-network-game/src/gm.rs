@@ -73,7 +73,8 @@ pub enum GmNotice {
     /// player in the zone reaches everyone in it, and the server leaves the
     /// named player's client to leave.
     Kicked {
-        /// Whom, by name; the player's own or another's.
+        /// Whom, by name; the player's own or another's. Empty for
+        /// Titanium's kick with no body, which names no one.
         name: String,
         /// The game master who kicked them; None for the world's kick.
         gm_name: Option<String>,
@@ -128,6 +129,15 @@ pub struct PetitionEntry {
 /// Rejects malformed records of those messages.
 pub(crate) fn titanium(opcode: u16, body: &[u8]) -> Result<Option<GmNotice>> {
     Ok(Some(match opcode {
+        // A kick with no body names no one. A local `EQEmu` server sent
+        // one, then dropped the player, when a game master kicked them
+        // (seen 2026-12-01). The Titanium program reads the body as a
+        // name and acts only on its own (eqgame.exe 0x45ed1a), so it
+        // ignores this one; the host does the same by the empty name.
+        KICK_OPCODE if body.is_empty() => GmNotice::Kicked {
+            name: String::new(),
+            gm_name: None,
+        },
         KICK_OPCODE => kicked(body)?,
         KILL_OPCODE => killed(body)?,
         BECOME_NPC_OPCODE => became_npc(body)?,
@@ -277,7 +287,21 @@ mod tests {
             let mut full = relayed;
             full[NAME..2 * NAME].fill(b'a');
             assert!(decode(kick, &full).is_err());
+            assert!(decode(kill, &[]).is_err());
         }
+    }
+
+    #[test]
+    fn a_titanium_kick_with_no_body_names_no_one() {
+        assert_eq!(
+            titanium(KICK_OPCODE, &[]).unwrap(),
+            Some(GmNotice::Kicked {
+                name: String::new(),
+                gm_name: None,
+            })
+        );
+        // Unread for the other generation, so still refused there.
+        assert!(eqmac(EQMAC_KICK_OPCODE, &[]).is_err());
     }
 
     #[test]
