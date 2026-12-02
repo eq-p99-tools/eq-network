@@ -303,6 +303,11 @@ impl Feature for Camp {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         let waiting = matches!(self.phase, Phase::WaitingForStop { .. });
+        if self.active()
+            && matches!(command, ClientCommand::Step(step) if world.body.stationary_rider(step, &world.carriers))
+        {
+            return Ok(());
+        }
         if let ClientCommand::Step(Stamped {
             command: StepCommand::Ground { request, state },
             ..

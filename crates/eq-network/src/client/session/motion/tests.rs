@@ -3,6 +3,8 @@ use super::*;
 use eq_network_game::movement::MovementMode;
 use std::time::Duration;
 
+mod ship_camp;
+
 fn at(x: f32) -> Position {
     Position {
         x,

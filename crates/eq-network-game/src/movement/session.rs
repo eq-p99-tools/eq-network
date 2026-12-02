@@ -1252,6 +1252,42 @@ impl MotionSession {
         self.guard.sampled()
     }
 
+    /// Whether the rider keeps the same position and facing on its already accepted
+    /// carrier. Resolve the new pose from the received report at the proposal time.
+    #[must_use]
+    pub fn stationary_rider(
+        &self,
+        request: Stamped<&MovementRequest>,
+        carriers: &super::Carriers,
+    ) -> bool {
+        let Stamped { stamp, command } = request;
+        if stamp.session_id != self.guard.session_id
+            || stamp.created <= self.sampled()
+            || command.mode != MovementMode::Forward
+            || command.vertical_speed.is_some()
+        {
+            return false;
+        }
+        let (Some(super::Support::Spawn(sample)), Some((old, old_pose))) =
+            (command.support, self.guard.carrier)
+        else {
+            return false;
+        };
+        if old.spawn_id != sample.spawn_id || old.incarnation != sample.incarnation {
+            return false;
+        }
+        let Some(pose) = carriers.pose(sample, stamp.created) else {
+            return false;
+        };
+        let from = super::carrier_local(old_pose, self.position());
+        let to = super::carrier_local(pose, command.position);
+        // The same sub-millimetric round-trip tolerance used by is_passive.
+        (to.x - from.x).abs() < 0.001
+            && (to.y - from.y).abs() < 0.001
+            && (to.z - from.z).abs() < 0.001
+            && super::carriers::heading_arc(from.heading, to.heading).abs() < 0.001
+    }
+
     /// Stops voluntary motion at the current owner point without revoking
     /// speed prerequisites, a prior jump, gravity or server corrections.
     /// Replace any paced moving update with its stationary stop; the normal
