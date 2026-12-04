@@ -1,0 +1,1 @@
+- Keep the connection open when a two-byte application stream receives an empty escaped message after canceling a Give.

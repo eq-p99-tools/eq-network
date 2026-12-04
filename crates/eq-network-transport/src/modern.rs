@@ -733,6 +733,11 @@ impl Session {
         // A message that would start with 0 is sent with a 0 before it, so
         // that it is not taken for a transport message; this holds whatever
         // the opcode's width.
+        if self.opcodes == OpcodeWidth::Two && bytes == [0, 0] {
+            // The escape leaves only one zero byte. There is no complete
+            // application opcode to deliver on this stream.
+            return Ok(());
+        }
         if bytes[0] == 0 {
             bytes = &bytes[1..];
         }
@@ -918,6 +923,22 @@ mod tests {
         assert_eq!((first.opcode, first.body), (0x03, b"hi".to_vec()));
         let second = session.applications.pop_front().unwrap();
         assert_eq!((second.opcode, second.body), (0x06, Vec::new()));
+    }
+
+    #[test]
+    fn empty_escaped_messages_preserve_neighboring_applications() {
+        let (mut session, _peer) = session();
+        for message in [&[4, 16, 1][..], &[0, 0], &[0, 0], &[0, 0, 16, 2]] {
+            session.application(message, 0).unwrap();
+        }
+        let delivered: Vec<_> = session
+            .applications
+            .drain(..)
+            .map(|a| (a.opcode, a.body))
+            .collect();
+        assert_eq!(delivered, [(0x1004, vec![1]), (0x1000, vec![2])]);
+        assert!(session.application(&[0], 0).is_err());
+        assert!(session.application(&[0, 0], 8).is_err());
     }
 
     #[test]
