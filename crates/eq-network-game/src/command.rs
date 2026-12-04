@@ -509,7 +509,8 @@ impl GameCommand {
                     SpellbookCommand::Scribe { .. }
                     | SpellbookCommand::Forget { .. }
                     | SpellbookCommand::Memorize { .. }
-                    | SpellbookCommand::Poll,
+                    | SpellbookCommand::Poll
+                    | SpellbookCommand::Close,
                 ..
             }) => Capability::Spellbook,
             // Explicit departures from the official client's behaviour are

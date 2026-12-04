@@ -385,7 +385,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Food(Stamped { command: FoodCommand::AutoEat { .. }, .. })
         | ClientCommand::Poison(Stamped { command: PoisonCommand::Wait { .. }, .. })
         | ClientCommand::ChooseServerFilters { .. }
-        | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::SetOptions { .. } | SpellbookCommand::Poll, .. })
+        | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::SetOptions { .. } | SpellbookCommand::Poll | SpellbookCommand::Close, .. })
         | ClientCommand::Boat(_)
         | ClientCommand::Step(_) => &[],
     }
@@ -598,7 +598,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Food(Stamped { command: FoodCommand::AutoEat { .. }, .. })
         | ClientCommand::Poison(Stamped { command: PoisonCommand::Wait { .. }, .. })
         | ClientCommand::Setting(Stamped { command: SettingCommand::ListPolls { .. }, .. })
-        | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::SetOptions { .. } | SpellbookCommand::Poll, .. })
+        | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::SetOptions { .. } | SpellbookCommand::Poll | SpellbookCommand::Close, .. })
         | ClientCommand::Container(Stamped { command: ContainerCommand::Close { .. }, .. }) => return None,
     })
 }
