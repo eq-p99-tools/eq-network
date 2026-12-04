@@ -603,8 +603,8 @@ pub(crate) fn interrupted(body: &[u8]) -> Result<SpellUpdate> {
 
 /// What the player asks of the spellbook and the spell gems. Each arrives
 /// under one [`Stamp`](crate::stamp::Stamp) in a
-/// [`Stamped`](crate::stamp::Stamped) envelope. Every one but the book's
-/// options grows stale with age.
+/// [`Stamped`](crate::stamp::Stamped) envelope. Local options and closing
+/// the book keep their original stamp without an age limit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SpellbookCommand {
     /// Exchange two book slots after checking both expected contents.

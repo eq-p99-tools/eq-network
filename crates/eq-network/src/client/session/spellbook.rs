@@ -637,42 +637,25 @@ impl Feature for Spellbook {
                 return Ok(report(BookActionStatus::Rejected(reason.into()), out)?);
             }
         }
-        match *command {
-            ClientCommand::Spellbook(Stamped {
-                stamp:
-                    Stamp {
-                        session_id,
-                        created,
-                    },
-                command: SpellbookCommand::Poll,
-            }) => {
-                if session_id == world.session_id() {
-                    Ok(self.poll(created, world, out)?)
-                } else {
-                    Ok(())
-                }
-            }
-            ClientCommand::Spellbook(Stamped {
-                stamp:
-                    Stamp {
-                        session_id,
-                        created,
-                    },
-                command: SpellbookCommand::Close,
-            }) => {
-                if session_id == world.session_id() {
-                    self.close(created, out)?;
-                }
+        let ClientCommand::Spellbook(Stamped {
+            stamp,
+            command: book_command,
+        }) = command
+        else {
+            return Ok(self.edit(command, out)?);
+        };
+        match *book_command {
+            SpellbookCommand::Poll | SpellbookCommand::Close
+                if stamp.session_id != world.session_id() =>
+            {
                 Ok(())
             }
-            ClientCommand::Spellbook(Stamped {
-                stamp: Stamp { session_id, .. },
-                command:
-                    SpellbookCommand::SetOptions {
-                        memorize_without_sitting,
-                    },
-            }) => {
-                if session_id == world.session_id()
+            SpellbookCommand::Poll => Ok(self.poll(stamp.created, world, out)?),
+            SpellbookCommand::Close => Ok(self.close(stamp.created, out)?),
+            SpellbookCommand::SetOptions {
+                memorize_without_sitting,
+            } => {
+                if stamp.session_id == world.session_id()
                     && self.memorize_without_sitting != memorize_without_sitting
                 {
                     self.cancel("Spellbook preparation option changed", out)?;
@@ -680,49 +663,36 @@ impl Feature for Spellbook {
                 }
                 Ok(())
             }
-            ClientCommand::Spellbook(Stamped {
-                stamp: Stamp { created, .. },
-                command:
-                    SpellbookCommand::Scribe {
-                        revision,
-                        slot,
-                        spell_id,
-                        ..
-                    },
-                ..
-            }) => Ok(self.prepare(
+            SpellbookCommand::Scribe {
+                revision,
+                slot,
+                spell_id,
+            } => Ok(self.prepare(
                 BookIntent::Scribe {
                     revision,
                     slot,
                     spell_id,
                 },
-                created,
+                stamp.created,
                 None,
                 world,
                 out,
             )?),
-            ClientCommand::Spellbook(Stamped {
-                stamp: Stamp { created, .. },
-                command:
-                    SpellbookCommand::Memorize {
-                        gem,
-                        spell_id,
-                        preparation,
-                        ..
-                    },
-                ..
-            }) => Ok(self.prepare(
+            SpellbookCommand::Memorize {
+                gem,
+                spell_id,
+                preparation,
+            } => Ok(self.prepare(
                 BookIntent::Memorize { gem, spell_id },
-                created,
+                stamp.created,
                 preparation,
                 world,
                 out,
             )?),
-            ClientCommand::Spellbook(Stamped {
-                command: SpellbookCommand::Forget { .. },
-                ..
-            }) => Ok(self.forget(command, world, out)?),
-            _ => Ok(self.edit(command, out)?),
+            SpellbookCommand::Forget { .. } => Ok(self.forget(command, world, out)?),
+            SpellbookCommand::Delete { .. } | SpellbookCommand::Swap { .. } => {
+                Ok(self.edit(command, out)?)
+            }
         }
     }
 
