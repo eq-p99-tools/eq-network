@@ -110,6 +110,6 @@ fn initial_player_offers_and_npc_accepts_retain_their_checks() {
     world.spawns.insert(npc);
     let accept = ClientCommand::Trade(Stamp::now(5).on(TradeCommand::Accept));
     let result = testing::run(|out| Exchanges::titanium().handle(&accept, &mut world, out));
-    assert_eq!(result.sent, [exchange::cancel(NPC, 7).unwrap()]);
+    assert_eq!(result.sent, [exchange::cancel(7, NPC).unwrap()]);
     assert_eq!(refusals(&result.events).len(), 1);
 }
