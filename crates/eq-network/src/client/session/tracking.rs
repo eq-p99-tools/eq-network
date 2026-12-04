@@ -4,8 +4,8 @@
 //! and stopping names no one. A press of the Tracking ability itself goes
 //! out with the other abilities.
 //!
-//! Following ends silently when six minutes pass, when the spawn is removed
-//! and when the player dies, as the program's does (read R49-30 c); a zone
+//! Titanium reports expiry after six minutes. Removing the spawn and the
+//! player dying both end following silently (read R49-30 c); a zone
 //! change ends it with the zone session. The program's 0x30d3 is for a
 //! tracked spawn it no longer holds while still tracking, a state removal
 //! never leaves here, so this session doesn't say it (inferred, 6.636).
@@ -156,9 +156,14 @@ impl Feature for Tracking {
                 )))?;
             }
         }
-        // Six minutes end it silently too (0x422198).
         if now > following.ends {
-            return self.end(None, out);
+            // Titanium resolves 0x3189 and prints it on the timed expiry
+            // branch (0x422edd..0x422f11), after any bearing due this tick.
+            let line = match out.wire.dialect() {
+                eq_network_game::GameDialect::Titanium => Some(lines::EXPIRED),
+                eq_network_game::GameDialect::EqMac | eq_network_game::GameDialect::Rof2 => None,
+            };
+            return self.end(line, out);
         }
         Ok(())
     }
@@ -307,22 +312,11 @@ mod tests {
     }
 
     #[test]
-    fn following_ends_when_the_spawn_goes_or_six_minutes_pass() {
+    fn removing_the_followed_spawn_ends_tracking_silently() {
         let mut world = World::new(5);
         world.player.admit(testing::player(7));
         world.spawns.insert(spawn(42, 0.0, 10.0));
         let mut feature = Tracking::default();
-        testing::run(|out| feature.handle(&track(TrackAction::Follow(42)), &mut world, out))
-            .result
-            .unwrap();
-        let late = Instant::now() + tracking::FOLLOWED_FOR + Duration::from_secs(1);
-        let outcome = testing::run(|out| feature.tick(late, &mut world, out));
-        outcome.result.unwrap();
-        assert_eq!(
-            updates(&outcome.events).last(),
-            Some(&TrackingUpdate::Ended { string_id: None })
-        );
-
         testing::run(|out| feature.handle(&track(TrackAction::Follow(42)), &mut world, out))
             .result
             .unwrap();
@@ -335,6 +329,47 @@ mod tests {
         );
         let outcome = testing::run(|out| feature.tick(Instant::now(), &mut world, out));
         assert_eq!(updates(&outcome.events), []);
+    }
+
+    #[test]
+    fn only_titanium_reports_tracking_expiry_once_after_the_six_minute_deadline() {
+        use super::super::wire::{EqMac, Rof2, Titanium, Wire};
+        let start = Instant::now();
+        let deadline = start + tracking::FOLLOWED_FOR;
+        for (wire, expected) in [
+            (&Titanium as &dyn Wire, Some(lines::EXPIRED)),
+            (&EqMac, None),
+            (&Rof2, None),
+        ] {
+            let mut world = World::new(5);
+            world.player.admit(testing::player(7));
+            world.spawns.insert(spawn(42, 0.0, 10.0));
+            let mut feature = Tracking::default();
+            // Start from an accepted follow. Expiry itself has no wire request.
+            testing::run(|out| {
+                out.now = start;
+                feature.handle(&track(TrackAction::Follow(42)), &mut world, out)
+            })
+            .result
+            .unwrap();
+            let mut tick = |at| {
+                let outcome = testing::run_on(wire, |out| feature.tick(at, &mut world, out));
+                outcome.result.unwrap();
+                assert_eq!(outcome.sent, []);
+                updates(&outcome.events)
+            };
+            assert!(matches!(
+                tick(deadline).as_slice(),
+                [TrackingUpdate::Bearing { .. }]
+            ));
+            assert_eq!(
+                tick(deadline + Duration::from_millis(1)),
+                [TrackingUpdate::Ended {
+                    string_id: expected
+                }]
+            );
+            assert_eq!(tick(deadline + tracking::REPORT_EVERY), []);
+        }
     }
 
     #[test]
