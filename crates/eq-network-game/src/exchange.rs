@@ -258,7 +258,7 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<ExchangeUpdate>> {
         },
         ACCEPT_OPCODE => ExchangeUpdate::AcceptClick {
             target: word(body, 0)?,
-            accepted: body[4] != 0,
+            accepted: body.get(4).copied().context("missing trade accept flag")? != 0,
         },
         CANCEL_OPCODE => ExchangeUpdate::Cancelled { by: word(body, 0)? },
         BUSY_OPCODE => ExchangeUpdate::Busy {
