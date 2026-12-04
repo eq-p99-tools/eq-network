@@ -1,4 +1,5 @@
 use super::*;
+use crate::client::session::entities::Spawns;
 use eq_network_game::inventory::{Inventory, InventoryUpdate};
 
 fn player_trade() -> World {
@@ -28,7 +29,7 @@ fn an_open_player_trade_accepts_after_any_local_partner_spawn_change() {
         }
         world.spawns.insert(partner);
         if case == 5 {
-            *world.spawns = Default::default();
+            *world.spawns = Spawns::default();
         }
         let accept = ClientCommand::Trade(Stamp::now(5).on(TradeCommand::Accept));
         let result = testing::run(|out| Exchanges::titanium().handle(&accept, &mut world, out));
@@ -39,7 +40,7 @@ fn an_open_player_trade_accepts_after_any_local_partner_spawn_change() {
             "case {case}"
         );
         assert_eq!(result.sent[0].body, [50, 0, 0, 0, 1, 0, 0, 0]);
-        assert!(refusals(&result.events).is_empty());
+        assert_eq!(refusals(&result.events), Vec::<String>::new());
         assert_eq!(world.exchange.unwrap().stage, Stage::Accepted);
         assert!(world.inventory.items().contains_key(&InventorySlot(3000)));
         assert_eq!(
@@ -76,7 +77,7 @@ fn titanium_peer_flag_is_bound_to_the_open_player_trade_not_the_routing_word() {
         );
         let result = testing::run(|out| feature.observe(&message, &mut world, out));
         result.result.unwrap();
-        assert!(result.sent.is_empty());
+        assert_eq!(result.sent, []);
     }
     assert_eq!(world.exchange.unwrap().stage, Stage::Open);
     world.exchange.0 = None;
@@ -101,7 +102,7 @@ fn initial_player_offers_and_npc_accepts_retain_their_checks() {
         world.spawns.insert(partner);
         let result =
             testing::run(|out| Exchanges::titanium().handle(&offer(PLAYER), &mut world, out));
-        assert!(result.sent.is_empty());
+        assert_eq!(result.sent, []);
         assert_eq!(refusals(&result.events).len(), 1);
     }
     let mut world = giving_to_npc();
