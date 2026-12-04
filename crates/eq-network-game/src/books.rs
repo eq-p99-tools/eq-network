@@ -54,11 +54,12 @@ impl ReadSelection {
             .context("That is not something you can read.")?;
         let parent = slot
             .parent()
-            .map(|(parent, index)| {
+            .map(|(parent, _)| {
                 inventory
                     .items()
                     .get(&parent)
-                    .filter(|bag| index < bag.bag_slots)
+                    // Any of a bag's ten places (`MoveRules::bag_places`).
+                    .filter(|bag| bag.bag_slots > 0)
                     .context("The readable item's container is not known")
                     .cloned()
             })

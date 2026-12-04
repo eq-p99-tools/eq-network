@@ -154,14 +154,17 @@ fn bank_contents_obey_capacity_and_shared_bank_stays_unsupported() {
     merged.apply(update);
     assert_eq!(merged.items[&InventorySlot(2031)].stack_count, Some(20));
     assert_eq!(merged.items[&InventorySlot(30)].stack_count, Some(5));
-    for to in [2033, 2111, 2008, 2500, 2531, -1] {
+    // A bank bag's places past its size take items too (`bag_places`).
+    for to in [2041, 2111, 2008, 2500, 2531, -1] {
         assert!(inventory
             .plan_move(&request(&inventory, 30, to), banker)
             .is_err());
     }
-    assert!(inventory
-        .plan_move(&request(&inventory, 30, 2032), banker)
-        .is_ok());
+    for to in [2032, 2033, 2040] {
+        assert!(inventory
+            .plan_move(&request(&inventory, 30, to), banker)
+            .is_ok());
+    }
     assert!(inventory
         .plan_move(&request(&inventory, 30, 2031), actor())
         .is_err());
@@ -633,7 +636,6 @@ fn placement_rejects_occupied_special_nested_oversized_and_out_of_capacity_slots
         (23, -1),
         (30, 25),
         (24, 251),
-        (23, 253),
         (23, 330),
     ] {
         assert!(
@@ -650,6 +652,51 @@ fn placement_rejects_occupied_special_nested_oversized_and_out_of_capacity_slots
     let state = super::tests::state(vec![item(22, None, 8), large]);
     assert!(state.plan_move(&request(&state, 23, 251), actor()).is_err());
 }
+#[test]
+fn titanium_moves_use_all_ten_places_of_a_bag_and_the_mac_rules_its_size() {
+    // A two-place bag in general slot 22 owns places 251 to 260.
+    let inventory = state(vec![
+        item(22, None, 2),
+        item(30, None, 0),
+        item(260, None, 0),
+    ]);
+    let plan = |rules, from: i32, to: i32| {
+        inventory.plan_move_for(rules, &request(&inventory, from, to), actor())
+    };
+    // Deposit into a place past the bag's size, and the last place.
+    for to in [253, 259] {
+        assert!(plan(MoveRules::EqEmu, 30, to).is_ok(), "{to}");
+        for rules in [MoveRules::Takp, MoveRules::Quarm] {
+            assert_eq!(
+                plan(rules, 30, to).unwrap_err().to_string(),
+                "Outside this bag's capacity"
+            );
+        }
+    }
+    // Pick up from one, and swap the cursor item with it.
+    let empty = state(vec![item(22, None, 2), item(260, None, 0)]);
+    let pickup = empty
+        .plan_move_for(MoveRules::EqEmu, &request(&empty, 260, 30), actor())
+        .unwrap();
+    let mut picked = empty.clone();
+    picked.apply(pickup);
+    assert!(picked.items.contains_key(&InventorySlot(30)));
+    assert!(!picked.items.contains_key(&InventorySlot(260)));
+    assert!(plan(MoveRules::EqEmu, 30, 260).is_ok());
+    assert!(plan(MoveRules::Takp, 260, 30).is_err());
+    // Moving the bag carries what its extra places hold.
+    let update = plan(MoveRules::EqEmu, 22, 23).unwrap();
+    let mut moved = inventory.clone();
+    moved.apply(update);
+    assert!(moved.items.contains_key(&InventorySlot(270)));
+    // A place belongs to a bag only: no tenth-place-plus-one, no non-bag.
+    assert!(plan(MoveRules::EqEmu, 30, 261).is_err());
+    let no_bag = state(vec![item(22, None, 0), item(30, None, 0)]);
+    assert!(no_bag
+        .plan_move_for(MoveRules::EqEmu, &request(&no_bag, 30, 251), actor())
+        .is_err());
+}
+
 #[test]
 fn equipment_checks_masks_handedness_and_allows_unequipping() {
     let mut sword = item(22, None, 0);

@@ -130,6 +130,21 @@ impl MoveRules {
         }
     }
 
+    /// How many of a bag's places a move may use. The Titanium program
+    /// moves an item into, or out of, any of the ten places a bag window's
+    /// skin draws, and `EQEmu`'s `Client::SwapItem`, which P99 shares,
+    /// checks only that the bag's general or bank slot exists
+    /// (`InventoryProfile::SwapItem`, `common/inventory_profile.cpp`), so
+    /// places past the bag's size hold items like the rest. The Mac rules
+    /// keep to the bag's size.
+    #[must_use]
+    pub const fn bag_places(self, bag: &InventoryItem) -> u8 {
+        match self {
+            Self::EqEmu if bag.bag_slots > 0 => super::BAG_SLOT_COUNT,
+            Self::EqEmu | Self::Takp | Self::Quarm => bag.bag_slots,
+        }
+    }
+
     /// Whether the reported rank establishes training under this policy.
     fn trained_skill(self, value: Option<u32>) -> bool {
         value
@@ -350,7 +365,7 @@ impl Inventory {
         if rules == MoveRules::Quarm {
             self.check_quarm_source(request, source)?;
         }
-        self.check_source_container(request.from)?;
+        self.check_source_container(rules, request.from)?;
         if let Some(destination) = self.items.get(&request.to) {
             if let MoveQuantity::Count(amount) = request.quantity {
                 return self.plan_merge(rules, request, source, destination, amount.get(), actor);
@@ -546,7 +561,7 @@ impl Inventory {
                 .items
                 .get(&parent)
                 .context("Container has not been received")?;
-            ensure!(index < bag.bag_slots, "Outside this bag's capacity");
+            ensure!(index < rules.bag_places(bag), "Outside this bag's capacity");
             ensure!(item.bag_slots == 0, "Bags cannot be placed inside bags");
             ensure!(
                 item.rules.size <= bag.rules.bag_size,
@@ -669,12 +684,12 @@ impl Inventory {
     }
 
     /// An observed child can only move while its containing bag is known.
-    fn check_source_container(&self, slot: InventorySlot) -> Result<()> {
+    fn check_source_container(&self, rules: MoveRules, slot: InventorySlot) -> Result<()> {
         if let Some((parent, index)) = slot.parent() {
             ensure!(
                 self.items
                     .get(&parent)
-                    .is_some_and(|bag| index < bag.bag_slots),
+                    .is_some_and(|bag| index < rules.bag_places(bag)),
                 "Source container is not known"
             );
         }
