@@ -10,5 +10,4 @@
     bag's own places, like the original's scans.
   - Moving or trading a bag keeps what its extra places hold, as the
     original client does. `EQEmu` drops those items at its next save of
-    the bag (`SharedDatabase::UpdateInventorySlot`); P99's rule is not
-    known.
+    the bag (`SharedDatabase::UpdateInventorySlot`); P99 keeps them.
