@@ -175,7 +175,7 @@ fn titanium_stand_and_cast_keep_the_active_memorize_countdown_and_reply_custody(
     ] {
         let event = testing::run(|out| book.notice(&command, &mut world, out));
         event.result.unwrap();
-        assert!(statuses(&event.events).is_empty());
+        assert_eq!(statuses(&event.events), [] as [&BookActionStatus; 0]);
     }
     for event in [
         WorldEvent::Posture {
@@ -190,7 +190,7 @@ fn titanium_stand_and_cast_keep_the_active_memorize_countdown_and_reply_custody(
     ] {
         let seen = testing::run(|out| book.observe(&Message::Event(event), &mut world, out));
         seen.result.unwrap();
-        assert!(statuses(&seen.events).is_empty());
+        assert_eq!(statuses(&seen.events), [] as [&BookActionStatus; 0]);
     }
     assert_eq!(
         book.pending.as_ref().unwrap().progress().unwrap().remaining,
@@ -214,7 +214,7 @@ fn titanium_stand_and_cast_keep_the_active_memorize_countdown_and_reply_custody(
     });
     close.result.unwrap();
     assert_eq!(close.sent, []);
-    assert!(statuses(&close.events).is_empty());
+    assert_eq!(statuses(&close.events), [] as [&BookActionStatus; 0]);
     assert!(book.answers.outstanding());
     let answer = Message::Event(WorldEvent::Spell(SpellUpdate::Slot {
         slot: 2,
@@ -249,7 +249,7 @@ fn a_stale_close_cannot_cancel_a_newer_memorization_or_another_admission() {
         });
         outcome.result.unwrap();
         assert_eq!(outcome.sent, []);
-        assert!(statuses(&outcome.events).is_empty());
+        assert_eq!(statuses(&outcome.events), [] as [&BookActionStatus; 0]);
         assert!(book.pending.is_some());
     }
     let close = ClientCommand::Spellbook(
