@@ -1,0 +1,1 @@
+Address Titanium trade accepts to the partner and bind received readiness/reset flags to the active player trade. Accept an already-open player trade without cancelling it because the partner's local spawn moved, became invisible or changed. Initial offers, NPC hand-in checks and generation-specific walked-away rules remain unchanged.

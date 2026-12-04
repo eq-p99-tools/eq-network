@@ -51,6 +51,14 @@ fn eqmac_trades_in_its_own_bodies_naming_the_partner() {
 }
 
 #[test]
+fn titanium_accept_names_the_open_partner_not_the_sender() {
+    let packet = titanium(&Request::AcceptTrade { with: 42 }, PLAYER).unwrap();
+    assert_eq!(packet.opcode, exchange::ACCEPT_OPCODE);
+    assert_eq!(packet.body, [42, 0, 0, 0, 1, 0, 0, 0]);
+    assert!(titanium(&Request::AcceptTrade { with: 0 }, PLAYER).is_err());
+}
+
+#[test]
 fn each_generation_moves_items_in_its_own_numbers() {
     let pick_up = Request::MoveItem {
         from: InventorySlot(22),

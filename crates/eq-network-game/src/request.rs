@@ -386,8 +386,7 @@ pub enum Request {
         /// None takes the offer, otherwise the reason sent to the asker.
         refusal: Option<exchange::Refusal>,
     },
-    /// Accept the open trade with this partner, by spawn: `EQMac` names
-    /// them, Titanium the player.
+    /// Accept the open trade, naming its partner on either generation.
     AcceptTrade {
         /// The other side.
         with: u16,
@@ -809,7 +808,10 @@ pub fn titanium(request: &Request, sender: Sender<'_>) -> Result<EncodedCommand>
             asker,
             refusal: Some(reason),
         } => exchange::refuse(sender.spawn(), *asker, *reason)?,
-        Request::AcceptTrade { .. } => exchange::accept(sender.spawn())?,
+        Request::AcceptTrade { with } => {
+            anyhow::ensure!(sender.spawn() != 0, "the player has no spawn ID");
+            exchange::accept(*with)?
+        }
         Request::CancelTrade { with } => exchange::cancel(sender.spawn(), *with)?,
         Request::ClickDoor { door_id, held } => {
             doors::titanium_click(*door_id, sender.spawn(), *held)

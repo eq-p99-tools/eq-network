@@ -161,6 +161,15 @@ pub enum ExchangeUpdate {
         /// The side that clicked.
         by: u32,
     },
+    /// Titanium's received accept flag. The first word routes the packet;
+    /// it does not identify the accepting peer. The session binds this to
+    /// its open player exchange before publishing an accepted/reset update.
+    AcceptClick {
+        /// The packet's routing target, retained without inferring a sender.
+        target: u32,
+        /// Whether the peer is ready; false undoes both sides' clicks.
+        accepted: bool,
+    },
     /// The server undid both sides' clicks, as the `EQMac` program takes an
     /// accept naming no click (TAKP program read N4).
     AcceptsReset,
@@ -247,7 +256,10 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<ExchangeUpdate>> {
         ACKNOWLEDGE_OPCODE => ExchangeUpdate::Opened {
             with: word(body, 4)?,
         },
-        ACCEPT_OPCODE => ExchangeUpdate::Accepted { by: word(body, 0)? },
+        ACCEPT_OPCODE => ExchangeUpdate::AcceptClick {
+            target: word(body, 0)?,
+            accepted: body.get(4).copied().context("missing trade accept flag")? != 0,
+        },
         CANCEL_OPCODE => ExchangeUpdate::Cancelled { by: word(body, 0)? },
         BUSY_OPCODE => ExchangeUpdate::Busy {
             by: word(body, 4)?,
@@ -340,14 +352,14 @@ pub fn refuse(own_id: u16, asker: u32, reason: Refusal) -> Result<EncodedCommand
     Ok(packet)
 }
 
-/// The player clicks Give or Trade. The accepted-state byte is set before
+/// The player clicks Give or Trade, naming the partner. The accepted-state byte is set before
 /// sending; the remaining bytes of that word are padding, kept zero here.
 ///
 /// # Errors
 /// Rejects the reserved zero ID.
-pub fn accept(own_id: u16) -> Result<EncodedCommand> {
-    ensure!(own_id != 0, "the player has no spawn ID");
-    Ok(pair(ACCEPT_OPCODE, u32::from(own_id), 1))
+pub fn accept(with_id: u16) -> Result<EncodedCommand> {
+    ensure!(with_id != 0, "the trade has no partner");
+    Ok(pair(ACCEPT_OPCODE, u32::from(with_id), 1))
 }
 
 /// Send the Titanium client-to-server trade cancellation.
@@ -452,7 +464,10 @@ mod tests {
         );
         assert_eq!(
             decode(ACCEPT_OPCODE, &pair(42, 0xdead_beef)).unwrap(),
-            Some(ExchangeUpdate::Accepted { by: 42 })
+            Some(ExchangeUpdate::AcceptClick {
+                target: 42,
+                accepted: true
+            })
         );
         assert_eq!(
             decode(CANCEL_OPCODE, &pair(42, 7)).unwrap(),
