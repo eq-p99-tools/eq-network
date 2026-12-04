@@ -85,6 +85,7 @@ pub struct Session {
     rtt_count: u64,
     sent_count: Cell<u64>,
     received_count: u64,
+    skipped_empty_applications: u64,
     closed: bool,
     termination: Option<SessionTermination>,
 }
@@ -232,6 +233,7 @@ impl Session {
                 rtt_count: 0,
                 sent_count: Cell::new(1 + u64::from(echo_response)),
                 received_count: 1,
+                skipped_empty_applications: 0,
                 closed: false,
                 termination: None,
                 receive_buffer: buffer,
@@ -736,6 +738,11 @@ impl Session {
         if self.opcodes == OpcodeWidth::Two && bytes == [0, 0] {
             // The escape leaves only one zero byte. There is no complete
             // application opcode to deliver on this stream.
+            self.skipped_empty_applications = self.skipped_empty_applications.saturating_add(1);
+            log::trace!(
+                "Skipped empty escaped application (session total {})",
+                self.skipped_empty_applications
+            );
             return Ok(());
         }
         if bytes[0] == 0 {
@@ -834,6 +841,7 @@ mod tests {
                 rtt_count: 0,
                 sent_count: Cell::new(0),
                 received_count: 0,
+                skipped_empty_applications: 0,
                 closed: false,
                 termination: None,
             },
@@ -939,6 +947,7 @@ mod tests {
         assert_eq!(delivered, [(0x1004, vec![1]), (0x1000, vec![2])]);
         assert!(session.application(&[0], 0).is_err());
         assert!(session.application(&[0, 0], 8).is_err());
+        assert_eq!(session.skipped_empty_applications, 2);
     }
 
     #[test]
