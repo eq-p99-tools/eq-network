@@ -132,17 +132,14 @@ fn update_countdown_has_strict_threshold_stalls_cancel_and_ignore_idle_polls() {
         book.pending.as_ref().unwrap().progress().unwrap().remaining,
         84
     );
-    let movement = ClientCommand::Posture(
+    let close = ClientCommand::Spellbook(
         Stamp {
             session_id: 5,
             created: start + Duration::from_secs(31),
         }
-        .on(PostureCommand::Set {
-            spawn_id: 7,
-            posture: Posture::Standing,
-        }),
+        .on(SpellbookCommand::Close),
     );
-    let result = testing::run(|out| book.notice(&movement, &mut world, out));
+    let result = testing::run(|out| book.handle(&close, &mut world, out));
     result.result.unwrap();
     assert!(book.pending.is_none());
     assert!(matches!(
@@ -153,6 +150,120 @@ fn update_countdown_has_strict_threshold_stalls_cancel_and_ignore_idle_polls() {
     idle.result.unwrap();
     assert_eq!(idle.sent, []);
     assert!(idle.events.is_empty());
+}
+
+#[test]
+fn titanium_stand_and_cast_keep_the_active_memorize_countdown_and_reply_custody() {
+    let (mut book, mut world, start) = native_memorizing(200);
+    let stamp = Stamp {
+        session_id: 5,
+        created: start,
+    };
+    let first = gauge_poll(&mut book, &mut world, start);
+    first.result.unwrap();
+    assert_eq!(first.sent, []);
+    for command in [
+        ClientCommand::Posture(stamp.on(PostureCommand::Set {
+            spawn_id: 7,
+            posture: Posture::Standing,
+        })),
+        ClientCommand::Casting(stamp.on(CastCommand::Spell {
+            gem: 0,
+            spell_id: 202,
+            target_id: 7,
+        })),
+    ] {
+        let event = testing::run(|out| book.notice(&command, &mut world, out));
+        event.result.unwrap();
+        assert!(statuses(&event.events).is_empty());
+    }
+    for event in [
+        WorldEvent::Posture {
+            spawn_id: 7,
+            posture: PostureState::Standing,
+        },
+        WorldEvent::Spell(SpellUpdate::Began {
+            caster_id: 7,
+            spell_id: 202,
+            duration_ms: 1200,
+        }),
+    ] {
+        let seen = testing::run(|out| book.observe(&Message::Event(event), &mut world, out));
+        seen.result.unwrap();
+        assert!(statuses(&seen.events).is_empty());
+    }
+    assert_eq!(
+        book.pending.as_ref().unwrap().progress().unwrap().remaining,
+        69
+    );
+
+    let mut sent = Vec::new();
+    for second in 1..=4 {
+        let poll = gauge_poll(&mut book, &mut world, start + Duration::from_secs(second));
+        poll.result.unwrap();
+        sent.extend(poll.sent);
+    }
+    assert_eq!(sent, [spells::titanium_memorize(2, 73)]);
+    assert!(book.answers.outstanding());
+    let close = testing::run(|out| {
+        book.handle(
+            &ClientCommand::Spellbook(stamp.on(SpellbookCommand::Close)),
+            &mut world,
+            out,
+        )
+    });
+    close.result.unwrap();
+    assert_eq!(close.sent, []);
+    assert!(statuses(&close.events).is_empty());
+    assert!(book.answers.outstanding());
+    let answer = Message::Event(WorldEvent::Spell(SpellUpdate::Slot {
+        slot: 2,
+        spell_id: 73,
+        mode: 1,
+    }));
+    let confirmed = testing::run(|out| book.observe(&answer, &mut world, out));
+    confirmed.result.unwrap();
+    assert_eq!(statuses(&confirmed.events), [&BookActionStatus::Confirmed]);
+}
+
+#[test]
+fn a_stale_close_cannot_cancel_a_newer_memorization_or_another_admission() {
+    let (mut book, mut world, _) = native_memorizing(200);
+    let requested = book.pending.as_ref().unwrap().requested;
+    for stamp in [
+        Stamp {
+            session_id: 5,
+            created: requested.checked_sub(Duration::from_nanos(1)).unwrap(),
+        },
+        Stamp {
+            session_id: 6,
+            created: requested,
+        },
+    ] {
+        let outcome = testing::run(|out| {
+            book.handle(
+                &ClientCommand::Spellbook(stamp.on(SpellbookCommand::Close)),
+                &mut world,
+                out,
+            )
+        });
+        outcome.result.unwrap();
+        assert_eq!(outcome.sent, []);
+        assert!(statuses(&outcome.events).is_empty());
+        assert!(book.pending.is_some());
+    }
+    let close = ClientCommand::Spellbook(
+        Stamp {
+            session_id: 5,
+            created: requested,
+        }
+        .on(SpellbookCommand::Close),
+    );
+    let outcome = testing::run(|out| book.handle(&close, &mut world, out));
+    outcome.result.unwrap();
+    assert_eq!(outcome.sent, []);
+    assert_eq!(statuses(&outcome.events), [&cancelled("Spellbook closed")]);
+    assert!(book.pending.is_none());
 }
 
 /// A book with spell 73 in its first slot, or an empty one.
@@ -1216,6 +1327,7 @@ fn a_waiting_request_is_checked_against_the_book_when_it_goes_out() {
     let now = Instant::now();
     let pending = PendingBookAction {
         started: now,
+        requested: now,
         requires_sitting: true,
         delay: SITTING,
         memorization: None,

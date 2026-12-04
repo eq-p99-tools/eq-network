@@ -72,6 +72,7 @@ enum BookIntent {
 /// A scribe or memorization waiting for the player to sit.
 struct PendingBookAction {
     started: Instant,
+    requested: Instant,
     intent: BookIntent,
     requires_sitting: bool,
     delay: Duration,
@@ -198,6 +199,7 @@ impl Spellbook {
     fn prepare(
         &mut self,
         intent: BookIntent,
+        requested: Instant,
         inputs: Option<MemorizationInputs>,
         world: &mut World,
         out: &mut Out<'_, '_>,
@@ -242,6 +244,7 @@ impl Spellbook {
             });
         let pending = PendingBookAction {
             started,
+            requested,
             requires_sitting: !fast,
             delay,
             intent,
@@ -276,6 +279,8 @@ impl Spellbook {
         }
         if fast {
             self.submit(out.now, world, out)
+        } else if self.titanium_memorizing(out.wire.dialect()) {
+            out.log.diagnostic(starting.into())
         } else {
             out.log
                 .diagnostic(format!("{starting}; movement or posture changes cancel it"))
@@ -389,9 +394,9 @@ impl Spellbook {
         }
     }
 
-    /// Follows the server's changes to the book and gems, settling the change
-    /// each one answers; the player starting a cast cancels a scribe or
-    /// memorization still waiting.
+    /// Follows the server's changes to the book and gems, settling the
+    /// matching operation. Titanium continues an open book's memorization
+    /// when another spell begins (0x4ecb56 -> 0x411f3d).
     fn spell(
         &mut self,
         update: &SpellUpdate,
@@ -408,7 +413,9 @@ impl Spellbook {
         if let Some(status) = answer {
             report(status, out)?;
         }
-        if matches!(update, SpellUpdate::Began { caster_id, .. } if world.is_player(*caster_id)) {
+        if matches!(update, SpellUpdate::Began { caster_id, .. } if world.is_player(*caster_id))
+            && !self.titanium_memorizing(out.wire.dialect())
+        {
             self.cancel("Casting started", out)?;
         }
         Ok(())
@@ -441,6 +448,32 @@ impl Spellbook {
             return Ok(());
         }
         report(BookActionStatus::Cancelled(reason.into()), out)
+    }
+
+    fn titanium_memorizing(&self, dialect: eq_network_game::GameDialect) -> bool {
+        match dialect {
+            eq_network_game::GameDialect::Titanium => {
+                self.pending.as_ref().is_some_and(|pending| {
+                    pending.memorization.is_some()
+                        && matches!(pending.intent, BookIntent::Memorize { .. })
+                })
+            }
+            eq_network_game::GameDialect::EqMac | eq_network_game::GameDialect::Rof2 => false,
+        }
+    }
+
+    /// A close applies to preparation requested by the time of the input.
+    /// Keep any submitted edit's reply custody.
+    fn close(&mut self, created: Instant, out: &mut Out<'_, '_>) -> Result<()> {
+        if self.titanium_memorizing(out.wire.dialect())
+            && self
+                .pending
+                .as_ref()
+                .is_some_and(|pending| pending.requested <= created)
+        {
+            self.cancel("Spellbook closed", out)?;
+        }
+        Ok(())
     }
 }
 
@@ -497,15 +530,15 @@ impl Feature for Spellbook {
         held
     }
 
-    /// Moving, casting or changing posture cancels a scribe or memorization
-    /// still waiting for the player to sit.
+    /// A normal Titanium gem cast and its stand are independent of ongoing
+    /// memorization. Keep the other preparation interruption rules.
     fn notice(
         &mut self,
         command: &ClientCommand,
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let ground_moves = match command {
+        let cancel = match command {
             ClientCommand::Step(Stamped {
                 command: StepCommand::Ground { request, state },
                 ..
@@ -514,28 +547,37 @@ impl Feature for Spellbook {
                     || state.velocity().iter().any(|value| *value != 0.0)
                     || world.body.position() != Some(request.position)
             }
+            ClientCommand::Casting(Stamped {
+                command: CastCommand::Spell { .. },
+                ..
+            })
+            | ClientCommand::Posture(Stamped {
+                command:
+                    PostureCommand::Set {
+                        posture: Posture::Standing,
+                        ..
+                    },
+                ..
+            }) => !self.titanium_memorizing(out.wire.dialect()),
+            ClientCommand::Step(Stamped {
+                command: StepCommand::Move(_) | StepCommand::Swim { .. },
+                ..
+            })
+            | ClientCommand::Casting(Stamped {
+                command: CastCommand::KnightAbility { .. } | CastCommand::Discipline { .. },
+                ..
+            })
+            | ClientCommand::Inventory(Stamped {
+                command: InventoryCommand::Use(_) | InventoryCommand::UseBelt(_),
+                ..
+            })
+            | ClientCommand::Posture(Stamped {
+                command: PostureCommand::Set { .. },
+                ..
+            }) => true,
             _ => false,
         };
-        if ground_moves
-            || matches!(
-                command,
-                ClientCommand::Step(Stamped {
-                    command: StepCommand::Move(_) | StepCommand::Swim { .. },
-                    ..
-                }) | ClientCommand::Casting(Stamped {
-                    command: CastCommand::Spell { .. }
-                        | CastCommand::KnightAbility { .. }
-                        | CastCommand::Discipline { .. },
-                    ..
-                }) | ClientCommand::Inventory(Stamped {
-                    command: InventoryCommand::Use(_) | InventoryCommand::UseBelt(_),
-                    ..
-                }) | ClientCommand::Posture(Stamped {
-                    command: PostureCommand::Set { .. },
-                    ..
-                })
-            )
-        {
+        if cancel {
             self.cancel("Movement, casting or posture changed", out)?;
         }
         Ok(())
@@ -551,7 +593,8 @@ impl Feature for Spellbook {
                     | SpellbookCommand::Memorize { .. }
                     | SpellbookCommand::Forget { .. }
                     | SpellbookCommand::SetOptions { .. }
-                    | SpellbookCommand::Poll,
+                    | SpellbookCommand::Poll
+                    | SpellbookCommand::Close,
                 ..
             }) => true,
             ClientCommand::Spellbook(Stamped {
@@ -610,6 +653,19 @@ impl Feature for Spellbook {
                 }
             }
             ClientCommand::Spellbook(Stamped {
+                stamp:
+                    Stamp {
+                        session_id,
+                        created,
+                    },
+                command: SpellbookCommand::Close,
+            }) => {
+                if session_id == world.session_id() {
+                    self.close(created, out)?;
+                }
+                Ok(())
+            }
+            ClientCommand::Spellbook(Stamped {
                 stamp: Stamp { session_id, .. },
                 command:
                     SpellbookCommand::SetOptions {
@@ -625,6 +681,7 @@ impl Feature for Spellbook {
                 Ok(())
             }
             ClientCommand::Spellbook(Stamped {
+                stamp: Stamp { created, .. },
                 command:
                     SpellbookCommand::Scribe {
                         revision,
@@ -639,11 +696,13 @@ impl Feature for Spellbook {
                     slot,
                     spell_id,
                 },
+                created,
                 None,
                 world,
                 out,
             )?),
             ClientCommand::Spellbook(Stamped {
+                stamp: Stamp { created, .. },
                 command:
                     SpellbookCommand::Memorize {
                         gem,
@@ -654,6 +713,7 @@ impl Feature for Spellbook {
                 ..
             }) => Ok(self.prepare(
                 BookIntent::Memorize { gem, spell_id },
+                created,
                 preparation,
                 world,
                 out,
@@ -710,6 +770,8 @@ impl Feature for Spellbook {
             Message::Event(WorldEvent::Posture { spawn_id, posture })
                 if world.is_player(*spawn_id)
                     && *posture != PostureState::Sitting
+                    && !(*posture == PostureState::Standing
+                        && self.titanium_memorizing(out.wire.dialect()))
                     && self
                         .pending
                         .as_ref()
