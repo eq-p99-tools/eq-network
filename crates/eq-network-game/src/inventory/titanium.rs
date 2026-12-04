@@ -281,7 +281,10 @@ impl<'a> Parser<'a> {
                         .context("augment outside its sockets")? = Some(socketed.details.id);
                     augmented = true;
                 } else {
-                    ensure!(index < bag_slots, "item outside container capacity");
+                    // A bag's record carries all ten places, and `EQEmu`
+                    // fills any place a move put an item in, past the
+                    // bag's size too (`MoveRules::bag_places`).
+                    ensure!(bag_slots > 0, "item outside container capacity");
                     let child = slot.child(index).context("unsupported container address")?;
                     self.item(depth + 1, Some(child), false)?;
                 }

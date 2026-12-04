@@ -993,6 +993,31 @@ fn snapshot_decodes_equipment_bags_stack_quantities_and_unlimited_charges() {
 }
 
 #[test]
+fn a_bag_keeps_what_its_places_past_its_size_hold() {
+    // `EQEmu` sends all ten places of a bag's record; a one-place bag can
+    // hold items in its tenth place after a move put them there.
+    let bag = wire(
+        22,
+        100,
+        1,
+        false,
+        0,
+        &[
+            (0, wire(0, 41, 0, false, 1, &[])),
+            (9, wire(0, 42, 0, true, 1, &[])),
+        ],
+    );
+    let mut inventory = Inventory::default();
+    inventory.apply(decode(0x5394, bag.as_bytes()).unwrap().unwrap());
+    assert_eq!(inventory.items.len(), 3);
+    assert_eq!(inventory.items[&InventorySlot(260)].details.id, 42);
+    // Its weight counts, reduced by the bag like the rest.
+    assert!(inventory
+        .carried_weight_tenths(crate::GameDialect::Titanium, 0)
+        .is_ok());
+}
+
+#[test]
 fn link_merchant_and_loot_views_never_become_inventory() {
     // A world container's contents (0x6b) are the player's to move; see
     // `a_world_container_shows_what_it_holds_until_the_server_empties_it`.
@@ -1038,11 +1063,6 @@ fn malformed_frames_duplicates_and_bad_container_addresses_are_rejected_atomical
     assert!(decode(
         0x5394,
         wire(13, 100, 4, false, 0, &[(0, wire(0, 42, 0, true, 1, &[]))]).as_bytes()
-    )
-    .is_err());
-    assert!(decode(
-        0x5394,
-        wire(22, 100, 1, false, 0, &[(2, wire(0, 42, 0, true, 1, &[]))]).as_bytes()
     )
     .is_err());
     assert!(decode(0x5394, &vec![0; 1024 * 1024 + 1]).is_err());

@@ -242,9 +242,11 @@ fn total(
             }
             weight += u64::from(item.details.weight_tenths);
         } else if slot.is_carried() || slot.is_in_cursor_bag() {
-            let (parent, index) = slot.parent().ok_or(WeightUnavailable::Container)?;
+            let (parent, _) = slot.parent().ok_or(WeightUnavailable::Container)?;
             let bag = items.get(&parent).ok_or(WeightUnavailable::Container)?;
-            if index >= bag.bag_slots || bag.rules.bag_weight_reduction > 100 {
+            // `Client::CalcCurrentWeight` counts every place of a bag,
+            // past its size too (`MoveRules::bag_places`).
+            if bag.bag_slots == 0 || bag.rules.bag_weight_reduction > 100 {
                 return Err(WeightUnavailable::Container);
             }
             let raw = u64::from(item.details.weight_tenths);
