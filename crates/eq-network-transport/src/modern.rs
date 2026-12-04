@@ -19,6 +19,10 @@ const MAX_APPLICATION: usize = 16 * 1024 * 1024;
 const WINDOW: u16 = 2048;
 /// How long a read of the socket waits for a datagram.
 const READ_TIMEOUT: Duration = Duration::from_millis(50);
+// Local retry policy. The native stream's effective timer and byte-budget
+// parameters are set at runtime. A selective receipt never schedules a retry.
+const RELIABLE_RETRY_INTERVAL: Duration = Duration::from_secs(1);
+const MAX_RELIABLE_ATTEMPTS: u8 = 15;
 
 /// A fully reassembled application packet from an EQ UDP session.
 #[derive(Debug)]
@@ -321,7 +325,9 @@ impl Session {
 
     fn reliable(&mut self, opcode: u16, body: &[u8]) -> Result<()> {
         ensure!(
-            self.pending.len() < WINDOW as usize,
+            self.pending
+                .front()
+                .is_none_or(|first| self.next_send.wrapping_sub(first.sequence) < WINDOW),
             "outgoing reliable window full"
         );
         let sequence = self.next_send;
@@ -397,9 +403,9 @@ impl Session {
             return Ok(Some(application));
         }
         for pending in &mut self.pending {
-            if pending.sent.elapsed() >= Duration::from_secs(1) {
+            if pending.sent.elapsed() >= RELIABLE_RETRY_INTERVAL {
                 ensure!(
-                    pending.attempts < 15,
+                    pending.attempts < MAX_RELIABLE_ATTEMPTS,
                     "server did not acknowledge a reliable packet"
                 );
                 self.socket.send(&pending.packet)?;
@@ -586,10 +592,17 @@ impl Session {
             0x15 => {
                 ensure!(body.len() == 2, "invalid cumulative acknowledgment");
                 let ack = u16::from_be_bytes(body.try_into().unwrap());
-                if self.pending.iter().any(|p| p.sequence == ack) {
-                    while let Some(pending) = self.pending.pop_front() {
-                        if pending.sequence == ack {
-                            break;
+                if let Some(first) = self.pending.front() {
+                    // The end of this prefix may already have been selectively acknowledged.
+                    let oldest = first.sequence;
+                    let through = ack.wrapping_sub(oldest);
+                    if through < self.next_send.wrapping_sub(oldest) {
+                        while self
+                            .pending
+                            .front()
+                            .is_some_and(|p| p.sequence.wrapping_sub(oldest) <= through)
+                        {
+                            self.pending.pop_front();
                         }
                     }
                 }
@@ -597,12 +610,8 @@ impl Session {
             0x11 => {
                 ensure!(body.len() == 2, "invalid out-of-order acknowledgment");
                 let seen = u16::from_be_bytes(body.try_into().unwrap());
-                for pending in &mut self.pending {
-                    if seen.wrapping_sub(pending.sequence) < WINDOW {
-                        self.socket.send(&pending.packet)?;
-                        self.sent_count.set(self.sent_count.get() + 1);
-                        pending.sent = Instant::now();
-                    }
+                if let Some(index) = self.pending.iter().position(|p| p.sequence == seen) {
+                    self.pending.remove(index);
                 }
             }
             5 => {
@@ -935,6 +944,42 @@ mod tests {
         peer.send_to(&frame, session.socket.local_addr().unwrap())
             .unwrap();
         assert_eq!(session.receive().unwrap().unwrap().body, b"hello");
+    }
+
+    #[test]
+    fn selective_receipts_leave_only_the_gap_for_the_retry_timer() {
+        let (mut session, _peer) = session();
+        session.next_send = u16::MAX;
+        for payload in *b"abc" {
+            session.send(1, &[payload]).unwrap();
+        }
+        let deadline_start = session.pending[0].sent;
+        let receipt = packet(&session, 0x11, 0, &[]);
+        for _ in 0..3 {
+            session.accept(&receipt).unwrap();
+        }
+        assert_eq!(session.sent_count.get(), 3);
+        assert_eq!(session.pending.len(), 2);
+        assert_eq!(session.pending[0].sent, deadline_start);
+        assert_eq!(session.pending[0].sequence, u16::MAX);
+        assert_eq!(session.pending[1].sequence, 1);
+
+        session.pending[0].sent = Instant::now().checked_sub(Duration::from_secs(2)).unwrap();
+        session.receive().unwrap();
+        assert_eq!(session.sent_count.get(), 4);
+        assert_eq!(session.pending[0].attempts, 2);
+        assert_eq!(session.pending[1].attempts, 1);
+        // An acknowledgment for an unsent packet cannot retire the gap.
+        session.accept(&packet(&session, 0x15, 2, &[])).unwrap();
+        assert_eq!(session.pending.len(), 2);
+        // A cumulative receipt for the already-retired sequence closes the gap.
+        session.accept(&packet(&session, 0x15, 0, &[])).unwrap();
+        assert_eq!(session.pending.len(), 1);
+        assert_eq!(session.pending[0].sequence, 1);
+        session.accept(&packet(&session, 0x11, 1, &[])).unwrap();
+        session.send(1, b"next").unwrap();
+        assert_eq!(session.pending.len(), 1);
+        assert_eq!(session.pending[0].sequence, 2);
     }
 
     #[test]
