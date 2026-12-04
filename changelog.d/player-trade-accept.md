@@ -1,0 +1,1 @@
+Accept an already-open player trade without cancelling it because the partner's local spawn moved, became invisible or changed. Initial offers, NPC hand-ins and generation-specific walked-away rules retain their checks.

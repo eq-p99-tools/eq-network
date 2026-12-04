@@ -1,3 +1,4 @@
+mod accepting;
 mod anonymous;
 use super::super::feature::testing;
 use super::*;
@@ -267,7 +268,7 @@ fn the_npcs_answer_opens_the_window_and_give_or_closing_ends_it() {
     assert_eq!(world.exchange.unwrap().trade_slots(), 4);
     let outcome = testing::run(|out| exchanges.handle(&give, &mut world, out));
     outcome.result.unwrap();
-    assert_eq!(outcome.sent, [exchange::accept(7).unwrap()]);
+    assert_eq!(outcome.sent, [exchange::accept(NPC).unwrap()]);
     assert_eq!(outcome.sent[0].opcode, 0x0065);
     assert_eq!(outcome.sent[0].body, [7, 0, 0, 0, 1, 0, 0, 0]);
     assert_eq!(world.exchange.unwrap().stage, Stage::Accepted);
@@ -327,7 +328,7 @@ fn another_players_request_opens_the_window_unless_a_trade_is_under_way() {
     );
     for _ in 0..2 {
         let outcome = testing::run(|out| exchanges.handle(&trade, &mut world, out));
-        assert_eq!(outcome.sent, [exchange::accept(7).unwrap()]);
+        assert_eq!(outcome.sent, [exchange::accept(PLAYER).unwrap()]);
     }
 }
 
@@ -522,7 +523,7 @@ fn an_npc_accept_is_sent_once_and_disables_new_trade_inputs() {
     );
     let first = testing::run(|out| Exchanges::default().handle(&give, &mut world, out));
     first.result.unwrap();
-    assert_eq!(first.sent, [exchange::accept(7).unwrap()]);
+    assert_eq!(first.sent, [exchange::accept(NPC).unwrap()]);
     assert_eq!(world.exchange.unwrap().trade_slots(), 0);
     let repeat = testing::run(|out| Exchanges::default().handle(&give, &mut world, out));
     repeat.result.unwrap();

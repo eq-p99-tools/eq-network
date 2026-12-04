@@ -182,13 +182,14 @@ impl Exchanges {
         if exchange.partner == Partner::Npc && exchange.stage == Stage::Accepted {
             return Ok(());
         }
-        if !world.spawns.visible(exchange.with).is_some_and(|spawn| {
-            let kind = match exchange.partner {
-                Partner::Npc => SpawnKind::Npc,
-                Partner::Player => SpawnKind::Player,
-            };
-            spawn.kind == kind && exchange::in_reach(position, spawn)
-        }) {
+        // An open player trade is the server's exchange. A later spawn or
+        // visibility update must not turn Accept into Cancel. Initial offers
+        // and each generation's independent walked-away rule retain their checks.
+        if exchange.partner == Partner::Npc
+            && !world.spawns.visible(exchange.with).is_some_and(|spawn| {
+                spawn.kind == SpawnKind::Npc && exchange::in_reach(position, spawn)
+            })
+        {
             Self::cancel(world, out)?;
             return refused(
                 session_id,
@@ -372,6 +373,23 @@ impl Feature for Exchanges {
         let Message::Event(WorldEvent::Exchange(update)) = message else {
             return;
         };
+        if let ExchangeUpdate::AcceptClick { accepted, .. } = update {
+            let Some(exchange) = world.exchange.filter(|exchange| {
+                exchange.partner == Partner::Player && !matches!(exchange.stage, Stage::Asked(_))
+            }) else {
+                *message = Message::Withheld;
+                return;
+            };
+            // Titanium's handler reads the flag for the current peer; the
+            // routing word is not an acceptor ID. A cleared flag resets both.
+            *update = if *accepted {
+                ExchangeUpdate::Accepted {
+                    by: u32::from(exchange.with),
+                }
+            } else {
+                ExchangeUpdate::AcceptsReset
+            };
+        }
         if matches!(update, ExchangeUpdate::Requested { .. }) {
             return;
         }
@@ -395,7 +413,9 @@ impl Feature for Exchanges {
                 | ExchangeUpdate::Withdrawn { .. }
                 | ExchangeUpdate::Coins { .. } => !asked && exchange.partner == Partner::Player,
                 ExchangeUpdate::AcceptsReset => !asked,
-                ExchangeUpdate::Requested { .. } | ExchangeUpdate::Taken { .. } => false,
+                ExchangeUpdate::Requested { .. }
+                | ExchangeUpdate::Taken { .. }
+                | ExchangeUpdate::AcceptClick { .. } => false,
             }
         });
         if !current {
