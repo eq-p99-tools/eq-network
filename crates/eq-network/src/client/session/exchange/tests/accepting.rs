@@ -28,7 +28,7 @@ fn an_open_player_trade_accepts_after_any_local_partner_spawn_change() {
         }
         world.spawns.insert(partner);
         if case == 5 {
-            world.spawns = Default::default();
+            *world.spawns = Default::default();
         }
         let accept = ClientCommand::Trade(Stamp::now(5).on(TradeCommand::Accept));
         let result = testing::run(|out| Exchanges::titanium().handle(&accept, &mut world, out));
