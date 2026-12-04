@@ -603,8 +603,8 @@ pub(crate) fn interrupted(body: &[u8]) -> Result<SpellUpdate> {
 
 /// What the player asks of the spellbook and the spell gems. Each arrives
 /// under one [`Stamp`](crate::stamp::Stamp) in a
-/// [`Stamped`](crate::stamp::Stamped) envelope. Every one but the book's
-/// options grows stale with age.
+/// [`Stamped`](crate::stamp::Stamped) envelope. Local options and closing
+/// the book keep their original stamp without an age limit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SpellbookCommand {
     /// Exchange two book slots after checking both expected contents.
@@ -654,6 +654,9 @@ pub enum SpellbookCommand {
     /// An ordinary client update opportunity during active memorization.
     /// This emits no packet until the shared preparation reaches zero.
     Poll,
+    /// The host closed the spellbook. Titanium drops an unsent memorization
+    /// started before the close's stamp, without sending a packet.
+    Close,
     /// Change the automatic sitting and local preparation delay for memorization.
     SetOptions {
         /// Memorize without automatic sitting or local delay; scribing is unchanged.
@@ -662,9 +665,8 @@ pub enum SpellbookCommand {
 }
 
 impl SpellbookCommand {
-    /// Whether the command grows stale with age: every one but the book's
-    /// options, which the session keeps whenever it hears them. Every command
-    /// is named, so a new one must choose.
+    /// Whether the command grows stale with age. Close keeps its original
+    /// timestamp so a late close cannot end a newer preparation.
     #[must_use]
     pub const fn expires(&self) -> bool {
         match self {
@@ -674,7 +676,7 @@ impl SpellbookCommand {
             | Self::Forget { .. }
             | Self::Memorize { .. }
             | Self::Poll => true,
-            Self::SetOptions { .. } => false,
+            Self::Close | Self::SetOptions { .. } => false,
         }
     }
 
@@ -688,6 +690,7 @@ impl SpellbookCommand {
             Self::Forget { .. } => "ForgetSpell",
             Self::Memorize { .. } => "MemorizeSpell",
             Self::Poll => "PollSpellbook",
+            Self::Close => "CloseSpellbook",
             Self::SetOptions { .. } => "SetBookOptions",
         }
     }
