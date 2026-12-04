@@ -642,7 +642,7 @@ impl Feature for Spellbook {
             command: book_command,
         }) = command
         else {
-            return Ok(self.edit(command, out)?);
+            return self.edit(command, out);
         };
         match *book_command {
             SpellbookCommand::Poll | SpellbookCommand::Close
