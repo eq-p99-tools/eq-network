@@ -270,7 +270,7 @@ fn the_npcs_answer_opens_the_window_and_give_or_closing_ends_it() {
     outcome.result.unwrap();
     assert_eq!(outcome.sent, [exchange::accept(NPC).unwrap()]);
     assert_eq!(outcome.sent[0].opcode, 0x0065);
-    assert_eq!(outcome.sent[0].body, [7, 0, 0, 0, 1, 0, 0, 0]);
+    assert_eq!(outcome.sent[0].body, [42, 0, 0, 0, 1, 0, 0, 0]);
     assert_eq!(world.exchange.unwrap().stage, Stage::Accepted);
     let finished = Message::Event(WorldEvent::Exchange(ExchangeUpdate::Finished));
     testing::run(|out| exchanges.observe(&finished, &mut world, out))
