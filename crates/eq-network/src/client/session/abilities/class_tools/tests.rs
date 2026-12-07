@@ -80,6 +80,7 @@ fn opcodes(outcome: &testing::Outcome<Result<()>>) -> Vec<u16> {
 fn pick_notifications_and_short_replies_leave_the_cast_and_split_hold_in_place() {
     use crate::client::session::actions::Held;
     use crate::client::session::ClientCommand;
+    use eq_network_game::knights::KnightAbility::{HarmTouch, LayOnHands};
     use eq_network_game::stamp::Stamp;
     use eq_network_game::{abilities::PICK_POCKET_OPCODE, money::CoinCommand, spells::CastCommand};
 
@@ -109,6 +110,13 @@ fn pick_notifications_and_short_replies_leave_the_cast_and_split_hold_in_place()
         }
         let holds = Held::new(abilities.holds(&world, now));
         assert_eq!(holds.conflict(&spell).is_some(), held);
+        for ability in [LayOnHands, HarmTouch] {
+            let knight = ClientCommand::Casting(stamp.on(CastCommand::KnightAbility {
+                ability,
+                target: world.target.state(),
+            }));
+            assert_eq!(holds.conflict(&knight).is_some(), held);
+        }
         assert_eq!(holds.conflict(&split).is_some(), held);
         assert_eq!(holds.conflict(&change), None);
     }

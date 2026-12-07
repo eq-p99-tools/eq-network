@@ -276,8 +276,8 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
     };
     match command {
         ClientCommand::Merchant(Stamped { command: MerchantCommand::Shop { open: true, .. }, .. }) => &[Shopping],
-        ClientCommand::Casting(Stamped { command: CastCommand::Spell { .. }, .. }) => &[Casting, PendingAsk],
-        ClientCommand::Casting(Stamped { command: CastCommand::KnightAbility { .. } | CastCommand::Discipline { .. }, .. }) => &[Casting],
+        ClientCommand::Casting(Stamped { command: CastCommand::Spell { .. } | CastCommand::KnightAbility { .. }, .. }) => &[Casting, PendingAsk],
+        ClientCommand::Casting(Stamped { command: CastCommand::Discipline { .. }, .. }) => &[Casting],
         // `EQEmu` ignores a strike during a cast. A Bard's song holds
         // `Song` instead, which a strike passes (R49-21d).
         ClientCommand::Skill(Stamped { command: SkillCommand::Use { ability, .. }, .. }) => match ability {
