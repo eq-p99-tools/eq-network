@@ -465,7 +465,7 @@ fn zone_unavailable_tutorial_retries_are_paced_bounded_and_use_the_selected_zone
     for zone in [None, Some(0), Some(33), Some(345)] {
         assert!(!retry.schedule(zone, now));
     }
-    for zone in [188, 189 | (3 << 16)] {
+    for zone in [188, 0x0003_00bd] {
         let mut retry = TutorialRetry::default();
         let mut now = now;
         for _ in 0..20 {
@@ -502,7 +502,7 @@ fn zone_unavailable_reopens_same_connection_for_fresh_manual_character_choice() 
         );
         log.character = "Example".into();
         list.reopen(None, log).unwrap();
-        assert!(log.character.is_empty());
+        assert_eq!(log.character, "");
         let new = list.scope();
         assert_eq!(old.connection_id, new.connection_id);
         assert_ne!(old.selection_id, new.selection_id);
