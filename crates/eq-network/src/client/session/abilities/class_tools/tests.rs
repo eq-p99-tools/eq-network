@@ -81,6 +81,42 @@ fn opcodes(outcome: &testing::Outcome<Result<()>>) -> Vec<u16> {
 }
 
 #[test]
+fn pick_notifications_and_short_replies_leave_the_cast_and_split_hold_in_place() {
+    use crate::client::session::actions::Held;
+    use eq_network_game::{abilities::PICK_POCKET_OPCODE, money::CoinCommand, spells::CastCommand};
+
+    let now = Instant::now();
+    let mut abilities = Abilities::new(&Ability::ALL);
+    let mut world = player(&[(67, 5)]);
+    *world.target = crate::client::session::targeting::Target::from(42);
+    let sent = press(&mut abilities, &world, (Ability::Begging, false), now);
+    assert_eq!(opcodes(&sent), [0x13e7]);
+    let stamp = Stamp::now(5);
+    let spell = ClientCommand::Casting(stamp.on(CastCommand::Spell {
+        gem: 0,
+        spell_id: 14,
+        target_id: 7,
+    }));
+    let split = ClientCommand::Coins(stamp.on(CoinCommand::Split {
+        coins: eq_network_game::world::Coins::default(),
+    }));
+    let change = ClientCommand::Coins(stamp.on(CoinCommand::Change));
+    let mut packet = [0_u8; 84];
+    for (value, length, held) in [(255, 84, true), (7, 83, true), (7, 84, false)] {
+        packet[12] = value;
+        for message in eq_network_game::message::titanium(PICK_POCKET_OPCODE, &packet[..length]) {
+            testing::run(|out| abilities.observe(&message, &mut world, out))
+                .result
+                .unwrap();
+        }
+        let holds = Held::new(abilities.holds(&world, now));
+        assert_eq!(holds.conflict(&spell).is_some(), held);
+        assert_eq!(holds.conflict(&split).is_some(), held);
+        assert_eq!(holds.conflict(&change), None);
+    }
+}
+
+#[test]
 fn two_sent_asks_need_two_answers_and_admission_clears_any_remaining_hold() {
     use eq_network_game::abilities::{AskAnswer, AskOutcome};
 

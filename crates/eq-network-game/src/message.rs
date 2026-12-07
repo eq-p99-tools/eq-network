@@ -356,19 +356,6 @@ pub fn titanium(opcode: u16, body: &[u8]) -> Vec<Message> {
             |error| unreadable(Part::ZoneOffer, &error),
             Message::ZoneOffer,
         ),
-        crate::abilities::BEGGING_OPCODE | crate::abilities::PICK_POCKET_OPCODE => {
-            match crate::abilities::titanium_answer(opcode, body) {
-                Ok(Some(answer)) => Message::Event(WorldEvent::AskAnswered(answer)),
-                Ok(None)
-                    if opcode == crate::abilities::PICK_POCKET_OPCODE
-                        && body.get(12) == Some(&0xff) =>
-                {
-                    return messages
-                }
-                Ok(None) => Message::UnwordedAskReply,
-                Err(error) => unreadable(Part::World, &error),
-            }
-        }
         PROFILE_OPCODE => titanium_profile_messages(body, &mut messages),
         zoning::CHANGE_OPCODE => zoning::ZoneAnswer::titanium(body).map_or_else(
             |error| unreadable(Part::ZoneAnswer, &error),
@@ -457,6 +444,15 @@ pub fn titanium(opcode: u16, body: &[u8]) -> Vec<Message> {
 /// What a Titanium packet no other reader took says: the task journal, the
 /// inventory, or the rest of the world; None when nothing reads it.
 fn titanium_other(opcode: u16, body: &[u8]) -> Option<Message> {
+    use crate::abilities::{BEGGING_OPCODE, PICK_POCKET_OPCODE};
+    if matches!(opcode, BEGGING_OPCODE | PICK_POCKET_OPCODE) {
+        return match crate::abilities::titanium_answer(opcode, body) {
+            Ok(Some(answer)) => Some(Message::Event(WorldEvent::AskAnswered(answer))),
+            Ok(None) if opcode == PICK_POCKET_OPCODE && body.get(12) == Some(&0xff) => None,
+            Ok(None) => Some(Message::UnwordedAskReply),
+            Err(error) => Some(unreadable(Part::World, &error)),
+        };
+    }
     if let Some(news) = crate::tasks::titanium(opcode, body) {
         return Some(news.map_or_else(
             |error| unreadable(Part::World, &error),

@@ -309,7 +309,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // official client refuses such a move during another cast, rather
         // than interrupting it, is inferred.
         ClientCommand::Inventory(Stamped { command: InventoryCommand::Move(request), .. }) if request.from != InventorySlot::CURSOR => {
-            &[Casting, Inventory]
+            &[Casting, Inventory, PendingAsk]
         }
         // A pickup needs the cursor and its own duplicate-request gate.
         ClientCommand::Item(Stamped { command: ItemCommand::PickUp { .. }, .. }) => &[Inventory, GroundPickup],
@@ -320,12 +320,13 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // A poison put on is taken from the inventory by the server's record.
         | ClientCommand::Poison(Stamped { command: PoisonCommand::Apply { .. }, .. })
         => &[Inventory, PendingAsk],
-        ClientCommand::Inventory(Stamped { command: InventoryCommand::Move(_) | InventoryCommand::Destroy(_), .. })
+        ClientCommand::Inventory(Stamped { command: InventoryCommand::Move(_), .. }) => &[Inventory, PendingAsk],
+        ClientCommand::Inventory(Stamped { command: InventoryCommand::Destroy(_), .. })
         | ClientCommand::Trade(Stamped { command: TradeCommand::Accept, .. })
         // A combine takes the container's contents and puts what was made
         // on the cursor.
         | ClientCommand::Container(Stamped { command: ContainerCommand::Combine { .. }, .. }) => &[Inventory],
-        ClientCommand::Coins(Stamped { command: CoinCommand::Change | CoinCommand::Split { .. }, .. })
+        ClientCommand::Coins(Stamped { command: CoinCommand::Split { .. }, .. })
         | ClientCommand::Looting(Stamped { command: LootCommand::Open { .. } | LootCommand::Take { .. }, .. })
         => &[PendingAsk],
         ClientCommand::SelectServer { .. }
