@@ -215,7 +215,7 @@ pub(crate) fn titanium_nimbus(body: &[u8]) -> Result<Effect> {
         duration: Duration::from_millis(word(body, 12)?.into()),
         finish_delay: Duration::from_millis(word(body, 16)?.into()),
         final_duration: Duration::from_millis(word(body, 20)?.into()),
-        operation: body[24],
+        operation: byte(body, 24)?,
     })
 }
 
