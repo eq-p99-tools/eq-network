@@ -456,6 +456,71 @@ fn an_unavailable_zone_ends_the_attempt_at_once_with_its_name() {
 }
 
 #[test]
+fn zone_unavailable_tutorial_retries_are_paced_bounded_and_use_the_selected_zone() {
+    let now = Instant::now();
+    let mut retry = TutorialRetry::default();
+    for zone in [None, Some(0), Some(33), Some(345)] {
+        assert!(!retry.schedule(zone, now));
+    }
+    for zone in [188, 189 | (3 << 16)] {
+        let mut retry = TutorialRetry::default();
+        let mut now = now;
+        for _ in 0..20 {
+            assert!(retry.schedule(Some(zone), now));
+            assert!(retry.schedule(Some(zone), now + Duration::from_millis(250)));
+            assert!(!retry.due(now + Duration::from_millis(499)));
+            now += Duration::from_millis(500);
+            assert!(retry.due(now));
+            assert!(!retry.due(now));
+        }
+        assert!(!retry.schedule(Some(zone), now));
+    }
+}
+
+#[test]
+fn zone_unavailable_reopens_same_connection_for_fresh_manual_character_choice() {
+    use crate::client::selection::{Choice, Selection};
+    use eq_network_game::characters::CharacterChoice;
+    let character = CharacterChoice {
+        slot: 3,
+        name: "Example".into(),
+        level: None,
+        look: None,
+        zone_id: Some(33),
+    };
+    let events = heard(|log| {
+        let (mut list, configured) =
+            Selection::new(vec![character.clone()], "Example", None, 17, None, log).unwrap();
+        assert_eq!(configured.as_deref(), Some("Example"));
+        let old = list.scope();
+        assert_eq!(list.zone_for("exAmple"), Some(33));
+        log.character = "Example".into();
+        list.reopen(None, log).unwrap();
+        assert!(log.character.is_empty());
+        let new = list.scope();
+        assert_eq!(old.connection_id, new.connection_id);
+        assert_ne!(old.selection_id, new.selection_id);
+        let (send, recv) = std::sync::mpsc::channel();
+        let select = |id| crate::client::ClientCommand::SelectCharacter {
+            selection_id: id,
+            slot: 3,
+            player_trade: eq_network_game::exchange::PlayerTrade::Everyone,
+        };
+        send.send(select(old.selection_id)).unwrap();
+        assert!(list.poll(Some(&recv), None, log).unwrap().is_none());
+        send.send(select(new.selection_id)).unwrap();
+        assert!(
+            matches!(list.poll(Some(&recv), None, log).unwrap(), Some(Choice::Enter(name, _)) if name == "Example")
+        );
+    });
+    assert!(matches!(events.as_slice(), [
+        ClientEvent::World(WorldEvent::CharacterSelection { .. }),
+        ClientEvent::Progress(ConnectionStage::SelectingCharacter),
+        ClientEvent::World(WorldEvent::CharacterSelection { connection_id: 17, characters, .. }),
+    ] if characters == &[character]));
+}
+
+#[test]
 fn between_zones_the_world_must_name_the_character_in_play() {
     let events = heard(|log| {
         named(b"tester\0", "Tester", true, log).unwrap();

@@ -434,6 +434,36 @@ pub(super) fn titanium(
     result.and_then(|value| ended.map(|()| value))
 }
 
+/// Only the two personalized-tutorial entries have the native loading retry flag.
+/// Keep receiving while waiting. Duplicate refusals cannot accelerate the timer.
+#[derive(Default)]
+struct TutorialRetry {
+    sent: u8,
+    at: Option<Instant>,
+}
+
+impl TutorialRetry {
+    fn schedule(&mut self, zone: Option<u32>, now: Instant) -> bool {
+        if self.at.is_some() {
+            return true;
+        }
+        if self.sent >= 20 || !matches!(zone.map(|id| id & 0xffff), Some(188 | 189)) {
+            return false;
+        }
+        self.at = Some(now + Duration::from_millis(500));
+        true
+    }
+
+    fn due(&mut self, now: Instant) -> bool {
+        if self.at.is_some_and(|at| now >= at) {
+            self.at = None;
+            self.sent += 1;
+            return true;
+        }
+        false
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 fn titanium_owned(
     context: &CharacterSession<'_>,
@@ -456,6 +486,7 @@ fn titanium_owned(
     let mut deadline = Instant::now() + Duration::from_secs(60);
     let mut accepted = false;
     let mut entered = false;
+    let mut tutorial = TutorialRetry::default();
     let mut selection = None;
     // After camping, the world sends the list once, before its empty file notice.
     let mut early_list: Option<Vec<u8>> = None;
@@ -474,6 +505,11 @@ fn titanium_owned(
             !creating.as_ref().is_some_and(Creating::expired),
             "Character creation timed out. Reconnect to check whether the character was created."
         );
+        if tutorial.due(Instant::now()) {
+            if let Some(name) = chosen.as_deref() {
+                deadline = enter_character(&mut session, name, log)?;
+            }
+        }
         deletion.tick(log)?;
         suggestions.tick(log)?;
         if !entered {
@@ -569,6 +605,27 @@ fn titanium_owned(
             WorldOpcode::NameSuggestion => suggestions.receive(&packet.body, log)?,
             WorldOpcode::EnterWorld => named(&packet.body, &config.character, zoning, log)?,
             WorldOpcode::ZoneUnavailable => {
+                // Restore the interactive list only on its own world connection.
+                // A world-only handoff has already left its former zone.
+                if !zoning && context.commands.is_some() {
+                    if let Some(list) = selection.as_mut() {
+                        if entered {
+                            if tutorial.schedule(list.zone_for(&log.character), Instant::now()) {
+                                continue;
+                            }
+                            tutorial = TutorialRetry::default();
+                            list.reopen(
+                                server.creation().map(super::creation::Creation::rules),
+                                log,
+                            )?;
+                            deletion.observe(list, log)?;
+                            let _refusal = unavailable(&packet.body, log)?;
+                            chosen = None;
+                            entered = false;
+                        }
+                        continue;
+                    }
+                }
                 let error = unavailable(&packet.body, log)?;
                 session.close()?;
                 return Err(error);
