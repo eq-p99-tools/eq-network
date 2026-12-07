@@ -314,13 +314,12 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // A pickup needs the cursor and its own duplicate-request gate.
         ClientCommand::Item(Stamped { command: ItemCommand::PickUp { .. }, .. }) => &[Inventory, GroundPickup],
         ClientCommand::Inventory(Stamped { command: InventoryCommand::Drop(_), .. }) => &[Casting, Inventory, GroundPickup],
-        // Give hands the trade slots over.
-        ClientCommand::Merchant(Stamped { command: MerchantCommand::Buy { .. } | MerchantCommand::Sell { .. }, .. })
+        ClientCommand::Inventory(Stamped { command: InventoryCommand::Move(_), .. })
+        | ClientCommand::Merchant(Stamped { command: MerchantCommand::Buy { .. } | MerchantCommand::Sell { .. }, .. })
         | ClientCommand::Food(Stamped { command: FoodCommand::Consume { .. }, .. })
         // A poison put on is taken from the inventory by the server's record.
         | ClientCommand::Poison(Stamped { command: PoisonCommand::Apply { .. }, .. })
         => &[Inventory, PendingAsk],
-        ClientCommand::Inventory(Stamped { command: InventoryCommand::Move(_), .. }) => &[Inventory, PendingAsk],
         ClientCommand::Inventory(Stamped { command: InventoryCommand::Destroy(_), .. })
         | ClientCommand::Trade(Stamped { command: TradeCommand::Accept, .. })
         // A combine takes the container's contents and puts what was made
