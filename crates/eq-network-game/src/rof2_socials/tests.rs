@@ -185,11 +185,10 @@ fn each_message_refuses_what_titaniums_refuses() {
     for body in [&b""[..], b"testsound.mp3"] {
         assert!(read(PLAY_MP3_OPCODE, body).is_err());
     }
-    // The nimbus's field after the delay and its last bytes change nothing,
-    // as on Titanium.
+    // The last three bytes remain unused by the shared layout.
     let plain = read(SPELL_EFFECT_OPCODE, &nimbus_body(4321, 77)).unwrap();
     let mut body = nimbus_body(4321, 77);
-    body[20..28].fill(0x5a);
+    body[25..28].fill(0x5a);
     assert_eq!(read(SPELL_EFFECT_OPCODE, &body).unwrap(), plain);
 }
 

@@ -5,7 +5,7 @@
 //!
 //! `EQEmu` sends a nimbus (`OP_SpellEffect`) to the whole zone as a spell
 //! with one lands, to a player zoning in for each one on a spawn there, and
-//! for quests; Titanium has no message that takes one away. Particles
+//! for quests. Titanium uses the operation byte in the same message to stop one. Particles
 //! (`OP_LevelAppearance`) play as an NPC rises in level and for the effects
 //! `EQEmu` keeps on a spawn, which a game master's `#appearanceeffects` and
 //! quests set and which it plays again after an illusion and to a player
