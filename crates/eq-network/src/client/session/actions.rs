@@ -623,6 +623,17 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
 fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<WorldEvent> {
     Some(match command {
         ClientCommand::Merchant(Stamped {
+            command: MerchantCommand::Sell { merchant_id, .. },
+            ..
+        }) if reason == eq_network_game::abilities::PENDING_ASK_REASON => {
+            WorldEvent::MerchantAnswer(Admitted {
+                session_id,
+                event: MerchantAnswer::SaleHeldForSkillReply {
+                    merchant_id: *merchant_id,
+                },
+            })
+        }
+        ClientCommand::Merchant(Stamped {
             command: MerchantCommand::Buy { .. } | MerchantCommand::Sell { .. },
             ..
         }) => WorldEvent::MerchantAnswer(Admitted {
@@ -895,6 +906,30 @@ mod tests {
     use casting::CastGuard;
     use eq_network_game::command::PostureCommand;
     use eq_network_game::zoning::LeaveCommand;
+
+    #[test]
+    fn a_sale_held_for_a_skill_reply_preserves_its_merchant() {
+        let sale = ClientCommand::Merchant(Stamp::now(5).on(MerchantCommand::Sell {
+            merchant_id: 42,
+            own_id: 7,
+            slot: 22,
+            quantity: 1,
+        }));
+        assert!(matches!(
+            refusal(&sale, eq_network_game::abilities::PENDING_ASK_REASON),
+            Some(WorldEvent::MerchantAnswer(Admitted {
+                session_id: 5,
+                event: MerchantAnswer::SaleHeldForSkillReply { merchant_id: 42 },
+            }))
+        ));
+        assert!(matches!(
+            refusal(&sale, "another reason"),
+            Some(WorldEvent::MerchantAnswer(Admitted {
+                event: MerchantAnswer::Refused { .. },
+                ..
+            }))
+        ));
+    }
 
     #[test]
     fn refusal_diagnostics_name_commands_without_their_payloads() {

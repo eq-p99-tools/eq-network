@@ -549,7 +549,10 @@ impl Feature for Abilities {
             .into_iter()
             .collect();
         if self.pending_asks > 0 {
-            holds.push((Resource::PendingAsk, "Waiting for an ability reply"));
+            holds.push((
+                Resource::PendingAsk,
+                eq_network_game::abilities::PENDING_ASK_REASON,
+            ));
         }
         holds
     }

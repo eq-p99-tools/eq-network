@@ -39,6 +39,10 @@ pub const FISHING_OPCODE: u16 = 0x0b36;
 pub const PICK_POCKET_OPCODE: u16 = 0x2ad8;
 /// `OP_Begging`: the same 18-byte ask.
 pub const BEGGING_OPCODE: u16 = 0x13e7;
+
+/// Worker refusal for a command blocked by an outstanding Titanium beg or pick.
+/// Hosts use it to settle the command without printing diagnostic text.
+pub const PENDING_ASK_REASON: &str = "Waiting for an ability reply";
 /// The Titanium program's Sense Traps and Disarm Traps at a target of the
 /// treasure class, instead of their own messages (read R14 section 3).
 const TREASURE_SENSE_TRAPS_OPCODE: u16 = 0x07a8;
