@@ -443,14 +443,14 @@ fn the_asked_motd_reads_as_its_own_channel() {
 
 #[test]
 fn public_note_request_has_distinct_titanium_opcode_and_terminated_fixed_fields() {
-    let encoded = titanium_public_note(0x12345678, "Scribe", "Friend", "new note").unwrap();
+    let encoded = titanium_public_note(0x1234_5678, "Scribe", "Friend", "new note").unwrap();
     let mut expected = vec![0; 388];
-    expected[0..4].copy_from_slice(&0x12345678_u32.to_le_bytes());
+    expected[0..4].copy_from_slice(&0x1234_5678_u32.to_le_bytes());
     expected[4..10].copy_from_slice(b"Scribe");
     expected[68..74].copy_from_slice(b"Friend");
     expected[132..140].copy_from_slice(b"new note");
     assert_eq!((encoded.opcode, encoded.body), (0x17a2, expected));
-    for note in ["".to_owned(), "x".repeat(255)] {
+    for note in [String::new(), "x".repeat(255)] {
         let sent = titanium_public_note(3, "Tester", "Friend", &note).unwrap();
         assert_eq!(&sent.body[132..132 + note.len()], note.as_bytes());
         assert_eq!(sent.body.last(), Some(&0));
