@@ -191,11 +191,10 @@ impl Selection {
         }))
     }
 
-    pub fn zone_for(&self, name: &str) -> Option<u32> {
+    pub fn entry_for(&self, name: &str) -> Option<&CharacterChoice> {
         self.characters
             .iter()
-            .find(|row| row.name.eq_ignore_ascii_case(name))?
-            .zone_id
+            .find(|row| row.name.eq_ignore_ascii_case(name))
     }
 
     pub fn scope(&self) -> eq_network_game::deletion::Scope {

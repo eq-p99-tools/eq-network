@@ -441,7 +441,7 @@ fn an_unavailable_zone_ends_the_attempt_at_once_with_its_name() {
     );
     assert!(matches!(
         &events[..],
-        [ClientEvent::World(WorldEvent::ZoneUnavailable { zone: Some(zone) })] if zone == "misty"
+        [ClientEvent::World(WorldEvent::ZoneUnavailable { zone: Some(zone), restored_selection: None })] if zone == "misty"
     ));
     // A garbled one still ends the attempt, with no zone named.
     let events = heard(|log| error = Some(unavailable(&[0; 3], log).unwrap()));
@@ -450,7 +450,10 @@ fn an_unavailable_zone_ends_the_attempt_at_once_with_its_name() {
         &events[..],
         [
             ClientEvent::Diagnostic(_),
-            ClientEvent::World(WorldEvent::ZoneUnavailable { zone: None })
+            ClientEvent::World(WorldEvent::ZoneUnavailable {
+                zone: None,
+                restored_selection: None
+            })
         ]
     ));
 }
@@ -493,7 +496,10 @@ fn zone_unavailable_reopens_same_connection_for_fresh_manual_character_choice() 
             Selection::new(vec![character.clone()], "Example", None, 17, None, log).unwrap();
         assert_eq!(configured.as_deref(), Some("Example"));
         let old = list.scope();
-        assert_eq!(list.zone_for("exAmple"), Some(33));
+        assert_eq!(
+            list.entry_for("exAmple").and_then(|row| row.zone_id),
+            Some(33)
+        );
         log.character = "Example".into();
         list.reopen(None, log).unwrap();
         assert!(log.character.is_empty());

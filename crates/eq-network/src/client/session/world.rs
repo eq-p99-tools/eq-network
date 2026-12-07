@@ -373,12 +373,21 @@ fn news(opcode: u16, body: &[u8], log: &mut Events<'_>) -> Result<bool> {
 /// # Errors
 /// Returns an error when the host's event handler fails.
 fn unavailable(body: &[u8], log: &mut Events<'_>) -> Result<anyhow::Error> {
+    unavailable_for(body, None, log)
+}
+
+fn unavailable_for(
+    body: &[u8],
+    restored_selection: Option<(u64, u8)>,
+    log: &mut Events<'_>,
+) -> Result<anyhow::Error> {
     let zone = eq_network_game::zoning::unavailable(body).or_else(|error| {
         log.diagnostic(format!("Unavailable zone unnamed: {error}"))?;
         Ok::<_, anyhow::Error>(None)
     })?;
     log.send(ClientEvent::World(WorldEvent::ZoneUnavailable {
         zone: zone.clone(),
+        restored_selection,
     }))?;
     Ok(zone.map_or_else(
         || anyhow!("the zone is unavailable"),
@@ -610,7 +619,11 @@ fn titanium_owned(
                 if !zoning && context.commands.is_some() {
                     if let Some(list) = selection.as_mut() {
                         if entered {
-                            if tutorial.schedule(list.zone_for(&log.character), Instant::now()) {
+                            let refused = list.entry_for(&log.character);
+                            let slot = refused.map(|row| row.slot);
+                            if tutorial
+                                .schedule(refused.and_then(|row| row.zone_id), Instant::now())
+                            {
                                 continue;
                             }
                             tutorial = TutorialRetry::default();
@@ -619,7 +632,11 @@ fn titanium_owned(
                                 log,
                             )?;
                             deletion.observe(list, log)?;
-                            let _refusal = unavailable(&packet.body, log)?;
+                            let _refusal = unavailable_for(
+                                &packet.body,
+                                slot.map(|slot| (list.scope().selection_id, slot)),
+                                log,
+                            )?;
                             chosen = None;
                             entered = false;
                         }
