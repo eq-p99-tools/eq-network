@@ -71,13 +71,48 @@ fn line(outcome: &testing::Outcome<Result<()>>) -> Option<u32> {
         | [ClientEvent::World(WorldEvent::AbilityAnswer(Admitted {
             event: AbilityAnswer::Used { string_id, .. },
             ..
-        }))] => *string_id,
+        })), ..] => *string_id,
         other => panic!("{other:?}"),
     }
 }
 
 fn opcodes(outcome: &testing::Outcome<Result<()>>) -> Vec<u16> {
     outcome.sent.iter().map(|sent| sent.opcode).collect()
+}
+
+#[test]
+fn two_sent_asks_need_two_answers_and_admission_clears_any_remaining_hold() {
+    use eq_network_game::abilities::{AskAnswer, AskOutcome};
+
+    let mut abilities = Abilities::new(&Ability::ALL);
+    let mut world = player(&[(67, 5)]);
+    *world.target = crate::client::session::targeting::Target::from(42);
+    let beg = (Ability::Begging, false);
+    let now = Instant::now();
+    let later = now + Duration::from_secs(60);
+    assert_eq!(opcodes(&press(&mut abilities, &world, beg, now)), [0x13e7]);
+    assert_eq!(opcodes(&press(&mut abilities, &world, beg, now)), []);
+    assert_eq!(
+        opcodes(&press(&mut abilities, &world, beg, later)),
+        [0x13e7]
+    );
+    let answer = Message::Event(WorldEvent::AskAnswered(AskAnswer {
+        ability: Ability::Begging,
+        outcome: AskOutcome::Failed,
+    }));
+    for expected in [1, 0, 0] {
+        abilities.admit(&answer, &mut world, later).unwrap();
+        assert_eq!(abilities.pending_asks, expected);
+    }
+    let later = later + Duration::from_secs(60);
+    assert_eq!(
+        opcodes(&press(&mut abilities, &world, beg, later)),
+        [0x13e7]
+    );
+    testing::run(|out| abilities.admitted(&mut world, out))
+        .result
+        .unwrap();
+    assert_eq!(abilities.pending_asks, 0);
 }
 
 #[test]

@@ -812,6 +812,11 @@ impl SkillCommand {
 /// [`Admitted`](crate::stamp::Admitted) envelope.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub enum AbilityAnswer {
+    /// Number of sent Titanium Begging and Pick Pockets requests still awaiting a reply.
+    PendingAsks {
+        /// Outstanding requests in this admission.
+        count: u32,
+    },
     /// The player used an ability; its timer runs this long before the
     /// server takes the next use.
     Used {
