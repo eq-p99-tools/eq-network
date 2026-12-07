@@ -158,14 +158,43 @@ impl Selection {
             deletion,
             characters,
         };
-        log.send(ClientEvent::World(WorldEvent::CharacterSelection {
-            selection_id: selection.id,
-            connection_id,
-            characters: selection.characters.clone(),
-            creation,
-            deletion,
-        }))?;
+        selection.publish(creation, log)?;
         Ok((selection, selected))
+    }
+
+    /// Restore this connection's existing list after a rejected entry. A new
+    /// choice identity prevents queued commands for the old attempt from running.
+    pub fn reopen(
+        &mut self,
+        creation: Option<eq_network_game::creation::Rules>,
+        log: &mut Events<'_>,
+    ) -> Result<()> {
+        self.id = next_identity()?;
+        log.character.clear();
+        log.send(ClientEvent::Progress(
+            super::ConnectionStage::SelectingCharacter,
+        ))?;
+        self.publish(creation, log)
+    }
+
+    fn publish(
+        &self,
+        creation: Option<eq_network_game::creation::Rules>,
+        log: &mut Events<'_>,
+    ) -> Result<()> {
+        log.send(ClientEvent::World(WorldEvent::CharacterSelection {
+            selection_id: self.id,
+            connection_id: self.connection_id,
+            characters: self.characters.clone(),
+            creation,
+            deletion: self.deletion,
+        }))
+    }
+
+    pub fn entry_for(&self, name: &str) -> Option<&CharacterChoice> {
+        self.characters
+            .iter()
+            .find(|row| row.name.eq_ignore_ascii_case(name))
     }
 
     pub fn scope(&self) -> eq_network_game::deletion::Scope {
