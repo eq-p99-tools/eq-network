@@ -760,6 +760,7 @@ impl GameCommand {
                     | GuildCommand::Remove { .. }
                     | GuildCommand::SetMotd { .. }
                     | GuildCommand::MakeLeader { .. }
+                    | GuildCommand::SetPublicNote { .. }
                     | GuildCommand::Demote { .. },
                 ..
             }) => Capability::GuildManagement,

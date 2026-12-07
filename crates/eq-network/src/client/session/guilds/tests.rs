@@ -513,3 +513,26 @@ fn guild_requests_need_a_guild_and_the_motd_question_names_it() {
         Some("That guild request cannot be sent.")
     );
 }
+
+#[test]
+fn public_note_uses_current_guild_rank_and_canonical_member_without_fabricating_a_reply() {
+    let mut feature = Guilds::new(RosterTransfer::default());
+    let mut world = guild_world(Some(3));
+    testing::run(|out| feature.observe(&members(&["Tester", "Friend"]), &mut world, out))
+        .result
+        .unwrap();
+    let ask = |guild_id, name: &str| GuildCommand::SetPublicNote {
+        guild_id,
+        name: name.into(),
+        note: "hello".into(),
+    };
+    assert!(feature.request(&ask(3, "friend"), &world).is_err());
+    let mut officer = world.player.as_ref().unwrap().clone();
+    officer.listing.guild_rank = Some(GuildRank::Officer);
+    world.player.admit(officer);
+    assert!(feature.request(&ask(4, "friend"), &world).is_err());
+    assert!(feature.request(&ask(3, "missing"), &world).is_err());
+    assert!(
+        matches!(feature.request(&ask(3,"friend"),&world),Ok(Request::GuildPublicNote {guild_id:3, name,note}) if name=="Friend" && note=="hello")
+    );
+}

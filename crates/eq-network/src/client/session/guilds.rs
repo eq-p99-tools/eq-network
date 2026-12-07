@@ -266,6 +266,31 @@ impl Guilds {
                 in_guild()?;
                 Request::GuildMakeLeader(self.member(name).map_err(unofficial)?)
             }
+            GuildCommand::SetPublicNote {
+                guild_id,
+                name,
+                note,
+            } => {
+                if in_guild()? != *guild_id {
+                    return Err(unofficial(
+                        "That member belongs to an earlier guild roster.",
+                    ));
+                }
+                let rank = world
+                    .player
+                    .as_ref()
+                    .and_then(|player| player.listing.guild_rank);
+                if !matches!(rank, Some(GuildRank::Officer | GuildRank::Leader)) {
+                    return Err(unofficial(
+                        "Only a guild officer or leader can change a public note.",
+                    ));
+                }
+                Request::GuildPublicNote {
+                    guild_id: *guild_id,
+                    name: self.member(name).map_err(unofficial)?,
+                    note: note.clone(),
+                }
+            }
             GuildCommand::Demote { name, .. } => {
                 in_guild()?;
                 Request::GuildDemote(self.member(name).map_err(unofficial)?)

@@ -319,6 +319,15 @@ pub enum Request {
     SetGuildMotd(String),
     /// Hand the guild's lead to a member.
     GuildMakeLeader(String),
+    /// Change the public note on a received member of this guild.
+    GuildPublicNote {
+        /// Bound guild ID.
+        guild_id: u32,
+        /// Canonical member name.
+        name: String,
+        /// New public text.
+        note: String,
+    },
     /// Lower a member's rank.
     GuildDemote(String),
     /// Invite a player into the player's raid, by name.
@@ -789,6 +798,11 @@ pub fn titanium(request: &Request, sender: Sender<'_>) -> Result<EncodedCommand>
         }
         Request::SetGuildMotd(motd) => guild::titanium_set_motd(sender.name, motd)?,
         Request::GuildMakeLeader(member) => guild::titanium_make_leader(sender.name, member)?,
+        Request::GuildPublicNote {
+            guild_id,
+            name,
+            note,
+        } => guild::titanium_public_note(*guild_id, sender.name, name, note)?,
         Request::GuildDemote(member) => guild::titanium_demote(sender.name, member)?,
         Request::RaidInvite(name) => raid::invite(name, sender.name)?,
         Request::RaidAccept(inviter) => raid::accept(inviter, sender.name)?,
