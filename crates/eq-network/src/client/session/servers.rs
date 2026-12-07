@@ -948,8 +948,8 @@ mod shared {
         Box::<Tradeskills>::default()
     }
 
-    pub(super) fn forge_combines() -> Box<dyn Feature> {
-        Box::new(Tradeskills::forge())
+    pub(super) fn ordinary_station_combines() -> Box<dyn Feature> {
+        Box::new(Tradeskills::ordinary())
     }
 
     /// TAKP's and Quarm's combines and world containers, from both servers'
@@ -1088,7 +1088,7 @@ impl ServerType for Project1999 {
     }
 
     fn tradeskills(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::forge_combines())
+        offer(shared::ordinary_station_combines())
     }
 
     fn inventory_move_rules(&self) -> Option<MoveRules> {

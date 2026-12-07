@@ -758,6 +758,67 @@ fn open_p99_forge_with_current_cursor(features: &mut Features, world: &mut World
 }
 
 #[test]
+fn p99_station_moves_whole_stacks_fills_matching_stacks_and_swaps_items() {
+    let protocol = ServerProtocol::Project1999;
+    let (mut features, mut world) = setup(protocol, vec![stack(30, 1)]);
+    open_p99_forge_with_current_cursor(&mut features, &mut world);
+    let cursor = InventorySlot::CURSOR;
+    let station = InventorySlot(4009);
+    let place = |world: &mut World, features: &mut Features, quantity| {
+        let movement = command(world, cursor.0, station.0, quantity);
+        submit(protocol, features, world, &movement).sent
+    };
+    for (slot, count) in [(30, 18), (4009, 4)] {
+        observe(
+            protocol,
+            &mut features,
+            &mut world,
+            InventoryUpdate::Set(vec![stack(slot, count)]),
+        );
+    }
+    let quantity = |n| MoveQuantity::Count(NonZeroU32::new(n).unwrap());
+    assert_eq!(place(&mut world, &mut features, quantity(1)), []);
+    assert_eq!(place(&mut world, &mut features, quantity(16)).len(), 1);
+    assert_eq!(world.inventory.items()[&station].stack_count, Some(20));
+    assert_eq!(world.inventory.items()[&cursor].stack_count, Some(2));
+    assert!(world.inventory.station_moves_unconfirmed());
+    assert_eq!(place(&mut world, &mut features, quantity(1)), []);
+    let mut other = testing::item(30);
+    other.details.id = 101;
+    observe(
+        protocol,
+        &mut features,
+        &mut world,
+        InventoryUpdate::Set(vec![other]),
+    );
+    assert_eq!(
+        place(&mut world, &mut features, MoveQuantity::Whole).len(),
+        1
+    );
+    assert_eq!(world.inventory.items()[&station].details.id, 101);
+    assert_eq!(world.inventory.items()[&cursor].stack_count, Some(20));
+    let empty = command(&world, cursor.0, 4001, MoveQuantity::Whole);
+    assert_eq!(
+        submit(protocol, &mut features, &mut world, &empty)
+            .sent
+            .len(),
+        1
+    );
+    assert_eq!(
+        world.inventory.items()[&InventorySlot(4001)].stack_count,
+        Some(20)
+    );
+    let withdraw = command(&world, 4001, cursor.0, MoveQuantity::Whole);
+    assert_eq!(
+        submit(protocol, &mut features, &mut world, &withdraw)
+            .sent
+            .len(),
+        1
+    );
+    assert_eq!(world.inventory.items()[&cursor].stack_count, Some(20));
+}
+
+#[test]
 #[allow(clippy::too_many_lines)] // Exercise one ordered forge close and reopen.
 fn p99_forge_moves_use_the_ordered_visible_cursor_without_confirming_custody() {
     use eq_network_game::money::Wallet;
@@ -767,7 +828,7 @@ fn p99_forge_moves_use_the_ordered_visible_cursor_without_confirming_custody() {
     open_p99_forge_with_current_cursor(&mut features, &mut world);
     let place = |world: &World, quantity| command(world, 30, 4000, quantity);
     let count_one = MoveQuantity::Count(NonZeroU32::new(1).unwrap());
-    for (count, quantity) in [(2, MoveQuantity::Whole), (2, count_one), (1, count_one)] {
+    for (count, quantity) in [(2, count_one), (1, count_one)] {
         observe(
             protocol,
             &mut features,

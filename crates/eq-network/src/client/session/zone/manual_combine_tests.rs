@@ -211,7 +211,7 @@ fn p99_forge_candidates_need_a_matching_server_forge_reply_before_combining() {
     answer[..4].copy_from_slice(&7_u32.to_le_bytes());
     answer[4..8].copy_from_slice(&71_u32.to_le_bytes());
     answer[8..12].copy_from_slice(&1_u32.to_le_bytes());
-    answer[12..16].copy_from_slice(&15_u32.to_le_bytes()); // An oven is outside this offer.
+    answer[12..16].copy_from_slice(&15_u32.to_le_bytes()); // The open answer names an oven, but the player clicked a forge.
     let server = servers::server_type(ServerProtocol::Project1999);
     let rejection = testing::run_on(server.wire(), |out| {
         hear(
@@ -257,6 +257,83 @@ fn p99_forge_candidates_need_a_matching_server_forge_reply_before_combining() {
     let empty = testing::run(|out| features.handle(&combine(WORLD_CONTAINER), &mut world, out));
     assert!(empty.result.unwrap());
     assert_eq!(empty.sent, []);
+}
+
+#[test]
+fn ordinary_stations_need_a_current_matching_reply_for_manual_combines() {
+    for (model, kind) in [
+        ("oven_actordef", 15),
+        ("FORGE", 17),
+        ("BREWBARREL", 19),
+        ("POTTERYWHEEL_ACTORDEF", 21),
+        ("KILN", 22),
+    ] {
+        for placement_type in [0, kind] {
+            let (mut features, mut world) = setup();
+            let (
+                Message::Event(WorldEvent::Objects(ObjectUpdate::Spawn(mut object))),
+                ObjectUpdate::Container(mut reply),
+            ) = eqemu_forge()
+            else {
+                unreachable!()
+            };
+            object.model = model.into();
+            object.object_type = placement_type;
+            reply.object_type = kind;
+            let outcome = testing::run(|out| -> Result<()> {
+                hear(
+                    vec![Message::Event(WorldEvent::Objects(ObjectUpdate::Spawn(
+                        object,
+                    )))],
+                    &mut features,
+                    &mut world,
+                    out,
+                    true,
+                )?;
+                let open = ClientCommand::Container(
+                    Stamp::now(world.session_id()).on(ContainerCommand::Open { drop_id: 71 }),
+                );
+                apply_commands_now(&[open], &mut features, &mut world, out, true)?;
+                assert!(!world.container.is_open());
+                hear(
+                    vec![Message::Event(WorldEvent::Objects(
+                        ObjectUpdate::Container(reply),
+                    ))],
+                    &mut features,
+                    &mut world,
+                    out,
+                    true,
+                )?;
+                assert!(world.container.is_open());
+                hear(
+                    vec![Message::Event(WorldEvent::Inventory(InventoryUpdate::Set(
+                        vec![testing::item(4000)],
+                    )))],
+                    &mut features,
+                    &mut world,
+                    out,
+                    true,
+                )?;
+                apply_commands_now(
+                    &[combine(WORLD_CONTAINER)],
+                    &mut features,
+                    &mut world,
+                    out,
+                    true,
+                )?;
+                Ok(())
+            });
+            outcome.result.unwrap();
+            assert_eq!(
+                outcome
+                    .sent
+                    .iter()
+                    .map(|packet| packet.opcode)
+                    .collect::<Vec<_>>(),
+                [0x3bc2, 0x0b40]
+            );
+        }
+    }
 }
 
 #[test]

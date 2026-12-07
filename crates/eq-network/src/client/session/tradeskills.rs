@@ -187,26 +187,42 @@ impl OpenContainer {
         if !matches!(
             self.0,
             Some(Container::Open {
-                scope: Scope::Forge,
+                scope: Scope::Ordinary,
                 ..
             })
         ) {
             return Ok(());
         }
         if request.to.is_world() {
+            let items = world.inventory.items();
+            let source = items
+                .get(&request.from)
+                .ok_or("Choose an item on the cursor")?;
             Refused::unless(
                 request.from == InventorySlot::CURSOR
-                    && request.quantity == MoveQuantity::Whole
-                    && !world.inventory.items().contains_key(&request.to)
-                    && world
-                        .inventory
-                        .items()
-                        .get(&request.from)
-                        .is_some_and(|item| {
-                            item.bag_slots == 0 && item.stack_count.is_none_or(|count| count == 1)
-                        }),
-                "Put one whole item from the cursor into an empty forge slot; stacking and swaps are outside this workflow",
+                    && source.bag_slots == 0
+                    && items
+                        .get(&request.to)
+                        .is_none_or(|item| item.bag_slots == 0)
+                    && world.coins.cursor.is_empty()
+                    && world.exchange.is_none(),
+                "Place a loose item from the cursor into the station",
             )?;
+            if let MoveQuantity::Count(count) = request.quantity {
+                // The world container fills a matching stack as far as it can.
+                // Split off a smaller portion in carried inventory first.
+                let merge = items.get(&request.to).and_then(|destination| {
+                    let free = destination
+                        .rules
+                        .stack_size
+                        .checked_sub(destination.stack_count?)?;
+                    Some(source.stack_count?.min(free))
+                });
+                Refused::unless(
+                    merge == Some(count.get()),
+                    "Merge as much as fits, or split the stack before placing it",
+                )?;
+            }
         } else {
             // Titanium (0x51a9a8) places whole items using the visible cursor
             // and station slots before sending. The projection supplies the
@@ -215,14 +231,14 @@ impl OpenContainer {
                 world.inventory.projected_cursor_empty()
                     && world.coins.cursor.is_empty()
                     && world.exchange.is_none(),
-                "Empty the cursor before withdrawing from the forge",
+                "Empty the cursor before withdrawing from the station",
             )?;
             if request.from.is_world() {
                 Refused::unless(
                     request.to == InventorySlot::CURSOR
                         && request.quantity == MoveQuantity::Whole
                         && !world.inventory.items().contains_key(&InventorySlot::CURSOR),
-                    "Withdraw one whole forge item to an empty cursor; swaps are outside this workflow",
+                    "Withdraw a whole station item to an empty cursor",
                 )?;
             }
         }
@@ -253,7 +269,7 @@ pub(super) struct Tradeskills {
 enum Scope {
     #[default]
     All,
-    Forge,
+    Ordinary,
 }
 
 impl Tradeskills {
@@ -276,7 +292,7 @@ impl Tradeskills {
             world.inventory.received() && !world.inventory.stale(),
             "The world container inventory is unavailable.",
         )?;
-        if self.scope == Scope::Forge {
+        if self.scope == Scope::Ordinary {
             station_ingredients(&world.inventory)?;
         }
         Ok(())
@@ -314,10 +330,10 @@ impl Tradeskills {
         Ok(())
     }
 
-    /// Native carried combines and an ordinary forge opened by the server.
-    pub(super) fn forge() -> Self {
+    /// Native carried combines and ordinary stations opened by the server.
+    pub(super) fn ordinary() -> Self {
         Self {
-            scope: Scope::Forge,
+            scope: Scope::Ordinary,
             ..Self::default()
         }
     }
@@ -401,9 +417,8 @@ impl Tradeskills {
                 .entries()
                 .get(&view.drop_id)
                 .is_some_and(|object| {
-                    if self.scope == Scope::Forge {
-                        object.is_forge_candidate()
-                            && view.object_type == u32::from(tradeskills::FORGE)
+                    if self.scope == Scope::Ordinary {
+                        object.ordinary_station_kind().map(u32::from) == Some(view.object_type)
                     } else {
                         object.object_type == view.object_type
                     }
@@ -513,7 +528,7 @@ impl Feature for Tradeskills {
                 return open(
                     drop_id,
                     created,
-                    self.scope == Scope::Forge,
+                    self.scope == Scope::Ordinary,
                     ordered_reopen,
                     world,
                     out,
@@ -536,7 +551,7 @@ impl Feature for Tradeskills {
                 Refused::because("Wait for current stock in the affected bandage slot").into(),
             );
         }
-        if self.scope == Scope::Forge && container != WORLD_CONTAINER {
+        if self.scope == Scope::Ordinary && container != WORLD_CONTAINER {
             if let Some(refusal) = self.carried_refusal(container, created, world) {
                 return Ok(out.log.send(ClientEvent::World(WorldEvent::CombineAnswer(
                     Admitted {
@@ -740,7 +755,7 @@ impl Feature for Tradeskills {
 fn open(
     drop_id: u32,
     created: Instant,
-    forge_only: bool,
+    ordinary_only: bool,
     ordered_reopen: bool,
     world: &mut World,
     out: &mut Out<'_, '_>,
@@ -785,15 +800,15 @@ fn open(
                     world.inventory.items().keys().all(|slot| !slot.is_world()),
                     "wait for the previous container contents to update",
                 )?;
-                if forge_only {
+                if ordinary_only {
                     let object = world
                         .objects
                         .entries()
                         .get(&drop_id)
                         .ok_or("that is no longer there")?;
                     Refused::unless(
-                        object.is_forge_candidate(),
-                        "only an ordinary forge is available",
+                        object.ordinary_station_kind().is_some(),
+                        "choose an ordinary oven, forge, brew barrel, pottery wheel or kiln",
                     )?;
                     Refused::unless(
                         spawn_id != 0 && world.is_player(spawn_id),
@@ -808,7 +823,7 @@ fn open(
                             && !world.inventory.predicted()
                             && world.coins.cursor.is_empty()
                             && world.exchange.is_none(),
-                        "a forge click needs an empty cursor and no pending inventory moves",
+                        "a station click needs an empty cursor and no pending inventory moves",
                     )?;
                 } else {
                     world

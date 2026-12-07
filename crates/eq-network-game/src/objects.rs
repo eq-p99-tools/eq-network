@@ -47,15 +47,38 @@ pub struct GroundObject {
 }
 
 impl GroundObject {
-    /// Whether this received object is a candidate for an ordinary forge click.
-    /// A legacy type-zero actor name identifies a candidate only. The open
-    /// reply must supply the actual bag type before it can take ingredients.
+    /// Expected bag type of an ordinary crafting station. For a type-zero
+    /// placement, only an explicit station name selects a candidate. Numbered
+    /// item models also appear on loose items. The player's matching open
+    /// reply establishes which container is actually available.
+    #[must_use]
+    pub fn ordinary_station_kind(&self) -> Option<u8> {
+        let kind = u8::try_from(self.object_type).ok()?;
+        if kind != 0 {
+            return matches!(kind, 15 | 17 | 19 | 21 | 22).then_some(kind);
+        }
+        let name = match self.model.split_once('_') {
+            Some((base, suffix)) if suffix.eq_ignore_ascii_case("ACTORDEF") => base,
+            Some(_) => return None,
+            None => &self.model,
+        };
+        [
+            ("OVEN", 15),
+            ("FORGE", crate::tradeskills::FORGE),
+            ("BREWBARREL", 19),
+            ("BREW BARREL", 19),
+            ("POTTERYWHEEL", 21),
+            ("POTTERY WHEEL", 21),
+            ("KILN", 22),
+        ]
+        .into_iter()
+        .find_map(|(label, kind)| name.eq_ignore_ascii_case(label).then_some(kind))
+    }
+
+    /// Whether this placement can be chosen for an ordinary forge click.
     #[must_use]
     pub fn is_forge_candidate(&self) -> bool {
-        self.object_type == u32::from(crate::tradeskills::FORGE)
-            || (self.object_type == 0
-                && (self.model.eq_ignore_ascii_case("FORGE")
-                    || self.model.eq_ignore_ascii_case("FORGE_ACTORDEF")))
+        self.ordinary_station_kind() == Some(crate::tradeskills::FORGE)
     }
 
     /// Whether this is a world container to combine in, such as a forge or
