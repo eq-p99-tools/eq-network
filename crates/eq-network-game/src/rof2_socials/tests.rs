@@ -164,6 +164,8 @@ fn each_message_reads_each_field() {
             target_id: 77,
             duration: Duration::from_millis(6000),
             finish_delay: Duration::from_millis(250),
+            final_duration: Duration::from_millis(3000),
+            operation: 1,
         }))
     );
 }

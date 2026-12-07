@@ -69,6 +69,10 @@ pub enum Effect {
         duration: Duration,
         /// How long its last part waits.
         finish_delay: Duration,
+        /// Length supplied to the final stage, after duration and finish delay.
+        final_duration: Duration,
+        /// Raw operation byte. Titanium starts on nonzero and stops on zero.
+        operation: u8,
     },
     /// Particles played on a spawn: as an NPC rises in level, and the
     /// effects `EQEmu` keeps on a spawn, which it plays again after an
@@ -210,6 +214,8 @@ pub(crate) fn titanium_nimbus(body: &[u8]) -> Result<Effect> {
         target_id: spawn(body, 8, "spell effect")?,
         duration: Duration::from_millis(word(body, 12)?.into()),
         finish_delay: Duration::from_millis(word(body, 16)?.into()),
+        final_duration: Duration::from_millis(word(body, 20)?.into()),
+        operation: body[24],
     })
 }
 
