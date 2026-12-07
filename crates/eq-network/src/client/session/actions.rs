@@ -43,6 +43,7 @@ use eq_network_game::loot::LootCommand;
 use eq_network_game::merchant::MerchantAnswer;
 use eq_network_game::merchant::MerchantCommand;
 use eq_network_game::money::CoinAnswer;
+use eq_network_game::money::CoinCommand;
 use eq_network_game::movement::MotionAnswer;
 use eq_network_game::movement::MotionCommand;
 use eq_network_game::objects::ObjectAnswer;
@@ -141,6 +142,8 @@ pub(super) enum Resource {
     /// program's pending action ([0x9248d0], read R49-34 d). Only a gem's
     /// forget waits on it without waiting on `Casting` too.
     PendingCast,
+    /// A Begging or Pick Pockets request awaiting its server reply.
+    PendingAsk,
     /// The spellbook and memorized gems.
     Spellbook,
     /// Inventory contents, including the cursor.
@@ -268,11 +271,13 @@ fn touches_cursor_or_station(command: &ClientCommand) -> bool {
 #[allow(clippy::too_many_lines)] // Keep the exhaustive resource table together.
 pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
     use Resource::{
-        Casting, CursorAndStation, GroundPickup, Inventory, PendingCast, Shopping, Spellbook,
+        Casting, CursorAndStation, GroundPickup, Inventory, PendingAsk, PendingCast, Shopping,
+        Spellbook,
     };
     match command {
         ClientCommand::Merchant(Stamped { command: MerchantCommand::Shop { open: true, .. }, .. }) => &[Shopping],
-        ClientCommand::Casting(Stamped { command: CastCommand::Spell { .. } | CastCommand::KnightAbility { .. } | CastCommand::Discipline { .. }, .. }) => &[Casting],
+        ClientCommand::Casting(Stamped { command: CastCommand::Spell { .. } | CastCommand::KnightAbility { .. }, .. }) => &[Casting, PendingAsk],
+        ClientCommand::Casting(Stamped { command: CastCommand::Discipline { .. }, .. }) => &[Casting],
         // `EQEmu` ignores a strike during a cast. A Bard's song holds
         // `Song` instead, which a strike passes (R49-21d).
         ClientCommand::Skill(Stamped { command: SkillCommand::Use { ability, .. }, .. }) => match ability {
@@ -283,19 +288,20 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // The server copies what is worn as a bandolier save arrives, so the
         // save waits for a cast (6.564 E2, inferred until R49-45 b) and for
         // a move in flight, which would change what the session copies.
-        ClientCommand::Inventory(Stamped { command: InventoryCommand::Use(_) | InventoryCommand::UseBelt(_), .. })
-        | ClientCommand::Combat(Stamped { command: CombatCommand::Ranged(_), .. })
+        ClientCommand::Inventory(Stamped { command: InventoryCommand::Use(_) | InventoryCommand::UseBelt(_), .. }) => &[Casting, Inventory, PendingAsk],
+        ClientCommand::Combat(Stamped { command: CombatCommand::Ranged(_), .. })
         | ClientCommand::Bandolier(Stamped { command: BandolierCommand::Save { .. }, .. }) => &[Casting, Inventory],
         // A swap moves what the server never confirms: it waits for a
         // cast, a station and a trader's window as well (6.566, inferred
         // until R49-45 b).
         ClientCommand::Bandolier(Stamped { command: BandolierCommand::Swap { .. }, .. }) => &[Casting, Inventory, CursorAndStation, Shopping],
-        ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Scribe { .. }, .. }) => &[Casting, Spellbook, Inventory],
+        ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Scribe { .. }, .. }) => &[Casting, Spellbook, Inventory, PendingAsk],
         // A right click forgets a filled gem at once, even mid-cast, while
         // no request is pending (0x4eccc6, read R49-34 d: Titanium's; the
         // Mac-era and RoF2 programs are taken to match, inferred).
-        ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Forget { .. }, .. }) => &[PendingCast, Spellbook],
-        ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Memorize { .. } | SpellbookCommand::Delete { .. } | SpellbookCommand::Swap { .. }, .. }) => &[Casting, Spellbook],
+        ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Forget { .. }, .. }) => &[PendingCast, Spellbook, PendingAsk],
+        ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Memorize { .. }, .. }) => &[Casting, Spellbook, PendingAsk],
+        ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Delete { .. } | SpellbookCommand::Swap { .. }, .. }) => &[Casting, Spellbook],
         // `EQEmu` and TAKP disconnect a player who moves an item from anywhere
         // but the cursor during a cast that is not a bard song
         // (`Client::Handle_OP_MoveItem`, "Inventory desync"). A Bard's song
@@ -303,21 +309,25 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // official client refuses such a move during another cast, rather
         // than interrupting it, is inferred.
         ClientCommand::Inventory(Stamped { command: InventoryCommand::Move(request), .. }) if request.from != InventorySlot::CURSOR => {
-            &[Casting, Inventory]
+            &[Casting, Inventory, PendingAsk]
         }
         // A pickup needs the cursor and its own duplicate-request gate.
         ClientCommand::Item(Stamped { command: ItemCommand::PickUp { .. }, .. }) => &[Inventory, GroundPickup],
         ClientCommand::Inventory(Stamped { command: InventoryCommand::Drop(_), .. }) => &[Casting, Inventory, GroundPickup],
-        // Give hands the trade slots over.
-        ClientCommand::Inventory(Stamped { command: InventoryCommand::Move(_) | InventoryCommand::Destroy(_), .. })
+        ClientCommand::Inventory(Stamped { command: InventoryCommand::Move(_), .. })
         | ClientCommand::Merchant(Stamped { command: MerchantCommand::Buy { .. } | MerchantCommand::Sell { .. }, .. })
         | ClientCommand::Food(Stamped { command: FoodCommand::Consume { .. }, .. })
         // A poison put on is taken from the inventory by the server's record.
         | ClientCommand::Poison(Stamped { command: PoisonCommand::Apply { .. }, .. })
+        => &[Inventory, PendingAsk],
+        ClientCommand::Inventory(Stamped { command: InventoryCommand::Destroy(_), .. })
         | ClientCommand::Trade(Stamped { command: TradeCommand::Accept, .. })
         // A combine takes the container's contents and puts what was made
         // on the cursor.
         | ClientCommand::Container(Stamped { command: ContainerCommand::Combine { .. }, .. }) => &[Inventory],
+        ClientCommand::Coins(Stamped { command: CoinCommand::Split { .. }, .. })
+        | ClientCommand::Looting(Stamped { command: LootCommand::Open { .. } | LootCommand::Take { .. }, .. })
+        => &[PendingAsk],
         ClientCommand::SelectServer { .. }
         | ClientCommand::SelectCharacter { .. }
         | ClientCommand::GenerateName { .. }
@@ -613,6 +623,17 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
 fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<WorldEvent> {
     Some(match command {
         ClientCommand::Merchant(Stamped {
+            command: MerchantCommand::Sell { merchant_id, .. },
+            ..
+        }) if reason == eq_network_game::abilities::PENDING_ASK_REASON => {
+            WorldEvent::MerchantAnswer(Admitted {
+                session_id,
+                event: MerchantAnswer::SaleHeldForSkillReply {
+                    merchant_id: *merchant_id,
+                },
+            })
+        }
+        ClientCommand::Merchant(Stamped {
             command: MerchantCommand::Buy { .. } | MerchantCommand::Sell { .. },
             ..
         }) => WorldEvent::MerchantAnswer(Admitted {
@@ -885,6 +906,30 @@ mod tests {
     use casting::CastGuard;
     use eq_network_game::command::PostureCommand;
     use eq_network_game::zoning::LeaveCommand;
+
+    #[test]
+    fn a_sale_held_for_a_skill_reply_preserves_its_merchant() {
+        let sale = ClientCommand::Merchant(Stamp::now(5).on(MerchantCommand::Sell {
+            merchant_id: 42,
+            own_id: 7,
+            slot: 22,
+            quantity: 1,
+        }));
+        assert!(matches!(
+            refusal(&sale, eq_network_game::abilities::PENDING_ASK_REASON),
+            Some(WorldEvent::MerchantAnswer(Admitted {
+                session_id: 5,
+                event: MerchantAnswer::SaleHeldForSkillReply { merchant_id: 42 },
+            }))
+        ));
+        assert!(matches!(
+            refusal(&sale, "another reason"),
+            Some(WorldEvent::MerchantAnswer(Admitted {
+                event: MerchantAnswer::Refused { .. },
+                ..
+            }))
+        ));
+    }
 
     #[test]
     fn refusal_diagnostics_name_commands_without_their_payloads() {

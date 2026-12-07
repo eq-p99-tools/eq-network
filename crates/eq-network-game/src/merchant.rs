@@ -395,6 +395,12 @@ impl MerchantCommand {
 /// [`Admitted`](crate::stamp::Admitted) envelope.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub enum MerchantAnswer {
+    /// A sale stopped before sending because a Titanium beg or pick is unanswered.
+    /// The host can show string 12063 with the merchant's name.
+    SaleHeldForSkillReply {
+        /// Merchant in the rejected sale request.
+        merchant_id: u16,
+    },
     /// A purchase or sale that was not sent, or that the merchant explicitly refused.
     Refused {
         /// Why nothing was bought or sold.

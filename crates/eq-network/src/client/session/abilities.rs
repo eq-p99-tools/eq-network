@@ -42,6 +42,8 @@ pub(super) struct Abilities {
     /// Until when the player is fishing, by the Titanium program's own
     /// two-second flag, apart from Fishing's recovery (read R14 section 4).
     fishing_until: Option<Instant>,
+    /// Outstanding Titanium Begging and Pick Pockets requests in this admission.
+    pending_asks: u32,
 }
 
 impl Default for Abilities {
@@ -189,6 +191,7 @@ impl Abilities {
             sneaking: false,
             self_bandage: None,
             fishing_until: None,
+            pending_asks: 0,
         }
     }
 
@@ -489,6 +492,26 @@ impl Abilities {
                     ready_in: reuse,
                     string_id,
                 },
+            })))?;
+        if matches!(request, Request::AskOf { .. }) {
+            match out.wire.dialect() {
+                GameDialect::Titanium => {
+                    self.pending_asks = self.pending_asks.saturating_add(1);
+                    self.publish_asks(session_id, out)?;
+                }
+                GameDialect::EqMac | GameDialect::Rof2 => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn publish_asks(&self, session_id: u64, out: &mut Out<'_, '_>) -> Result<()> {
+        out.log
+            .send(ClientEvent::World(WorldEvent::AbilityAnswer(Admitted {
+                session_id,
+                event: AbilityAnswer::PendingAsks {
+                    count: self.pending_asks,
+                },
             })))
     }
 }
@@ -500,6 +523,7 @@ impl Feature for Abilities {
 
     /// Tells the host which abilities this server type offers.
     fn admitted(&mut self, _world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
+        self.pending_asks = 0;
         out.log
             .send(ClientEvent::World(WorldEvent::AbilitiesOffered(
                 self.listed.to_vec(),
@@ -517,12 +541,20 @@ impl Feature for Abilities {
     }
 
     fn holds(&self, _world: &World, _now: Instant) -> Vec<(Resource, &'static str)> {
-        self.self_bandage
+        let mut holds: Vec<_> = self
+            .self_bandage
             .as_ref()
             .filter(|state| state.holds_inventory())
             .map(|_| (Resource::Inventory, "Wait for the bandage stock update"))
             .into_iter()
-            .collect()
+            .collect();
+        if self.pending_asks > 0 {
+            holds.push((
+                Resource::PendingAsk,
+                eq_network_game::abilities::PENDING_ASK_REASON,
+            ));
+        }
+        holds
     }
 
     fn tick(&mut self, now: Instant, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
@@ -550,6 +582,9 @@ impl Feature for Abilities {
     /// ([`Ability::reuse`]).
     fn admit(&mut self, message: &Message, world: &mut World, _now: Instant) -> Result<()> {
         match message {
+            Message::Event(WorldEvent::AskAnswered(_)) | Message::UnwordedAskReply => {
+                self.pending_asks = self.pending_asks.saturating_sub(1);
+            }
             Message::Event(WorldEvent::SkillReady(skill)) => {
                 if let Some(recovery) = Ability::from_skill(*skill)
                     .filter(|ability| self.listed.contains(ability))
@@ -581,7 +616,12 @@ impl Feature for Abilities {
         {
             world.happened(Message::Event(WorldEvent::Inventory(update)));
         }
-        self.admit(message, world, out.now)
+        let before = self.pending_asks;
+        self.admit(message, world, out.now)?;
+        if self.pending_asks != before {
+            self.publish_asks(world.session_id(), out)?;
+        }
+        Ok(())
     }
 
     fn carry_out(

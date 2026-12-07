@@ -65,19 +65,99 @@ fn line(outcome: &testing::Outcome<Result<()>>) -> Option<u32> {
     outcome.result.as_ref().unwrap();
     match &outcome.events[..] {
         [ClientEvent::World(WorldEvent::AbilityAnswer(Admitted {
-            event: AbilityAnswer::Refused { string_id, .. },
+            event: AbilityAnswer::Refused { string_id, .. } | AbilityAnswer::Used { string_id, .. },
             ..
-        })), ..]
-        | [ClientEvent::World(WorldEvent::AbilityAnswer(Admitted {
-            event: AbilityAnswer::Used { string_id, .. },
-            ..
-        }))] => *string_id,
+        })), ..] => *string_id,
         other => panic!("{other:?}"),
     }
 }
 
 fn opcodes(outcome: &testing::Outcome<Result<()>>) -> Vec<u16> {
     outcome.sent.iter().map(|sent| sent.opcode).collect()
+}
+
+#[test]
+fn pick_notifications_and_short_replies_leave_the_cast_and_split_hold_in_place() {
+    use crate::client::session::actions::Held;
+    use crate::client::session::ClientCommand;
+    use eq_network_game::knights::KnightAbility::{HarmTouch, LayOnHands};
+    use eq_network_game::stamp::Stamp;
+    use eq_network_game::{abilities::PICK_POCKET_OPCODE, money::CoinCommand, spells::CastCommand};
+
+    let now = Instant::now();
+    let mut abilities = Abilities::new(&Ability::ALL);
+    let mut world = player(&[(67, 5)]);
+    *world.target = crate::client::session::targeting::Target::from(42);
+    let sent = press(&mut abilities, &world, (Ability::Begging, false), now);
+    assert_eq!(opcodes(&sent), [0x13e7]);
+    let stamp = Stamp::now(5);
+    let spell = ClientCommand::Casting(stamp.on(CastCommand::Spell {
+        gem: 0,
+        spell_id: 14,
+        target_id: 7,
+    }));
+    let split = ClientCommand::Coins(stamp.on(CoinCommand::Split {
+        coins: eq_network_game::world::Coins::default(),
+    }));
+    let change = ClientCommand::Coins(stamp.on(CoinCommand::Change));
+    let mut packet = [0_u8; 84];
+    for (value, length, held) in [(255, 84, true), (7, 83, true), (7, 84, false)] {
+        packet[12] = value;
+        for message in eq_network_game::message::titanium(PICK_POCKET_OPCODE, &packet[..length]) {
+            testing::run(|out| abilities.observe(&message, &mut world, out))
+                .result
+                .unwrap();
+        }
+        let holds = Held::new(abilities.holds(&world, now));
+        assert_eq!(holds.conflict(&spell).is_some(), held);
+        for ability in [LayOnHands, HarmTouch] {
+            let knight = ClientCommand::Casting(stamp.on(CastCommand::KnightAbility {
+                ability,
+                target: world.target.state(),
+            }));
+            assert_eq!(holds.conflict(&knight).is_some(), held);
+        }
+        assert_eq!(holds.conflict(&split).is_some(), held);
+        assert_eq!(holds.conflict(&change), None);
+    }
+}
+
+#[test]
+fn two_sent_asks_need_two_answers_and_admission_clears_any_remaining_hold() {
+    use eq_network_game::abilities::{AskAnswer, AskOutcome};
+
+    let mut abilities = Abilities::new(&Ability::ALL);
+    let mut world = player(&[(67, 5)]);
+    *world.target = crate::client::session::targeting::Target::from(42);
+    let beg = (Ability::Begging, false);
+    let now = Instant::now();
+    let later = now + Duration::from_secs(60);
+    assert_eq!(opcodes(&press(&mut abilities, &world, beg, now)), [0x13e7]);
+    assert_eq!(
+        opcodes(&press(&mut abilities, &world, beg, now)),
+        [0_u16; 0]
+    );
+    assert_eq!(
+        opcodes(&press(&mut abilities, &world, beg, later)),
+        [0x13e7]
+    );
+    let answer = Message::Event(WorldEvent::AskAnswered(AskAnswer {
+        ability: Ability::Begging,
+        outcome: AskOutcome::Failed,
+    }));
+    for expected in [1, 0, 0] {
+        abilities.admit(&answer, &mut world, later).unwrap();
+        assert_eq!(abilities.pending_asks, expected);
+    }
+    let later = later + Duration::from_secs(60);
+    assert_eq!(
+        opcodes(&press(&mut abilities, &world, beg, later)),
+        [0x13e7]
+    );
+    testing::run(|out| abilities.admitted(&mut world, out))
+        .result
+        .unwrap();
+    assert_eq!(abilities.pending_asks, 0);
 }
 
 #[test]

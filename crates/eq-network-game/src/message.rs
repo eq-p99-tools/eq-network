@@ -19,6 +19,8 @@ const PROFILE_OPCODE: u16 = 0x75df;
 /// What a zone packet says.
 #[derive(Debug)]
 pub enum Message {
+    /// An unworded Titanium reply still releases one pending beg or pick.
+    UnwordedAskReply,
     /// The `EQMac` zone's string 5029 in place of a who answer: no player
     /// matched ([`crate::who::eqmac::NO_RESULTS`]). The line itself still
     /// reaches the host as chat; this tells the session the query was
@@ -442,6 +444,15 @@ pub fn titanium(opcode: u16, body: &[u8]) -> Vec<Message> {
 /// What a Titanium packet no other reader took says: the task journal, the
 /// inventory, or the rest of the world; None when nothing reads it.
 fn titanium_other(opcode: u16, body: &[u8]) -> Option<Message> {
+    use crate::abilities::{BEGGING_OPCODE, PICK_POCKET_OPCODE};
+    if matches!(opcode, BEGGING_OPCODE | PICK_POCKET_OPCODE) {
+        return match crate::abilities::titanium_answer(opcode, body) {
+            Ok(Some(answer)) => Some(Message::Event(WorldEvent::AskAnswered(answer))),
+            Ok(None) if opcode == PICK_POCKET_OPCODE && body.get(12) == Some(&0xff) => None,
+            Ok(None) => Some(Message::UnwordedAskReply),
+            Err(error) => Some(unreadable(Part::World, &error)),
+        };
+    }
     if let Some(news) = crate::tasks::titanium(opcode, body) {
         return Some(news.map_or_else(
             |error| unreadable(Part::World, &error),
