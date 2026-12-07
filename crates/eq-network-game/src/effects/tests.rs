@@ -20,6 +20,8 @@ fn nimbuses_name_the_effect_its_spawns_and_its_timing() {
             target_id: 73,
             duration: Duration::from_millis(500),
             finish_delay: Duration::ZERO,
+            final_duration: Duration::from_millis(3000),
+            operation: 1,
         }))
     );
     // A quest's effect played from one spawn onto another.
@@ -33,6 +35,8 @@ fn nimbuses_name_the_effect_its_spawns_and_its_timing() {
             target_id: 9,
             duration: Duration::from_secs(5),
             finish_delay: Duration::from_millis(250),
+            final_duration: Duration::from_millis(99),
+            operation: 0,
         })
     );
     assert!(titanium(SPELL_EFFECT_OPCODE, &body[..27]).is_err());
