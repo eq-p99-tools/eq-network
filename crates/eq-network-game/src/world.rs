@@ -965,6 +965,9 @@ pub enum WorldEvent {
     ZoneUnavailable {
         /// Its short name, when the world names it.
         zone: Option<String>,
+        /// Fresh interactive list identity and refused character slot, when the
+        /// session restored the list on the existing world connection.
+        restored_selection: Option<(u64, u8)>,
     },
     /// The world's chat server, for channels or mail, which the session
     /// does not connect to.

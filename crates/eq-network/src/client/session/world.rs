@@ -373,12 +373,21 @@ fn news(opcode: u16, body: &[u8], log: &mut Events<'_>) -> Result<bool> {
 /// # Errors
 /// Returns an error when the host's event handler fails.
 fn unavailable(body: &[u8], log: &mut Events<'_>) -> Result<anyhow::Error> {
+    unavailable_for(body, None, log)
+}
+
+fn unavailable_for(
+    body: &[u8],
+    restored_selection: Option<(u64, u8)>,
+    log: &mut Events<'_>,
+) -> Result<anyhow::Error> {
     let zone = eq_network_game::zoning::unavailable(body).or_else(|error| {
         log.diagnostic(format!("Unavailable zone unnamed: {error}"))?;
         Ok::<_, anyhow::Error>(None)
     })?;
     log.send(ClientEvent::World(WorldEvent::ZoneUnavailable {
         zone: zone.clone(),
+        restored_selection,
     }))?;
     Ok(zone.map_or_else(
         || anyhow!("the zone is unavailable"),
@@ -434,6 +443,36 @@ pub(super) fn titanium(
     result.and_then(|value| ended.map(|()| value))
 }
 
+/// Only the two personalized-tutorial entries have the native loading retry flag.
+/// Keep receiving while waiting. Duplicate refusals cannot accelerate the timer.
+#[derive(Default)]
+struct TutorialRetry {
+    sent: u8,
+    at: Option<Instant>,
+}
+
+impl TutorialRetry {
+    fn schedule(&mut self, zone: Option<u32>, now: Instant) -> bool {
+        if self.at.is_some() {
+            return true;
+        }
+        if self.sent >= 20 || !matches!(zone.map(|id| id & 0xffff), Some(188 | 189)) {
+            return false;
+        }
+        self.at = Some(now + Duration::from_millis(500));
+        true
+    }
+
+    fn due(&mut self, now: Instant) -> bool {
+        if self.at.is_some_and(|at| now >= at) {
+            self.at = None;
+            self.sent += 1;
+            return true;
+        }
+        false
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 fn titanium_owned(
     context: &CharacterSession<'_>,
@@ -456,6 +495,7 @@ fn titanium_owned(
     let mut deadline = Instant::now() + Duration::from_secs(60);
     let mut accepted = false;
     let mut entered = false;
+    let mut tutorial = TutorialRetry::default();
     let mut selection = None;
     // After camping, the world sends the list once, before its empty file notice.
     let mut early_list: Option<Vec<u8>> = None;
@@ -474,6 +514,11 @@ fn titanium_owned(
             !creating.as_ref().is_some_and(Creating::expired),
             "Character creation timed out. Reconnect to check whether the character was created."
         );
+        if tutorial.due(Instant::now()) {
+            if let Some(name) = chosen.as_deref() {
+                deadline = enter_character(&mut session, name, log)?;
+            }
+        }
         deletion.tick(log)?;
         suggestions.tick(log)?;
         if !entered {
@@ -569,6 +614,35 @@ fn titanium_owned(
             WorldOpcode::NameSuggestion => suggestions.receive(&packet.body, log)?,
             WorldOpcode::EnterWorld => named(&packet.body, &config.character, zoning, log)?,
             WorldOpcode::ZoneUnavailable => {
+                // Restore the interactive list only on its own world connection.
+                // A world-only handoff has already left its former zone.
+                if !zoning && context.commands.is_some() {
+                    if let Some(list) = selection.as_mut() {
+                        if entered {
+                            let refused = list.entry_for(&log.character);
+                            let slot = refused.map(|row| row.slot);
+                            if tutorial
+                                .schedule(refused.and_then(|row| row.zone_id), Instant::now())
+                            {
+                                continue;
+                            }
+                            tutorial = TutorialRetry::default();
+                            list.reopen(
+                                server.creation().map(super::creation::Creation::rules),
+                                log,
+                            )?;
+                            deletion.observe(list, log)?;
+                            let _refusal = unavailable_for(
+                                &packet.body,
+                                slot.map(|slot| (list.scope().selection_id, slot)),
+                                log,
+                            )?;
+                            chosen = None;
+                            entered = false;
+                        }
+                        continue;
+                    }
+                }
                 let error = unavailable(&packet.body, log)?;
                 session.close()?;
                 return Err(error);
