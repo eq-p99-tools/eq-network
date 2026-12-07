@@ -65,11 +65,7 @@ fn line(outcome: &testing::Outcome<Result<()>>) -> Option<u32> {
     outcome.result.as_ref().unwrap();
     match &outcome.events[..] {
         [ClientEvent::World(WorldEvent::AbilityAnswer(Admitted {
-            event: AbilityAnswer::Refused { string_id, .. },
-            ..
-        })), ..]
-        | [ClientEvent::World(WorldEvent::AbilityAnswer(Admitted {
-            event: AbilityAnswer::Used { string_id, .. },
+            event: AbilityAnswer::Refused { string_id, .. } | AbilityAnswer::Used { string_id, .. },
             ..
         })), ..] => *string_id,
         other => panic!("{other:?}"),
@@ -83,6 +79,8 @@ fn opcodes(outcome: &testing::Outcome<Result<()>>) -> Vec<u16> {
 #[test]
 fn pick_notifications_and_short_replies_leave_the_cast_and_split_hold_in_place() {
     use crate::client::session::actions::Held;
+    use crate::client::session::ClientCommand;
+    use eq_network_game::stamp::Stamp;
     use eq_network_game::{abilities::PICK_POCKET_OPCODE, money::CoinCommand, spells::CastCommand};
 
     let now = Instant::now();
@@ -127,7 +125,10 @@ fn two_sent_asks_need_two_answers_and_admission_clears_any_remaining_hold() {
     let now = Instant::now();
     let later = now + Duration::from_secs(60);
     assert_eq!(opcodes(&press(&mut abilities, &world, beg, now)), [0x13e7]);
-    assert_eq!(opcodes(&press(&mut abilities, &world, beg, now)), []);
+    assert_eq!(
+        opcodes(&press(&mut abilities, &world, beg, now)),
+        [0_u16; 0]
+    );
     assert_eq!(
         opcodes(&press(&mut abilities, &world, beg, later)),
         [0x13e7]
