@@ -1,17 +1,16 @@
 # P99 carried manual combines
 
-P99 offers manual combines in carried tradeskill containers and an ordinary
-forge path. The forge path uses the received object and requires the server
-to open that placement for the player as an ordinary forge. Live P99
-verification remains pending.
+P99 offers manual combines in carried tradeskill containers and ordinary
+world stations. The server must open the requested placement for this
+player with the expected container type. Live P99 verification is pending.
 
 ## Native request and reset
 
 The inspected Titanium manual-combine sender at `0x4fc106` writes a full
 32-bit inventory slot and sends four bytes with application opcode `0x0b40`.
 Its send wrapper (`0x4912b1`) and serializer (`0x6007f0`) copy that word;
-ordinary slot 23 is `17 00 00 00`, not `17 00 ff ff`. World-slot 1000 is
-also names the server-opened world container.
+ordinary slot 23 is `17 00 00 00`, not `17 00 ff ff`. World-slot 1000
+names the server-opened world container.
 The codec now accepts only carried pack slots or the world-container slot.
 No EQMac sender or capability is added.
 
@@ -57,20 +56,25 @@ reported as success, and leaving/re-entering creates a fresh admission.
 
 `Tradeskills` covers carried manual combines. `WorldContainers` independently
 covers opening, closing and world-slot combines. EQEmu offers its typed
-stations. P99 offers the ordinary forge. A received Forge model with type
-zero is eligible for the same explicit click as a typed forge. Only a matching
-server reply with forge kind 17 makes the container usable. The command's
-required capability, skin control, nearest-use selector and station script
-lookup use that distinction.
+stations. P99 offers ovens (15), forges (17), brew barrels (19), pottery
+wheels (21) and kilns (22). A type-zero placement with an explicit station
+name can be chosen for a click. A numbered type-zero item model remains
+ambiguous. A current reply for the same placement, player and expected type
+opens the ten world slots. Reach, cursor and inventory checks apply to both
+UI and scripted requests.
 
-Opening a P99 forge needs an empty visible cursor and the ordinary move
-settlement window to have elapsed. Place one whole item from the cursor into
-each empty station slot. Withdrawing an item uses the ordered visible cursor
-projection, like the local Titanium item move at `0x51a9a8`. The cursor
-queue, cursor coins, drops, destruction, unresolved trade placement or a
-contradictory item update can still prevent the move. Stack transfers and
-swaps are outside this P99 workflow. The cursor projection does not confirm
-server item placement. The `0x3397` kind `0x6a` append can join a queue
+Opening a P99 station requires an empty visible cursor and settled ordinary
+moves. A whole loose item or stack can be placed in an empty station slot.
+Click a matching stack to fill it up to capacity; the remainder stays on the
+cursor. Click an unlike item to exchange it with the held item. Withdrawals
+move the whole item or stack to an empty cursor. Split ingredients in carried
+inventory first. An actual combine still requires one unit in each used slot.
+Titanium resolves the open container in both directions at `0x51ac9f` and
+`0x51af54`, fills matching stacks at `0x464d65`, and exchanges the two item
+pointers at `0x51b124`. Source checks cover only ordinary ten-slot stations.
+The cursor queue, cursor coins, drops, destruction, unresolved trade placement
+or a contradictory item update can still prevent a move. The visible cursor
+projection does not confirm server item placement. The `0x3397` kind `0x6a` append can join a queue
 and cannot confirm an earlier move.
 
 Stock EQEmu's world-slot withdrawal uses the cursor queue when the
@@ -83,7 +87,7 @@ Moves into the station are provisional. The station's separate item
 updates and whole or single-place clears establish its contents. The
 close request names the same open instance. Inspect subsequent inventory
 updates for returns. If the P99 station stream cannot be attributed after
-close, re-enter the zone before using another forge. EQEmu's ordered
+close, re-enter the zone before using another station. EQEmu's ordered
 open reply can fence an earlier station's stream after a close and clear.
 Project 1999 has documented returning remaining items on close.
 [Project 1999 patch notes](https://www.project1999.com/forums/showthread.php?mode=threaded&p=21513)
@@ -105,7 +109,7 @@ script Combine clicks use the same queue prerequisite. Neither clearing a
 local move queue nor a combine reset confirms server item placement.
 
 Regression source covers the native word, metadata/identity/quantity guards,
-real P99 policy and forge reply matching, no retry after silence, reset versus
+real P99 policy and station reply matching, no retry after silence, reset versus
 separate inventory updates, fresh admissions and frontend queue/offer gates.
 Controlled P99 checks remain: a cheap carried success and refusal, empty/full
 hands, authoritative consumption/return/product, response ordering and safe

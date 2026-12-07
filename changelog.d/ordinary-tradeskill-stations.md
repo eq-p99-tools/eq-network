@@ -1,0 +1,1 @@
+The P99 tradeskill offer recognizes ordinary ovens, forges, brew barrels, pottery wheels and kilns. An open reply for the same player, placement and station type enables whole-item moves, matching stack fills and cursor swaps.
