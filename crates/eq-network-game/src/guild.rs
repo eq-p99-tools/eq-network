@@ -723,6 +723,32 @@ pub fn titanium_remove(
     })
 }
 
+/// Sets a guild member's public note. The member update returned by the server
+/// has a different opcode and layout. An empty note clears the previous text.
+///
+/// # Errors
+/// Rejects names or a note that cannot fit their terminated fields.
+pub fn titanium_public_note(
+    guild: u32,
+    player: &str,
+    member: &str,
+    note: &str,
+) -> Result<crate::command::EncodedCommand> {
+    ensure!(
+        note.len() < NOTE && !note.chars().any(char::is_control),
+        "that public note cannot be sent"
+    );
+    let mut body = guild.to_le_bytes().to_vec();
+    body.extend(name_field(player, NAME)?);
+    body.extend(name_field(member, NAME)?);
+    body.extend_from_slice(note.as_bytes());
+    body.resize(4 + 2 * NAME + NOTE, 0);
+    Ok(crate::command::EncodedCommand {
+        opcode: 0x17a2,
+        body,
+    })
+}
+
 /// Sets the guild's message of the day (`GuildMOTD_Struct`, 648 bytes: a
 /// word 0, the player's name, the setter's, a word 0 and the message with
 /// its NUL). `EQEmu` takes the setter from the session, not the record.
@@ -803,6 +829,15 @@ pub enum GuildCommand {
         /// Who is removed.
         name: String,
     },
+    /// Set the public note of a member of the observed guild.
+    SetPublicNote {
+        /// Guild from which the selected roster row came.
+        guild_id: u32,
+        /// Canonical member name, resolved again against the current roster.
+        name: String,
+        /// New public text. Empty clears the note.
+        note: String,
+    },
     /// Set the guild's message of the day: `/guildmotd`.
     SetMotd {
         /// The new message.
@@ -832,6 +867,7 @@ impl GuildCommand {
             Self::Remove { .. } => "GuildRemove",
             Self::SetMotd { .. } => "SetGuildMotd",
             Self::MakeLeader { .. } => "GuildMakeLeader",
+            Self::SetPublicNote { .. } => "GuildPublicNote",
             Self::Demote { .. } => "GuildDemote",
         }
     }
