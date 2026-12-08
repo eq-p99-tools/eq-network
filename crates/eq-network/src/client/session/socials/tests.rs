@@ -447,6 +447,36 @@ fn sheathe_and_aggressive_flip_their_bit_in_two_opcodes_and_say_nothing() {
 }
 
 #[test]
+fn rewind_sends_an_empty_message_on_stock_eqemu_only_and_says_nothing() {
+    let command = ClientCommand::Social(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(SocialCommand::Rewind),
+    );
+    assert!(!Socials::project1999().owns(&command));
+    assert!(!Socials::eqmac().owns(&command));
+    assert!(!Socials::project1999()
+        .capabilities()
+        .contains(&crate::world::Capability::Rewinding));
+    let mut feature = Socials::default();
+    assert!(feature.owns(&command));
+    assert!(feature
+        .capabilities()
+        .contains(&crate::world::Capability::Rewinding));
+    let mut world = World::new(5);
+    let outcome = testing::run(|out| feature.handle(&command, &mut world, out));
+    outcome.result.unwrap();
+    assert_eq!(outcome.sent, [socials::titanium_rewind()]);
+    assert_eq!(
+        (outcome.sent[0].opcode, outcome.sent[0].body.len()),
+        (0x4cfa, 0)
+    );
+    assert!(outcome.events.is_empty(), "no line: {:?}", outcome.events);
+}
+
+#[test]
 fn dice_emotes_and_assists_go_to_the_server() {
     let mut world = World::new(5);
     *world.own_spawn = Some(7);

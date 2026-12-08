@@ -43,6 +43,15 @@ pub const TITANIUM_PETITION_OPCODE: u16 = 0x251f;
 pub const TITANIUM_BUG_OPCODE: u16 = 0x7ac2;
 /// Titanium's `OP_Feedback`.
 pub const TITANIUM_FEEDBACK_OPCODE: u16 = 0x5306;
+/// Titanium's `/viewpetition` from a player who is not a GM (0x470c6a):
+/// the player's name. Stock `EQEmu`'s opcode list has no name for it, so
+/// the server drops it.
+pub const TITANIUM_VIEW_PETITION_OPCODE: u16 = 0x19d8;
+/// `OP_PetitionDelete`: Titanium's `/deletepetition` from a player who is
+/// not a GM (0x470ce3): the player's name. Stock `EQEmu` reads a GM
+/// window's `PetitionUpdate_Struct` here and drops a body of any other
+/// length (`Client::Handle_OP_PetitionDelete`).
+pub const TITANIUM_DELETE_PETITION_OPCODE: u16 = 0x5692;
 /// `EQMac`'s `OP_Petition` (TAKP's 0x400e, byte-swapped as this crate writes
 /// `EQMac` opcodes).
 pub const EQMAC_PETITION_OPCODE: u16 = 0x0e40;
@@ -237,6 +246,8 @@ pub enum ReportKind {
     Bug,
     /// Feedback.
     Feedback,
+    /// `/viewpetition` or `/deletepetition`.
+    PetitionQueue,
 }
 
 /// How a generation's program takes `/petition`.
@@ -375,6 +386,32 @@ pub fn petition(dialect: GameDialect, text: &str) -> Result<EncodedCommand, Repo
     };
     let text = checked(text, PETITION_LONGEST)?;
     let mut body = text.as_bytes().to_vec();
+    body.push(0);
+    Ok(EncodedCommand { opcode, body })
+}
+
+/// `/viewpetition` (`delete` false) or `/deletepetition` from a player
+/// who is not a GM: the player's name and its NUL, as Titanium's program
+/// sends them (0x470c6a, 0x470ce3).
+///
+/// # Errors
+/// Refuses an empty name, one holding a NUL, and a generation whose
+/// program is unread.
+pub fn petition_queue(
+    dialect: GameDialect,
+    delete: bool,
+    player: &str,
+) -> Result<EncodedCommand, ReportError> {
+    let GameDialect::Titanium = dialect else {
+        return Err(ReportError::NotRead);
+    };
+    let opcode = if delete {
+        TITANIUM_DELETE_PETITION_OPCODE
+    } else {
+        TITANIUM_VIEW_PETITION_OPCODE
+    };
+    let name = checked(player, NAME_FIELD - 1)?;
+    let mut body = name.as_bytes().to_vec();
     body.push(0);
     Ok(EncodedCommand { opcode, body })
 }
@@ -545,6 +582,12 @@ pub enum ReportCommand {
         /// feedback carries it.
         place: Option<BugPlace>,
     },
+    /// Titanium's `/viewpetition` from a player who is not a GM
+    /// ([`petition_queue`]); a GM's shows the petition window instead.
+    ViewPetition,
+    /// Titanium's `/deletepetition` from a player who is not a GM
+    /// ([`petition_queue`]).
+    DeletePetition,
 }
 
 impl ReportCommand {
@@ -555,6 +598,8 @@ impl ReportCommand {
             Self::Petition { .. } => "SendPetition",
             Self::Bug { .. } => "ReportBug",
             Self::Feedback { .. } => "SendFeedback",
+            Self::ViewPetition => "ViewPetition",
+            Self::DeletePetition => "DeletePetition",
         }
     }
 }

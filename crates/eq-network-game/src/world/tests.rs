@@ -101,6 +101,9 @@ fn every_capability_is_listed_once_in_order() {
         Capability::BardRefreshTimers => 94,
         Capability::CorpseAutoConsent => 95,
         Capability::PointPurchases => 96,
+        Capability::Rewinding => 97,
+        Capability::GuildWars => 98,
+        Capability::PetitionQueue => 99,
     };
     for (index, capability) in Capability::ALL.into_iter().enumerate() {
         assert_eq!(place(capability), index, "{capability:?}");

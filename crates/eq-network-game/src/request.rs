@@ -213,6 +213,9 @@ pub enum Request {
     Unhide,
     /// Call for help to the players nearby (Titanium's `/yell`).
     YellForHelp,
+    /// Ask to be put back where the player last stood well (Titanium's
+    /// `/rewind`).
+    Rewind,
     /// Play an emote's animation on the player's own spawn.
     EmoteAnimation(u8),
     /// Roll a die from the lowest to the highest number.
@@ -330,6 +333,22 @@ pub enum Request {
     },
     /// Lower a member's rank.
     GuildDemote(String),
+    /// Declare war on a guild for some days (Titanium's `/guildwar`).
+    GuildWar {
+        /// The other guild's leader, as the player named them.
+        name: String,
+        /// The player's guild.
+        guild_id: u32,
+        /// For how many days, 1 to 14.
+        days: u32,
+    },
+    /// Offer peace to a guild (Titanium's `/guildpeace`).
+    GuildPeace {
+        /// The other guild's leader, as the player named them.
+        name: String,
+        /// The player's guild.
+        guild_id: u32,
+    },
     /// Invite a player into the player's raid, by name.
     RaidInvite(String),
     /// Join the raid of the one who invited the player, by their name.
@@ -706,6 +725,7 @@ pub fn titanium(request: &Request, sender: Sender<'_>) -> Result<EncodedCommand>
         Request::SetLooking(on) => listing::titanium_looking(*on),
         Request::Unhide => abilities::titanium_unhide(sender.spawn())?,
         Request::YellForHelp => socials::titanium_yell(),
+        Request::Rewind => socials::titanium_rewind(),
         Request::EmoteAnimation(animation) => {
             socials::titanium_emote_animation(sender.spawn(), *animation)?
         }
@@ -804,6 +824,14 @@ pub fn titanium(request: &Request, sender: Sender<'_>) -> Result<EncodedCommand>
             note,
         } => guild::titanium_public_note(*guild_id, sender.name, name, note)?,
         Request::GuildDemote(member) => guild::titanium_demote(sender.name, member)?,
+        Request::GuildWar {
+            name,
+            guild_id,
+            days,
+        } => guild::titanium_war(name, sender.name, *guild_id, *days)?,
+        Request::GuildPeace { name, guild_id } => {
+            guild::titanium_peace(name, sender.name, *guild_id)?
+        }
         Request::RaidInvite(name) => raid::invite(name, sender.name)?,
         Request::RaidAccept(inviter) => raid::accept(inviter, sender.name)?,
         Request::RaidLeave => raid::remove(sender.name, sender.name)?,

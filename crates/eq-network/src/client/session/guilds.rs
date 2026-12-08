@@ -35,6 +35,9 @@ use std::time::Instant;
 const NO_GUILD: u32 = 0x32a6;
 /// The highest guild number the official client asks about.
 const LAST_GUILD: u32 = 1499;
+/// The official client's line when anyone but the guild's leader offers
+/// peace; it sends nothing then (0x49dc19).
+const PEACE_NOT_LEADER: u32 = 0x2ff6;
 
 /// Received canonical names awaiting this character's offered destination.
 /// This belongs to one login attempt, is never persisted, and holds no rank
@@ -78,6 +81,9 @@ pub(super) struct Guilds {
     staged: Vec<GuildUpdate>,
     /// The invitations waiting for an answer, oldest first.
     invitations: Vec<Invitation>,
+    /// Whether the server type takes Titanium's `/guildwar` and
+    /// `/guildpeace`.
+    wars: bool,
 }
 
 /// The most invitations kept waiting: the oldest goes when another comes.
@@ -93,6 +99,14 @@ impl Guilds {
         Self {
             transfer,
             ..Self::default()
+        }
+    }
+
+    /// The same, also sending Titanium's `/guildwar` and `/guildpeace`.
+    pub(super) fn with_wars(transfer: RosterTransfer) -> Self {
+        Self {
+            wars: true,
+            ..Self::new(transfer)
         }
     }
 
@@ -295,14 +309,55 @@ impl Guilds {
                 in_guild()?;
                 Request::GuildDemote(self.member(name).map_err(unofficial)?)
             }
+            // The program sends a war whatever the player's rank, naming the
+            // other guild's leader, and the server decides (0x49db44).
+            GuildCommand::DeclareWar { name, days } => Request::GuildWar {
+                name: other_leader(name)?,
+                guild_id: in_guild()?,
+                days: *days,
+            },
+            GuildCommand::MakePeace { name } => peace(name, in_guild()?, world)?,
         })
     }
+}
+
+/// Peace with the guild a leader is named of, which only the player's own
+/// guild's leader offers; the program prints its line for anyone else and
+/// sends nothing (0x49dc19).
+fn peace(name: &str, guild_id: u32, world: &World) -> Result<Request, (&'static str, Option<u32>)> {
+    let rank = world
+        .player
+        .as_ref()
+        .and_then(|player| player.listing.guild_rank);
+    if rank != Some(GuildRank::Leader) {
+        return Err((
+            "Only your guild's leader can offer peace.",
+            Some(PEACE_NOT_LEADER),
+        ));
+    }
+    Ok(Request::GuildPeace {
+        name: other_leader(name)?,
+        guild_id,
+    })
+}
+
+/// The other guild's leader a war or peace names, trimmed.
+fn other_leader(name: &str) -> Result<String, (&'static str, Option<u32>)> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(("Name the other guild's leader.", None));
+    }
+    Ok(name.to_owned())
 }
 
 impl Feature for Guilds {
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         use crate::world::Capability;
-        vec![Capability::GuildRoster, Capability::GuildManagement]
+        let mut offered = vec![Capability::GuildRoster, Capability::GuildManagement];
+        if self.wars {
+            offered.push(Capability::GuildWars);
+        }
+        offered
     }
 
     fn admit(&mut self, message: &Message, _world: &mut World, _now: Instant) -> Result<()> {
@@ -346,7 +401,16 @@ impl Feature for Guilds {
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(command, ClientCommand::Guild(_))
+        match command {
+            ClientCommand::Guild(stamped) => {
+                self.wars
+                    || !matches!(
+                        stamped.command,
+                        GuildCommand::DeclareWar { .. } | GuildCommand::MakePeace { .. }
+                    )
+            }
+            _ => false,
+        }
     }
 
     fn after_command(&mut self, world: &World) {

@@ -577,6 +577,17 @@ pub const SET_MOTD_OPCODE: u16 = 0x591c;
 pub const LEADER_OPCODE: u16 = 0x12b1;
 /// `OP_GuildDemote`: lowering a member's rank (Titanium).
 pub const DEMOTE_OPCODE: u16 = 0x4eb9;
+/// `OP_GuildWar`: Titanium's `/guildwar` (0x46687f, 0x49db44). Stock
+/// `EQEmu` logs it and does nothing (`Client::Handle_OP_GuildWar`).
+pub const WAR_OPCODE: u16 = 0x0c81;
+/// `OP_GuildPeace`: Titanium's `/guildpeace` (0x4668f1, 0x49dc19). Stock
+/// `EQEmu` logs it and does nothing (`Client::Handle_OP_GuildPeace`).
+pub const PEACE_OPCODE: u16 = 0x215a;
+/// The most days a war is declared for; the program sends this many for
+/// none, or for fewer than one (0x49db44).
+pub const WAR_DAYS: u32 = 14;
+/// War and peace's record: two names, the guild, the days and a 1.
+const WAR_LENGTH: usize = 0x8c;
 /// `GuildMOTD_Struct`'s message field.
 const MOTD: usize = 512;
 
@@ -801,6 +812,57 @@ pub fn titanium_demote(player: &str, member: &str) -> Result<crate::command::Enc
     two_names(DEMOTE_OPCODE, player, member)
 }
 
+/// War and peace's record (0x49db44, 0x49dc19): the other guild's leader
+/// at 0, the player at 0x40, the player's guild at 0x80, the days at 0x84
+/// and a 1 at 0x88. The program leaves stack bytes after each name's NUL;
+/// this record is zeroed there.
+fn war_record(
+    opcode: u16,
+    name: &str,
+    player: &str,
+    guild_id: u32,
+    days: u32,
+) -> Result<crate::command::EncodedCommand> {
+    let mut body = name_field(name, NAME)?;
+    body.extend(name_field(player, NAME)?);
+    body.extend(guild_id.to_le_bytes());
+    body.extend(days.to_le_bytes());
+    body.extend(1_u32.to_le_bytes());
+    debug_assert_eq!(body.len(), WAR_LENGTH);
+    Ok(crate::command::EncodedCommand { opcode, body })
+}
+
+/// `/guildwar`: war on the named leader's guild for 1 to 14 days; any
+/// other count goes as 14, as the program sends it.
+///
+/// # Errors
+/// Rejects a name the record cannot carry.
+pub fn titanium_war(
+    name: &str,
+    player: &str,
+    guild_id: u32,
+    days: u32,
+) -> Result<crate::command::EncodedCommand> {
+    let days = if (1..=WAR_DAYS).contains(&days) {
+        days
+    } else {
+        WAR_DAYS
+    };
+    war_record(WAR_OPCODE, name, player, guild_id, days)
+}
+
+/// `/guildpeace`: peace with the named leader's guild, days 0.
+///
+/// # Errors
+/// Rejects a name the record cannot carry.
+pub fn titanium_peace(
+    name: &str,
+    player: &str,
+    guild_id: u32,
+) -> Result<crate::command::EncodedCommand> {
+    war_record(PEACE_OPCODE, name, player, guild_id, 0)
+}
+
 /// What the player asks of their guild. Each arrives under one
 /// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
 /// envelope; none grows stale with age.
@@ -854,6 +916,22 @@ pub enum GuildCommand {
         /// Who is demoted.
         name: String,
     },
+    /// Titanium's `/guildwar`: declare war on another guild, named by its
+    /// leader, for some days. The program sends it whatever the player's
+    /// rank, and prints its line (eqstr 0x2ff4) only for the leader.
+    DeclareWar {
+        /// The other guild's leader.
+        name: String,
+        /// For how many days; outside 1 to 14 the program sends 14.
+        days: u32,
+    },
+    /// Titanium's `/guildpeace`: offer peace to another guild, named by its
+    /// leader. Only the leader's is sent (eqstr 0x2ff5); anyone else's is
+    /// refused with eqstr 0x2ff6.
+    MakePeace {
+        /// The other guild's leader.
+        name: String,
+    },
 }
 
 impl GuildCommand {
@@ -869,6 +947,8 @@ impl GuildCommand {
             Self::MakeLeader { .. } => "GuildMakeLeader",
             Self::SetPublicNote { .. } => "GuildPublicNote",
             Self::Demote { .. } => "GuildDemote",
+            Self::DeclareWar { .. } => "GuildWar",
+            Self::MakePeace { .. } => "GuildPeace",
         }
     }
 }

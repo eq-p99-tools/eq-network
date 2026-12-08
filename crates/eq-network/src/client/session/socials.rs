@@ -90,6 +90,13 @@ impl Socials {
         !self.project1999 && !self.eqmac
     }
 
+    /// Whether `/rewind` is offered: the Titanium program's (0x469609), on
+    /// stock `EQEmu` only, where `Client::Handle_OP_Rewind` moves the player
+    /// back. P99's is unchecked, and the `EQMac` program's unread.
+    const fn rewinds(&self) -> bool {
+        !self.project1999 && !self.eqmac
+    }
+
     /// `/sheathe` or `/aggressive`: the program flips the stance's bit in the
     /// player's state word and sends `OP_PlayerStateAdd` or
     /// `OP_PlayerStateRemove` with it, and shows no line (R49-6n).
@@ -137,6 +144,9 @@ impl Feature for Socials {
         if self.weapon_stances() {
             offered.push(Capability::WeaponStances);
         }
+        if self.rewinds() {
+            offered.push(Capability::Rewinding);
+        }
         offered
     }
 
@@ -152,6 +162,7 @@ impl Feature for Socials {
             | SocialCommand::YellForHelp => true,
             SocialCommand::Animate { .. } => !self.eqmac,
             SocialCommand::ToggleStance { .. } => !self.eqmac && self.weapon_stances(),
+            SocialCommand::Rewind => self.rewinds(),
         }
     }
 
@@ -231,6 +242,9 @@ impl Feature for Socials {
                 Ok(out.request(&Request::Random { low, high })?)
             }
             SocialCommand::YellForHelp => Ok(out.request(&Request::YellForHelp)?),
+            // No line: stock `EQEmu` answers with its own, and moves the
+            // player as a summons does.
+            SocialCommand::Rewind => Ok(out.request(&Request::Rewind)?),
             SocialCommand::ToggleStance { stance, .. } => {
                 Ok(self.toggle_stance(*stance, world, out)?)
             }

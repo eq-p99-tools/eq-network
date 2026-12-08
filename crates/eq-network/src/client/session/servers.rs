@@ -1676,9 +1676,10 @@ impl ServerType for EqEmu {
     }
 
     /// The Titanium guild requests `EQEmu`'s `zone/client_packet.cpp`
-    /// handlers take; the server checks who may do what.
+    /// handlers take; the server checks who may do what. It logs a war or
+    /// peace and does nothing with it, as with the official program's.
     fn guilds(&self, setup: &Setup<'_>) -> Provided {
-        offer(Box::new(Guilds::new(setup.guild_roster.clone())))
+        offer(Box::new(Guilds::with_wars(setup.guild_roster.clone())))
     }
 
     /// `Client::Handle_OP_Track` answers with the list, `Handle_OP_TrackTarget`
