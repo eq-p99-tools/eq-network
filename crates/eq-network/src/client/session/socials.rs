@@ -91,10 +91,11 @@ impl Socials {
     }
 
     /// Whether `/rewind` is offered: the Titanium program's (0x469609), on
-    /// stock `EQEmu` only, where `Client::Handle_OP_Rewind` moves the player
-    /// back. P99's is unchecked, and the `EQMac` program's unread.
+    /// `EQEmu`, where `Client::Handle_OP_Rewind` moves the player back, and
+    /// on P99, whose Titanium program sends it as well (Adam 12-08: rewind
+    /// should work there too). The `EQMac` program's is unread.
     const fn rewinds(&self) -> bool {
-        !self.project1999 && !self.eqmac
+        !self.eqmac
     }
 
     /// `/sheathe` or `/aggressive`: the program flips the stance's bit in the
