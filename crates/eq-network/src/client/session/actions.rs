@@ -809,6 +809,16 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
                 reason,
             },
         }),
+        ClientCommand::Report(Stamped {
+            command: ReportCommand::ViewPetition | ReportCommand::DeletePetition,
+            ..
+        }) => WorldEvent::ReportAnswer(Admitted {
+            session_id,
+            event: ReportAnswer::Refused {
+                report: eq_network_game::reports::ReportKind::PetitionQueue,
+                reason,
+            },
+        }),
         ClientCommand::Social(_)
         | ClientCommand::Name(_)
         | ClientCommand::Combat(Stamped {

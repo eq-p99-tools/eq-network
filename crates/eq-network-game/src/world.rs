@@ -778,12 +778,22 @@ pub enum Capability {
     CorpseAutoConsent,
     /// Stock Titanium `EQEmu` adventure and leadership purchases.
     PointPurchases,
+    /// Titanium's `/rewind` ([`crate::socials::SocialCommand::Rewind`]).
+    Rewinding,
+    /// Titanium's `/guildwar` and `/guildpeace`
+    /// ([`crate::guild::GuildCommand::DeclareWar`],
+    /// [`crate::guild::GuildCommand::MakePeace`]).
+    GuildWars,
+    /// Titanium's `/viewpetition` and `/deletepetition` for a player who is
+    /// not a GM ([`crate::reports::ReportCommand::ViewPetition`],
+    /// [`crate::reports::ReportCommand::DeletePetition`]).
+    PetitionQueue,
 }
 
 impl Capability {
     /// Every capability, in order: what a session offers when its server and
     /// client generation support everything.
-    pub const ALL: [Self; 97] = [
+    pub const ALL: [Self; 100] = [
         Self::Casting,
         Self::Spellbook,
         Self::Inventory,
@@ -881,6 +891,9 @@ impl Capability {
         Self::BardRefreshTimers,
         Self::CorpseAutoConsent,
         Self::PointPurchases,
+        Self::Rewinding,
+        Self::GuildWars,
+        Self::PetitionQueue,
     ];
 }
 

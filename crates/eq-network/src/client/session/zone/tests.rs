@@ -51,7 +51,7 @@ use eq_network_game::{guild::GuildCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 
 /// How many kinds of command there are.
-const KINDS: usize = 164;
+const KINDS: usize = 169;
 
 /// The kinds the login and world servers take, before any zone session.
 const BEFORE_ZONES: [usize; 5] = [0, 1, 70, 75, 113];
@@ -397,6 +397,10 @@ fn kind(command: &ClientCommand) -> usize {
             command: SocialCommand::ToggleStance { .. },
             ..
         }) => 146,
+        ClientCommand::Social(Stamped {
+            command: SocialCommand::Rewind,
+            ..
+        }) => 164,
         ClientCommand::Skill(Stamped {
             command: SkillCommand::Use { .. },
             ..
@@ -564,6 +568,14 @@ fn kind(command: &ClientCommand) -> usize {
             command: ReportCommand::Feedback { .. },
             ..
         }) => 119,
+        ClientCommand::Report(Stamped {
+            command: ReportCommand::ViewPetition,
+            ..
+        }) => 165,
+        ClientCommand::Report(Stamped {
+            command: ReportCommand::DeletePetition,
+            ..
+        }) => 166,
         ClientCommand::Duel(Stamped {
             command: DuelCommand::Challenge { .. },
             ..
@@ -666,6 +678,14 @@ fn kind(command: &ClientCommand) -> usize {
             command: GuildCommand::Demote { .. },
             ..
         }) => 102,
+        ClientCommand::Guild(Stamped {
+            command: GuildCommand::DeclareWar { .. },
+            ..
+        }) => 167,
+        ClientCommand::Guild(Stamped {
+            command: GuildCommand::MakePeace { .. },
+            ..
+        }) => 168,
         ClientCommand::Inspect(Stamped {
             command: InspectCommand::SetNote { .. },
             ..
@@ -803,6 +823,20 @@ fn zone_commands() -> Vec<ClientCommand> {
                 text: "Synthetic feedback.".into(),
                 place: None,
             }),
+        ),
+        ClientCommand::Report(
+            Stamp {
+                session_id,
+                created,
+            }
+            .on(ReportCommand::ViewPetition),
+        ),
+        ClientCommand::Report(
+            Stamp {
+                session_id,
+                created,
+            }
+            .on(ReportCommand::DeletePetition),
         ),
         ClientCommand::Combat(
             Stamp {
@@ -1339,6 +1373,13 @@ fn zone_commands() -> Vec<ClientCommand> {
                 stance: eq_network_game::appearance::Stance::Sheathed,
             }),
         ),
+        ClientCommand::Social(
+            Stamp {
+                session_id,
+                created,
+            }
+            .on(SocialCommand::Rewind),
+        ),
         ClientCommand::Task(
             Stamp {
                 session_id,
@@ -1741,6 +1782,13 @@ fn zone_commands() -> Vec<ClientCommand> {
         })),
         ClientCommand::Guild(Stamp::now(session_id).on(GuildCommand::Demote {
             name: "Friend".into(),
+        })),
+        ClientCommand::Guild(Stamp::now(session_id).on(GuildCommand::DeclareWar {
+            name: "Leader".into(),
+            days: 3,
+        })),
+        ClientCommand::Guild(Stamp::now(session_id).on(GuildCommand::MakePeace {
+            name: "Leader".into(),
         })),
         ClientCommand::Inspect(Stamp::now(session_id).on(InspectCommand::SetNote { note: None })),
     ]

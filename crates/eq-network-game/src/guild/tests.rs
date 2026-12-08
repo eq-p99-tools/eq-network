@@ -459,3 +459,38 @@ fn public_note_request_has_distinct_titanium_opcode_and_terminated_fixed_fields(
         assert!(titanium_public_note(3, "Tester", "Friend", &note).is_err());
     }
 }
+
+#[test]
+fn war_and_peace_carry_both_names_the_guild_the_days_and_a_one() {
+    let word = |body: &[u8], at: usize| u32::from_le_bytes(body[at..at + 4].try_into().unwrap());
+    let war = titanium_war("Leader", "Player", 12, 3).unwrap();
+    assert_eq!((war.opcode, war.body.len()), (WAR_OPCODE, 0x8c));
+    assert_eq!(&war.body[..7], b"Leader\0");
+    assert_eq!(&war.body[0x40..0x47], b"Player\0");
+    assert!(war.body[0x47..0x80].iter().all(|byte| *byte == 0));
+    assert_eq!(
+        (
+            word(&war.body, 0x80),
+            word(&war.body, 0x84),
+            word(&war.body, 0x88)
+        ),
+        (12, 3, 1)
+    );
+    // None, or anything outside 1 to 14, goes as 14 (0x49db44).
+    for days in [0, 15, u32::MAX] {
+        let war = titanium_war("Leader", "Player", 12, days).unwrap();
+        assert_eq!(word(&war.body, 0x84), WAR_DAYS);
+    }
+    let peace = titanium_peace("Leader", "Player", 12).unwrap();
+    assert_eq!((peace.opcode, peace.body.len()), (PEACE_OPCODE, 0x8c));
+    assert_eq!(
+        (
+            word(&peace.body, 0x80),
+            word(&peace.body, 0x84),
+            word(&peace.body, 0x88)
+        ),
+        (12, 0, 1)
+    );
+    assert!(titanium_war("", "Player", 12, 3).is_err());
+    assert!(titanium_peace(&"x".repeat(64), "Player", 12).is_err());
+}

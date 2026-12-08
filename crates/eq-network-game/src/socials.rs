@@ -64,6 +64,10 @@ pub const EMOTE_OPCODE: u16 = 0x547a;
 pub const ASSIST_OPCODE: u16 = 0x7709;
 /// `OP_YellForHelp`: a player near the player yelled for help (Titanium).
 pub const YELL_OPCODE: u16 = 0x61ef;
+/// `OP_Rewind`: Titanium's `/rewind` (0x469609), empty. Stock `EQEmu`
+/// moves the player back to where they last stood well, at most once in
+/// 30 seconds (`Client::Handle_OP_Rewind`).
+pub const REWIND_OPCODE: u16 = 0x4cfa;
 /// `EQMac`'s `OP_YellForHelp`.
 pub const EQMAC_YELL_OPCODE: u16 = 0xda41;
 /// `EQMac`'s `OP_Emote` (TAKP and Quarm, Mac 0x4015), both ways.
@@ -589,6 +593,15 @@ pub fn heard_emote(name: &str, text: &str) -> Vec<u8> {
     body
 }
 
+/// Titanium's `/rewind` (0x469609): `OP_Rewind` with an empty body.
+#[must_use]
+pub fn titanium_rewind() -> EncodedCommand {
+    EncodedCommand {
+        opcode: REWIND_OPCODE,
+        body: Vec::new(),
+    }
+}
+
 /// Titanium's `/yell` (0x46791a, read R45): `OP_YellForHelp` with an empty
 /// body. The server passes it to the players near the yeller.
 #[must_use]
@@ -1036,6 +1049,9 @@ pub enum SocialCommand {
         /// Which one.
         stance: crate::appearance::Stance,
     },
+    /// Titanium's `/rewind` (0x469609): ask the server to put the player
+    /// back where they last stood well. No line; the server answers.
+    Rewind,
 }
 
 impl SocialCommand {
@@ -1044,7 +1060,9 @@ impl SocialCommand {
     #[must_use]
     pub const fn expires(&self) -> bool {
         match self {
-            Self::YellForHelp | Self::Animate { .. } | Self::ToggleStance { .. } => true,
+            Self::YellForHelp | Self::Animate { .. } | Self::ToggleStance { .. } | Self::Rewind => {
+                true
+            }
             Self::Random { .. }
             | Self::Emote { .. }
             | Self::SocialEmote { .. }
@@ -1063,6 +1081,7 @@ impl SocialCommand {
             Self::YellForHelp => "YellForHelp",
             Self::Animate { .. } => "EmoteAnimation",
             Self::ToggleStance { .. } => "ToggleStance",
+            Self::Rewind => "Rewind",
         }
     }
 }

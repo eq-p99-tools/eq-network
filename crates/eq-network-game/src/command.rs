@@ -725,6 +725,18 @@ impl GameCommand {
                 command: SocialCommand::ToggleStance { .. },
                 ..
             }) => Capability::WeaponStances,
+            Self::Social(Stamped {
+                command: SocialCommand::Rewind,
+                ..
+            }) => Capability::Rewinding,
+            Self::Guild(Stamped {
+                command: GuildCommand::DeclareWar { .. } | GuildCommand::MakePeace { .. },
+                ..
+            }) => Capability::GuildWars,
+            Self::Report(Stamped {
+                command: ReportCommand::ViewPetition | ReportCommand::DeletePetition,
+                ..
+            }) => Capability::PetitionQueue,
             Self::Task(_) => Capability::Tasks,
             Self::Casting(Stamped {
                 command: CastCommand::Discipline { .. },

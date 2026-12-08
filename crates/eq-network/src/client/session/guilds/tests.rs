@@ -536,3 +536,56 @@ fn public_note_uses_current_guild_rank_and_canonical_member_without_fabricating_
         matches!(feature.request(&ask(3,"friend"),&world),Ok(Request::GuildPublicNote {guild_id:3, name,note}) if name=="Friend" && note=="hello")
     );
 }
+
+#[test]
+fn war_goes_at_any_rank_and_peace_only_from_the_leader_where_the_server_takes_them() {
+    let war = |name: &str| GuildCommand::DeclareWar {
+        name: name.into(),
+        days: 3,
+    };
+    let peace = || GuildCommand::MakePeace {
+        name: " Leader ".into(),
+    };
+    let stock = Guilds::new(RosterTransfer::default());
+    assert!(!stock
+        .capabilities()
+        .contains(&crate::world::Capability::GuildWars));
+    assert!(!stock.owns(&ClientCommand::Guild(Stamp::now(5).on(war("Leader")))));
+
+    let mut feature = Guilds::with_wars(RosterTransfer::default());
+    assert!(feature
+        .capabilities()
+        .contains(&crate::world::Capability::GuildWars));
+    assert!(feature.owns(&ClientCommand::Guild(Stamp::now(5).on(peace()))));
+    assert!(feature.request(&war("Leader"), &guild_world(None)).is_err());
+    let mut world = guild_world(Some(3));
+    assert_eq!(
+        feature.request(&war("  "), &world),
+        Err(("Name the other guild's leader.", None))
+    );
+    assert_eq!(
+        feature.request(&war("Leader"), &world),
+        Ok(Request::GuildWar {
+            name: "Leader".into(),
+            guild_id: 3,
+            days: 3
+        })
+    );
+    assert_eq!(
+        feature.request(&peace(), &world),
+        Err((
+            "Only your guild's leader can offer peace.",
+            Some(PEACE_NOT_LEADER)
+        ))
+    );
+    let mut leader = world.player.as_ref().unwrap().clone();
+    leader.listing.guild_rank = Some(GuildRank::Leader);
+    world.player.admit(leader);
+    assert_eq!(
+        feature.request(&peace(), &world),
+        Ok(Request::GuildPeace {
+            name: "Leader".into(),
+            guild_id: 3
+        })
+    );
+}

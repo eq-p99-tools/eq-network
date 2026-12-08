@@ -48,10 +48,18 @@ pub(super) const BETWEEN: Duration = Duration::from_secs(10);
 
 /// Which reports a server type takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one flag for each kind of report a server type takes"
+)]
 pub(super) struct Listed {
     petitions: bool,
     bugs: bool,
     feedback: bool,
+    /// Titanium's `/viewpetition` and `/deletepetition` for a player who is
+    /// not a GM. Nobody reads these, so they need no live check of their
+    /// own; stock `EQEmu` drops both, as it drops the official program's.
+    queue: bool,
 }
 
 impl Listed {
@@ -61,6 +69,7 @@ impl Listed {
         petitions: true,
         bugs: true,
         feedback: true,
+        queue: true,
     };
 
     /// TAKP's and Quarm's: petitions and bug reports, as their own
@@ -72,6 +81,7 @@ impl Listed {
         petitions: true,
         bugs: true,
         feedback: false,
+        queue: false,
     };
 }
 
@@ -79,14 +89,14 @@ impl Listed {
 pub(super) struct Reports {
     listed: Listed,
     /// When each kind last went out.
-    sent: [Option<Instant>; 3],
+    sent: [Option<Instant>; 4],
 }
 
 impl Reports {
     pub(super) const fn new(listed: Listed) -> Self {
         Self {
             listed,
-            sent: [None; 3],
+            sent: [None; 4],
         }
     }
 
@@ -95,6 +105,7 @@ impl Reports {
             ReportKind::Petition => 0,
             ReportKind::Bug => 1,
             ReportKind::Feedback => 2,
+            ReportKind::PetitionQueue => 3,
         }
     }
 
@@ -103,6 +114,7 @@ impl Reports {
             ReportKind::Petition => self.listed.petitions,
             ReportKind::Bug => self.listed.bugs,
             ReportKind::Feedback => self.listed.feedback,
+            ReportKind::PetitionQueue => self.listed.queue,
         }
     }
 }
@@ -113,6 +125,7 @@ const fn kind(command: &ReportCommand) -> ReportKind {
         ReportCommand::Petition { .. } => ReportKind::Petition,
         ReportCommand::Bug { .. } => ReportKind::Bug,
         ReportCommand::Feedback { .. } => ReportKind::Feedback,
+        ReportCommand::ViewPetition | ReportCommand::DeletePetition => ReportKind::PetitionQueue,
     }
 }
 
@@ -122,6 +135,7 @@ const fn words(kind: ReportKind) -> &'static str {
         ReportKind::Petition => "petition",
         ReportKind::Bug => "bug report",
         ReportKind::Feedback => "feedback",
+        ReportKind::PetitionQueue => "petition request",
     }
 }
 
@@ -132,6 +146,7 @@ impl Feature for Reports {
             (self.listed.petitions, Capability::Petitioning),
             (self.listed.bugs, Capability::ReportingBugs),
             (self.listed.feedback, Capability::SendingFeedback),
+            (self.listed.queue, Capability::PetitionQueue),
         ]
         .into_iter()
         .filter_map(|(listed, capability)| listed.then_some(capability))
@@ -166,6 +181,10 @@ impl Feature for Reports {
             ReportCommand::Bug { report } => reports::bug(dialect, out.sender.name, report),
             ReportCommand::Feedback { text, place } => {
                 reports::feedback(dialect, out.sender.name, text, *place)
+            }
+            ReportCommand::ViewPetition => reports::petition_queue(dialect, false, out.sender.name),
+            ReportCommand::DeletePetition => {
+                reports::petition_queue(dialect, true, out.sender.name)
             }
         };
         // The encoder's refusal is a kind, never the text.
@@ -289,7 +308,8 @@ mod tests {
             [
                 Capability::Petitioning,
                 Capability::ReportingBugs,
-                Capability::SendingFeedback
+                Capability::SendingFeedback,
+                Capability::PetitionQueue
             ]
         );
         assert!(feature.owns(&petition("Help")));
@@ -355,7 +375,59 @@ mod tests {
             }
         }
         // Nothing went, so nothing waits.
-        assert_eq!(feature.sent, [None; 3]);
+        assert_eq!(feature.sent, [None; 4]);
+    }
+
+    #[test]
+    fn the_petition_queue_words_send_the_players_name_on_titanium_only() {
+        let queue = |command| {
+            ClientCommand::Report(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now(),
+                }
+                .on(command),
+            )
+        };
+        assert!(!Reports::new(Listed::EQMAC).owns(&queue(ReportCommand::ViewPetition)));
+        let mut feature = Reports::new(Listed::EQEMU);
+        let mut world = World::new(5);
+        let outcome = testing::run(|out| {
+            feature.handle(&queue(ReportCommand::ViewPetition), &mut world, out)?;
+            feature.sent[Reports::slot(ReportKind::PetitionQueue)] = None;
+            feature.handle(&queue(ReportCommand::DeletePetition), &mut world, out)
+        });
+        outcome.result.unwrap();
+        // Every test run sends as Tester.
+        let body = b"Tester\0".to_vec();
+        assert_eq!(
+            outcome
+                .sent
+                .iter()
+                .map(|packet| (packet.opcode, packet.body.clone()))
+                .collect::<Vec<_>>(),
+            [
+                (reports::TITANIUM_VIEW_PETITION_OPCODE, body.clone()),
+                (reports::TITANIUM_DELETE_PETITION_OPCODE, body),
+            ]
+        );
+        assert_eq!(
+            sent(&outcome.events),
+            [ReportKind::PetitionQueue, ReportKind::PetitionQueue]
+        );
+        let mac = testing::run_on(&super::super::wire::EqMac, |out| {
+            feature.sent = [None; 4];
+            feature.handle(&queue(ReportCommand::DeletePetition), &mut world, out)
+        });
+        mac.result.unwrap();
+        assert_eq!(mac.sent, []);
+        assert_eq!(
+            refusals(&mac.events),
+            [(
+                ReportKind::PetitionQueue,
+                "This server does not take a petition request.".to_owned()
+            )]
+        );
     }
 
     #[test]
@@ -364,6 +436,7 @@ mod tests {
             petitions: true,
             bugs: true,
             feedback: true,
+            queue: false,
         });
         let mut world = World::new(5);
         let outcome = testing::run_on(&super::super::wire::EqMac, |out| {
