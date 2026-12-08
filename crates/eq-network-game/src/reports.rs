@@ -402,9 +402,11 @@ pub fn petition_queue(
     delete: bool,
     player: &str,
 ) -> Result<EncodedCommand, ReportError> {
-    let GameDialect::Titanium = dialect else {
-        return Err(ReportError::NotRead);
-    };
+    match dialect {
+        GameDialect::Titanium => {}
+        // Neither program's form is read.
+        GameDialect::EqMac | GameDialect::Rof2 => return Err(ReportError::NotRead),
+    }
     let opcode = if delete {
         TITANIUM_DELETE_PETITION_OPCODE
     } else {
