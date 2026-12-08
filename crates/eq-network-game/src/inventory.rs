@@ -1210,7 +1210,23 @@ impl Inventory {
             self.correcting = false;
             self.weight_rebased.clear();
             self.stack_weight = None;
+        } else if self.destroyed.is_none() && self.only_station_transfers_unconfirmed() {
+            // A station's places are never echoed while it stays open, so
+            // they stay unconfirmed until it closes (`station_moves_unconfirmed`).
+            // They cannot hold a correction open: the slots it was about are
+            // settled, as `has_settleable_moves` already treats them.
+            self.correcting = false;
         }
+    }
+
+    /// Whether every unconfirmed slot is an open station's own transfer.
+    fn only_station_transfers_unconfirmed(&self) -> bool {
+        self.station_moves_unconfirmed()
+            && self.unconfirmed.keys().all(|slot| {
+                self.projected_custody
+                    .get(slot)
+                    .is_some_and(|custody| custody.station)
+            })
     }
 }
 
