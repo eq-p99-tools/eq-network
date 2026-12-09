@@ -24,6 +24,29 @@ const READ_TIMEOUT: Duration = Duration::from_millis(50);
 const RELIABLE_RETRY_INTERVAL: Duration = Duration::from_secs(1);
 const MAX_RELIABLE_ATTEMPTS: u8 = 15;
 
+/// A session's round trip times in milliseconds, as Titanium's `/netstats`
+/// shows them under "Ping Times". The first five come from the session
+/// statistics exchange (control 7 answered by 8) the session runs every 30
+/// seconds; they are 0 until its first answer. `master` is the value the
+/// session itself reports first in that exchange, which is the latest
+/// round trip, as `last` is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+pub struct PingTimes {
+    /// The round trip the session reports to the server as its own.
+    pub master: u32,
+    /// The mean of every statistics round trip so far.
+    pub average: u32,
+    /// The shortest statistics round trip so far.
+    pub low: u32,
+    /// The longest statistics round trip so far.
+    pub high: u32,
+    /// The latest statistics round trip.
+    pub last: u32,
+    /// The mean time from sending a reliable packet to its acknowledgment,
+    /// over the packets acknowledged without a resend.
+    pub reliable_average: u32,
+}
+
 /// A fully reassembled application packet from an EQ UDP session.
 #[derive(Debug)]
 pub struct Application {
@@ -83,6 +106,11 @@ pub struct Session {
     rtt_max: u32,
     rtt_sum: u64,
     rtt_count: u64,
+    /// Round trips of reliable packets acknowledged on their first send,
+    /// for [`PingTimes::reliable_average`]: a resent packet's ack cannot say
+    /// which send it answers, so it is left out.
+    reliable_sum: u64,
+    reliable_count: u64,
     sent_count: Cell<u64>,
     received_count: u64,
     skipped_empty_applications: u64,
@@ -132,6 +160,33 @@ impl Session {
     pub fn last_received_seconds(&self) -> u64 {
         self.last_receive.elapsed().as_secs()
     }
+
+    /// The session's round trip times so far ([`PingTimes`]).
+    #[must_use]
+    pub fn ping_times(&self) -> PingTimes {
+        let mean = |sum: u64, count: u64| {
+            u32::try_from(sum.checked_div(count).unwrap_or(0)).unwrap_or(u32::MAX)
+        };
+        PingTimes {
+            master: self.rtt,
+            average: mean(self.rtt_sum, self.rtt_count),
+            low: self.rtt_min,
+            high: self.rtt_max,
+            last: self.rtt,
+            reliable_average: mean(self.reliable_sum, self.reliable_count),
+        }
+    }
+
+    /// Counts a reliable packet's round trip when its acknowledgment arrives,
+    /// if it was sent only once.
+    fn acknowledged(&mut self, pending: &Pending) {
+        if pending.attempts == 1 {
+            let elapsed = u64::try_from(pending.sent.elapsed().as_millis()).unwrap_or(u64::MAX);
+            self.reliable_sum = self.reliable_sum.saturating_add(elapsed);
+            self.reliable_count += 1;
+        }
+    }
+
     /// The first peer termination observed, including while its completed
     /// application prefix is still available from [`Self::receive`].
     #[must_use]
@@ -231,6 +286,8 @@ impl Session {
                 rtt_max: 0,
                 rtt_sum: 0,
                 rtt_count: 0,
+                reliable_sum: 0,
+                reliable_count: 0,
                 sent_count: Cell::new(1 + u64::from(echo_response)),
                 received_count: 1,
                 skipped_empty_applications: 0,
@@ -424,9 +481,8 @@ impl Session {
             let token =
                 u16::try_from(self.started.elapsed().as_millis() % (u128::from(u16::MAX) + 1))?;
             let mut stats = token.to_be_bytes().to_vec();
-            let average = u32::try_from(self.rtt_sum.checked_div(self.rtt_count).unwrap_or(0))
-                .unwrap_or(u32::MAX);
-            for value in [self.rtt, average, self.rtt_min, self.rtt_max, self.rtt] {
+            let ping = self.ping_times();
+            for value in [ping.master, ping.average, ping.low, ping.high, ping.last] {
                 stats.extend_from_slice(&value.to_be_bytes());
             }
             stats.extend_from_slice(&self.sent_count.get().to_be_bytes());
@@ -604,7 +660,9 @@ impl Session {
                             .front()
                             .is_some_and(|p| p.sequence.wrapping_sub(oldest) <= through)
                         {
-                            self.pending.pop_front();
+                            if let Some(pending) = self.pending.pop_front() {
+                                self.acknowledged(&pending);
+                            }
                         }
                     }
                 }
@@ -613,7 +671,9 @@ impl Session {
                 ensure!(body.len() == 2, "invalid out-of-order acknowledgment");
                 let seen = u16::from_be_bytes(body.try_into().unwrap());
                 if let Some(index) = self.pending.iter().position(|p| p.sequence == seen) {
-                    self.pending.remove(index);
+                    if let Some(pending) = self.pending.remove(index) {
+                        self.acknowledged(&pending);
+                    }
                 }
             }
             5 => {
@@ -839,6 +899,8 @@ mod tests {
                 rtt_max: 0,
                 rtt_sum: 0,
                 rtt_count: 0,
+                reliable_sum: 0,
+                reliable_count: 0,
                 sent_count: Cell::new(0),
                 received_count: 0,
                 skipped_empty_applications: 0,
@@ -1095,3 +1157,6 @@ mod termination_tests;
 
 #[cfg(test)]
 mod waiting_tests;
+
+#[cfg(test)]
+mod ping_tests;

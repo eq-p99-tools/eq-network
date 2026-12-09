@@ -80,6 +80,12 @@ pub trait Transport {
     fn termination(&self) -> Option<modern::SessionTermination> {
         None
     }
+
+    /// The connection's round trip times, as `/netstats` shows them.
+    /// `None` where the transport does not measure them.
+    fn ping_times(&self) -> Option<modern::PingTimes> {
+        None
+    }
 }
 
 impl Transport for modern::Session {
@@ -115,6 +121,10 @@ impl Transport for modern::Session {
 
     fn last_received_seconds(&self) -> u64 {
         Self::last_received_seconds(self)
+    }
+
+    fn ping_times(&self) -> Option<modern::PingTimes> {
+        Some(Self::ping_times(self))
     }
 }
 
@@ -155,6 +165,10 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
     fn last_received_seconds(&self) -> u64 {
         (**self).last_received_seconds()
     }
+
+    fn ping_times(&self) -> Option<modern::PingTimes> {
+        (**self).ping_times()
+    }
 }
 
 /// `EQMac` has no unreliable channel, so positions travel reliably.
@@ -187,7 +201,7 @@ impl Transport for legacy::OldSession {
     }
 }
 pub use fragment::FragmentAssembler;
-pub use modern::Application;
+pub use modern::{Application, PingTimes};
 pub use soe::{
     build_ack, build_disconnect, build_keepalive, build_session_request, build_session_response,
     get_sequence, set_sequence, transport_opcode, wrap_app_packet, SessionResponse, TransportOp,

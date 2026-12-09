@@ -274,6 +274,7 @@ impl Admission for TitaniumAdmission {
                     ConnectionState::Zoning,
                     *world.packets,
                     Some(handshake.session.last_received_seconds()),
+                    handshake.session.ping_times(),
                 )?;
                 self.zone = Some(Zone {
                     name,

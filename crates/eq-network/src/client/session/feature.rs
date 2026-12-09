@@ -62,6 +62,10 @@ pub(super) trait Sink {
     fn termination(&self) -> Option<eq_network_transport::modern::SessionTermination> {
         None
     }
+    /// The connection's round trip times, where it measures them.
+    fn ping_times(&self) -> Option<eq_network_transport::PingTimes> {
+        None
+    }
 }
 
 /// Any transport carries a feature's packets.
@@ -79,6 +83,9 @@ impl<T: Transport + ?Sized> Sink for T {
 
     fn last_received_seconds(&self) -> u64 {
         Transport::last_received_seconds(self)
+    }
+    fn ping_times(&self) -> Option<eq_network_transport::PingTimes> {
+        Transport::ping_times(self)
     }
 }
 
@@ -223,6 +230,7 @@ impl Out<'_, '_> {
             state,
             *world.packets,
             Some(self.sink.last_received_seconds()),
+            self.sink.ping_times(),
         )
     }
 }
@@ -1098,7 +1106,9 @@ mod movement_packet_count_tests {
             out.request(&position).unwrap();
             out.request(&Request::Logout).unwrap();
             assert_eq!(out.log.movement_packets_sent, 2);
-            out.log.status(ConnectionState::Connected, 0, None).unwrap();
+            out.log
+                .status(ConnectionState::Connected, 0, None, None)
+                .unwrap();
             out.log.reset();
             assert_eq!(out.log.movement_packets_sent, 0);
         });
@@ -1150,5 +1160,73 @@ mod movement_packet_count_tests {
             assert!(failing.request_unreliable(&position).is_err());
             assert_eq!(failing.log.movement_packets_sent, 0);
         });
+    }
+}
+
+#[cfg(test)]
+mod ping_status_tests {
+    use super::*;
+    use crate::client::{ClientEvent, ConnectionState};
+    use eq_network_transport::PingTimes;
+
+    const PING: PingTimes = PingTimes {
+        master: 90,
+        average: 85,
+        low: 70,
+        high: 120,
+        last: 90,
+        reliable_average: 110,
+    };
+
+    /// A connection that measures its round trips.
+    struct Pinging;
+    impl Sink for Pinging {
+        fn send(&mut self, _: &EncodedCommand) -> Result<()> {
+            Ok(())
+        }
+        fn send_unreliable(&mut self, _: &EncodedCommand) -> Result<()> {
+            Ok(())
+        }
+        fn last_received_seconds(&self) -> u64 {
+            0
+        }
+        fn ping_times(&self) -> Option<PingTimes> {
+            Some(PING)
+        }
+    }
+
+    #[test]
+    fn a_status_carries_the_connections_ping_times() {
+        let config = ClientConfig::new(
+            "EXAMPLE_ACCOUNT",
+            "EXAMPLE_PASSWORD",
+            "Test Server",
+            "ExampleCharacter",
+        );
+        let mut events = Vec::new();
+        let mut handler = |event| {
+            events.push(event);
+            Ok(())
+        };
+        let mut log = Events::new(&config, &mut handler);
+        Out {
+            now: Instant::now(),
+            sink: &mut Pinging,
+            log: &mut log,
+            wire: &super::super::wire::Titanium,
+            sender: eq_network_game::request::Sender {
+                name: "Tester",
+                spawn_id: Some(7),
+            },
+        }
+        .status(ConnectionState::Connected, &World::new(5))
+        .unwrap();
+        drop(log);
+        assert!(matches!(
+            events.as_slice(),
+            [ClientEvent::Status(status)] if status.ping == Some(PING)
+        ));
+        let json = serde_json::to_value(&events[0]).unwrap();
+        assert_eq!(json["data"]["ping"]["reliable_average"], 110);
     }
 }
