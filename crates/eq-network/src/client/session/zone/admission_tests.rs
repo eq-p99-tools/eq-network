@@ -222,6 +222,8 @@ fn guild_script(host_crossing: bool) -> Script {
     use eq_network_game::guild;
     let mut first = Script::titanium(1.0);
     first.incoming[1].body[238..242].copy_from_slice(&3u32.to_le_bytes());
+    // The player's own guild comes from the profile.
+    first.incoming[0].body[13036..13040].copy_from_slice(&3u32.to_le_bytes());
     first.packet(guild::MEMBER_LIST_OPCODE, guild_member_list());
     first.transfer();
     if host_crossing {
@@ -260,6 +262,7 @@ fn guild_names_across_zones(camp: bool, destination: u16, host_crossing: bool) {
     let mut second = Script::titanium(1.0);
     second.incoming[0].body[13276..13278].copy_from_slice(&destination.to_le_bytes());
     second.incoming[1].body[238..242].copy_from_slice(&3u32.to_le_bytes());
+    second.incoming[0].body[13036..13040].copy_from_slice(&3u32.to_le_bytes());
     second.stop_when_drained = Some(stop.clone());
     let mut visits = Vec::new();
     let mut current = None;

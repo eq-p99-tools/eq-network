@@ -1799,7 +1799,7 @@ pub fn titanium_player(profile: &[u8], spawn: &[u8], revolution: f32) -> Result<
         hp_percent: (byte(spawn, 86)? <= 100).then_some(byte(spawn, 86)?),
         posture: Some(PostureState::from(u32::from(byte(spawn, POSTURE_BYTE)?))),
         appearance: crate::appearance::titanium_spawn(spawn)?,
-        listing: crate::listing::titanium_spawn(spawn)?,
+        listing: crate::listing::titanium_own(profile, spawn)?,
         name_parts: crate::names::titanium_spawn(spawn)?,
     })
 }
