@@ -1,19 +1,22 @@
 //! What `/played` reads of the Titanium profile (read R49-8 a): the
 //! account's entitled days, the character's creation time and its played
-//! minutes. The program copies the raw `OP_PlayerProfile` body before its
-//! loader reads these, so the offsets are body offsets. The Mac-era
-//! program's `/played` is unread, so its profile isn't read here.
+//! minutes. The read's offsets (+0x32ec, +0x32f4, +0x3314) count from
+//! after the body's leading 4-byte checksum: a live `EQEmu` profile and
+//! `EQEmu`'s `titanium_structs.h` both put the fields 4 bytes later in the
+//! `OP_PlayerProfile` body, so the body offsets below add those 4 bytes.
+//! The Mac-era program's `/played` is unread, so its profile isn't read
+//! here.
 use crate::read::word;
 use anyhow::Result;
 
-/// The account's entitled time, in days (body +0x3314, copied at
+/// The account's entitled time, in days (read +0x3314, copied at
 /// 0x4ba16d); `/played` shows it in years.
-const ENTITLED_DAYS: usize = 0x3314;
-/// The character's creation time, Unix seconds (body +0x32ec, copied at
+const ENTITLED_DAYS: usize = 0x3318;
+/// The character's creation time, Unix seconds (read +0x32ec, copied at
 /// 0x4ba27c; inferred from its `localtime` use).
-const CREATED: usize = 0x32ec;
-/// The character's played minutes (body +0x32f4, copied at 0x4ba41f).
-const PLAYED_MINUTES: usize = 0x32f4;
+const CREATED: usize = 0x32f0;
+/// The character's played minutes (read +0x32f4, copied at 0x4ba41f).
+const PLAYED_MINUTES: usize = 0x32f8;
 
 /// `/played`'s three fields as a profile gives them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
@@ -63,5 +66,30 @@ mod tests {
             }
         );
         assert!(titanium_profile(&profile[..PLAYED_MINUTES + 3]).is_err());
+    }
+
+    #[test]
+    fn a_profile_laid_out_like_eqemu_reads_birthday_not_the_checksum_and_minutes_not_the_last_login(
+    ) {
+        // Body offsets as EQEmu's Titanium profile lays them out, with the
+        // leading checksum: guild id 13036, birthday 13040, last login
+        // 13044, played minutes 13048, entitled days 13080.
+        let mut profile = vec![0_u8; 19_592];
+        let put = |profile: &mut Vec<u8>, at: usize, value: u32| {
+            profile[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        };
+        put(&mut profile, 13_036, 1);
+        put(&mut profile, 13_040, 1_795_493_315);
+        put(&mut profile, 13_044, 1_796_806_297);
+        put(&mut profile, 13_048, 21_459);
+        put(&mut profile, 13_080, 14);
+        assert_eq!(
+            titanium_profile(&profile).unwrap(),
+            PlayedTime {
+                entitled_days: 14,
+                created: 1_795_493_315,
+                played_minutes: 21_459,
+            }
+        );
     }
 }

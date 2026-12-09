@@ -561,7 +561,7 @@ mod profile_tests {
         let mut world = World::new(5);
         let mut profile = vec![0; 19592];
         for minutes in [10_u32, 42] {
-            profile[0x32f4..0x32f8].copy_from_slice(&minutes.to_le_bytes());
+            profile[0x32f8..0x32fc].copy_from_slice(&minutes.to_le_bytes());
             for message in eq_network_game::message::titanium(0x75df, &profile) {
                 character
                     .admit(&message, &mut world, Instant::now())
