@@ -416,6 +416,11 @@ fn guild_requests_carry_the_records_emu_reads() {
     assert_eq!((demote.opcode, demote.body.len()), (DEMOTE_OPCODE, 128));
     assert!(titanium_demote("Player", "").is_err());
     assert!(titanium_demote("Player", &"x".repeat(64)).is_err());
+    let disband = titanium_delete(0x0102_0304, "Player").unwrap();
+    assert_eq!((disband.opcode, disband.body.len()), (DELETE_OPCODE, 0x44));
+    assert_eq!(&disband.body[..4], &[4, 3, 2, 1]);
+    assert_eq!(&disband.body[4..11], b"Player\0");
+    assert!(titanium_delete(7, "").is_err());
     let ask = titanium_get_motd(7, "Player").unwrap();
     assert_eq!((ask.opcode, ask.body.len()), (GET_MOTD_OPCODE, 648));
     assert_eq!(word(&ask.body, 0).unwrap(), 7);

@@ -38,6 +38,9 @@ const LAST_GUILD: u32 = 1499;
 /// The official client's line when anyone but the guild's leader offers
 /// peace; it sends nothing then (0x49dc19).
 const PEACE_NOT_LEADER: u32 = 0x2ff6;
+/// The official client's line when anyone but the guild's leader asks to
+/// disband it; it asks nothing and sends nothing (0x49c472).
+const DISBAND_NOT_LEADER: u32 = 0x2363;
 
 /// Received canonical names awaiting this character's offered destination.
 /// This belongs to one login attempt, is never persisted, and holds no rank
@@ -317,6 +320,7 @@ impl Guilds {
                 days: *days,
             },
             GuildCommand::MakePeace { name } => peace(name, in_guild()?, world)?,
+            GuildCommand::Disband => disband(in_guild()?, world)?,
         })
     }
 }
@@ -325,11 +329,7 @@ impl Guilds {
 /// guild's leader offers; the program prints its line for anyone else and
 /// sends nothing (0x49dc19).
 fn peace(name: &str, guild_id: u32, world: &World) -> Result<Request, (&'static str, Option<u32>)> {
-    let rank = world
-        .player
-        .as_ref()
-        .and_then(|player| player.listing.guild_rank);
-    if rank != Some(GuildRank::Leader) {
+    if !leader(world) {
         return Err((
             "Only your guild's leader can offer peace.",
             Some(PEACE_NOT_LEADER),
@@ -339,6 +339,28 @@ fn peace(name: &str, guild_id: u32, world: &World) -> Result<Request, (&'static 
         name: other_leader(name)?,
         guild_id,
     })
+}
+
+/// Disbanding the player's guild, which only its leader is asked about;
+/// the program says so to anyone else and sends nothing (0x49c472).
+fn disband(guild_id: u32, world: &World) -> Result<Request, (&'static str, Option<u32>)> {
+    if leader(world) {
+        Ok(Request::GuildDelete { guild_id })
+    } else {
+        Err((
+            "Only your guild's leader can disband it.",
+            Some(DISBAND_NOT_LEADER),
+        ))
+    }
+}
+
+/// Whether the player leads their guild.
+fn leader(world: &World) -> bool {
+    world
+        .player
+        .as_ref()
+        .and_then(|player| player.listing.guild_rank)
+        == Some(GuildRank::Leader)
 }
 
 /// The other guild's leader a war or peace names, trimmed.

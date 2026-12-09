@@ -589,3 +589,37 @@ fn war_goes_at_any_rank_and_peace_only_from_the_leader_where_the_server_takes_th
         })
     );
 }
+
+#[test]
+fn only_the_leader_disbands_their_own_guild() {
+    let disband = GuildCommand::Disband;
+    let mut feature = Guilds::new(RosterTransfer::default());
+    assert!(feature.owns(&ClientCommand::Guild(
+        Stamp::now(5).on(GuildCommand::Disband)
+    )));
+    assert_eq!(
+        feature.request(&disband, &guild_world(None)),
+        Err(("You are not in a guild.", None))
+    );
+    let mut world = guild_world(Some(3));
+    for rank in [GuildRank::Member, GuildRank::Officer] {
+        let mut player = world.player.as_ref().unwrap().clone();
+        player.listing.guild_rank = Some(rank);
+        world.player.admit(player);
+        assert_eq!(
+            feature.request(&disband, &world),
+            Err((
+                "Only your guild's leader can disband it.",
+                Some(DISBAND_NOT_LEADER)
+            )),
+            "{rank:?}"
+        );
+    }
+    let mut leader = world.player.as_ref().unwrap().clone();
+    leader.listing.guild_rank = Some(GuildRank::Leader);
+    world.player.admit(leader);
+    assert_eq!(
+        feature.request(&disband, &world),
+        Ok(Request::GuildDelete { guild_id: 3 })
+    );
+}

@@ -342,6 +342,11 @@ pub enum Request {
         /// For how many days, 1 to 14.
         days: u32,
     },
+    /// Disband the player's guild (Titanium's `/guilddelete`).
+    GuildDelete {
+        /// The player's guild.
+        guild_id: u32,
+    },
     /// Offer peace to a guild (Titanium's `/guildpeace`).
     GuildPeace {
         /// The other guild's leader, as the player named them.
@@ -832,6 +837,7 @@ pub fn titanium(request: &Request, sender: Sender<'_>) -> Result<EncodedCommand>
         Request::GuildPeace { name, guild_id } => {
             guild::titanium_peace(name, sender.name, *guild_id)?
         }
+        Request::GuildDelete { guild_id } => guild::titanium_delete(*guild_id, sender.name)?,
         Request::RaidInvite(name) => raid::invite(name, sender.name)?,
         Request::RaidAccept(inviter) => raid::accept(inviter, sender.name)?,
         Request::RaidLeave => raid::remove(sender.name, sender.name)?,
