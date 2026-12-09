@@ -251,6 +251,30 @@ pub(crate) fn guild(number: u32) -> Option<u32> {
     (number != 0 && number != u32::MAX).then_some(number)
 }
 
+/// Where `PlayerProfile_Struct` keeps the player's guild (a word) and rank
+/// (a byte), counted from the profile's first byte, its checksum.
+const PROFILE_GUILD: usize = 13036;
+const PROFILE_GUILD_RANK: usize = 13055;
+
+/// How the player's own listing starts at zone entry: as their spawn record
+/// lists them, but with the guild and rank from the profile, the only
+/// place the Titanium program takes its own from at zone entry (0x4ba3d9;
+/// its own spawn record never sets them).
+///
+/// # Errors
+/// Rejects a record or profile that ends before its guild.
+pub(crate) fn titanium_own(profile: &[u8], spawn: &[u8]) -> Result<Listing> {
+    let mut listing = titanium_spawn(spawn)?;
+    listing.guild = guild(word(profile, PROFILE_GUILD)?);
+    listing.guild_rank = listing
+        .guild
+        .map(|_| {
+            byte(profile, PROFILE_GUILD_RANK).map(|rank| GuildRank::from_wire(u32::from(rank)))
+        })
+        .transpose()?;
+    Ok(listing)
+}
+
 /// How a Titanium spawn record (`Spawn_Struct`, 385 bytes) lists the player.
 ///
 /// # Errors
@@ -424,6 +448,32 @@ mod tests {
                 .enumerate()
                 .all(|(at, byte)| at == 4 || at == 12 || *byte == 0));
         }
+    }
+
+    #[test]
+    fn the_players_own_guild_and_rank_come_from_the_profile() {
+        let mut record = vec![0; 385];
+        record[238..242].copy_from_slice(&7u32.to_le_bytes());
+        record[193] = 0;
+        record[5] = 1;
+        let mut profile = vec![0; 13060];
+        profile[PROFILE_GUILD..PROFILE_GUILD + 4].copy_from_slice(&9u32.to_le_bytes());
+        profile[PROFILE_GUILD_RANK] = 2;
+        let own = titanium_own(&profile, &record).unwrap();
+        assert_eq!(
+            (own.guild, own.guild_rank),
+            (Some(9), Some(GuildRank::Leader))
+        );
+        assert_eq!(
+            own.anonymity,
+            Anonymity::Anonymous,
+            "the rest is the spawn's"
+        );
+        profile[PROFILE_GUILD..PROFILE_GUILD + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+        let own = titanium_own(&profile, &record).unwrap();
+        assert_eq!((own.guild, own.guild_rank), (None, None));
+        profile[PROFILE_GUILD..PROFILE_GUILD + 4].copy_from_slice(&9u32.to_le_bytes());
+        assert!(titanium_own(&profile[..PROFILE_GUILD_RANK], &record).is_err());
     }
 
     #[test]
