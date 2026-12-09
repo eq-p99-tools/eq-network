@@ -90,6 +90,10 @@ struct Staged {
     buffs: Option<Vec<Option<Buff>>>,
     /// The primary bind point's zone, from the profile (6.524).
     bound_in: Option<u16>,
+    /// `/played`'s fields, the corpse auto-consent flags and the banker
+    /// flag, from the profile: news no other feature stages, which the host
+    /// would otherwise never hear before the next profile.
+    profile_news: Vec<WorldEvent>,
 }
 
 impl Staged {
@@ -148,6 +152,15 @@ impl Feature for Character {
             }
             WorldEvent::BuffSnapshot(buffs) => staged.buffs = Some(buffs.clone()),
             WorldEvent::BoundIn { zone_id } => staged.bound_in = Some(*zone_id),
+            WorldEvent::PlayedTime(_)
+            | WorldEvent::CorpseAutoConsent(_)
+            | WorldEvent::GuildBank(eq_network_game::guild_bank::GuildBankUpdate::Banker(_)) => {
+                // A later profile's news replaces an earlier one's.
+                staged
+                    .profile_news
+                    .retain(|held| std::mem::discriminant(held) != std::mem::discriminant(event));
+                staged.profile_news.push(event.clone());
+            }
             _ => (),
         }
         Ok(())
@@ -198,7 +211,7 @@ impl Feature for Character {
                 .bound_in
                 .map(|zone_id| WorldEvent::BoundIn { zone_id }),
         ];
-        for event in news.into_iter().flatten() {
+        for event in news.into_iter().flatten().chain(staged.profile_news) {
             out.log.send(ClientEvent::World(event))?;
         }
         Ok(())
@@ -532,10 +545,59 @@ mod profile_tests {
             [
                 ClientEvent::World(WorldEvent::BuffSnapshot(_)),
                 ClientEvent::World(WorldEvent::BoundIn { zone_id: 2 }),
+                ..
             ]
         ));
         let again = testing::run(|out| character.admitted(&mut world, out));
         assert!(again.events.is_empty());
+    }
+
+    /// `/played`'s fields, the auto-consent flags and the banker flag a
+    /// profile says before admission reach the host after it, once each,
+    /// the latest profile's.
+    #[test]
+    fn the_profiles_played_time_consent_and_banker_are_told_after_admission() {
+        let mut character = Character::default();
+        let mut world = World::new(5);
+        let mut profile = vec![0; 19592];
+        for minutes in [10_u32, 42] {
+            profile[0x32f4..0x32f8].copy_from_slice(&minutes.to_le_bytes());
+            for message in eq_network_game::message::titanium(0x75df, &profile) {
+                character
+                    .admit(&message, &mut world, Instant::now())
+                    .unwrap();
+            }
+        }
+        world.player.admit(testing::player(7));
+        let outcome = testing::run(|out| character.admitted(&mut world, out));
+        outcome.result.unwrap();
+        let played: Vec<_> = outcome
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                ClientEvent::World(WorldEvent::PlayedTime(played)) => Some(played.played_minutes),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(played, [42]);
+        let count = |wanted: fn(&WorldEvent) -> bool| {
+            outcome
+                .events
+                .iter()
+                .filter(|event| matches!(event, ClientEvent::World(event) if wanted(event)))
+                .count()
+        };
+        assert_eq!(
+            count(|event| matches!(event, WorldEvent::CorpseAutoConsent(_))),
+            1
+        );
+        assert_eq!(
+            count(|event| matches!(
+                event,
+                WorldEvent::GuildBank(eq_network_game::guild_bank::GuildBankUpdate::Banker(false))
+            )),
+            1
+        );
     }
 
     /// A bind zone past 16 bits gives no bind zone, and the rest of the
@@ -560,7 +622,11 @@ mod profile_tests {
         outcome.result.unwrap();
         assert!(matches!(
             outcome.events[..],
-            [ClientEvent::World(WorldEvent::BuffSnapshot(_))]
+            [ClientEvent::World(WorldEvent::BuffSnapshot(_)), ..]
         ));
+        assert!(!outcome
+            .events
+            .iter()
+            .any(|event| matches!(event, ClientEvent::World(WorldEvent::BoundIn { .. }))));
     }
 }
