@@ -649,6 +649,10 @@ impl MotionSession {
         sample.animation != 0 || sample.delta.iter().any(|value| *value != 0.0)
     }
 
+    #[allow(
+        clippy::float_cmp,
+        reason = "A submitted stop has exact zero wire fields, not an epsilon distance"
+    )]
     fn moving_update(sample: &PositionPacket) -> bool {
         sample.animation != 0
             || sample.delta_heading != 0
