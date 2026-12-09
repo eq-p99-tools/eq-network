@@ -588,6 +588,12 @@ pub const PEACE_OPCODE: u16 = 0x215a;
 pub const WAR_DAYS: u32 = 14;
 /// War and peace's record: two names, the guild, the days and a 1.
 const WAR_LENGTH: usize = 0x8c;
+/// `OP_GuildDelete`: Titanium's `/guilddelete` after its Yes (callback
+/// 0x499a49). `EQEmu`'s `Client::Handle_OP_GuildDelete` disbands the
+/// guild of its leader and reads no body.
+pub const DELETE_OPCODE: u16 = 0x6cce;
+/// The disband's record: the guild, then the player's name.
+const DELETE_LENGTH: usize = 0x44;
 /// `GuildMOTD_Struct`'s message field.
 const MOTD: usize = 512;
 
@@ -812,6 +818,21 @@ pub fn titanium_demote(player: &str, member: &str) -> Result<crate::command::Enc
     two_names(DEMOTE_OPCODE, player, member)
 }
 
+/// `/guilddelete`'s Yes (0x499a49): the player's guild at 0 and their
+/// name at 4, 0x44 bytes in all.
+///
+/// # Errors
+/// Rejects a name the record cannot carry.
+pub fn titanium_delete(guild_id: u32, player: &str) -> Result<crate::command::EncodedCommand> {
+    let mut body = guild_id.to_le_bytes().to_vec();
+    body.extend(name_field(player, NAME)?);
+    debug_assert_eq!(body.len(), DELETE_LENGTH);
+    Ok(crate::command::EncodedCommand {
+        opcode: DELETE_OPCODE,
+        body,
+    })
+}
+
 /// War and peace's record (0x49db44, 0x49dc19): the other guild's leader
 /// at 0, the player at 0x40, the player's guild at 0x80, the days at 0x84
 /// and a 1 at 0x88. The program leaves stack bytes after each name's NUL;
@@ -932,6 +953,10 @@ pub enum GuildCommand {
         /// The other guild's leader.
         name: String,
     },
+    /// Titanium's `/guilddelete`, once its question is answered Yes:
+    /// disband the player's guild. Only the leader is asked; anyone else
+    /// hears eqstr 9059 and nothing goes (0x49c472).
+    Disband,
 }
 
 impl GuildCommand {
@@ -949,6 +974,7 @@ impl GuildCommand {
             Self::Demote { .. } => "GuildDemote",
             Self::DeclareWar { .. } => "GuildWar",
             Self::MakePeace { .. } => "GuildPeace",
+            Self::Disband => "GuildDelete",
         }
     }
 }

@@ -773,7 +773,8 @@ impl GameCommand {
                     | GuildCommand::SetMotd { .. }
                     | GuildCommand::MakeLeader { .. }
                     | GuildCommand::SetPublicNote { .. }
-                    | GuildCommand::Demote { .. },
+                    | GuildCommand::Demote { .. }
+                    | GuildCommand::Disband,
                 ..
             }) => Capability::GuildManagement,
             Self::Pet(_) => Capability::Pets,
