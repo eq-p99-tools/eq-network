@@ -223,6 +223,7 @@ impl Admission for Rof2Admission {
                     ConnectionState::Zoning,
                     *world.packets,
                     Some(handshake.session.last_received_seconds()),
+                    handshake.session.ping_times(),
                 )?;
                 // Far clip, sky and the rest of the description are not
                 // read yet.

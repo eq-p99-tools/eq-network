@@ -462,6 +462,7 @@ fn run_connected(
                 },
                 *world.packets,
                 Some(session.last_received_seconds()),
+                session.ping_times(),
             )?;
             log.diagnostic(format!(
                 "Zone session: {} application packets, {} communication records",
@@ -658,6 +659,7 @@ fn run_connected(
                         ConnectionState::Connected,
                         *world.packets,
                         Some(session.last_received_seconds()),
+                        session.ping_times(),
                     )?;
                     continue;
                 }

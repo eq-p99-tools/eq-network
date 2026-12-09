@@ -145,6 +145,7 @@ impl Admission for EqMacAdmission {
                     crate::client::ConnectionState::Zoning,
                     *world.packets,
                     Some(handshake.session.last_received_seconds()),
+                    handshake.session.ping_times(),
                 )?;
                 handshake.session.send(ZONE_REQUEST_SPAWNS, &[])?;
                 self.zone = Some(Zone {

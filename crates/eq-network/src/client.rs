@@ -613,6 +613,11 @@ pub struct SessionStatus {
     pub movement_packets_sent: Option<u64>,
     /// Seconds since the last valid server datagram, if a session is active.
     pub last_received_seconds: Option<u64>,
+    /// The connection's round trip times when the status was made, for
+    /// `/netstats`; None where the session has no connection that measures
+    /// them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ping: Option<eq_network_transport::PingTimes>,
 }
 
 impl SessionStatus {
@@ -630,6 +635,7 @@ impl SessionStatus {
             packets: 0,
             movement_packets_sent: None,
             last_received_seconds: None,
+            ping: None,
         }
     }
 
@@ -667,6 +673,13 @@ impl SessionStatus {
     #[must_use]
     pub const fn with_last_received(mut self, seconds: Option<u64>) -> Self {
         self.last_received_seconds = seconds;
+        self
+    }
+
+    /// Attach the connection's round trip times.
+    #[must_use]
+    pub const fn with_ping(mut self, ping: Option<eq_network_transport::PingTimes>) -> Self {
+        self.ping = ping;
         self
     }
 }
@@ -1036,13 +1049,13 @@ impl Client {
         let mut attempt = 0;
         loop {
             if cancel.is_cancelled() {
-                return events.status(ConnectionState::Stopped, 0, None);
+                return events.status(ConnectionState::Stopped, 0, None, None);
             }
             if attempt > 0 {
                 drop_queued(commands, &mut events)?;
             }
             events.reset();
-            events.status(ConnectionState::Connecting, 0, None)?;
+            events.status(ConnectionState::Connecting, 0, None, None)?;
             events.send(ClientEvent::Progress(ConnectionStage::ConnectingLogin))?;
             let result = session::run(
                 &self.config,
@@ -1060,9 +1073,9 @@ impl Client {
                 return result;
             }
             if result.is_ok() || cancel.is_cancelled() {
-                return events.status(ConnectionState::Stopped, 0, None);
+                return events.status(ConnectionState::Stopped, 0, None, None);
             }
-            events.status(ConnectionState::Disconnected, 0, None)?;
+            events.status(ConnectionState::Disconnected, 0, None, None)?;
             let fatal = result
                 .as_ref()
                 .is_err_and(|error| error.is::<LoginError>() || error.is::<PlayerAdmissionError>());
@@ -1329,6 +1342,7 @@ impl<'a> Events<'a> {
         state: ConnectionState,
         packets: u64,
         last_received_seconds: Option<u64>,
+        ping: Option<eq_network_transport::PingTimes>,
     ) -> Result<()> {
         self.send(ClientEvent::Status(SessionStatus {
             state,
@@ -1340,6 +1354,7 @@ impl<'a> Events<'a> {
             packets,
             movement_packets_sent: Some(self.movement_packets_sent),
             last_received_seconds,
+            ping,
         }))
     }
 

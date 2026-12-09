@@ -17,6 +17,7 @@ crc32fast.workspace = true
 log = "0.4"
 miniz_oxide.workspace = true
 rand.workspace = true
+serde.workspace = true
 thiserror.workspace = true
 
 [lints]

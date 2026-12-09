@@ -138,7 +138,7 @@ fn numeric_status_identity_is_independent_of_its_display_label() {
     log.session_id.clone_from(&status.session_id);
     let server = super::super::servers::server_type(ServerProtocol::Project1999);
     for stage in [Stage::World, Stage::Zone { session_id: 31 }] {
-        log.status(ConnectionState::Zoning, 0, None).unwrap();
+        log.status(ConnectionState::Zoning, 0, None, None).unwrap();
         let (opcode, body) = match stage {
             Stage::World => (spell_tables::REGISTRATION_OPCODE, registration()),
             _ => (spell_tables::REPLAY_OPCODE, replay()),
@@ -170,7 +170,8 @@ fn actual_attempt_reset_binds_table_run_to_the_connecting_status_identity() {
     let mut log = Events::new(&config, &mut handler);
     for _ in 0..2 {
         log.reset();
-        log.status(ConnectionState::Connecting, 0, None).unwrap();
+        log.status(ConnectionState::Connecting, 0, None, None)
+            .unwrap();
         receive(
             server,
             Stage::World,
