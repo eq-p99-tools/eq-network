@@ -109,6 +109,11 @@ fn an_invitation_names_a_player_and_being_in_a_group_answers_any() {
         refused(&mut groups, &mut world, &invite("  ")),
         Some(NO_ONE_NAMED)
     );
+    // The player naming themself, as targeting themself does (12270).
+    assert_eq!(
+        refused(&mut groups, &mut world, &invite("tester")),
+        Some(YOURSELF)
+    );
     hear(
         &mut groups,
         &mut world,
@@ -152,6 +157,14 @@ fn only_the_leader_of_a_group_with_room_invites() {
     );
     assert_eq!(
         refused(&mut groups, &mut world, &invite),
+        Some(NOT_THE_LEADER)
+    );
+    // The leader check comes before no one named, as the program's does.
+    let unnamed = ClientCommand::Group(Stamp::now(5).on(GroupCommand::Invite {
+        name: String::new(),
+    }));
+    assert_eq!(
+        refused(&mut groups, &mut world, &unnamed),
         Some(NOT_THE_LEADER)
     );
     // A list naming no leader leaves it unknown, so the server decides.

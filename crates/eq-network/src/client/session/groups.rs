@@ -25,6 +25,7 @@ const OWNER: Owner = Owner(());
 
 const NO_ONE_NAMED: u32 = 12268;
 const NOT_THE_LEADER: u32 = 12267;
+const YOURSELF: u32 = 12270;
 const FULL: u32 = 12275;
 const OTHERS: usize = 5;
 
@@ -83,18 +84,26 @@ impl Groups {
         }
     }
 
+    /// Why an invitation is refused before it is sent, in the program's
+    /// order (0x49d3cc): a member who is not the leader, then no one named,
+    /// then the player naming themself; a full group last, as the server
+    /// would say.
     fn refusal(&self, name: &str, player: &str) -> Option<(&'static str, u32)> {
-        if name.is_empty() {
-            return Some(("Name a player to invite, or target one.", NO_ONE_NAMED));
-        }
-        let group = self.group.as_ref()?;
-        if group
-            .leader
+        if self
+            .group
             .as_ref()
+            .and_then(|group| group.leader.as_ref())
             .is_some_and(|leader| !leader.eq_ignore_ascii_case(player))
         {
             return Some(("Only the group's leader may invite.", NOT_THE_LEADER));
         }
+        if name.is_empty() {
+            return Some(("Name a player to invite, or target one.", NO_ONE_NAMED));
+        }
+        if name.eq_ignore_ascii_case(player) {
+            return Some(("You cannot invite yourself.", YOURSELF));
+        }
+        let group = self.group.as_ref()?;
         (group.members.len() >= OTHERS).then_some(("The group is full.", FULL))
     }
 
