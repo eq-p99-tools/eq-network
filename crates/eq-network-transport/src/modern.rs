@@ -689,7 +689,12 @@ impl Session {
                 ensure!(body.len() == 38, "invalid session statistics response");
                 if let Some((token, sent)) = self.stats_request {
                     if body[..2] == token.to_be_bytes() {
-                        self.rtt = u32::try_from(sent.elapsed().as_millis()).unwrap_or(u32::MAX);
+                        // Whole milliseconds, as `/netstats` shows them: a
+                        // server on this computer answers in under one, so
+                        // the log says the microseconds too.
+                        let elapsed = sent.elapsed();
+                        log::debug!("Session statistics answered in {} us", elapsed.as_micros());
+                        self.rtt = u32::try_from(elapsed.as_millis()).unwrap_or(u32::MAX);
                         self.rtt_min = if self.rtt_count == 0 {
                             self.rtt
                         } else {
