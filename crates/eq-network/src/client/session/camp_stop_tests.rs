@@ -980,3 +980,49 @@ fn a_turn_in_place_keeps_the_camp_and_stands_no_one() {
         "{events:?}"
     );
 }
+
+#[test]
+fn a_camp_typed_while_only_turning_goes_at_once() {
+    // The program sends a camp whatever the player is doing (0x49dda6); a
+    // turn in place never holds it back, though travel still does.
+    let start = Instant::now();
+    let mut world = walking_on(start, &Titanium, 300);
+    let at_rest = world.body.position().unwrap();
+    // The walk's stop goes out first.
+    let stop = request(at(start, 400), at_rest);
+    with_out(&Titanium, &mut Recording::default(), |out| {
+        move_owner(&mut world, &stop, at(start, 400), out)?;
+        world.body.heartbeat(at(start, 700), out)
+    })
+    .0
+    .unwrap();
+    assert_eq!(world.body.travel_pending(), Some(false));
+    let turn = request(
+        at(start, 800),
+        Position {
+            heading: at_rest.heading + 40.0,
+            ..at_rest
+        },
+    );
+    with_out(&Titanium, &mut Recording::default(), |out| {
+        move_owner(&mut world, &turn, at(start, 800), out)
+    })
+    .0
+    .unwrap();
+    assert_eq!(world.body.stop_pending(), Some(true), "a turn is motion");
+    assert_eq!(world.body.travel_pending(), Some(false), "but no travel");
+    let mut camp = Camp::default();
+    let mut sink = Recording::default();
+    let (result, events) = with_out(&Titanium, &mut sink, |out| {
+        camp.request(at(start, 820), &world, out)
+    });
+    result.unwrap();
+    assert!(matches!(camp.phase, Phase::Preparing(_)));
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            ClientEvent::World(WorldEvent::Camp(CampStatus::Preparing))
+        )),
+        "{events:?}"
+    );
+}

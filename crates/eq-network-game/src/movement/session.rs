@@ -392,6 +392,9 @@ pub struct MotionSession {
     options: super::MovementOptions,
     last_sent: Instant,
     moving: bool,
+    /// Whether the last accepted sample moved the player, not only turned
+    /// them ([`Self::travel_pending`]).
+    travelling: bool,
     suspended: bool,
     falls: bool,
     heading_snapshots: bool,
@@ -473,6 +476,7 @@ struct PreparedMove<'a> {
     release: Release,
     now: Instant,
     moving: bool,
+    travelling: bool,
     /// Trace validation is independent of the already accepted movement.
     history: Result<Option<(super::MovementPath, Instant)>>,
     ground: Option<GroundState>,
@@ -493,6 +497,7 @@ impl PreparedMove<'_> {
             release,
             now,
             moving,
+            travelling,
             history,
             ground,
             wet,
@@ -534,6 +539,7 @@ impl PreparedMove<'_> {
         }
         owner.position = sample.position;
         owner.moving = moving;
+        owner.travelling = travelling;
         owner.current_ground = ground;
         owner.ground_waiting = None;
         Ok(())
@@ -580,6 +586,21 @@ impl MotionSession {
             || self.last_update.as_ref().is_some_and(Self::moving_update)
     }
 
+    /// Whether movement that changes the player's place, not only their
+    /// heading, still awaits local submission: [`Self::stop_pending`] less
+    /// a turn in place. The Titanium program sends a camp whatever the
+    /// player is doing and only a posture change or a step ends it (read
+    /// eq-87s camp timing, 0x49dda6), so a turn never holds one back.
+    #[must_use]
+    pub fn travel_pending(&self) -> bool {
+        self.travelling
+            || self.held.as_ref().is_some_and(Self::travelling_update)
+            || self
+                .last_update
+                .as_ref()
+                .is_some_and(Self::travelling_update)
+    }
+
     /// Whether a command can finish this owner's pending stop: the same
     /// admission, a newer host stamp, and exactly its current point/heading.
     /// Normal submission still validates it; a refusal is not a sent stop.
@@ -624,6 +645,10 @@ impl MotionSession {
         clippy::float_cmp,
         reason = "A submitted stop has exact zero wire fields, not an epsilon distance"
     )]
+    fn travelling_update(sample: &PositionPacket) -> bool {
+        sample.animation != 0 || sample.delta.iter().any(|value| *value != 0.0)
+    }
+
     fn moving_update(sample: &PositionPacket) -> bool {
         sample.animation != 0
             || sample.delta_heading != 0
@@ -784,6 +809,7 @@ impl MotionSession {
             options: super::MovementOptions::default(),
             last_sent: now,
             moving: false,
+            travelling: false,
             suspended: false,
             falls: false,
             heading_snapshots: false,
@@ -997,6 +1023,7 @@ impl MotionSession {
             delta_heading: 0,
         });
         self.moving = false;
+        self.travelling = false;
     }
 
     /// Latest accepted world position, without implying a server acknowledgment.
@@ -1126,6 +1153,7 @@ impl MotionSession {
         self.pad_revision = revision;
         self.pad_arrival = Some(pending);
         self.moving = false;
+        self.travelling = false;
         Ok(revision)
     }
 
@@ -1357,6 +1385,7 @@ impl MotionSession {
         self.held = None;
         self.previous_position = None;
         self.moving = false;
+        self.travelling = false;
         self.guard.correct(self.position, now);
     }
 
@@ -1960,6 +1989,7 @@ impl MotionSession {
             release,
             now,
             moving: moving || turn != 0,
+            travelling: moving,
             history,
             ground: state,
             wet,
@@ -2170,6 +2200,7 @@ impl MotionSession {
         self.record_update(&sample, now);
         self.last_sent = now;
         self.moving = false;
+        self.travelling = false;
         self.last_update = Some(PositionPacket {
             sequence: 0,
             ..sample
@@ -2208,6 +2239,7 @@ impl MotionSession {
         // the gate is dropped rather than sent after the freeze.
         self.held = None;
         self.moving = false;
+        self.travelling = false;
         self.last_sent = now;
         self.last_update = Some(PositionPacket {
             sequence: 0,
@@ -2451,6 +2483,7 @@ impl MotionSession {
         self.held = None;
         self.previous_position = None;
         self.moving = false;
+        self.travelling = false;
     }
 }
 #[cfg(test)]

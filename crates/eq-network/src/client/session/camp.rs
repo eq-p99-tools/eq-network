@@ -163,7 +163,7 @@ impl Camp {
         if self.active() {
             return Ok(());
         }
-        if world.body.stop_pending() == Some(true) {
+        if world.body.travel_pending() == Some(true) {
             let Some(motion_context) = world.body.stop_context() else {
                 return Ok(out.log.send(ClientEvent::World(WorldEvent::Camp(
                     CampStatus::Rejected("Movement must settle before camping".into()),
@@ -476,7 +476,7 @@ impl Feature for Camp {
             {
                 return self.abandon_wait(out);
             }
-            if world.body.stop_pending() == Some(true) {
+            if world.body.travel_pending() == Some(true) {
                 return Ok(());
             }
             // Motion's timer runs before Camp's. A failed stop propagates
