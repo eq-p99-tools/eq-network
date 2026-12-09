@@ -75,6 +75,25 @@ fn a_still_ground_frame_can_round_the_floor_height_without_abandoning_camp() {
 }
 
 #[test]
+fn a_still_ground_frame_that_only_turns_keeps_the_camp() {
+    // Titanium's turn keys only rotate a seated player (0x4a2019, 0x4a2347).
+    let origin = Position {
+        z: 2.995_138_4,
+        ..Position::default()
+    };
+    let idle = GroundState::new([0.; 2], false).unwrap();
+    camp_at(
+        origin,
+        Position {
+            heading: 1.,
+            ..origin
+        },
+        idle,
+        true,
+    );
+}
+
+#[test]
 fn real_ground_input_and_displacement_still_abandon_camp() {
     let origin = Position {
         z: 2.995_138_4,
@@ -85,10 +104,6 @@ fn real_ground_input_and_displacement_still_abandon_camp() {
         Position { x: 1., ..origin },
         Position {
             z: origin.z.next_up().next_up(),
-            ..origin
-        },
-        Position {
-            heading: 1.,
             ..origin
         },
         Position {

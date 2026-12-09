@@ -111,6 +111,39 @@ fn settling_ground(command: &ClientCommand, world: &World, waiting: bool) -> boo
         || super::motion::idle_floor_roundoff(at, request, *state)
 }
 
+/// A turn in place: the step keeps the player's point and asks nothing of
+/// the legs. Titanium's turn keys only rotate a seated player (0x4a2019,
+/// 0x4a2347; no posture call), and its camp ends only when the player stops
+/// sitting (0x423003) or changes posture (0x483556), so a turn neither
+/// stands the player nor ends the camp.
+#[allow(
+    clippy::float_cmp,
+    reason = "a still ground state has exact zero velocity"
+)]
+fn turning_in_place(command: &ClientCommand, world: &World) -> bool {
+    let ClientCommand::Step(Stamped { command: step, .. }) = command else {
+        return false;
+    };
+    let (request, ground) = match step {
+        StepCommand::Move(request) => (request, None),
+        StepCommand::Ground { request, state } => (request, Some(*state)),
+        StepCommand::Swim { .. } => return false,
+    };
+    let Some(at) = world.body.position() else {
+        return false;
+    };
+    let to = request.position;
+    request.mode == eq_network_game::movement::MovementMode::Forward
+        && request.support.is_none()
+        && request.vertical_speed.is_none()
+        && request.history.is_none()
+        && to.x.to_bits() == at.x.to_bits()
+        && to.y.to_bits() == at.y.to_bits()
+        && to.z.to_bits() == at.z.to_bits()
+        && to.heading.to_bits() != at.heading.to_bits()
+        && ground.is_none_or(|state| !state.forward() && state.velocity() == [0.; 2])
+}
+
 impl Camp {
     fn begin_seat(&self, world: &mut World) {
         *world.camp_seat.write(&OWNER) = if self.keep_seat {
@@ -358,6 +391,9 @@ impl Feature for Camp {
                 // Its normal owner must still validate/encode/submit it.
                 return Ok(());
             }
+        }
+        if turning_in_place(command, world) {
+            return Ok(());
         }
         let by = match command {
             ClientCommand::Posture(Stamped {

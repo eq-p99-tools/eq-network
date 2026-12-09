@@ -345,7 +345,7 @@ fn without_the_hosts_stop_the_camp_waits_and_a_stall_sends_nothing() {
 #[test]
 fn new_movement_including_same_stamp_intent_cancels_without_a_standing_packet() {
     let start = Instant::now();
-    for (ms, x, heading) in [(100, 0.5, 0.0), (200, 0.6, 0.0), (200, 0.5, 1.0)] {
+    for (ms, x, heading) in [(100, 0.5, 0.0), (200, 0.6, 0.0), (200, 0.6, 1.0)] {
         let (mut world, mut camp) = queued(start);
         let command = request(
             at(start, ms),
@@ -913,4 +913,70 @@ fn duplicate_camp_keeps_one_intent_and_stationary_repeats_do_not_delay_camp() {
     .0
     .unwrap();
     assert_eq!(still_sink.order, [(true, quarm::camp())]);
+}
+
+#[test]
+fn a_turn_in_place_keeps_the_camp_and_stands_no_one() {
+    let start = Instant::now();
+    let turn = |world: &World, ms| {
+        request(
+            at(start, ms),
+            Position {
+                heading: 100.0,
+                ..world.body.position().unwrap()
+            },
+        )
+    };
+    // While the camp waits for its stop.
+    let (mut world, mut camp) = titanium_queued(start);
+    let mut sink = Recording::default();
+    let (result, events) = with_out(&Titanium, &mut sink, |out| {
+        camp.notice(&turn(&world, 380), &mut world, out)
+    });
+    result.unwrap();
+    assert!(events.is_empty(), "{events:?}");
+    assert!(matches!(camp.phase, Phase::WaitingForStop { .. }));
+    assert_eq!(sink.order, Vec::new());
+
+    // And once it counts down: the program's turn keys only rotate a
+    // seated player (0x4a2019, 0x4a2347).
+    let (mut world, mut camp) = titanium_queued(start);
+    titanium_stop(&mut world, &mut camp, start);
+    with_out(&Titanium, &mut sink, |out| {
+        pass(&mut camp, &mut world, at(start, 581), out)
+    })
+    .0
+    .unwrap();
+    assert!(matches!(camp.phase, Phase::Preparing(_)));
+    let mut sink = Recording::default();
+    let (result, events) = with_out(&Titanium, &mut sink, |out| {
+        camp.notice(&turn(&world, 700), &mut world, out)
+    });
+    result.unwrap();
+    assert!(events.is_empty(), "{events:?}");
+    assert!(matches!(camp.phase, Phase::Preparing(_)));
+    assert_eq!(sink.order, Vec::new(), "no Standing appearance");
+
+    // A step that goes somewhere still abandons it.
+    let step = request(
+        at(start, 800),
+        Position {
+            x: 0.7,
+            ..world.body.position().unwrap()
+        },
+    );
+    let (result, events) = with_out(&Titanium, &mut sink, |out| {
+        camp.notice(&step, &mut world, out)
+    });
+    result.unwrap();
+    assert!(!camp.active());
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            ClientEvent::World(WorldEvent::Camp(CampStatus::Abandoned {
+                by: CampEnd::Moving
+            }))
+        )),
+        "{events:?}"
+    );
 }
