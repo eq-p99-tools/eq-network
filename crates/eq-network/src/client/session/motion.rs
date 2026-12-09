@@ -285,6 +285,12 @@ impl Body {
         self.motion.as_ref().map(MotionSession::stop_pending)
     }
 
+    /// The existing movement owner's pending travel, turns aside; None means
+    /// no such owner.
+    pub(super) fn travel_pending(&self) -> Option<bool> {
+        self.motion.as_ref().map(MotionSession::travel_pending)
+    }
+
     /// Classify only against the actual movement owner's committed state.
     pub(super) fn is_trailing_stop(&self, request: Stamped<&MovementRequest>) -> bool {
         self.motion
