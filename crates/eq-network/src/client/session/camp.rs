@@ -111,16 +111,20 @@ fn settling_ground(command: &ClientCommand, world: &World, waiting: bool) -> boo
         || super::motion::idle_floor_roundoff(at, request, *state)
 }
 
-/// A turn in place: the step keeps the player's point and asks nothing of
-/// the legs. Titanium's turn keys only rotate a seated player (0x4a2019,
-/// 0x4a2347; no posture call), and its camp ends only when the player stops
-/// sitting (0x423003) or changes posture (0x483556), so a turn neither
-/// stands the player nor ends the camp.
+/// A turn in place, or the still update that ends one: the step keeps the
+/// player's point and asks nothing of the legs. Titanium's turn keys only
+/// rotate a seated player (0x4a2019, 0x4a2347; no posture call), and its
+/// camp ends only when the player stops sitting (0x423003) or changes
+/// posture (0x483556), so neither a turn nor letting the turn key go
+/// stands the player or ends the camp. Once the camp is sent the heading
+/// is free (`after_camp`): the update sent as the key is let go keeps the
+/// heading the turn reached. Before then, a camp waiting for the stop of a
+/// walk takes only a real turn as in place.
 #[allow(
     clippy::float_cmp,
     reason = "a still ground state has exact zero velocity"
 )]
-fn turning_in_place(command: &ClientCommand, world: &World) -> bool {
+fn turning_in_place(command: &ClientCommand, world: &World, after_camp: bool) -> bool {
     let ClientCommand::Step(Stamped { command: step, .. }) = command else {
         return false;
     };
@@ -140,7 +144,7 @@ fn turning_in_place(command: &ClientCommand, world: &World) -> bool {
         && to.x.to_bits() == at.x.to_bits()
         && to.y.to_bits() == at.y.to_bits()
         && to.z.to_bits() == at.z.to_bits()
-        && to.heading.to_bits() != at.heading.to_bits()
+        && (after_camp || to.heading.to_bits() != at.heading.to_bits())
         && ground.is_none_or(|state| !state.forward() && state.velocity() == [0.; 2])
 }
 
@@ -392,7 +396,7 @@ impl Feature for Camp {
                 return Ok(());
             }
         }
-        if turning_in_place(command, world) {
+        if turning_in_place(command, world, !waiting) {
             return Ok(());
         }
         let by = match command {
