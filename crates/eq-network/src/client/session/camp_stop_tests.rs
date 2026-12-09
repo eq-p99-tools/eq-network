@@ -982,7 +982,7 @@ fn a_turn_in_place_keeps_the_camp_and_stands_no_one() {
 }
 
 #[test]
-fn a_camp_typed_while_only_turning_goes_at_once() {
+fn a_camp_typed_while_only_turning_goes_at_once_and_outlasts_the_key_release() {
     // The program sends a camp whatever the player is doing (0x49dda6); a
     // turn in place never holds it back, though travel still does.
     let start = Instant::now();
@@ -1022,6 +1022,50 @@ fn a_camp_typed_while_only_turning_goes_at_once() {
         events.iter().any(|event| matches!(
             event,
             ClientEvent::World(WorldEvent::Camp(CampStatus::Preparing))
+        )),
+        "{events:?}"
+    );
+    // Letting the turn key go sends a still update at the heading reached:
+    // the camp goes on, and the player is not stood up.
+    let turned = world.body.position().unwrap();
+    assert_eq!(turned.heading.to_bits(), (at_rest.heading + 40.0).to_bits());
+    let let_go = request(at(start, 900), turned);
+    let sent = sink.order.len();
+    let (result, events) = with_out(&Titanium, &mut sink, |out| {
+        camp.notice(&let_go, &mut world, out)
+    });
+    result.unwrap();
+    assert!(
+        matches!(camp.phase, Phase::Preparing(_)),
+        "{:?}",
+        camp.phase
+    );
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, ClientEvent::World(WorldEvent::Camp(_)))),
+        "{events:?}"
+    );
+    assert_eq!(sink.order.len(), sent, "no stand goes out");
+    // A step off the spot still ends it.
+    let walk = request(
+        at(start, 1000),
+        Position {
+            x: turned.x + 1.0,
+            ..turned
+        },
+    );
+    let (result, events) = with_out(&Titanium, &mut sink, |out| {
+        camp.notice(&walk, &mut world, out)
+    });
+    result.unwrap();
+    assert!(matches!(camp.phase, Phase::Idle), "{:?}", camp.phase);
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            ClientEvent::World(WorldEvent::Camp(CampStatus::Abandoned {
+                by: CampEnd::Moving
+            }))
         )),
         "{events:?}"
     );
