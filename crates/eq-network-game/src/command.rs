@@ -729,6 +729,10 @@ impl GameCommand {
                 command: SocialCommand::Rewind,
                 ..
             }) => Capability::Rewinding,
+            Self::Social(Stamped {
+                command: SocialCommand::MoveLog | SocialCommand::WebUpdate,
+                ..
+            }) => Capability::ServerReports,
             Self::Guild(Stamped {
                 command: GuildCommand::DeclareWar { .. } | GuildCommand::MakePeace { .. },
                 ..

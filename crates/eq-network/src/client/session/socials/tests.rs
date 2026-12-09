@@ -477,6 +477,52 @@ fn rewind_sends_an_empty_message_on_eqemu_and_p99_and_says_nothing() {
 }
 
 #[test]
+fn movelog_and_webupdate_go_on_eqemu_only_and_say_nothing() {
+    let command = |social| {
+        ClientCommand::Social(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(social),
+        )
+    };
+    for feature in [Socials::project1999(), Socials::eqmac()] {
+        assert!(!feature.owns(&command(SocialCommand::MoveLog)));
+        assert!(!feature.owns(&command(SocialCommand::WebUpdate)));
+        assert!(!feature
+            .capabilities()
+            .contains(&crate::world::Capability::ServerReports));
+    }
+    let mut feature = Socials::default();
+    assert!(feature
+        .capabilities()
+        .contains(&crate::world::Capability::ServerReports));
+    for (social, sent) in [
+        (SocialCommand::MoveLog, socials::titanium_move_log()),
+        (
+            SocialCommand::WebUpdate,
+            socials::titanium_web_update("Tester"),
+        ),
+    ] {
+        let social = command(social);
+        assert!(feature.owns(&social));
+        let mut world = World::new(5);
+        let outcome = testing::run(|out| feature.handle(&social, &mut world, out));
+        outcome.result.unwrap();
+        assert_eq!(outcome.sent, [sent]);
+        assert!(outcome.events.is_empty(), "no line: {:?}", outcome.events);
+    }
+    assert_eq!(socials::titanium_move_log().opcode, 0x7510);
+    assert_eq!(socials::titanium_move_log().body, Vec::<u8>::new());
+    let update = socials::titanium_web_update("Tester");
+    assert_eq!(
+        (update.opcode, update.body.as_slice()),
+        (0x2a95, &b"Tester\0"[..])
+    );
+}
+
+#[test]
 fn dice_emotes_and_assists_go_to_the_server() {
     let mut world = World::new(5);
     *world.own_spawn = Some(7);

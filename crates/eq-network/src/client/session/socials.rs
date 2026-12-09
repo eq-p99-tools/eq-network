@@ -98,6 +98,14 @@ impl Socials {
         !self.eqmac
     }
 
+    /// Whether `/movelog` and `/webupdate` are offered: the Titanium
+    /// program's (0x46a18a, 0x465a7e), on stock `EQEmu`, which logs them
+    /// as unhandled. P99's first use is attended, and the `EQMac`
+    /// program's forms are unread.
+    const fn server_reports(&self) -> bool {
+        !self.project1999 && !self.eqmac
+    }
+
     /// `/sheathe` or `/aggressive`: the program flips the stance's bit in the
     /// player's state word and sends `OP_PlayerStateAdd` or
     /// `OP_PlayerStateRemove` with it, and shows no line (R49-6n).
@@ -148,6 +156,9 @@ impl Feature for Socials {
         if self.rewinds() {
             offered.push(Capability::Rewinding);
         }
+        if self.server_reports() {
+            offered.push(Capability::ServerReports);
+        }
         offered
     }
 
@@ -164,6 +175,7 @@ impl Feature for Socials {
             SocialCommand::Animate { .. } => !self.eqmac,
             SocialCommand::ToggleStance { .. } => !self.eqmac && self.weapon_stances(),
             SocialCommand::Rewind => self.rewinds(),
+            SocialCommand::MoveLog | SocialCommand::WebUpdate => self.server_reports(),
         }
     }
 
@@ -246,6 +258,8 @@ impl Feature for Socials {
             // No line: stock `EQEmu` answers with its own, and moves the
             // player as a summons does.
             SocialCommand::Rewind => Ok(out.request(&Request::Rewind)?),
+            SocialCommand::MoveLog => Ok(out.request(&Request::MoveLog)?),
+            SocialCommand::WebUpdate => Ok(out.request(&Request::WebUpdate)?),
             SocialCommand::ToggleStance { stance, .. } => {
                 Ok(self.toggle_stance(*stance, world, out)?)
             }

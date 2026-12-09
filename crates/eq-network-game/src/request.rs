@@ -216,6 +216,10 @@ pub enum Request {
     /// Ask to be put back where the player last stood well (Titanium's
     /// `/rewind`).
     Rewind,
+    /// Titanium's `/movelog`.
+    MoveLog,
+    /// Titanium's `/webupdate`, with the player's name.
+    WebUpdate,
     /// Play an emote's animation on the player's own spawn.
     EmoteAnimation(u8),
     /// Roll a die from the lowest to the highest number.
@@ -731,6 +735,8 @@ pub fn titanium(request: &Request, sender: Sender<'_>) -> Result<EncodedCommand>
         Request::Unhide => abilities::titanium_unhide(sender.spawn())?,
         Request::YellForHelp => socials::titanium_yell(),
         Request::Rewind => socials::titanium_rewind(),
+        Request::MoveLog => socials::titanium_move_log(),
+        Request::WebUpdate => socials::titanium_web_update(sender.name),
         Request::EmoteAnimation(animation) => {
             socials::titanium_emote_animation(sender.spawn(), *animation)?
         }

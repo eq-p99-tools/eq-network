@@ -68,6 +68,12 @@ pub const YELL_OPCODE: u16 = 0x61ef;
 /// moves the player back to where they last stood well, at most once in
 /// 30 seconds (`Client::Handle_OP_Rewind`).
 pub const REWIND_OPCODE: u16 = 0x4cfa;
+/// `OP_MoveLogRequest` in `EQEmu`'s Titanium table: Titanium's `/movelog`
+/// (0x46a18a), empty. Stock `EQEmu` has no handler for it.
+pub const MOVE_LOG_OPCODE: u16 = 0x7510;
+/// Titanium's `/webupdate` (0x465a7e): the player's name. `EQEmu`'s
+/// Titanium table names no opcode 0x2a95, so stock `EQEmu` drops it.
+pub const WEB_UPDATE_OPCODE: u16 = 0x2a95;
 /// `EQMac`'s `OP_YellForHelp`.
 pub const EQMAC_YELL_OPCODE: u16 = 0xda41;
 /// `EQMac`'s `OP_Emote` (TAKP and Quarm, Mac 0x4015), both ways.
@@ -593,6 +599,29 @@ pub fn heard_emote(name: &str, text: &str) -> Vec<u8> {
     body
 }
 
+/// Titanium's `/movelog` (0x46a18a): `OP_MoveLogRequest` with an empty
+/// body, and no line.
+#[must_use]
+pub fn titanium_move_log() -> EncodedCommand {
+    EncodedCommand {
+        opcode: MOVE_LOG_OPCODE,
+        body: Vec::new(),
+    }
+}
+
+/// Titanium's `/webupdate` (0x465a7e): opcode 0x2a95 with the player's
+/// name and its NUL (the spawn's name at +0x120, its length plus one), and
+/// no line.
+#[must_use]
+pub fn titanium_web_update(name: &str) -> EncodedCommand {
+    let mut body = name.as_bytes().to_vec();
+    body.push(0);
+    EncodedCommand {
+        opcode: WEB_UPDATE_OPCODE,
+        body,
+    }
+}
+
 /// Titanium's `/rewind` (0x469609): `OP_Rewind` with an empty body.
 #[must_use]
 pub fn titanium_rewind() -> EncodedCommand {
@@ -1052,6 +1081,10 @@ pub enum SocialCommand {
     /// Titanium's `/rewind` (0x469609): ask the server to put the player
     /// back where they last stood well. No line; the server answers.
     Rewind,
+    /// Titanium's `/movelog` (0x46a18a). No line.
+    MoveLog,
+    /// Titanium's `/webupdate` (0x465a7e), naming the player. No line.
+    WebUpdate,
 }
 
 impl SocialCommand {
@@ -1060,9 +1093,12 @@ impl SocialCommand {
     #[must_use]
     pub const fn expires(&self) -> bool {
         match self {
-            Self::YellForHelp | Self::Animate { .. } | Self::ToggleStance { .. } | Self::Rewind => {
-                true
-            }
+            Self::YellForHelp
+            | Self::Animate { .. }
+            | Self::ToggleStance { .. }
+            | Self::Rewind
+            | Self::MoveLog
+            | Self::WebUpdate => true,
             Self::Random { .. }
             | Self::Emote { .. }
             | Self::SocialEmote { .. }
@@ -1082,6 +1118,8 @@ impl SocialCommand {
             Self::Animate { .. } => "EmoteAnimation",
             Self::ToggleStance { .. } => "ToggleStance",
             Self::Rewind => "Rewind",
+            Self::MoveLog => "MoveLog",
+            Self::WebUpdate => "WebUpdate",
         }
     }
 }

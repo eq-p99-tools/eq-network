@@ -788,12 +788,16 @@ pub enum Capability {
     /// not a GM ([`crate::reports::ReportCommand::ViewPetition`],
     /// [`crate::reports::ReportCommand::DeletePetition`]).
     PetitionQueue,
+    /// Titanium's `/movelog` and `/webupdate`
+    /// ([`crate::socials::SocialCommand::MoveLog`],
+    /// [`crate::socials::SocialCommand::WebUpdate`]).
+    ServerReports,
 }
 
 impl Capability {
     /// Every capability, in order: what a session offers when its server and
     /// client generation support everything.
-    pub const ALL: [Self; 100] = [
+    pub const ALL: [Self; 101] = [
         Self::Casting,
         Self::Spellbook,
         Self::Inventory,
@@ -894,6 +898,7 @@ impl Capability {
         Self::Rewinding,
         Self::GuildWars,
         Self::PetitionQueue,
+        Self::ServerReports,
     ];
 }
 

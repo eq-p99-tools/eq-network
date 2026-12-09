@@ -104,6 +104,7 @@ fn every_capability_is_listed_once_in_order() {
         Capability::Rewinding => 97,
         Capability::GuildWars => 98,
         Capability::PetitionQueue => 99,
+        Capability::ServerReports => 100,
     };
     for (index, capability) in Capability::ALL.into_iter().enumerate() {
         assert_eq!(place(capability), index, "{capability:?}");
