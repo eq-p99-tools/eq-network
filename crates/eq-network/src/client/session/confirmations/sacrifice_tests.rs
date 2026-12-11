@@ -54,8 +54,9 @@ fn ask(
 fn refused(events: &[ClientEvent], expected: ConsentId) {
     assert!(matches!(events,
         [ClientEvent::World(WorldEvent::OfferAnswer(Admitted {
-            event: OfferAnswer::SacrificeRefused { offer_id, .. }, ..
-        }))] if *offer_id == expected
+            session_id: 5, event: OfferAnswer::SacrificeRefused { offer_id, .. }
+        })), ClientEvent::Diagnostic(message)] if *offer_id == expected
+            && message == "Rejected AnswerSacrifice command: That sacrifice offer is no longer current."
     ));
 }
 
