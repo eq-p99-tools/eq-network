@@ -322,3 +322,24 @@ fn sacrifice_replacement_does_not_decline_the_old_offer_into_the_new_question() 
         [titanium_sacrifice_answer(&current.offer, false)]
     );
 }
+
+#[test]
+fn sacrifice_transport_end_discards_consent_before_any_later_answer_or_timeout() {
+    let mut feature = Sacrifice::new(TITANIUM_SACRIFICE_TIMEOUT);
+    let mut world = ready(5);
+    let question = ask(&mut feature, &mut world, &offer(581), Instant::now());
+    feature.connection_ended(&mut world);
+    let elapsed = testing::run(|out| {
+        feature.tick(
+            question.expires_at + Duration::from_secs(1),
+            &mut world,
+            out,
+        )
+    });
+    elapsed.result.unwrap();
+    assert!(elapsed.sent.is_empty() && elapsed.events.is_empty());
+    let late = testing::run(|out| feature.handle(&answer(5, question.id, true), &mut world, out));
+    late.result.unwrap();
+    assert!(late.sent.is_empty());
+    refused(&late.events, question.id);
+}
