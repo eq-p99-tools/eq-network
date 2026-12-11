@@ -98,7 +98,7 @@ fn opened(features: &mut Features, world: &mut World, now: Instant) {
         features.tradeskills.observe(&message, world, out)
     });
     outcome.result.unwrap();
-    assert!(outcome.sent.is_empty());
+    assert_eq!(outcome.sent, []);
     assert!(world.container.is_open());
 }
 
