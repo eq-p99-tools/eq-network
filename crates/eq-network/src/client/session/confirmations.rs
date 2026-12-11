@@ -259,6 +259,12 @@ impl Feature for Sacrifice {
         Ok(())
     }
 
+    fn connection_ended(&mut self, _world: &mut World) {
+        // No answer or timeout survives the transport that owned the offer.
+        // Keep the sequence so a reused feature cannot revive an old identity.
+        self.pending.current = None;
+    }
+
     fn tick(&mut self, now: Instant, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
         self.scope(world, out)?;
         if let Some(question) = self
