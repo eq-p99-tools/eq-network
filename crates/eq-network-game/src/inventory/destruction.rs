@@ -53,6 +53,11 @@ impl Inventory {
     /// view, or a bounded whole pickup. Settlement is not server confirmation.
     #[must_use]
     pub fn cursor_destruction_custody_known(&self) -> bool {
+        // Keep the existing ordinary settled-view permission. The checks below
+        // grant only the additional before-settlement whole-pickup path.
+        if !self.predicted() {
+            return true;
+        }
         self.stack_weight
             .as_ref()
             .is_none_or(|bound| !bound.active())
