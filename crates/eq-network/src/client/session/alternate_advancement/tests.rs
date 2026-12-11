@@ -322,6 +322,21 @@ fn only_the_listed_feature_lists_and_owns_the_sends() {
 }
 
 #[test]
+fn training_a_first_rank_accepts_zero_and_negative_previous_ids() {
+    for previous in [0, -1] {
+        let (mut feature, mut world) = admitted(&[
+            Update::Selections(Some(Vec::new())),
+            offer(20, rank(20, previous, 2, 51, -1)),
+            points(2),
+        ]);
+        let sent = run(&mut feature, &mut world, &train(20));
+        assert_eq!(refusal(&sent), None);
+        assert_eq!(sent.sent.len(), 1);
+        assert_eq!(sent.sent[0].body[4], 20);
+    }
+}
+
+#[test]
 fn a_train_goes_only_for_an_offered_unowned_rank_the_player_can_buy() {
     let (mut feature, mut world) = admitted(&table());
     for (rank_id, expected) in [
