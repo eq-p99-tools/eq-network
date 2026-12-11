@@ -1543,9 +1543,14 @@ fn zone_commands() -> Vec<ClientCommand> {
             },
             accept: true,
         })),
-        ClientCommand::Consent(
-            Stamp::now(session_id).on(ConsentCommand::Sacrifice { accept: false }),
-        ),
+        ClientCommand::Consent(Stamp::now(session_id).on(ConsentCommand::Sacrifice {
+            offer_id: eq_network_game::confirmations::ConsentId {
+                session_id,
+                kind: eq_network_game::confirmations::ConsentKind::Sacrifice,
+                sequence: 1,
+            },
+            accept: false,
+        })),
         ClientCommand::Consent(Stamp::now(session_id).on(ConsentCommand::Translocate {
             offer_id: eq_network_game::confirmations::ConsentId {
                 session_id,

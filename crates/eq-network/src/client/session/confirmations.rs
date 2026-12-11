@@ -1,6 +1,6 @@
 //! The server's questions the player answers: a sacrifice, which takes the
 //! player's life for the caster's gain, and a translocate, which moves them.
-//! Resurrection and translocate carry admission-scoped identities. The
+//! Resurrection, sacrifice and translocate carry admission-scoped identities. The
 //! server still owns the outcome, and transfers follow its movement messages.
 //! A challenge to a duel is the program's own ([`super::duel`]).
 use super::{
@@ -28,6 +28,10 @@ use std::{
 /// with result 2 (0x547eff). Both callback branches send a decline
 /// (translocate at 0x499ef3 and resurrection at 0x499f3a).
 pub(super) const TITANIUM_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// Sacrifice's distinct hour-long question (`eqgame.exe` 0x453062 passes
+/// 3,600,000 to the confirmation manager, with callback 0x499a49 case 0x65).
+pub(super) const TITANIUM_SACRIFICE_TIMEOUT: Duration = Duration::from_secs(3600);
 
 /// Bound the replay history without ever evicting an identity that could replay.
 const MAX_ISSUED_CONSENT: usize = 1024;
@@ -153,11 +157,33 @@ pub(super) fn closed(out: &mut Out<'_, '_>, id: ConsentId, closure: ConsentClosu
     }))
 }
 
-/// Answers offers to sacrifice the player.
-#[derive(Default)]
+/// Answers one exact, current sacrifice question. Raw observations alone
+/// never authorize an answer; an explicit Yes still belongs to the player.
 pub(super) struct Sacrifice {
-    /// The offer waiting for an answer, if any.
-    offer: Option<SacrificeOffer>,
+    pending: Pending<SacrificeOffer>,
+    timeout: Duration,
+}
+
+impl Sacrifice {
+    pub(super) fn new(timeout: Duration) -> Self {
+        Self {
+            pending: Pending::default(),
+            timeout,
+        }
+    }
+
+    /// A reused feature must not carry consent into another admission,
+    /// including a reset before that admission has yielded a player.
+    fn scope(&mut self, world: &World, out: &mut Out<'_, '_>) -> Result<()> {
+        if let Some(question) = self
+            .pending
+            .current
+            .take_if(|question| question.id.session_id != world.session_id() || !world.ready())
+        {
+            closed(out, question.id, ConsentClosure::Interrupted)?;
+        }
+        Ok(())
+    }
 }
 
 impl Feature for Sacrifice {
@@ -178,31 +204,84 @@ impl Feature for Sacrifice {
     fn carry_out(
         &mut self,
         command: &ClientCommand,
-        _world: &mut World,
+        world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Handled {
         let ClientCommand::Consent(Stamped {
-            command: ConsentCommand::Sacrifice { accept, .. },
+            command: ConsentCommand::Sacrifice { offer_id, accept },
             ..
         }) = *command
         else {
             return Ok(());
         };
-        let Some(offer) = self.offer.take() else {
-            return Err(Refused::because("No sacrifice is waiting for an answer.").into());
+        self.tick(out.now, world, out)?;
+        let Some(question) = self.pending.take(offer_id, world) else {
+            return Err(Refused::because("That sacrifice offer is no longer current.").into());
         };
-        // The offer is spent either way: the answer is the server's due.
-        Ok(out.request_or_end(&Request::AnswerSacrifice { offer, accept })?)
+        out.request_or_end(&Request::AnswerSacrifice {
+            offer: question.offer,
+            accept,
+        })?;
+        Ok(closed(
+            out,
+            offer_id,
+            ConsentClosure::AnswerSent { accept },
+        )?)
     }
 
     fn observe(
         &mut self,
         message: &Message,
-        _world: &mut World,
-        _out: &mut Out<'_, '_>,
+        world: &mut World,
+        out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        if let Message::Event(WorldEvent::SacrificeOffer(offer)) = message {
-            self.offer = Some(offer.clone());
+        self.scope(world, out)?;
+        self.pending.invalidate(message, world, out)?;
+        let Message::Event(WorldEvent::SacrificeOffer(offer)) = message else {
+            return Ok(());
+        };
+        // Every received application offer replaces, even an identical one.
+        // Reliable transport duplicate suppression is not consent identity.
+        // Do not decline the replaced offer: the server may await the new one.
+        let previous = self.pending.current.take();
+        if let Some(question) = self.pending.open(
+            offer,
+            world,
+            ConsentKind::Sacrifice,
+            out.now + self.timeout,
+            None,
+        ) {
+            out.log
+                .send(ClientEvent::World(WorldEvent::SacrificeQuestion(question)))?;
+        } else if let Some(previous) = previous {
+            closed(out, previous.id, ConsentClosure::Interrupted)?;
+        }
+        Ok(())
+    }
+
+    fn tick(&mut self, now: Instant, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
+        self.scope(world, out)?;
+        if let Some(question) = self
+            .pending
+            .current
+            .take_if(|_| world.lifecycle.blocks_motion())
+        {
+            return closed(out, question.id, ConsentClosure::Interrupted);
+        }
+        // 0x547f0a expires strictly after the stored deadline, not at equality.
+        // Keep the other consent kinds' existing deadline rules unchanged.
+        if let Some(ConsentOffer { id, offer, .. }) = self
+            .pending
+            .current
+            .take_if(|question| now > question.expires_at)
+        {
+            // Native dialog expiry yields result 2, hence No (0x547ed0,
+            // 0x499a49). It can never turn a timeout into an acceptance.
+            out.request_or_end(&Request::AnswerSacrifice {
+                offer,
+                accept: false,
+            })?;
+            closed(out, id, ConsentClosure::Expired)?;
         }
         Ok(())
     }
@@ -365,3 +444,6 @@ impl Feature for Translocate {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod sacrifice_tests;

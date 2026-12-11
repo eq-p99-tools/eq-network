@@ -11,7 +11,9 @@
 //! `Client::Handle_OP_Translocate`). A no to a sacrifice is 0. A no to a
 //! translocate is -1 on both generations: the Titanium program sends it
 //! (`eqgame.exe` 0x499f08) and TAKP's layout names it. What the official
-//! clients answer to a sacrifice is unrecorded, so that answer is inferred.
+//! clients answer to a sacrifice is recorded for Titanium: `eqgame.exe`
+//! 0x499a49 case 0x65 sets the answer to 1 or 0. Existing record echoing
+//! remains unchanged; that is not a claim that every native body word matches.
 //!
 //! On a yes, `EQEmu` and Quarm take the player's life or move them
 //! themselves. TAKP sends a translocate's offer again with the answer 1, and
@@ -36,6 +38,8 @@ pub enum ConsentKind {
     Resurrection,
     /// Move the player with a translocate spell.
     Translocate,
+    /// Give the player's life to a sacrifice.
+    Sacrifice,
     /// Duel the player who challenged them.
     Duel,
 }
@@ -445,9 +449,11 @@ impl DuelCommand {
 /// age.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ConsentCommand {
-    /// Accept or decline the sacrifice offered last, which takes the
-    /// player's life: only ever on the player's own choice.
+    /// Accept or decline the identified sacrifice offer. A Yes requires
+    /// the player's deliberate choice.
     Sacrifice {
+        /// Identity from the session's question event.
+        offer_id: ConsentId,
         /// True accepts.
         accept: bool,
     },
@@ -528,6 +534,8 @@ pub enum OfferAnswer {
     },
     /// An answer to a sacrifice was not sent, and why.
     SacrificeRefused {
+        /// The offer the command named.
+        offer_id: ConsentId,
         /// Why not.
         reason: String,
     },
