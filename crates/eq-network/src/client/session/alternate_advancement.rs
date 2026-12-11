@@ -132,9 +132,9 @@ impl View {
             Some(true) => return Some(Refusal::Owned),
             Some(false) => {}
         }
-        // The rank before is offered only while it is owned.
+        // Titanium checks ownership only for positive previous-rank IDs.
         if let Ok(previous) = u32::try_from(rank.last_id) {
-            if !self.definitions.contains_key(&previous) {
+            if previous != 0 && !self.definitions.contains_key(&previous) {
                 return Some(Refusal::PreviousNotOwned);
             }
         }
