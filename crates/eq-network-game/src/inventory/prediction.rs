@@ -57,7 +57,7 @@ impl Inventory {
         let preserved = self.preserves_weight(&next);
         let bounded = self.record_stack_weight(&next, preserved);
         self.weight_history_uncertain |= !station && !preserved && !bounded;
-        if !changed.contains(&InventorySlot::CURSOR) && !preserved && !bounded {
+        if !changed.contains(&InventorySlot::CURSOR) && !preserved {
             destroy_route = None;
         }
         if !self.destroyed.is_empty()

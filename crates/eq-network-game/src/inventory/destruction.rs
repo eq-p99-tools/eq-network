@@ -62,12 +62,19 @@ impl Inventory {
             && !self.bandage_stock_pending()
             && !self.ground_drop_projected()
             && !self.bandage_stock_uncertain(InventorySlot::CURSOR)
+            && !self.destruction_contents_unresolved(InventorySlot::CURSOR)
             && (!self.predicted()
                 || self.custody_known(InventorySlot::CURSOR)
                 || self.destroy_received_cursor
                 || self.destroy_route.as_ref().is_some_and(|route| {
                     self.items.get(&InventorySlot::CURSOR) == Some(&route.item)
                 }))
+    }
+
+    fn destruction_contents_unresolved(&self, root: InventorySlot) -> bool {
+        self.unconfirmed
+            .keys()
+            .any(|slot| slot.parent().is_some_and(|(parent, _)| parent == root))
     }
 
     pub(super) fn next_destroy_route(
@@ -82,6 +89,10 @@ impl Inventory {
         if changed.len() != 2
             || self.items.contains_key(&cursor)
             || self.stale()
+            || self
+                .stack_weight
+                .as_ref()
+                .is_some_and(|bound| bound.active())
             || self.cursor_projection_blocked
             || self.handoff_returns_unsettled()
             || self.station_moves_unconfirmed()
@@ -94,6 +105,7 @@ impl Inventory {
         let source = *changed.iter().find(|slot| **slot != cursor)?;
         if !source.is_carried()
             || !self.custody_known(source)
+            || self.destruction_contents_unresolved(source)
             || self
                 .items
                 .keys()
@@ -125,7 +137,7 @@ impl Inventory {
             InventoryUpdate::Remove(slot)
             | InventoryUpdate::Used(slot)
             | InventoryUpdate::Deduct { slot, .. }
-            | InventoryUpdate::Consume { slot, .. } => *slot == cursor,
+            | InventoryUpdate::Consume { slot, .. } => *slot == cursor || slot.is_in_cursor_bag(),
             _ => false,
         };
         if reduction && !self.destroyed.is_empty() && self.items.contains_key(&cursor) {
@@ -133,6 +145,17 @@ impl Inventory {
             self.destroy_route = None;
             self.destroy_received_cursor = false;
             return true;
+        }
+        // A receipt can add uncertainty after this pickup's weight preimage.
+        // Never use the older preimage to clear the newer history.
+        if !matches!(
+            update,
+            InventoryUpdate::Prediction(_)
+                | InventoryUpdate::DestroyCursor
+                | InventoryUpdate::Settled
+                | InventoryUpdate::LocalReplica(_)
+        ) {
+            self.destroy_route = None;
         }
         match update {
             InventoryUpdate::Set(items)
@@ -308,11 +331,15 @@ mod tests {
     }
 
     fn pickup(inventory: &mut Inventory, from: i32) {
+        relocate(inventory, from, 30);
+    }
+
+    fn relocate(inventory: &mut Inventory, from: i32, to: i32) {
         let request = super::super::InventoryMove {
             revision: inventory.revision(),
             sequence: None,
             from: InventorySlot(from),
-            to: InventorySlot::CURSOR,
+            to: InventorySlot(to),
             quantity: super::super::MoveQuantity::Whole,
         };
         let actor = super::super::InventoryActor {
@@ -496,6 +523,29 @@ mod tests {
         destroy_current(&mut inventory);
         assert!(!inventory.items().contains_key(&InventorySlot::CURSOR));
         assert!(inventory.destroyed_items_pending());
+    }
+
+    #[test]
+    fn a_projected_empty_bag_does_not_prove_its_moved_out_contents_are_gone() {
+        for bag_slot in [22, 30] {
+            let mut bag = item();
+            bag.slot = InventorySlot(bag_slot);
+            bag.stack_count = None;
+            bag.bag_slots = 4;
+            let mut child = item();
+            child.slot = InventorySlot(if bag_slot == 30 { 331 } else { 251 });
+            let mut inventory = Inventory::default();
+            inventory.apply(InventoryUpdate::Snapshot(vec![bag, child.clone()]));
+            relocate(&mut inventory, child.slot.0, 24);
+            if bag_slot != 30 {
+                pickup(&mut inventory, bag_slot);
+            }
+            let request = InventoryDestroy {
+                revision: inventory.revision(),
+                item: inventory.items()[&InventorySlot::CURSOR].clone(),
+            };
+            assert!(inventory.plan_destroy(MoveRules::EqEmu, &request).is_err());
+        }
     }
 
     #[test]
