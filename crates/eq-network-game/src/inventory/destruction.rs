@@ -549,6 +549,88 @@ mod tests {
     }
 
     #[test]
+    fn later_receipt_cannot_erase_an_independent_stack_history_through_destroy() {
+        use std::num::NonZeroU32;
+        let mut stack = item();
+        stack.slot = InventorySlot(22);
+        stack.stack_count = Some(10);
+        stack.details.equipment = Some(crate::items::EquipmentRules::default());
+        stack.details.bonuses = Some(crate::items::ItemBonuses::default());
+        let mut candidate = stack.clone();
+        candidate.slot = InventorySlot(24);
+        candidate.stack_count = None;
+        candidate.details.id += 1;
+        let actor = super::super::InventoryActor {
+            bank_access: false,
+            class: Some(1),
+            deity: None,
+            dual_wield: None,
+            race: 1,
+            level: 60,
+            trade_slots: 0,
+            trade_no_drop: false,
+            world_container: false,
+        };
+        let mut inventory = Inventory::default();
+        inventory.apply(InventoryUpdate::Snapshot(vec![stack, candidate]));
+        for (from, to, quantity) in [
+            (
+                22,
+                23,
+                super::super::MoveQuantity::Count(NonZeroU32::new(5).unwrap()),
+            ),
+            (23, 22, super::super::MoveQuantity::Whole),
+        ] {
+            let request = super::super::InventoryMove {
+                revision: inventory.revision(),
+                sequence: None,
+                from: InventorySlot(from),
+                to: InventorySlot(to),
+                quantity,
+            };
+            let update = inventory
+                .plan_move_for(MoveRules::EqEmu, &request, actor)
+                .unwrap();
+            inventory.apply(update);
+        }
+        assert!(inventory
+            .stack_weight
+            .as_ref()
+            .is_some_and(|bound| bound.active()));
+        pickup(&mut inventory, 24);
+        let received = inventory.items()[&InventorySlot(22)].clone();
+        inventory.apply(InventoryUpdate::Set(vec![received]));
+        let request = InventoryDestroy {
+            revision: inventory.revision(),
+            item: inventory.items()[&InventorySlot::CURSOR].clone(),
+        };
+        assert!(inventory.plan_destroy(MoveRules::EqEmu, &request).is_err());
+        assert_eq!(
+            inventory.carried_weight_tenths(GameDialect::Titanium, 0),
+            Err(super::super::WeightUnavailable::Prediction)
+        );
+    }
+
+    #[test]
+    fn a_late_cursor_child_reduction_preserves_the_new_containers_contents() {
+        let (mut inventory, _) = fixture(item());
+        destroy_current(&mut inventory);
+        let mut bag = item();
+        bag.stack_count = None;
+        bag.bag_slots = 4;
+        let mut child = item();
+        child.slot = InventorySlot(331);
+        inventory.apply(InventoryUpdate::Cursor(vec![bag, child.clone()]));
+        inventory.apply(InventoryUpdate::Deduct {
+            slot: child.slot,
+            quantity: 1,
+        });
+        assert!(inventory.stale());
+        assert_eq!(inventory.items()[&child.slot], child);
+        assert!(inventory.destroyed_items_pending());
+    }
+
+    #[test]
     fn destruction_encodes_whole_cursor_without_exposing_a_negative_move_slot() {
         let packet = titanium_destroy();
         assert_eq!(packet.opcode, 0x420f);
