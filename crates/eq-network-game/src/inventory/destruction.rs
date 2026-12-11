@@ -153,6 +153,105 @@ mod tests {
         (inventory, request)
     }
 
+    fn pickup(inventory: &mut Inventory, from: i32) {
+        let request = super::super::InventoryMove {
+            revision: inventory.revision(),
+            sequence: None,
+            from: InventorySlot(from),
+            to: InventorySlot::CURSOR,
+            quantity: super::super::MoveQuantity::Whole,
+        };
+        let actor = super::super::InventoryActor {
+            bank_access: false,
+            class: Some(1),
+            deity: None,
+            dual_wield: None,
+            race: 1,
+            level: 60,
+            trade_slots: 0,
+            trade_no_drop: false,
+            world_container: false,
+        };
+        let update = inventory
+            .plan_move_for(MoveRules::EqEmu, &request, actor)
+            .unwrap();
+        inventory.apply(update);
+    }
+
+    fn destroy_current(inventory: &mut Inventory) {
+        let request = InventoryDestroy {
+            revision: inventory.revision(),
+            item: inventory.items()[&InventorySlot::CURSOR].clone(),
+        };
+        let update = inventory.plan_destroy(MoveRules::EqEmu, &request).unwrap();
+        inventory.apply(update);
+    }
+
+    #[test]
+    fn two_ordered_whole_pickups_can_be_destroyed_before_settlement_without_losing_mass() {
+        for kind in 0..3 {
+            let mut first = item();
+            first.slot = InventorySlot(23);
+            first.details.weight_tenths = 17;
+            let mut second = first.clone();
+            second.slot = InventorySlot(24);
+            second.details.weight_tenths = 29;
+            if kind == 0 {
+                first.stack_count = None;
+                second.stack_count = None;
+            } else if kind == 2 {
+                first.stack_count = None;
+                second.stack_count = None;
+                first.bag_slots = 4;
+                second.bag_slots = 4;
+            }
+            let mut inventory = Inventory::default();
+            inventory.apply(InventoryUpdate::Snapshot(vec![first, second]));
+            for from in [23, 24] {
+                pickup(&mut inventory, from);
+                assert_eq!(
+                    inventory.carried_weight_tenths(GameDialect::Titanium, 0),
+                    Ok(46)
+                );
+                destroy_current(&mut inventory);
+                assert!(!inventory.items().contains_key(&InventorySlot::CURSOR));
+                assert!(inventory.predicted());
+                assert_eq!(
+                    inventory.carried_weight_tenths(GameDialect::Titanium, 0),
+                    Ok(46)
+                );
+            }
+            inventory.apply(InventoryUpdate::Settled);
+            assert_eq!(
+                inventory.carried_weight_tenths(GameDialect::Titanium, 0),
+                Ok(0)
+            );
+            assert!(!inventory.predicted());
+        }
+    }
+
+    #[test]
+    fn an_unversioned_removal_does_not_cover_every_outstanding_destroy() {
+        let mut first = item();
+        first.details.weight_tenths = 17;
+        let mut second = first.clone();
+        second.details.weight_tenths = 29;
+        let (mut inventory, _) = fixture(first);
+        destroy_current(&mut inventory);
+        inventory.apply(InventoryUpdate::Cursor(vec![second]));
+        destroy_current(&mut inventory);
+        inventory.apply(InventoryUpdate::Remove(InventorySlot::CURSOR));
+        assert!(inventory.predicted());
+        assert!(inventory
+            .carried_weight_tenths(GameDialect::Titanium, 0)
+            .is_ok_and(|mass| mass >= 29));
+        inventory.apply(InventoryUpdate::Settled);
+        assert_eq!(
+            inventory.carried_weight_tenths(GameDialect::Titanium, 0),
+            Ok(0)
+        );
+    }
+
     #[test]
     fn destruction_encodes_whole_cursor_without_exposing_a_negative_move_slot() {
         let packet = titanium_destroy();
