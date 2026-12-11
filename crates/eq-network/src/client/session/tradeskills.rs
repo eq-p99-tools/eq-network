@@ -160,8 +160,10 @@ impl OpenContainer {
             created >= *received && world.objects.placement(view.drop_id) == Some(*placement),
             "The world container changed",
         )?;
+        // Turning in place does not leave the station. Keep the travel fence
+        // until any translated position's stop was actually submitted.
         Refused::unless(
-            world.body.stop_pending() != Some(true),
+            world.body.travel_pending() != Some(true),
             "Stop moving to use the world container",
         )?;
         let object = world
@@ -792,8 +794,10 @@ fn open(
                     .placement(drop_id)
                     .ok_or("that is no longer there")?;
                 Refused::unless(created >= placement, "stale world container request")?;
+                // A heading-only report must not require a real step to clear
+                // it. Translation and its unsent stop still block this request.
                 Refused::unless(
-                    world.body.stop_pending() != Some(true),
+                    world.body.travel_pending() != Some(true),
                     "stop moving to open the world container",
                 )?;
                 Refused::unless(

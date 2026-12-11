@@ -1,0 +1,1 @@
+- Allow opening and using world containers after turning in place or a server position correction that follows a turn. Actual travel and stops awaiting successful local submission still block station requests.
