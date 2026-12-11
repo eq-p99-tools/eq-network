@@ -124,6 +124,7 @@ impl Inventory {
                 .entry(*slot)
                 .or_insert_with(|| self.items.get(slot).cloned());
         }
+        let cursor_changed = changed.contains(&InventorySlot::CURSOR);
         if !changed.is_empty() {
             self.predictions.push_back(changed);
         }
@@ -132,7 +133,7 @@ impl Inventory {
                 self.weight_history_uncertain = route.weight_uncertain_before;
             }
         }
-        if changed.contains(&InventorySlot::CURSOR) {
+        if cursor_changed {
             self.destroy_received_cursor = false;
         }
         self.destroy_route = destroy_route;
