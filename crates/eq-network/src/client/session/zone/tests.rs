@@ -3854,7 +3854,10 @@ fn sacrifice_wire_offer_only_becomes_answerable_on_the_offering_protocol() {
             )
         });
         assert!(offered.result.unwrap().is_none());
-        assert!(offered.sent.is_empty());
+        assert_eq!(
+            offered.sent,
+            [] as [eq_network_game::command::EncodedCommand; 0]
+        );
         let question = offered.events.iter().find_map(|event| match event {
             ClientEvent::World(WorldEvent::SacrificeQuestion(question)) => Some(question),
             _ => None,
@@ -3882,7 +3885,10 @@ fn sacrifice_wire_offer_only_becomes_answerable_on_the_offering_protocol() {
             testing::run(|out| apply_commands_now(&commands, &mut features, &mut world, out, true));
         assert!(answer.result.unwrap().is_none());
         if protocol == ServerProtocol::Project1999 {
-            assert!(answer.sent.is_empty());
+            assert_eq!(
+                answer.sent,
+                [] as [eq_network_game::command::EncodedCommand; 0]
+            );
         } else {
             assert_eq!(answer.sent.len(), 1);
             assert_eq!(answer.sent[0].opcode, SACRIFICE_OPCODE);

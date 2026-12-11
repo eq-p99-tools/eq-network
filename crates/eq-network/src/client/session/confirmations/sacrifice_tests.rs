@@ -42,7 +42,10 @@ fn ask(
         )
     });
     opened.result.unwrap();
-    assert!(opened.sent.is_empty());
+    assert_eq!(
+        opened.sent,
+        [] as [eq_network_game::command::EncodedCommand; 0]
+    );
     let [ClientEvent::World(WorldEvent::SacrificeQuestion(question))] = opened.events.as_slice()
     else {
         panic!("expected the scoped question");
@@ -73,7 +76,10 @@ fn sacrifice_yes_and_no_require_an_exact_question_and_answer_only_once() {
         let missing =
             testing::run(|out| feature.handle(&answer(5, absent, accept), &mut world, out));
         missing.result.unwrap();
-        assert!(missing.sent.is_empty());
+        assert_eq!(
+            missing.sent,
+            [] as [eq_network_game::command::EncodedCommand; 0]
+        );
         refused(&missing.events, absent);
 
         let source = offer(581);
@@ -96,7 +102,10 @@ fn sacrifice_yes_and_no_require_an_exact_question_and_answer_only_once() {
         let repeated =
             testing::run(|out| feature.handle(&answer(5, question.id, !accept), &mut world, out));
         repeated.result.unwrap();
-        assert!(repeated.sent.is_empty());
+        assert_eq!(
+            repeated.sent,
+            [] as [eq_network_game::command::EncodedCommand; 0]
+        );
         refused(&repeated.events, question.id);
     }
 }
@@ -130,7 +139,10 @@ fn sacrifice_replacement_even_identical_rejects_old_and_foreign_question_answers
                 let rejected =
                     testing::run(|out| feature.handle(&answer(5, stale, accept), &mut world, out));
                 rejected.result.unwrap();
-                assert!(rejected.sent.is_empty());
+                assert_eq!(
+                    rejected.sent,
+                    [] as [eq_network_game::command::EncodedCommand; 0]
+                );
                 refused(&rejected.events, stale);
             }
         }
@@ -165,7 +177,10 @@ fn sacrifice_raw_offer_before_admission_never_becomes_an_answerable_question() {
     };
     let chosen = testing::run(|out| feature.handle(&answer(5, id, true), &mut world, out));
     chosen.result.unwrap();
-    assert!(chosen.sent.is_empty());
+    assert_eq!(
+        chosen.sent,
+        [] as [eq_network_game::command::EncodedCommand; 0]
+    );
     refused(&chosen.events, id);
 }
 
@@ -188,7 +203,10 @@ fn sacrifice_admission_reset_cannot_answer_or_expire_the_previous_sessions_offer
             )
         });
         reset.result.unwrap();
-        assert!(reset.sent.is_empty());
+        assert_eq!(
+            reset.sent,
+            [] as [eq_network_game::command::EncodedCommand; 0]
+        );
         assert!(matches!(reset.events.as_slice(),
             [ClientEvent::World(WorldEvent::ConsentClosed { id, closure: ConsentClosure::Interrupted })]
                 if *id == old.id
@@ -204,7 +222,10 @@ fn sacrifice_admission_reset_cannot_answer_or_expire_the_previous_sessions_offer
         let stale =
             testing::run(|out| feature.handle(&answer(6, old.id, true), &mut replacement, out));
         stale.result.unwrap();
-        assert!(stale.sent.is_empty());
+        assert_eq!(
+            stale.sent,
+            [] as [eq_network_game::command::EncodedCommand; 0]
+        );
         let no = testing::run(|out| {
             feature.handle(&answer(6, current.id, false), &mut replacement, out)
         });
@@ -236,7 +257,10 @@ fn sacrifice_death_transfer_and_logout_interrupt_without_sending_an_answer() {
         let question = ask(&mut feature, &mut world, &offer(581), Instant::now());
         let interrupted = testing::run(|out| feature.observe(&message, &mut world, out));
         interrupted.result.unwrap();
-        assert!(interrupted.sent.is_empty());
+        assert_eq!(
+            interrupted.sent,
+            [] as [eq_network_game::command::EncodedCommand; 0]
+        );
         assert!(matches!(interrupted.events.as_slice(),
             [ClientEvent::World(WorldEvent::ConsentClosed { id, closure: ConsentClosure::Interrupted })]
                 if *id == question.id
@@ -244,7 +268,10 @@ fn sacrifice_death_transfer_and_logout_interrupt_without_sending_an_answer() {
         let resumed =
             testing::run(|out| feature.handle(&answer(5, question.id, true), &mut world, out));
         resumed.result.unwrap();
-        assert!(resumed.sent.is_empty());
+        assert_eq!(
+            resumed.sent,
+            [] as [eq_network_game::command::EncodedCommand; 0]
+        );
     }
 }
 
@@ -259,7 +286,10 @@ fn sacrifice_native_hour_deadline_is_strict_and_declines_once() {
         Duration::from_secs(3600)
     );
     for at in [
-        question.expires_at - Duration::from_nanos(1),
+        question
+            .expires_at
+            .checked_sub(Duration::from_nanos(1))
+            .unwrap(),
         question.expires_at,
     ] {
         let early = testing::run(|out| feature.tick(at, &mut world, out));
@@ -295,7 +325,10 @@ fn sacrifice_native_hour_deadline_is_strict_and_declines_once() {
         feature.handle(&answer(5, question.id, true), &mut world, out)
     });
     late.result.unwrap();
-    assert!(late.sent.is_empty());
+    assert_eq!(
+        late.sent,
+        [] as [eq_network_game::command::EncodedCommand; 0]
+    );
     refused(&late.events, question.id);
 }
 
@@ -340,6 +373,9 @@ fn sacrifice_transport_end_discards_consent_before_any_later_answer_or_timeout()
     assert!(elapsed.sent.is_empty() && elapsed.events.is_empty());
     let late = testing::run(|out| feature.handle(&answer(5, question.id, true), &mut world, out));
     late.result.unwrap();
-    assert!(late.sent.is_empty());
+    assert_eq!(
+        late.sent,
+        [] as [eq_network_game::command::EncodedCommand; 0]
+    );
     refused(&late.events, question.id);
 }
