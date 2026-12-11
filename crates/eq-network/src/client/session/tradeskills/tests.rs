@@ -5,6 +5,8 @@ use eq_network_game::{
     tradeskills::titanium_combine,
 };
 
+mod stationary;
+
 fn combine(container: i32) -> ClientCommand {
     ClientCommand::Container(
         Stamp {
