@@ -2049,3 +2049,45 @@ fn assert_unknown_equipment_actor_refused(protocol: ServerProtocol, original: &I
     );
     assert_eq!(**world.inventory, before);
 }
+
+#[test]
+fn consecutive_explicit_destroys_follow_real_pickup_sends_without_settlement() {
+    for protocol in [ServerProtocol::Project1999, ServerProtocol::EqEmu] {
+        let mut first = stack(23, 7);
+        first.details.weight_tenths = 17;
+        let mut second = stack(24, 3);
+        second.details.weight_tenths = 29;
+        let (mut features, mut world) = setup(protocol, vec![first, second]);
+        let start = Instant::now();
+        for (index, slot) in [23, 24].into_iter().enumerate() {
+            let pickup = command(&world, slot, 30, MoveQuantity::Whole);
+            let picked = submit(protocol, &mut features, &mut world, &pickup);
+            assert!(picked.result.unwrap());
+            assert_eq!(picked.sent.len(), 1);
+            let destroy = ClientCommand::Inventory(Stamp::now(world.session_id()).on(
+                InventoryCommand::Destroy(Box::new(eq_network_game::inventory::InventoryDestroy {
+                    revision: world.inventory.revision(),
+                    item: world.inventory.items()[&InventorySlot::CURSOR].clone(),
+                })),
+            ));
+            let output = testing::run_on(servers::server_type(protocol).wire(), |out| {
+                out.now = start + Duration::from_millis(500 * u64::try_from(index).unwrap());
+                features.handle(&destroy, &mut world, out)
+            });
+            assert!(output.result.unwrap());
+            assert_eq!(
+                output.sent,
+                [eq_network_game::inventory::titanium_destroy()]
+            );
+            assert!(!world.inventory.items().contains_key(&InventorySlot::CURSOR));
+            assert_eq!(
+                world
+                    .inventory
+                    .carried_weight_tenths(eq_network_game::GameDialect::Titanium, 0),
+                Ok(46)
+            );
+        }
+        assert!(world.inventory.destroyed_items_pending());
+        assert!(world.inventory.predicted());
+    }
+}

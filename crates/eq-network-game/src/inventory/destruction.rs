@@ -1,6 +1,20 @@
 //! Explicit whole-cursor destruction; never a negative ordinary move slot.
 use super::{Inventory, InventoryItem, InventorySlot, InventoryUpdate, MoveRules, BAG_SLOT_COUNT};
 use crate::command::EncodedCommand;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub(super) struct RemovedCursor {
+    pub item: InventoryItem,
+    pub origin: Option<InventorySlot>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct DestroyRoute {
+    pub source: InventorySlot,
+    pub item: InventoryItem,
+    pub weight_uncertain_before: bool,
+}
 use anyhow::{ensure, Context, Result};
 
 /// Confirmed intent bound to the exact received cursor and inventory revision.
@@ -29,6 +43,136 @@ pub fn titanium_destroy() -> EncodedCommand {
 }
 
 impl Inventory {
+    /// Retained removals are custody evidence, not a server receipt or action lock.
+    #[must_use]
+    pub fn destroyed_items_pending(&self) -> bool {
+        !self.destroyed.is_empty()
+    }
+
+    /// Whether the current cursor has received custody or a bounded whole
+    /// ordered pickup. This is local provenance, never server confirmation.
+    #[must_use]
+    pub fn cursor_destruction_custody_known(&self) -> bool {
+        self.stack_weight
+            .as_ref()
+            .is_none_or(|bound| !bound.active())
+            && !self.cursor_projection_blocked
+            && !self.handoff_returns_unsettled()
+            && !self.station_moves_unconfirmed()
+            && !self.bandage_stock_pending()
+            && !self.ground_drop_projected()
+            && !self.bandage_stock_uncertain(InventorySlot::CURSOR)
+            && (self.custody_known(InventorySlot::CURSOR)
+                || self.destroy_received_cursor
+                || self.destroy_route.as_ref().is_some_and(|route| {
+                    self.items.get(&InventorySlot::CURSOR) == Some(&route.item)
+                }))
+    }
+
+    pub(super) fn next_destroy_route(
+        &self,
+        next: &BTreeMap<InventorySlot, InventoryItem>,
+        changed: &BTreeSet<InventorySlot>,
+    ) -> Option<DestroyRoute> {
+        let cursor = InventorySlot::CURSOR;
+        if !changed.contains(&cursor) {
+            return self.destroy_route.clone();
+        }
+        if changed.len() != 2
+            || self.items.contains_key(&cursor)
+            || self.stale()
+            || self.cursor_projection_blocked
+            || self.handoff_returns_unsettled()
+            || self.station_moves_unconfirmed()
+            || self.ground_drop_projected()
+            || self.bandage_stock_pending()
+            || !self.queued.is_empty()
+        {
+            return None;
+        }
+        let source = *changed.iter().find(|slot| **slot != cursor)?;
+        if !source.is_carried()
+            || !self.custody_known(source)
+            || self
+                .items
+                .keys()
+                .any(|slot| slot.parent().is_some_and(|(parent, _)| parent == source))
+        {
+            return None;
+        }
+        let mut item = self.items.get(&source)?.clone();
+        item.slot = cursor;
+        if next.contains_key(&source)
+            || next.get(&cursor) != Some(&item)
+            || item.bag_slots > BAG_SLOT_COUNT
+            || next.keys().any(|slot| slot.is_in_cursor_bag())
+        {
+            return None;
+        }
+        Some(DestroyRoute {
+            source,
+            item,
+            weight_uncertain_before: self.weight_history_uncertain,
+        })
+    }
+
+    /// A partial slot-only reduction cannot identify a newer cursor occurrence.
+    /// Return true when it must be withheld from the successor item.
+    pub(super) fn observe_destruction(&mut self, update: &InventoryUpdate) -> bool {
+        let cursor = InventorySlot::CURSOR;
+        let reduction = match update {
+            InventoryUpdate::Remove(slot)
+            | InventoryUpdate::Used(slot)
+            | InventoryUpdate::Deduct { slot, .. }
+            | InventoryUpdate::Consume { slot, .. } => *slot == cursor,
+            _ => false,
+        };
+        if reduction && !self.destroyed.is_empty() && self.items.contains_key(&cursor) {
+            self.stale = true;
+            self.destroy_route = None;
+            self.destroy_received_cursor = false;
+            return true;
+        }
+        match update {
+            InventoryUpdate::Set(items)
+                if items.first().is_some_and(|item| item.slot == cursor) =>
+            {
+                self.destroy_route = None;
+                self.destroy_received_cursor = true;
+            }
+            InventoryUpdate::Cursor(_) if !self.items.contains_key(&cursor) => {
+                self.destroy_route = None;
+                self.destroy_received_cursor = true;
+            }
+            InventoryUpdate::Set(items)
+                if self.destroy_route.as_ref().is_some_and(|route| {
+                    items.first().is_some_and(|item| item.slot == route.source)
+                }) =>
+            {
+                self.destroy_route = None;
+            }
+            InventoryUpdate::Invalidated => {
+                self.destroy_route = None;
+                self.destroy_received_cursor = false;
+            }
+            _ => (),
+        }
+        false
+    }
+
+    pub(super) fn destruction_rebases(&self, slot: InventorySlot) -> bool {
+        (!self.destroyed.is_empty() && slot == InventorySlot::CURSOR)
+            || self
+                .destroyed
+                .iter()
+                .any(|removed| removed.origin == Some(slot))
+            || (!self.destroyed.is_empty()
+                && self
+                    .destroy_route
+                    .as_ref()
+                    .is_some_and(|route| route.source == slot))
+    }
+
     /// Projects only after successful submission; preserve mass separately.
     pub(super) fn predict_destruction(&mut self) {
         let Some(item) = self.items.get(&InventorySlot::CURSOR).cloned() else {
@@ -41,14 +185,20 @@ impl Inventory {
             .filter(|item| item.slot != InventorySlot::CURSOR && !item.slot.is_in_cursor_bag())
             .cloned()
             .collect();
-        let uncertain = self.weight_history_uncertain;
+        let route = self.destroy_route.take();
+        let uncertain = route
+            .as_ref()
+            .map_or(self.weight_history_uncertain, |route| {
+                route.weight_uncertain_before
+            });
+        let origin = route.map(|route| route.source);
         self.predict(next);
         self.weight_history_uncertain = uncertain;
-        self.destroyed = Some(item);
+        self.destroyed.push(RemovedCursor { item, origin });
     }
 
-    /// Checks the deliberately bounded first slice: one current cursor item,
-    /// whole stack, no contents, queue or unresolved earlier inventory action.
+    /// Checks one explicit whole current cursor, including a whole ordered
+    /// pickup from a received carried slot. Earlier removals retain their mass.
     ///
     /// # Errors
     /// Refuses unavailable state, replacement/quantity changes, unsupported
@@ -67,8 +217,12 @@ impl Inventory {
             "Wait for a current inventory snapshot"
         );
         ensure!(
-            !self.predicted(),
-            "Wait for received inventory state before destroying an item"
+            self.cursor_destruction_custody_known(),
+            "The current cursor has unresolved inventory custody"
+        );
+        ensure!(
+            self.destroyed.len() < 1024,
+            "Too many unresolved cursor removals"
         );
         ensure!(
             self.revision() == request.revision,
@@ -79,8 +233,7 @@ impl Inventory {
             .get(&InventorySlot::CURSOR)
             .context("The cursor is empty")?;
         ensure!(
-            request.item.slot == InventorySlot::CURSOR
-                && InventoryItem::same_slot_contents(Some(item), Some(&request.item)),
+            request.item.slot == InventorySlot::CURSOR && *item == request.item,
             "The cursor item changed; select Destroy again"
         );
         ensure!(
@@ -253,6 +406,81 @@ mod tests {
     }
 
     #[test]
+    fn cursor_reductions_preserve_a_successor_and_replica_keeps_all_removal_history() {
+        for update in [
+            InventoryUpdate::Remove(InventorySlot::CURSOR),
+            InventoryUpdate::Used(InventorySlot::CURSOR),
+            InventoryUpdate::Deduct {
+                slot: InventorySlot::CURSOR,
+                quantity: 1,
+            },
+        ] {
+            let (mut inventory, _) = fixture(item());
+            destroy_current(&mut inventory);
+            let mut successor = item();
+            successor.details.id += 1;
+            inventory.apply(InventoryUpdate::Cursor(vec![successor.clone()]));
+            let mut replica = Inventory::default();
+            for message in inventory.admission_updates() {
+                replica.apply(message);
+            }
+            assert_eq!(replica, inventory);
+            inventory.apply(update);
+            assert!(inventory.stale());
+            assert!(inventory.destroyed_items_pending());
+            assert_eq!(inventory.items()[&InventorySlot::CURSOR], successor);
+        }
+    }
+
+    #[test]
+    fn a_removed_augmented_instance_never_becomes_a_lighter_known_weight() {
+        let mut item = item();
+        item.augments[0] = Some(99);
+        let (mut inventory, _) = fixture(item);
+        destroy_current(&mut inventory);
+        assert_eq!(
+            inventory.carried_weight_tenths(GameDialect::Titanium, 0),
+            Err(super::super::WeightUnavailable::Augments)
+        );
+    }
+
+    #[test]
+    fn reduction_bag_pickups_retain_raw_removed_mass_and_coins_once() {
+        let mut bag = item();
+        bag.slot = InventorySlot(22);
+        bag.stack_count = None;
+        bag.bag_slots = 4;
+        bag.details.weight_tenths = 0;
+        bag.rules.bag_weight_reduction = 80;
+        let mut first = item();
+        first.slot = InventorySlot(251);
+        first.details.weight_tenths = 50;
+        first.rules.ground_drop_serial = None;
+        let mut second = first.clone();
+        second.slot = InventorySlot(252);
+        second.details.weight_tenths = 70;
+        let mut inventory = Inventory::default();
+        inventory.apply(InventoryUpdate::Snapshot(vec![bag, first, second]));
+        assert_eq!(
+            inventory.carried_weight_tenths(GameDialect::Titanium, 40),
+            Ok(34)
+        );
+        for (source, mass) in [(251, 74), (252, 130)] {
+            pickup(&mut inventory, source);
+            destroy_current(&mut inventory);
+            assert_eq!(
+                inventory.carried_weight_tenths(GameDialect::Titanium, 40),
+                Ok(mass)
+            );
+        }
+        inventory.apply(InventoryUpdate::Settled);
+        assert_eq!(
+            inventory.carried_weight_tenths(GameDialect::Titanium, 40),
+            Ok(10)
+        );
+    }
+
+    #[test]
     fn destruction_encodes_whole_cursor_without_exposing_a_negative_move_slot() {
         let packet = titanium_destroy();
         assert_eq!(packet.opcode, 0x420f);
@@ -361,7 +589,8 @@ mod tests {
         let (mut inventory, request) = fixture(item());
         inventory.apply(inventory.plan_destroy(MoveRules::EqEmu, &request).unwrap());
         inventory.apply(InventoryUpdate::Set(vec![item()]));
-        assert!(!inventory.predicted());
+        assert!(inventory.predicted());
+        assert!(inventory.destroyed_items_pending());
         assert_eq!(
             inventory.items()[&InventorySlot::CURSOR].stack_count,
             Some(7)

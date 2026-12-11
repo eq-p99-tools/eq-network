@@ -20,6 +20,10 @@ impl Inventory {
             .copied()
             .filter(|slot| !InventoryItem::same_slot_contents(self.items.get(slot), next.get(slot)))
             .collect();
+        let mut destroy_route = self.next_destroy_route(&next, &changed);
+        let bounded_destroy_pickup = !self.destroyed.is_empty()
+            && changed.contains(&InventorySlot::CURSOR)
+            && destroy_route.is_some();
         let cursor = changed.iter().any(|slot| {
             *slot == InventorySlot::CURSOR
                 || slot.is_in_cursor_bag()
@@ -53,6 +57,22 @@ impl Inventory {
         let preserved = self.preserves_weight(&next);
         let bounded = self.record_stack_weight(&next, preserved);
         self.weight_history_uncertain |= !station && !preserved && !bounded;
+        if !changed.contains(&InventorySlot::CURSOR) && !preserved && !bounded {
+            destroy_route = None;
+        }
+        if !self.destroyed.is_empty()
+            && changed.iter().any(|slot| {
+                self.destroyed
+                    .iter()
+                    .any(|removed| removed.origin == Some(*slot))
+                    && destroy_route
+                        .as_ref()
+                        .is_none_or(|route| route.source != *slot)
+            })
+        {
+            self.weight_history_uncertain = true;
+            destroy_route = None;
+        }
         self.trace_relocation(&next);
         let station_carried = station
             || changed
@@ -107,6 +127,15 @@ impl Inventory {
         if !changed.is_empty() {
             self.predictions.push_back(changed);
         }
+        if bounded_destroy_pickup {
+            if let Some(route) = &destroy_route {
+                self.weight_history_uncertain = route.weight_uncertain_before;
+            }
+        }
+        if changed.contains(&InventorySlot::CURSOR) {
+            self.destroy_received_cursor = false;
+        }
+        self.destroy_route = destroy_route;
         self.items = next;
         self.predicted = !self.unconfirmed.is_empty();
     }
