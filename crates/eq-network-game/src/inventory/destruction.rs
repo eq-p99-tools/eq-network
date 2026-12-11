@@ -49,8 +49,8 @@ impl Inventory {
         !self.destroyed.is_empty()
     }
 
-    /// Whether the current cursor has received custody or a bounded whole
-    /// ordered pickup. This is local provenance, never server confirmation.
+    /// Whether the current cursor has received custody, an ordinary policy-settled
+    /// view, or a bounded whole pickup. Settlement is not server confirmation.
     #[must_use]
     pub fn cursor_destruction_custody_known(&self) -> bool {
         self.stack_weight
@@ -62,7 +62,8 @@ impl Inventory {
             && !self.bandage_stock_pending()
             && !self.ground_drop_projected()
             && !self.bandage_stock_uncertain(InventorySlot::CURSOR)
-            && (self.custody_known(InventorySlot::CURSOR)
+            && (!self.predicted()
+                || self.custody_known(InventorySlot::CURSOR)
                 || self.destroy_received_cursor
                 || self.destroy_route.as_ref().is_some_and(|route| {
                     self.items.get(&InventorySlot::CURSOR) == Some(&route.item)
@@ -478,6 +479,23 @@ mod tests {
             inventory.carried_weight_tenths(GameDialect::Titanium, 40),
             Ok(10)
         );
+    }
+
+    #[test]
+    fn waiting_for_ordinary_settlement_does_not_strand_the_picked_up_cursor() {
+        let mut item = item();
+        item.slot = InventorySlot(23);
+        let mut inventory = Inventory::default();
+        inventory.apply(InventoryUpdate::Snapshot(vec![item]));
+        pickup(&mut inventory, 23);
+        inventory.apply(InventoryUpdate::Settled);
+        assert!(
+            !inventory.custody_known(InventorySlot::CURSOR),
+            "settlement is not a receipt"
+        );
+        destroy_current(&mut inventory);
+        assert!(!inventory.items().contains_key(&InventorySlot::CURSOR));
+        assert!(inventory.destroyed_items_pending());
     }
 
     #[test]

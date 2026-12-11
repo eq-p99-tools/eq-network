@@ -974,8 +974,9 @@ impl Inventory {
         // An unrefused destroy took the item: `EQEmu` deletes it without a
         // record and refuses only by resending the cursor.
         self.destroyed.clear();
-        self.destroy_route = None;
-        self.destroy_received_cursor = false;
+        if let Some(route) = &mut self.destroy_route {
+            route.weight_uncertain_before = false;
+        }
         self.unconfirmed.retain(|slot, _| {
             station_pending
                 && self
