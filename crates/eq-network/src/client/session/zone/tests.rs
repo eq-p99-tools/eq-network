@@ -3823,3 +3823,76 @@ fn movement_counter_snapshot_is_not_a_gameplay_notice_or_after_command() {
         }]
     ));
 }
+
+#[test]
+fn sacrifice_wire_offer_only_becomes_answerable_on_the_offering_protocol() {
+    use crate::client::{session::feature::testing, ServerProtocol};
+    use eq_network_game::confirmations::{ConsentId, ConsentKind, SACRIFICE_OPCODE};
+
+    let body: Vec<u8> = [581_u32, 7, 0]
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    for protocol in [ServerProtocol::EqEmu, ServerProtocol::Project1999] {
+        let server = servers::server_type(protocol);
+        let mut features =
+            Features::new(server, "Tester", eq_network_game::food::AutoEat::default());
+        let mut world = World::new(5);
+        *world.admitted.write(&OWNER) = Some(Instant::now());
+        let offered = testing::run(|out| {
+            hear(
+                read_messages(
+                    server.wire(),
+                    SACRIFICE_OPCODE,
+                    &body,
+                    eq_network_game::inventory::ItemRules::Takp,
+                ),
+                &mut features,
+                &mut world,
+                out,
+                true,
+            )
+        });
+        assert!(offered.result.unwrap().is_none());
+        assert!(offered.sent.is_empty());
+        let question = offered.events.iter().find_map(|event| match event {
+            ClientEvent::World(WorldEvent::SacrificeQuestion(question)) => Some(question),
+            _ => None,
+        });
+        let id = if protocol == ServerProtocol::Project1999 {
+            assert!(
+                question.is_none(),
+                "P99 policy must not issue an answerable question"
+            );
+            ConsentId {
+                session_id: 5,
+                kind: ConsentKind::Sacrifice,
+                sequence: 1,
+            }
+        } else {
+            question.expect("EQEmu must issue a scoped question").id
+        };
+        let commands = [ClientCommand::Consent(Stamp::now(5).on(
+            ConsentCommand::Sacrifice {
+                offer_id: id,
+                accept: true,
+            },
+        ))];
+        let answer =
+            testing::run(|out| apply_commands_now(&commands, &mut features, &mut world, out, true));
+        assert!(answer.result.unwrap().is_none());
+        if protocol == ServerProtocol::Project1999 {
+            assert!(answer.sent.is_empty());
+        } else {
+            assert_eq!(answer.sent.len(), 1);
+            assert_eq!(answer.sent[0].opcode, SACRIFICE_OPCODE);
+            assert_eq!(
+                answer.sent[0].body,
+                [581_u32, 7, 1]
+                    .into_iter()
+                    .flat_map(u32::to_le_bytes)
+                    .collect::<Vec<_>>()
+            );
+        }
+    }
+}
