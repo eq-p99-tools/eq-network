@@ -587,7 +587,9 @@ impl Feature for Riders {
         }
         match self.next_tick {
             // eqgame.exe 0x42313f-0x423145 does not run this work at equality.
-            Some(next) if now <= next => return Ok(()),
+            Some(next) if now < next || (now == next && self.dialect == GameDialect::Titanium) => {
+                return Ok(());
+            }
             _ => self.next_tick = Some(now + TICK),
         }
         self.name_the_boat(world, out)
