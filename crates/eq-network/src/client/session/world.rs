@@ -341,12 +341,18 @@ fn news(opcode: u16, body: &[u8], log: &mut Events<'_>) -> Result<bool> {
                 (opcode, body),
                 log,
             )?;
+            let settings = rules::titanium_rules(body);
+            let decoded = settings.is_ok();
             tell(
-                rules::titanium_rules(body).map(WorldEvent::Rules),
+                settings.map(WorldEvent::Rules),
                 "World rules",
                 (opcode, body),
                 log,
-            )
+            )?;
+            if decoded {
+                rules_tail(body, log)?;
+            }
+            Ok(true)
         }
         rules::TITANIUM_EXPANSIONS_OPCODE => tell(
             rules::expansions(body).map(WorldEvent::Expansions),
@@ -364,6 +370,39 @@ fn news(opcode: u16, body: &[u8], log: &mut Events<'_>) -> Result<bool> {
             None => Ok(false),
         },
     }
+}
+
+/// Counts only the bytes beyond the native Titanium rules prefix. World/login
+/// packets remain excluded from generic body sampling: their other fields may
+/// contain names or error-reporting credentials. This explicit diagnostic keeps
+/// only a bounded tail, once per attempt, and never enters the chat/UI route.
+fn rules_tail(body: &[u8], log: &mut Events<'_>) -> Result<()> {
+    // The receiver at 0x45c3d9 reads through offset 263. Keep this boundary in
+    // step with rules::titanium_rules; no meaning is assigned to later bytes.
+    const PREFIX: usize = 264;
+    let tail = &body[PREFIX..];
+    if tail.is_empty() {
+        return Ok(());
+    }
+    log.gap_unsampled(
+        rules::TITANIUM_LOG_SERVER_OPCODE,
+        Some("OP_LogServer"),
+        body.len(),
+        GapKind::PartlyRead {
+            parts: vec!["uninterpreted bytes after the 264-byte Titanium rules prefix"],
+        },
+    )?;
+    if !log.rules_tail_sampled {
+        let sample = &tail[..tail.len().min(crate::client::SAMPLE_BYTES)];
+        log.diagnostic(format!(
+            "World rules unread tail: offset={PREFIX} length={} sample_bytes={} sample_hex={}",
+            tail.len(),
+            sample.len(),
+            hex::encode(sample),
+        ))?;
+        log.rules_tail_sampled = true;
+    }
+    Ok(())
 }
 
 /// The world's word that the zone the player is entering is down: tells the
