@@ -1064,7 +1064,7 @@ fn raid_delegation_requires_received_native_authority_and_current_canonical_memb
         .assignments()
         .next()
         .is_none());
-    assert!(sent(&mut raids, &mut world, &original).is_empty());
+    assert_eq!(sent(&mut raids, &mut world, &original), []);
     // Another deliberate action does not require an invented response/ACK.
     assert_eq!(
         sent(&mut raids, &mut world, &delegate(Role::MarkNpc, "Friend")).len(),
@@ -1096,12 +1096,14 @@ fn raid_delegation_requires_received_native_authority_and_current_canonical_memb
         .roles
         .lookup(Role::MarkNpc, 0)
         .is_none());
-    assert!(sent(
-        &mut raids,
-        &mut world,
-        &delegate(Role::MainAssist, "Missing")
-    )
-    .is_empty());
+    assert_eq!(
+        sent(
+            &mut raids,
+            &mut world,
+            &delegate(Role::MainAssist, "Missing")
+        ),
+        []
+    );
     for expansion in [None, Some(false)] {
         hear(
             &mut raids,
@@ -1118,12 +1120,14 @@ fn raid_delegation_requires_received_native_authority_and_current_canonical_memb
                 }),
             },
         );
-        assert!(sent(
-            &mut raids,
-            &mut world,
-            &delegate(Role::MainAssist, "Friend")
-        )
-        .is_empty());
+        assert_eq!(
+            sent(
+                &mut raids,
+                &mut world,
+                &delegate(Role::MainAssist, "Friend")
+            ),
+            []
+        );
     }
     hear(
         &mut raids,
@@ -1145,7 +1149,7 @@ fn raid_delegation_requires_received_native_authority_and_current_canonical_memb
     ] {
         hear(&mut raids, &mut world, RaidUpdate::Leadership { ranks });
         for role in [Role::MainAssist, Role::MarkNpc] {
-            assert!(sent(&mut raids, &mut world, &delegate(role, "Friend")).is_empty());
+            assert_eq!(sent(&mut raids, &mut world, &delegate(role, "Friend")), []);
         }
     }
     // Own purchased leadership ranks are not effective current-raid authority.
@@ -1155,12 +1159,14 @@ fn raid_delegation_requires_received_native_authority_and_current_canonical_memb
     testing::run(|out| raids.observe(&purchased, &mut world, out))
         .result
         .unwrap();
-    assert!(sent(
-        &mut raids,
-        &mut world,
-        &delegate(Role::MainAssist, "Friend")
-    )
-    .is_empty());
+    assert_eq!(
+        sent(
+            &mut raids,
+            &mut world,
+            &delegate(Role::MainAssist, "Friend")
+        ),
+        []
+    );
 }
 
 #[test]
@@ -1171,7 +1177,7 @@ fn raid_delegation_roster_revision_and_native_leader_population_gate_queued_requ
     delegation_raid(&mut raids, &mut world);
     let stale = delegate(Role::MainAssist, "Friend");
     hear(&mut raids, &mut world, added("NewMember"));
-    assert!(sent(&mut raids, &mut world, &stale).is_empty());
+    assert_eq!(sent(&mut raids, &mut world, &stale), []);
     hear(
         &mut raids,
         &mut world,
@@ -1189,12 +1195,14 @@ fn raid_delegation_roster_revision_and_native_leader_population_gate_queued_requ
             }),
         },
     );
-    assert!(sent(
-        &mut raids,
-        &mut world,
-        &delegate(Role::MainAssist, "Friend")
-    )
-    .is_empty());
+    assert_eq!(
+        sent(
+            &mut raids,
+            &mut world,
+            &delegate(Role::MainAssist, "Friend")
+        ),
+        []
+    );
     hear(
         &mut raids,
         &mut world,
@@ -1202,12 +1210,14 @@ fn raid_delegation_roster_revision_and_native_leader_population_gate_queued_requ
             name: "Tester".into(),
         },
     );
-    assert!(sent(
-        &mut raids,
-        &mut world,
-        &delegate(Role::MainAssist, "Friend")
-    )
-    .is_empty());
+    assert_eq!(
+        sent(
+            &mut raids,
+            &mut world,
+            &delegate(Role::MainAssist, "Friend")
+        ),
+        []
+    );
     hear(
         &mut raids,
         &mut world,
@@ -1219,12 +1229,14 @@ fn raid_delegation_roster_revision_and_native_leader_population_gate_queued_requ
         },
     );
     raids.raid.as_mut().unwrap().members.truncate(17);
-    assert!(sent(
-        &mut raids,
-        &mut world,
-        &delegate(Role::MainAssist, "Friend")
-    )
-    .is_empty());
+    assert_eq!(
+        sent(
+            &mut raids,
+            &mut world,
+            &delegate(Role::MainAssist, "Friend")
+        ),
+        []
+    );
     assert!(Raids::default().delegation_expansion.is_none());
     assert!(Raids::default().delegation_changed.is_none());
 }
@@ -1363,7 +1375,10 @@ fn raid_delegation_resolved_move_keeps_role_but_real_removal_and_disband_expire_
             member: "Friend".into(),
         },
     );
-    assert!(sent(&mut raids, &mut world, &delegate(Role::MarkNpc, "Friend")).is_empty());
+    assert_eq!(
+        sent(&mut raids, &mut world, &delegate(Role::MarkNpc, "Friend")),
+        []
+    );
     hear(&mut raids, &mut world, added("Friend"));
     assert!(raids
         .raid
@@ -1406,23 +1421,27 @@ fn raid_delegation_resolved_move_keeps_role_but_real_removal_and_disband_expire_
         },
     );
     assert!(raids.raid.is_none());
-    assert!(hear(
-        &mut raids,
-        &mut world,
-        delegate_update(Role::MainAssist, 0, 0, "Friend")
-    )
-    .is_empty());
-    assert!(hear(
-        &mut raids,
-        &mut world,
-        RaidUpdate::Leadership {
-            ranks: Some(raid::delegation::Ranks {
-                main_assist: 1,
-                mark_npc: 1
-            }),
-        }
-    )
-    .is_empty());
+    assert_eq!(
+        hear(
+            &mut raids,
+            &mut world,
+            delegate_update(Role::MainAssist, 0, 0, "Friend")
+        ),
+        []
+    );
+    assert_eq!(
+        hear(
+            &mut raids,
+            &mut world,
+            RaidUpdate::Leadership {
+                ranks: Some(raid::delegation::Ranks {
+                    main_assist: 1,
+                    mark_npc: 1
+                }),
+            }
+        ),
+        []
+    );
 }
 
 #[test]
@@ -1506,13 +1525,15 @@ fn raid_delegation_admission_replays_setup_in_order_and_connection_end_clears_it
     assert!(raids.raid.is_none());
     assert!(raids.delegation_expansion.is_none());
     assert!(raids.delegation_submitted.is_none());
-    assert!(raids.delegation_staged.is_empty());
-    assert!(sent(
-        &mut raids,
-        &mut world,
-        &delegate(Role::MainAssist, "Friend")
-    )
-    .is_empty());
+    assert_eq!(raids.delegation_staged, []);
+    assert_eq!(
+        sent(
+            &mut raids,
+            &mut world,
+            &delegate(Role::MainAssist, "Friend")
+        ),
+        []
+    );
 }
 
 #[test]
@@ -1529,7 +1550,7 @@ fn raid_delegation_admission_overflow_does_not_admit_partial_authority() {
     assert!(raids.raid.is_none());
     assert!(raids.delegation_expansion.is_none());
     raids.connection_ended(&mut world);
-    assert!(raids.delegation_staged.is_empty());
+    assert_eq!(raids.delegation_staged, []);
 }
 
 #[test]
@@ -1559,12 +1580,14 @@ fn raid_delegation_unmapped_bank_replacements_withdraw_instead_of_reusing_author
             .assignments()
             .next()
             .is_none());
-        assert!(sent(
-            &mut raids,
-            &mut world,
-            &delegate(Role::MainAssist, "Friend")
-        )
-        .is_empty());
+        assert_eq!(
+            sent(
+                &mut raids,
+                &mut world,
+                &delegate(Role::MainAssist, "Friend")
+            ),
+            []
+        );
     }
 }
 
@@ -1603,12 +1626,14 @@ fn raid_delegation_owned_rank_clear_does_not_clear_effective_bank_and_duplicate_
             None,
         ));
     }
-    assert!(sent(
-        &mut raids,
-        &mut world,
-        &delegate(Role::MainAssist, "Friend")
-    )
-    .is_empty());
+    assert_eq!(
+        sent(
+            &mut raids,
+            &mut world,
+            &delegate(Role::MainAssist, "Friend")
+        ),
+        []
+    );
 }
 
 #[test]
@@ -1620,7 +1645,7 @@ fn raid_delegation_fresh_intent_recovers_after_silence_chat_or_unrelated_news_wi
         delegation_raid(&mut raids, &mut world);
         let first = delegate(Role::MainAssist, "Friend");
         assert_eq!(sent(&mut raids, &mut world, &first).len(), 1);
-        assert!(sent(&mut raids, &mut world, &first).is_empty());
+        assert_eq!(sent(&mut raids, &mut world, &first), []);
         match response {
             0 => {} // No response is not a success, timeout or outstanding lock.
             1 => {
@@ -1651,14 +1676,14 @@ fn raid_delegation_fresh_intent_recovers_after_silence_chat_or_unrelated_news_wi
         }
         let quiet = testing::run(|out| raids.tick(Instant::now(), &mut world, out));
         quiet.result.unwrap();
-        assert!(quiet.sent.is_empty());
-        assert!(sent(&mut raids, &mut world, &first).is_empty());
+        assert_eq!(quiet.sent, []);
+        assert_eq!(sent(&mut raids, &mut world, &first), []);
         let fresh = delegate(Role::MainAssist, "Friend");
         assert_eq!(sent(&mut raids, &mut world, &fresh).len(), 1);
-        assert!(sent(&mut raids, &mut world, &fresh).is_empty());
+        assert_eq!(sent(&mut raids, &mut world, &fresh), []);
         let fresh_mark = delegate(Role::MarkNpc, "Friend");
         assert_eq!(sent(&mut raids, &mut world, &fresh_mark).len(), 1);
-        assert!(sent(&mut raids, &mut world, &fresh_mark).is_empty());
+        assert_eq!(sent(&mut raids, &mut world, &fresh_mark), []);
         assert!(raids
             .raid
             .as_ref()
@@ -1687,8 +1712,8 @@ fn raid_delegation_same_stamp_distinct_actions_are_not_a_cross_role_pending_lock
     }));
     assert_eq!(sent(&mut raids, &mut world, &assist).len(), 1);
     assert_eq!(sent(&mut raids, &mut world, &mark).len(), 1);
-    assert!(sent(&mut raids, &mut world, &assist).is_empty());
-    assert!(sent(&mut raids, &mut world, &mark).is_empty());
+    assert_eq!(sent(&mut raids, &mut world, &assist), []);
+    assert_eq!(sent(&mut raids, &mut world, &mark), []);
     assert!(raids
         .raid
         .as_ref()

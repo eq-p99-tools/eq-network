@@ -4157,7 +4157,7 @@ fn raid_delegation_zone_delivery_preserves_server_roles_admission_and_p99_hold()
                 1
             );
         } else {
-            assert!(output.sent.is_empty());
+            assert_eq!(output.sent, []);
         }
     }
 }
