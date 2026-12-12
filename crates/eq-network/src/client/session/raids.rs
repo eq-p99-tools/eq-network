@@ -241,7 +241,6 @@ impl Raids {
     fn follow_news(&mut self, update: &RaidUpdate, player: &str, now: Instant) {
         self.find_authority(update, now);
         match update {
-            RaidUpdate::FindPcRank { .. } => {}
             RaidUpdate::DelegationExpansion { enabled } => self.delegation_expansion = *enabled,
             RaidUpdate::Leadership { ranks } => {
                 if let Some(raid) = self.raid.as_mut() {
@@ -318,7 +317,8 @@ impl Raids {
                     }
                 }
             }
-            RaidUpdate::Motd { .. }
+            RaidUpdate::FindPcRank { .. }
+            | RaidUpdate::Motd { .. }
             | RaidUpdate::Note { .. }
             | RaidUpdate::LootTypeRequested { .. }
             | RaidUpdate::LooterRequested { .. }
