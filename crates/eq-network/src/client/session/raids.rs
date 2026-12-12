@@ -63,6 +63,8 @@ use eq_network_game::{
 };
 use std::time::{Duration, Instant};
 
+mod delegation;
+
 /// The official client's strings for the invitations it refuses: one that
 /// names no one, one from a member who is not the leader, one to the player
 /// themself and one to a member (`eqstr_us.txt`).
@@ -92,6 +94,8 @@ const LIST_GAP: Duration = Duration::from_secs(1);
 /// The player's raid, as the server described it.
 #[derive(Default)]
 struct Raid {
+    /// Effective ranks and received role caches for this roster incarnation.
+    delegation: delegation::State,
     /// Its leader, once named.
     leader: Option<String>,
     /// Its members, the player among them, as the server gave them.
@@ -154,6 +158,16 @@ impl Quiet {
 /// and removes.
 #[derive(Default)]
 pub(super) struct Raids {
+    /// Bounded received setup facts awaiting this zone's admission. Invites
+    /// received while unready are not staged as a later consent prompt.
+    delegation_staged: Vec<RaidUpdate>,
+    /// Admission expansion fact, independent of a raid incarnation.
+    delegation_expansion: Option<bool>,
+    /// Latest successfully submitted explicit action stamp, for queue deduplication.
+    /// No server response or guessed timer is required for a fresh action.
+    delegation_submitted: Option<delegation::Submitted>,
+    /// Last changed delegation prerequisites, fencing already queued input.
+    delegation_changed: Option<Instant>,
     /// The first invitation, until answered or the raid state is reset.
     invitation: Option<Invitation>,
     /// An incoming invitation suppressed before the host can display it.
@@ -221,6 +235,20 @@ impl Raids {
     /// Follows the server's word on the player's raid.
     fn follow_news(&mut self, update: &RaidUpdate, player: &str, now: Instant) {
         match update {
+            RaidUpdate::DelegationExpansion { enabled } => self.delegation_expansion = *enabled,
+            RaidUpdate::Leadership { ranks } => {
+                if let Some(raid) = self.raid.as_mut() {
+                    raid.delegation.ranks = *ranks;
+                    if ranks.is_none() {
+                        raid.delegation.roles.clear();
+                    }
+                }
+            }
+            RaidUpdate::Delegation(update) => {
+                if let Some(raid) = self.raid.as_mut() {
+                    raid.delegation.roles.receive(update);
+                }
+            }
             RaidUpdate::Invited { inviter } => {
                 self.invitation.get_or_insert_with(|| Invitation {
                     inviter: inviter.clone(),
@@ -247,6 +275,7 @@ impl Raids {
             RaidUpdate::Removed { member } => {
                 if let Some(raid) = self.raid.as_mut() {
                     raid.members.retain(|known| known.name != *member);
+                    raid.delegation.roles.remove_member(member);
                 }
             }
             RaidUpdate::Disbanded => {
@@ -256,6 +285,7 @@ impl Raids {
             RaidUpdate::Leader { name } => {
                 if let Some(raid) = self.raid.as_mut() {
                     raid.leader = Some(name.clone());
+                    raid.delegation.ranks = None;
                 }
             }
             RaidUpdate::Locked { locked, .. } => {
@@ -300,6 +330,7 @@ impl Raids {
     /// Tells the host of held updates, as the server sent them.
     fn release(&mut self, updates: Vec<RaidUpdate>, out: &mut Out<'_, '_>) -> Result<()> {
         for update in updates {
+            self.delegation_news(&update, out.now);
             self.follow_news(&update, out.sender.name, out.now);
             said(update, out)?;
         }
@@ -580,7 +611,8 @@ impl Raids {
             | RaidCommand::SetLootType { .. }
             | RaidCommand::SetLooter { .. }
             | RaidCommand::SetMotd { .. }
-            | RaidCommand::SetNote { .. } => return Ok(()),
+            | RaidCommand::SetNote { .. }
+            | RaidCommand::Delegate { .. } => return Ok(()),
         };
         match request {
             Ok(request) => {
@@ -638,10 +670,13 @@ impl Feature for Raids {
     /// it was: a move as the same member is added back, nothing as the raid
     /// is listed again to the player taken out, or else what it said, told
     /// before that message. Counts the members a list adds as listed.
-    fn explain(&mut self, message: &mut Message, _world: &World, _now: Instant) {
+    fn explain(&mut self, message: &mut Message, world: &World, _now: Instant) {
         // Unobserved/pre-admission messages cannot leave a response queued
         // for an unrelated later message.
         self.rejected_invitation = None;
+        if !world.ready() {
+            return;
+        }
         if let Some(held) = self.held.take() {
             if self.resolve(held, message) {
                 return;
@@ -672,7 +707,55 @@ impl Feature for Raids {
             *message = Message::Withheld;
             return;
         }
+        if matches!(
+            update,
+            RaidUpdate::Leadership { .. } | RaidUpdate::Delegation(_)
+        ) && self.raid.is_none()
+            && world.ready()
+        {
+            *message = Message::Withheld;
+            return;
+        }
         self.list(update);
+    }
+
+    fn admit(&mut self, message: &Message, _world: &mut World, _now: Instant) -> Result<()> {
+        if let Message::Event(WorldEvent::Raid(
+            update @ (RaidUpdate::DelegationExpansion { .. }
+            | RaidUpdate::Leadership { .. }
+            | RaidUpdate::Delegation(_)
+            | RaidUpdate::Created { .. }
+            | RaidUpdate::Added(_)
+            | RaidUpdate::Leader { .. }
+            | RaidUpdate::Removed { .. }
+            | RaidUpdate::Disbanded),
+        )) = message
+        {
+            // A local staging bound, not a native roster or server limit.
+            anyhow::ensure!(
+                self.delegation_staged.len() < 256,
+                "raid admission staging overflow"
+            );
+            self.delegation_staged.push(update.clone());
+        }
+        Ok(())
+    }
+
+    fn admitted(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
+        self.player = Some(out.sender.name.to_owned());
+        for update in std::mem::take(&mut self.delegation_staged) {
+            let mut message = Message::Event(WorldEvent::Raid(update));
+            self.explain(&mut message, world, out.now);
+            self.observe(&message, world, out)?;
+            if let Message::Event(WorldEvent::Raid(update)) = message {
+                said(update, out)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn connection_ended(&mut self, _world: &mut World) {
+        *self = Self::default();
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
@@ -762,6 +845,7 @@ impl Feature for Raids {
                     Ok(said(RaidUpdate::Declining { inviter }, out)?)
                 }
             }
+            RaidCommand::Delegate { role, name } => self.delegate(stamped, *role, name, out),
             RaidCommand::SetLootType { .. } | RaidCommand::SetLooter { .. } => {
                 self.loot(&stamped.command, out)
             }
@@ -816,6 +900,7 @@ impl Feature for Raids {
             }
         }
         if let Message::Event(WorldEvent::Raid(update)) = message {
+            self.delegation_news(update, out.now);
             self.follow_news(update, out.sender.name, out.now);
         }
         Ok(())

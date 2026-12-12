@@ -15,6 +15,8 @@
 //! rows are the few messages only it sends, and what else it sends is not
 //! marked; Quarm's login server is not in its source, so the login rows
 //! name TAKP's. Opcodes are the values on the wire.
+//! A native-only receiver used to withdraw uncertain state has an empty
+//! sender list: recognizing it does not establish that any server sends it.
 
 mod eqmac;
 mod rof2;
@@ -82,6 +84,12 @@ const fn sent(
         reading,
         private: false,
     }
+}
+
+/// A native receiver recognized only for conservative state withdrawal.
+/// No server source or observed delivery establishes a sender for this row.
+const fn native_only(name: &'static str, reading: Reading) -> ServerMessage {
+    sent(name, &[], reading)
 }
 
 /// A row whose body carries the server's task text: its gaps keep no

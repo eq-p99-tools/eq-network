@@ -3373,3 +3373,58 @@ in hex, at the zone only; login and world records never carry one, and their
 other players said or their names, so a host keeps it local. No record names
 a host, an address, the account or a character. The diagnostic lines the
 session wrote before are unchanged.
+
+### Raid delegation authority and received roles
+
+Titanium EQEmu `RaidCommand::Delegate { role, name }` requests Raid Main Assist
+or Mark NPC delegation for an explicitly selected current roster member. This
+is independent of ordinary assist and target marking. The session resolves the
+canonical received name and requires current admission, unchanged queued
+prerequisites, raid leadership, 18–72 received members, a known enabled profile
+expansion bit, and a supported nonzero effective raid leadership rank. Purchased
+leadership ranks do not supply the effective raid bank. Each explicit stamped
+action submits at most once. A fresh deliberate action
+does not require a response to its predecessor; submission emits no role grant.
+No P99 Raid capability is added.
+
+`RaidUpdate::Leadership` replaces the effective delegation ranks. `None` means
+unknown and invalidates earlier projected roles too. Native full-data action15
+and standalone bank opcode0x0844 are recognized to withdraw authority; their
+complete role/name mapping is not implemented and cannot enable a request.
+`Leader` withdraws the previous ranks before the same packet's following
+`Leadership` update. `DelegationExpansion` is admission profile eligibility;
+a profile replacement also invalidates old effective ranks and role projections.
+Setup facts are staged in order before admission, bounded locally at256; overflow
+fails admission instead of applying a partial grant. Unready consent prompts
+are not staged. Real roster replacement, own removal, disband and connection
+end expire the old roster's authority. A resolved member move preserves roles;
+a real member removal withdraws that member's role.
+
+`RaidUpdate::Delegation(Update)` preserves raw ability, slot, action, entity,
+name and three uninterpreted words. Only abilities3/4, actions0/1 and direct
+native cache indices0–2 have verified projected role semantics. No slot is
+renumbered to match a server convention; unrecognized values establish no role.
+A received entity0 establishes no live delegate. These are protocol/source
+contracts, not attended server compatibility results.
+
+Repeated queued role/member input is rejected at the latest successful submission stamp,
+not a persistent pending-response flag. Chat-only refusal, silence and unrelated
+role news do not become ACKs, success or automatic retries; a fresh explicit
+action may submit again if all current authority and freshness checks still pass.
+Malformed delegation news withdraws authority after preserving the diagnostic.
+
+`raid::delegation::eligibility(role, player, leader, members, expansion, ranks)`
+is the pure shared button/session predicate, returning `Result<(), Unavailable>`.
+It takes an iterator of received member names and counts unique nonempty ASCII
+case-folded names. `Unavailable::reason()` gives the same local refusal wording
+to rendering and the session. Callers still own selected-member identity; only
+the session performs admission, chronology, duplicate-stamp and transport checks.
+
+`raid::delegation::Roles` is the shared pure received-assignment reducer.
+Use `receive(&Update)`, `remove_member(&str)`, `clear()`,
+`lookup(Role, raw_slot: u32) -> Option<&Update>`,
+`for_member(Role, &str) -> Option<&Update>` and `assignments()`.
+Only direct bounded known assignments enter it. A missing lookup is not proof
+that the server has no delegate; unknown fields stay in the raw update.
+Requests never enter it. The session uses this same reducer and the host should
+apply the documented roster/profile/unknown-bank invalidation with it.

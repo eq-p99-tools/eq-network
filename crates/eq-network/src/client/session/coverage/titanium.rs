@@ -1,7 +1,7 @@
 //! The Titanium client's messages, which `EQEmu` and P99 send.
 
 use super::{
-    planned, sent, sent_private, unasked, Part,
+    native_only, planned, sent, sent_private, unasked, Part,
     Reader::{Admission, Chat, ListPolls, Login, SpellTables, World, Zone},
     Reading::{Partly, Read, Unread},
     Reason::{Needless, Planned, Unmapped},
@@ -13,8 +13,8 @@ use super::{
     TITANIUM_DESCRIPTION, TITANIUM_PROFILE, TRADER_SHOP, TRANSLOCATE, VOICE_MACRO,
 };
 
-/// What the session does with a message Titanium's servers send; nothing
-/// for one no server is listed as sending.
+/// What the session does with a known Titanium server message or a named
+/// native-only receiver. Native-only rows explicitly leave senders unknown.
 #[allow(clippy::too_many_lines, reason = "one row per message")]
 pub(in crate::client) fn titanium(opcode: u16) -> Option<ServerMessage> {
     Some(match opcode {
@@ -54,6 +54,9 @@ pub(in crate::client) fn titanium(opcode: u16) -> Option<ServerMessage> {
         0x0695 => sent("OP_MobHealth", EQEMU, Read(&[Zone])),
         0x06c5 => sent("OP_LFPGetMatchesResponse", EQEMU, unasked(LaterSystems)),
         0x07f1 => sent("OP_UpdateLeadershipAA", EQEMU, Read(&[Zone])),
+        // Native receiver is proved; no retained EQEmu sender or observed
+        // delivery is established. This path only withdraws authority.
+        0x0844 => native_only("native Raid leadership bank (sender unverified)", Read(&[Zone])),
         0x0920 => sent(
             "OP_NewZone",
             EQEMU,
@@ -287,7 +290,7 @@ pub(in crate::client) fn titanium(opcode: u16) -> Option<ServerMessage> {
         0x55bc => sent("OP_DeleteSpawn", EQEMU, Read(&[Zone])),
         0x5639 => sent("OP_TributeUpdate", EQEMU, planned(LaterSystems)),
         0x56cd => sent("OP_AdventureStatsReply", EQEMU, planned(LaterSystems)),
-        0x56eb => sent("OP_RaidDelegateAbility", EQEMU, planned(Raids)),
+        0x56eb => sent("OP_RaidDelegateAbility", EQEMU, Read(&[Zone])),
         0x5711 => sent("OP_FindPersonReply", EQEMU, planned(LaterSystems)),
         0x5886 => sent("OP_SharedTaskMemberChange", EQEMU, planned(LaterSystems)),
         0x5918 => sent("OP_ClearAA", EQEMU, Read(&[Zone])),

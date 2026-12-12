@@ -19,6 +19,9 @@ use crate::read::{byte, word};
 use anyhow::{ensure, Result};
 use serde::Serialize;
 
+/// Received Raid delegation and its effective leadership authority.
+pub mod delegation;
+
 /// `OP_RaidInvite`: every raid command the player sends.
 pub const COMMAND_OPCODE: u16 = 0x5891;
 /// `OP_RaidUpdate` (and `OP_RaidJoin`, the same number): every raid update
@@ -103,6 +106,14 @@ impl TryFrom<u32> for LootType {
 /// answer must also have been made after its invitation was received.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RaidCommand {
+    /// Delegate the selected canonical current raid member; server news
+    /// alone establishes or removes the role.
+    Delegate {
+        /// Which verified Raid delegation button.
+        role: delegation::Role,
+        /// Explicit selected raid member, never the current target fallback.
+        name: String,
+    },
     /// Invite a player into the player's raid, by name: `/raidinvite`.
     Invite {
         /// Who is invited.
@@ -182,6 +193,7 @@ impl RaidCommand {
             Self::SetLooter { .. } => "RaidSetLooter",
             Self::SetMotd { .. } => "RaidSetMotd",
             Self::SetNote { .. } => "RaidSetNote",
+            Self::Delegate { .. } => "RaidDelegate",
         }
     }
 }
@@ -218,6 +230,19 @@ pub struct RaidMember {
 /// player, which the server does not answer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum RaidUpdate {
+    /// Effective current-raid bank replacement. None withdraws malformed
+    /// authority; purchased leadership ranks cannot substitute for it.
+    Leadership {
+        /// Native effective table IDs 19 and 20.
+        ranks: Option<delegation::Ranks>,
+    },
+    /// Received raw delegation fields, including unknown values.
+    Delegation(delegation::Update),
+    /// The admission profile expansion gate; None means unknown.
+    DelegationExpansion {
+        /// Whether the received mask includes the native required expansion.
+        enabled: Option<bool>,
+    },
     /// The session invited a player to the player's raid.
     Inviting {
         /// Who was invited.
@@ -516,12 +541,20 @@ fn received_text(body: &[u8], capacity: usize) -> Result<String> {
 }
 
 /// Decodes a Titanium raid update; None for any other opcode, and for an
-/// update this crate does not read (the zone-in marker and leadership
-/// abilities).
+/// update this crate does not read (the zone-in marker). Effective
+/// leadership is separate from purchased ranks and received role updates.
 ///
 /// # Errors
 /// Rejects an update too short for its fields.
 pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<RaidUpdate>> {
+    // Native standalone and full-data replacements are recognized only to
+    // withdraw authority until their full received role mapping is supported.
+    if opcode == 0x0844 {
+        return Ok(Some(RaidUpdate::Leadership { ranks: None }));
+    }
+    if opcode == delegation::OPCODE {
+        return delegation::decode(body).map(|update| Some(RaidUpdate::Delegation(update)));
+    }
     if opcode != UPDATE_OPCODE {
         return Ok(None);
     }
@@ -531,6 +564,10 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<RaidUpdate>> {
         Ok(())
     };
     Ok(match word(body, 0)? {
+        15 => Some(RaidUpdate::Leadership { ranks: None }),
+        14 => Some(RaidUpdate::Leadership {
+            ranks: delegation::ranks(body),
+        }),
         INVITED => {
             general()?;
             Some(RaidUpdate::Invited {
@@ -885,14 +922,19 @@ mod tests {
                 by: "Tester".into()
             })
         );
-        // The zone-in marker and the leadership abilities are not read.
+        // The zone-in marker is unread; effective leadership replaces its own fact.
         assert_eq!(
             decode(UPDATE_OPCODE, &update(10, 136, "Tester", "Tester")).unwrap(),
             None
         );
         assert_eq!(
             decode(UPDATE_OPCODE, &update(14, 388, "Tester", "Tester")).unwrap(),
-            None
+            Some(RaidUpdate::Leadership {
+                ranks: Some(delegation::Ranks {
+                    main_assist: 0,
+                    mark_npc: 0
+                })
+            })
         );
         assert!(decode(UPDATE_OPCODE, &added[..138]).is_err());
         assert!(decode(UPDATE_OPCODE, &update(20, 100, "Tester", "Leader")).is_err());
