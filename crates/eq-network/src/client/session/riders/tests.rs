@@ -94,7 +94,8 @@ fn the_first_linked_tick_boards_and_two_unlinked_ticks_leave() {
         let sample = boat(&mut world, 8, BOAT, Position::default());
         let mut riders = Riders::default();
         riders.admitted(&mut world, out).unwrap();
-        let start = Instant::now() + TICK;
+        let period = TICK + Duration::from_millis(1);
+        let start = out.now + period;
         world.body.record_carrier_support(Some(sample));
         riders.tick(start, &mut world, out).unwrap();
         assert_eq!(world.vehicle.as_deref(), Some(BOAT));
@@ -102,14 +103,14 @@ fn the_first_linked_tick_boards_and_two_unlinked_ticks_leave() {
         riders
             .tick(start + Duration::from_millis(500), &mut world, out)
             .unwrap();
-        riders.tick(start + TICK, &mut world, out).unwrap();
+        riders.tick(start + period, &mut world, out).unwrap();
         world.body.record_carrier_support(None);
-        riders.tick(start + TICK * 2, &mut world, out).unwrap();
+        riders.tick(start + period * 2, &mut world, out).unwrap();
         // One unlinked tick keeps the name, as a jump on deck does.
         assert_eq!(world.vehicle.as_deref(), Some(BOAT));
-        riders.tick(start + TICK * 3, &mut world, out).unwrap();
+        riders.tick(start + period * 3, &mut world, out).unwrap();
         assert_eq!(world.vehicle, None);
-        riders.tick(start + TICK * 4, &mut world, out).unwrap();
+        riders.tick(start + period * 4, &mut world, out).unwrap();
     });
     assert_eq!(
         outcome.sent,
@@ -892,4 +893,323 @@ fn a_mac_era_profile_without_a_boat_arrives_as_ever() {
     });
     assert_eq!(outcome.sent, []);
     assert_eq!(arrivals(&outcome.events), Vec::<&Arrival>::new());
+}
+
+#[test]
+fn k2_carrier_tick_waits_past_one_second_and_boards_once_on_both_titanium_servers() {
+    for protocol in [
+        crate::client::ServerProtocol::EqEmu,
+        crate::client::ServerProtocol::Project1999,
+    ] {
+        let server = crate::client::session::servers::server_type(protocol);
+        let result = testing::run_on(server.wire(), |out| {
+            let mut world = admitted(out);
+            let sample = boat(&mut world, 8, BOAT, Position::default());
+            world.body.record_carrier_support(Some(sample));
+            let mut riders = Riders::default();
+            riders.admitted(&mut world, out).unwrap();
+            let start = out.now;
+            for ms in [0, 999, 1000] {
+                riders
+                    .tick(start + Duration::from_millis(ms), &mut world, out)
+                    .unwrap();
+                assert!(world.vehicle.is_none());
+                assert!(!world.riding.aboard.load(Ordering::Relaxed));
+            }
+            riders
+                .tick(start + Duration::from_millis(1001), &mut world, out)
+                .unwrap();
+            assert_eq!(world.vehicle.as_deref(), Some(BOAT));
+            for ms in [1002, 2001, 2002, 3003, 5000] {
+                riders
+                    .tick(start + Duration::from_millis(ms), &mut world, out)
+                    .unwrap();
+            }
+        });
+        assert_eq!(result.sent, [titanium_board(BOAT).unwrap()]);
+        assert_eq!(result.unreliable, []);
+    }
+}
+
+#[test]
+fn k2_carrier_relink_resets_two_tick_leave_and_long_gaps_do_not_catch_up() {
+    let result = testing::run(|out| {
+        let mut world = admitted(out);
+        let sample = boat(&mut world, 8, BOAT, Position::default());
+        let mut riders = Riders::default();
+        riders.admitted(&mut world, out).unwrap();
+        let start = out.now;
+        world.body.record_carrier_support(Some(sample));
+        riders
+            .tick(start + Duration::from_millis(1001), &mut world, out)
+            .unwrap();
+        world.body.record_carrier_support(None);
+        riders
+            .tick(start + Duration::from_millis(2001), &mut world, out)
+            .unwrap();
+        assert_eq!(riders.unlinked, 0);
+        riders
+            .tick(start + Duration::from_millis(2002), &mut world, out)
+            .unwrap();
+        assert_eq!(riders.unlinked, 1);
+        assert_eq!(world.vehicle.as_deref(), Some(BOAT));
+        world.body.record_carrier_support(Some(sample));
+        riders
+            .tick(start + Duration::from_millis(3003), &mut world, out)
+            .unwrap();
+        assert_eq!(riders.unlinked, 0);
+        world.body.record_carrier_support(None);
+        riders
+            .tick(start + Duration::from_secs(20), &mut world, out)
+            .unwrap();
+        assert_eq!(
+            riders.unlinked, 1,
+            "a stalled loop is not multiple observed ticks"
+        );
+        assert_eq!(world.vehicle.as_deref(), Some(BOAT));
+        riders
+            .tick(start + Duration::from_secs(21), &mut world, out)
+            .unwrap();
+        assert_eq!(riders.unlinked, 1);
+        riders
+            .tick(start + Duration::from_millis(21001), &mut world, out)
+            .unwrap();
+        assert!(world.vehicle.is_none());
+        assert!(!world.riding.aboard.load(Ordering::Relaxed));
+        riders
+            .tick(start + Duration::from_secs(30), &mut world, out)
+            .unwrap();
+        world.body.record_carrier_support(Some(sample));
+        riders
+            .tick(start + Duration::from_millis(31001), &mut world, out)
+            .unwrap();
+    });
+    assert_eq!(
+        result.sent,
+        [
+            titanium_board(BOAT).unwrap(),
+            titanium_leave(),
+            titanium_board(BOAT).unwrap()
+        ]
+    );
+    assert_eq!(result.unreliable, []);
+}
+
+#[test]
+fn a_deep_restored_or_retry_floor_is_one_placement_on_the_saved_report() {
+    for retry in [false, true] {
+        let outcome = testing::run(|out| {
+            let mut riders = Riders::default();
+            let (mut world, saved) = aboard(out, &mut riders);
+            // A later report does not replace the frame this arrival named.
+            world.carriers.observe(
+                &WorldEvent::Position {
+                    spawn_id: 8,
+                    position: Position { x: 500.0, ..AT },
+                    velocity: [0.0; 3],
+                    forward: 0.0,
+                },
+                GameDialect::Titanium,
+                Instant::now(),
+            );
+            assert_ne!(world.carriers.latest(8).unwrap().sample(), saved);
+            let local = if retry {
+                Position {
+                    x: RETRY[0],
+                    y: RETRY[1],
+                    z: RETRY[2],
+                    heading: DECK.heading,
+                }
+            } else {
+                DECK
+            };
+            let placed = Position {
+                z: -100.0,
+                ..carrier_world(AT, local)
+            };
+            riders
+                .handle(&placement(Some(placed)), &mut world, out)
+                .unwrap();
+            assert_eq!(world.body.position(), Some(placed));
+            assert!(!world.motion_held());
+            assert_eq!(world.vehicle.as_deref(), Some(BOAT));
+            // A consumed placement cannot be used to move again.
+            riders
+                .handle(
+                    &placement(Some(Position {
+                        z: -200.0,
+                        ..placed
+                    })),
+                    &mut world,
+                    out,
+                )
+                .unwrap();
+            assert_eq!(world.body.position(), Some(placed));
+            placed
+        });
+        assert_eq!(outcome.sent, []);
+        assert_eq!(
+            arrivals(&outcome.events).last(),
+            Some(&&Arrival::Placed {
+                position: outcome.result
+            })
+        );
+        assert_eq!(diagnostics(&outcome.events), 1);
+    }
+}
+
+#[test]
+fn a_deep_arrival_preserves_horizontal_heading_upper_and_finite_bounds() {
+    let first = carrier_world(AT, DECK);
+    let deep = Position { z: -100.0, ..first };
+    for proposed in [
+        Position {
+            x: deep.x + 0.06,
+            ..deep
+        },
+        Position {
+            y: deep.y + 0.06,
+            ..deep
+        },
+        Position {
+            heading: deep.heading + 0.6,
+            ..deep
+        },
+        Position {
+            z: first.z + 1.01,
+            ..first
+        },
+        Position {
+            z: -32768.0,
+            ..deep
+        },
+        Position {
+            x: f32::NAN,
+            ..deep
+        },
+        Position {
+            y: f32::INFINITY,
+            ..deep
+        },
+        Position {
+            z: f32::NEG_INFINITY,
+            ..deep
+        },
+        Position {
+            heading: f32::NAN,
+            ..deep
+        },
+    ] {
+        let outcome = testing::run(|out| {
+            let mut riders = Riders::default();
+            let (mut world, _) = aboard(out, &mut riders);
+            let safe = world.safe_point.unwrap();
+            riders
+                .handle(&placement(Some(proposed)), &mut world, out)
+                .unwrap();
+            assert_eq!(world.body.position(), Some(safe));
+            assert!(world.arrival.is_none() && world.vehicle.is_none());
+            safe
+        });
+        assert_eq!(outcome.sent, []);
+        assert_eq!(
+            arrivals(&outcome.events).last(),
+            Some(&&Arrival::SafePoint {
+                position: outcome.result
+            })
+        );
+    }
+}
+
+#[test]
+fn deep_arrival_requires_the_original_incarnation_and_available_saved_report() {
+    for invalid in 0..3 {
+        let outcome = testing::run(|out| {
+            let mut riders = Riders::default();
+            let (mut world, saved) = aboard(out, &mut riders);
+            let safe = world.safe_point.unwrap();
+            let mut proposed = placement(Some(Position {
+                z: -100.0,
+                ..carrier_world(AT, DECK)
+            }));
+            match invalid {
+                0 => {
+                    world.carriers.observe(
+                        &WorldEvent::Despawn(8),
+                        GameDialect::Titanium,
+                        Instant::now(),
+                    );
+                }
+                1 => {
+                    boat(&mut world, 8, BOAT, AT);
+                }
+                2 => {
+                    let ClientCommand::Zoning(command) = &mut proposed else {
+                        unreachable!()
+                    };
+                    command.stamp.created =
+                        saved.reported.checked_sub(Duration::from_nanos(1)).unwrap();
+                }
+                _ => unreachable!(),
+            }
+            riders.handle(&proposed, &mut world, out).unwrap();
+            assert_eq!(world.body.position(), Some(safe));
+            assert!(world.arrival.is_none() && world.vehicle.is_none());
+            safe
+        });
+        assert_eq!(outcome.sent, []);
+        assert_eq!(
+            arrivals(&outcome.events).last(),
+            Some(&&Arrival::SafePoint {
+                position: outcome.result
+            })
+        );
+    }
+}
+
+#[test]
+fn deep_floor_read_does_not_change_unread_dialect_arrival_bounds() {
+    for dialect in [GameDialect::EqMac, GameDialect::Rof2] {
+        let outcome = testing::run(|out| {
+            let mut riders = Riders::for_generation(dialect);
+            let mut world = match dialect {
+                GameDialect::EqMac => mac_arrival(out, &mut riders, true),
+                GameDialect::Rof2 => aboard(out, &mut riders).0,
+                GameDialect::Titanium => unreachable!("unread dialect control"),
+            };
+            let safe = world.safe_point.unwrap();
+            let Some(Pending::Aboard { sample, local, .. }) = *world.arrival else {
+                panic!("pending arrival")
+            };
+            let pose = world.carriers.pose(sample, Instant::now()).unwrap();
+            let proposed = Position {
+                z: -100.0,
+                ..carrier_world(pose, local)
+            };
+            riders
+                .handle(&placement(Some(proposed)), &mut world, out)
+                .unwrap();
+            assert_eq!(world.body.position(), Some(safe));
+        });
+        assert_eq!(outcome.sent, []);
+    }
+}
+
+#[test]
+fn deep_arrival_keeps_the_existing_capability_and_shared_command_stamp_checks() {
+    let riders = Riders::default();
+    assert_eq!(riders.capabilities(), [Capability::BoatRiding]);
+    let mut command = placement(Some(Position {
+        z: -100.0,
+        ..carrier_world(AT, DECK)
+    }));
+    let created = command.created().unwrap();
+    assert_eq!(super::super::actions::stale(&command, 5, created), None);
+    assert!(super::super::actions::stale(&command, 6, created).is_some());
+    assert!(super::super::actions::stale(&command, 5, created + Duration::from_secs(1)).is_some());
+    let ClientCommand::Zoning(stamped) = &mut command else {
+        unreachable!()
+    };
+    stamped.stamp.created = created + Duration::from_nanos(1);
+    assert!(super::super::actions::stale(&command, 5, created).is_some());
 }
