@@ -532,26 +532,22 @@ mod tests {
 
     #[test]
     fn a_projected_empty_bag_does_not_prove_its_moved_out_contents_are_gone() {
-        for bag_slot in [22] {
-            let mut bag = item();
-            bag.slot = InventorySlot(bag_slot);
-            bag.stack_count = None;
-            bag.bag_slots = 4;
-            let mut child = item();
-            child.slot = InventorySlot(if bag_slot == 30 { 331 } else { 251 });
-            let mut inventory = Inventory::default();
-            inventory.apply(InventoryUpdate::Snapshot(vec![bag, child.clone()]));
-            relocate(&mut inventory, child.slot.0, 30);
-            relocate(&mut inventory, 30, 24);
-            if bag_slot != 30 {
-                pickup(&mut inventory, bag_slot);
-            }
-            let request = InventoryDestroy {
-                revision: inventory.revision(),
-                item: inventory.items()[&InventorySlot::CURSOR].clone(),
-            };
-            assert!(inventory.plan_destroy(MoveRules::EqEmu, &request).is_err());
-        }
+        let mut bag = item();
+        bag.slot = InventorySlot(22);
+        bag.stack_count = None;
+        bag.bag_slots = 4;
+        let mut child = item();
+        child.slot = InventorySlot(251);
+        let mut inventory = Inventory::default();
+        inventory.apply(InventoryUpdate::Snapshot(vec![bag, child.clone()]));
+        relocate(&mut inventory, child.slot.0, 30);
+        relocate(&mut inventory, 30, 24);
+        pickup(&mut inventory, 22);
+        let request = InventoryDestroy {
+            revision: inventory.revision(),
+            item: inventory.items()[&InventorySlot::CURSOR].clone(),
+        };
+        assert!(inventory.plan_destroy(MoveRules::EqEmu, &request).is_err());
     }
 
     #[test]
