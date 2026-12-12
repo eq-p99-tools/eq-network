@@ -544,6 +544,8 @@ fn kind(command: &ClientCommand) -> usize {
                 RaidCommand::Remove { .. } => 65,
                 RaidCommand::SetLootType { .. } => 250,
                 RaidCommand::SetLooter { .. } => 251,
+                RaidCommand::SetMotd { .. } => 252,
+                RaidCommand::SetNote { .. } => 253,
             }
         }
         ClientCommand::Hazard(Stamped {
@@ -1691,6 +1693,13 @@ fn zone_commands() -> Vec<ClientCommand> {
         raid(RaidCommand::SetLooter {
             name: "Friend".into(),
             allowed: true,
+        }),
+        raid(RaidCommand::SetMotd {
+            text: "Meet at the bank".into(),
+        }),
+        raid(RaidCommand::SetNote {
+            name: "Friend".into(),
+            text: "Group healer".into(),
         }),
         ClientCommand::Item(
             Stamp {

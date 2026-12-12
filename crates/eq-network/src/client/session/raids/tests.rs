@@ -669,3 +669,49 @@ fn received_looters_are_deduplicated_removed_and_bounded_by_the_native_cache() {
     hear(&mut raids, &mut world, RaidUpdate::LootType { value: 4 });
     assert_eq!(raids.raid.as_ref().unwrap().loot_type, Some(4));
 }
+
+#[test]
+fn raid_text_requests_need_the_leader_and_do_not_fabricate_received_text() {
+    let mut raids = Raids::default();
+    let mut world = World::new(5);
+    let motd = raid_command(RaidCommand::SetMotd {
+        text: "Meet at the bank".into(),
+    });
+    let note = |name: &str| {
+        raid_command(RaidCommand::SetNote {
+            name: name.into(),
+            text: "Group healer".into(),
+        })
+    };
+    assert_eq!(sent(&mut raids, &mut world, &motd), []);
+    led_raid(&mut raids, &mut world);
+    assert_eq!(
+        sent(&mut raids, &mut world, &motd),
+        [raid::motd("Tester", "Meet at the bank").unwrap()]
+    );
+    assert_eq!(
+        sent(&mut raids, &mut world, &note("fRiEnD")),
+        [raid::note("Tester", "Friend", "Group healer").unwrap()]
+    );
+    assert_eq!(
+        refused(&mut raids, &mut world, &note("Missing")),
+        Some(NOT_IN_RAID)
+    );
+    let outcome = testing::run(|out| raids.handle(&motd, &mut world, out));
+    outcome.result.unwrap();
+    assert!(!outcome.events.iter().any(|event| matches!(
+        event,
+        ClientEvent::World(WorldEvent::Raid(
+            RaidUpdate::Motd { .. } | RaidUpdate::Note { .. }
+        ))
+    )));
+    hear(
+        &mut raids,
+        &mut world,
+        RaidUpdate::Leader {
+            name: "Other".into(),
+        },
+    );
+    assert_eq!(sent(&mut raids, &mut world, &motd), []);
+    assert_eq!(sent(&mut raids, &mut world, &note("Friend")), []);
+}

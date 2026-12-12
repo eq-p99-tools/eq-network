@@ -1,1 +1,2 @@
 Titanium EQEmu raid leaders can request the three native loot rules and add or remove a current raid member as an early looter. Native loot updates are decoded separately from queued requests; a queued choice does not establish received server state, and P99 raids remain held.
+Titanium EQEmu raid leaders can also request a raid message of the day and member notes with native field limits. Received text updates remain separate from local requests.

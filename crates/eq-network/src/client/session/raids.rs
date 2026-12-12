@@ -259,7 +259,9 @@ impl Raids {
                     }
                 }
             }
-            RaidUpdate::LootTypeRequested { .. }
+            RaidUpdate::Motd { .. }
+            | RaidUpdate::Note { .. }
+            | RaidUpdate::LootTypeRequested { .. }
             | RaidUpdate::LooterRequested { .. }
             | RaidUpdate::Inviting { .. }
             | RaidUpdate::Accepting { .. }
@@ -444,6 +446,36 @@ impl Raids {
         Ok(said(update, out)?)
     }
 
+    /// Native Raid window text controls are enabled for the raid leader
+    /// (eqgame.exe 0x54e7ef..0x54e9bc). Received text is the server's to update.
+    fn text(&self, command: &ClientCommand, out: &mut Out<'_, '_>) -> Handled {
+        let ClientCommand::Raid(stamped) = command else {
+            return Ok(());
+        };
+        let raid = match self.led(
+            out.sender.name,
+            "Only the raid leader may edit raid messages and notes.",
+        ) {
+            Ok(raid) => raid,
+            Err(refusal) => return Ok(actions::refuse_officially(command, refusal, out.log)?),
+        };
+        let request = match &stamped.command {
+            RaidCommand::SetMotd { text } => Request::RaidMotd(text.clone()),
+            RaidCommand::SetNote { name, text } => {
+                let Some(member) = raid.member(name) else {
+                    return Ok(not_in_raid(command, name, out)?);
+                };
+                Request::RaidNote {
+                    member: member.name.clone(),
+                    text: text.clone(),
+                }
+            }
+            _ => return Ok(()),
+        };
+        out.request(&request)?;
+        Ok(())
+    }
+
     /// Carries out a raid leader's command: locking, moving, handing on the
     /// lead or removing.
     fn lead(&self, command: &ClientCommand, out: &mut Out<'_, '_>) -> Handled {
@@ -499,7 +531,9 @@ impl Raids {
             | RaidCommand::Decline
             | RaidCommand::Leave
             | RaidCommand::SetLootType { .. }
-            | RaidCommand::SetLooter { .. } => return Ok(()),
+            | RaidCommand::SetLooter { .. }
+            | RaidCommand::SetMotd { .. }
+            | RaidCommand::SetNote { .. } => return Ok(()),
         };
         match request {
             Ok(request) => {
@@ -662,6 +696,7 @@ impl Feature for Raids {
             RaidCommand::SetLootType { .. } | RaidCommand::SetLooter { .. } => {
                 self.loot(&stamped.command, out)
             }
+            RaidCommand::SetMotd { .. } | RaidCommand::SetNote { .. } => self.text(command, out),
             // Removing oneself is leaving.
             RaidCommand::Leave => Ok(self.leave(out)?),
             RaidCommand::Remove { name } if name.eq_ignore_ascii_case(player) => {

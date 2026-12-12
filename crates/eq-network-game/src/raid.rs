@@ -27,6 +27,9 @@ pub const UPDATE_OPCODE: u16 = 0x1f21;
 
 /// A command's length: action, two names and a parameter.
 const GENERAL: usize = 136;
+/// Fixed text fields in native raid messages, including their terminator.
+const MOTD_TEXT: usize = 1024;
+const NOTE_TEXT: usize = 64;
 /// Each name's field, and where the two lie.
 const NAME: usize = 64;
 const PLAYER: usize = 4;
@@ -141,6 +144,18 @@ pub enum RaidCommand {
         /// Add (true) or remove (false).
         allowed: bool,
     },
+    /// Update the raid's message of the day from the Raid window.
+    SetMotd {
+        /// At most 1023 encoded bytes, without an embedded NUL.
+        text: String,
+    },
+    /// Update the selected current member's note from the Raid window.
+    SetNote {
+        /// The selected member.
+        name: String,
+        /// At most 63 encoded bytes, without an embedded NUL.
+        text: String,
+    },
     /// Remove a member from the player's raid: the Raid window's Disband
     /// with a member chosen.
     Remove {
@@ -164,6 +179,8 @@ impl RaidCommand {
             Self::Remove { .. } => "RaidRemove",
             Self::SetLootType { .. } => "RaidSetLootType",
             Self::SetLooter { .. } => "RaidSetLooter",
+            Self::SetMotd { .. } => "RaidSetMotd",
+            Self::SetNote { .. } => "RaidSetNote",
         }
     }
 }
@@ -290,6 +307,18 @@ pub enum RaidUpdate {
         /// Added (true) or removed (false).
         allowed: bool,
     },
+    /// The raid's message of the day, received from the server.
+    Motd {
+        /// The received text, empty when the server explicitly clears it.
+        text: String,
+    },
+    /// A current member's note, received from the server.
+    Note {
+        /// The member named by the packet.
+        name: String,
+        /// The received text, empty when the server explicitly clears it.
+        text: String,
+    },
     /// A member moved to another raid group, or out of every group. The
     /// server takes them out of the raid and adds them back in their new
     /// place, which the session reads as this one move.
@@ -412,9 +441,55 @@ pub fn looter(player: &str, member: &str, allowed: bool) -> Result<EncodedComman
     command(if allowed { 33 } else { 34 }, player, member)
 }
 
+/// Requests a raid message of the day. Native writer: eqgame.exe 0x42fe70.
+///
+/// # Errors
+/// Rejects an invalid name, embedded NUL, or text exceeding the native field.
+pub fn motd(player: &str, text: &str) -> Result<EncodedCommand> {
+    text_command(35, player, player, text, MOTD_TEXT)
+}
+
+/// Requests a note for the selected member. Native writer: eqgame.exe 0x42ff0b.
+///
+/// # Errors
+/// Rejects an invalid name, embedded NUL, or text exceeding the native field.
+pub fn note(player: &str, member: &str, text: &str) -> Result<EncodedCommand> {
+    text_command(36, player, member, text, NOTE_TEXT)
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "text length is checked before the fixed-size packet is extended and filled"
+)]
+fn text_command(
+    action: u32,
+    player: &str,
+    member: &str,
+    text: &str,
+    capacity: usize,
+) -> Result<EncodedCommand> {
+    ensure!(
+        text.len() < capacity && !text.contains('\0'),
+        "raid text exceeds its terminated field"
+    );
+    let mut packet = command(action, player, member)?;
+    packet.body.resize(GENERAL + capacity, 0);
+    packet.body[GENERAL..GENERAL + text.len()].copy_from_slice(text.as_bytes());
+    Ok(packet)
+}
+
+fn received_text(body: &[u8], capacity: usize) -> Result<String> {
+    let length = body.len().saturating_sub(GENERAL).min(capacity);
+    let field = crate::read::span(body, GENERAL, length)?;
+    let Some(end) = field.iter().position(|byte| *byte == 0) else {
+        anyhow::bail!("unterminated raid text");
+    };
+    Ok(String::from_utf8_lossy(crate::read::span(field, 0, end)?).into_owned())
+}
+
 /// Decodes a Titanium raid update; None for any other opcode, and for an
-/// update this crate does not read (the zone-in marker, leadership
-/// abilities, notes and the message of the day).
+/// update this crate does not read (the zone-in marker and leadership
+/// abilities).
 ///
 /// # Errors
 /// Rejects an update too short for its fields.
@@ -450,6 +525,19 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<RaidUpdate>> {
                 level: byte(body, GENERAL + 1)?,
                 group_leader: byte(body, GENERAL + 2)? != 0,
             }))
+        }
+        35 => {
+            general()?;
+            Some(RaidUpdate::Motd {
+                text: received_text(body, MOTD_TEXT)?,
+            })
+        }
+        36 => {
+            general()?;
+            Some(RaidUpdate::Note {
+                name: name(body, LEADER)?,
+                text: received_text(body, NOTE_TEXT)?,
+            })
         }
         32 => {
             general()?;
@@ -612,6 +700,72 @@ mod tests {
             decode(UPDATE_OPCODE, &update(11, GENERAL, "Leader", "Leader")).unwrap(),
             None
         );
+    }
+
+    #[test]
+    fn native_raid_text_packets_keep_fixed_fields_and_accept_bounded_replies() {
+        let motd_packet = motd("Tester", "Meet at the bank").unwrap();
+        assert_eq!(motd_packet.body.len(), 1160);
+        assert_eq!(word(&motd_packet.body, 0).unwrap(), 35);
+        assert_eq!(name(&motd_packet.body, PLAYER).unwrap(), "Tester");
+        assert_eq!(name(&motd_packet.body, LEADER).unwrap(), "Tester");
+        assert_eq!(
+            decode(UPDATE_OPCODE, &motd_packet.body).unwrap(),
+            Some(RaidUpdate::Motd {
+                text: "Meet at the bank".into()
+            })
+        );
+        let mut short_reply = motd_packet.body;
+        short_reply.truncate(GENERAL + "Meet at the bank".len() + 1);
+        assert_eq!(
+            decode(UPDATE_OPCODE, &short_reply).unwrap(),
+            Some(RaidUpdate::Motd {
+                text: "Meet at the bank".into()
+            })
+        );
+        let note_packet = note("Tester", "Friend", "Group healer").unwrap();
+        assert_eq!(note_packet.body.len(), 200);
+        assert_eq!(word(&note_packet.body, 0).unwrap(), 36);
+        assert_eq!(name(&note_packet.body, PLAYER).unwrap(), "Tester");
+        assert_eq!(name(&note_packet.body, LEADER).unwrap(), "Friend");
+        assert_eq!(
+            decode(UPDATE_OPCODE, &note_packet.body).unwrap(),
+            Some(RaidUpdate::Note {
+                name: "Friend".into(),
+                text: "Group healer".into()
+            })
+        );
+        assert_eq!(
+            decode(UPDATE_OPCODE, &motd("Tester", "").unwrap().body).unwrap(),
+            Some(RaidUpdate::Motd {
+                text: String::new()
+            })
+        );
+        assert_eq!(
+            decode(UPDATE_OPCODE, &note("Tester", "Friend", "").unwrap().body).unwrap(),
+            Some(RaidUpdate::Note {
+                name: "Friend".into(),
+                text: String::new()
+            })
+        );
+    }
+
+    #[test]
+    fn raid_text_rejects_oversize_nul_and_unterminated_fields() {
+        assert!(motd("Tester", &"x".repeat(MOTD_TEXT - 1)).is_ok());
+        assert!(motd("Tester", &"x".repeat(MOTD_TEXT)).is_err());
+        assert!(note("Tester", "Friend", &"x".repeat(NOTE_TEXT - 1)).is_ok());
+        assert!(note("Tester", "Friend", &"x".repeat(NOTE_TEXT)).is_err());
+        for text in ["x\0y", "\0"] {
+            assert!(motd("Tester", text).is_err());
+            assert!(note("Tester", "Friend", text).is_err());
+        }
+        for (action, capacity) in [(35, MOTD_TEXT), (36, NOTE_TEXT)] {
+            assert!(decode(UPDATE_OPCODE, &update(action, GENERAL, "Tester", "Friend")).is_err());
+            let mut missing_nul = update(action, GENERAL + capacity, "Tester", "Friend");
+            missing_nul[GENERAL..].fill(b'x');
+            assert!(decode(UPDATE_OPCODE, &missing_nul).is_err());
+        }
     }
 
     #[test]

@@ -382,6 +382,15 @@ pub enum Request {
     RaidRemove(String),
     /// The Titanium raid leader's explicit loot-rule selection.
     RaidLootType(raid::LootType),
+    /// Update the raid's message of the day.
+    RaidMotd(String),
+    /// Update a current member's raid note.
+    RaidNote {
+        /// The server's member name.
+        member: String,
+        /// The note's text.
+        text: String,
+    },
     /// Add or remove a selected raid member as an early looter.
     RaidLooter {
         /// The server's member name.
@@ -861,6 +870,8 @@ pub fn titanium(request: &Request, sender: Sender<'_>) -> Result<EncodedCommand>
         Request::RaidMakeLeader(member) => raid::make_leader(sender.name, member)?,
         Request::RaidRemove(member) => raid::remove(sender.name, member)?,
         Request::RaidLootType(choice) => raid::loot_type(sender.name, *choice)?,
+        Request::RaidMotd(text) => raid::motd(sender.name, text)?,
+        Request::RaidNote { member, text } => raid::note(sender.name, member, text)?,
         Request::RaidLooter { member, allowed } => raid::looter(sender.name, member, *allowed)?,
         Request::ReadBook(book) => books::titanium_request(book)?,
         Request::Combine(container) => tradeskills::titanium_combine(*container)?,
