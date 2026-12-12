@@ -216,6 +216,14 @@ pub(super) struct Riders {
 }
 
 impl Riders {
+    fn waits_for_tick(&self, now: Instant, next: Instant) -> bool {
+        // eqgame.exe 0x42313f-0x423145 waits at equality.
+        match self.dialect {
+            GameDialect::Titanium => now <= next,
+            GameDialect::EqMac | GameDialect::Rof2 => now < next,
+        }
+    }
+
     /// The riding wire as `dialect`'s program keeps it.
     #[cfg_attr(
         not(test),
@@ -586,8 +594,7 @@ impl Feature for Riders {
             GameDialect::EqMac => return Self::check_the_frame(world, out),
         }
         match self.next_tick {
-            // eqgame.exe 0x42313f-0x423145 does not run this work at equality.
-            Some(next) if now < next || (now == next && self.dialect == GameDialect::Titanium) => {
+            Some(next) if self.waits_for_tick(now, next) => {
                 return Ok(());
             }
             _ => self.next_tick = Some(now + TICK),
