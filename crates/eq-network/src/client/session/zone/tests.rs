@@ -4332,7 +4332,7 @@ fn raid_find_pc_zone_geometry_is_received_only_in_current_admission_without_a_re
             ));
             assert_eq!(geometries[0].event, find_pc::decode(&body).unwrap());
         } else {
-            assert_eq!(geometries, []);
+            assert_eq!(geometries, Vec::<&Admitted<Geometry>>::new());
         }
         assert_eq!(output.sent, []);
         assert_eq!(output.unreliable, []);
