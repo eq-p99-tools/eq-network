@@ -5,7 +5,7 @@ use crate::{command::EncodedCommand, rules::WorldRules, GameDialect};
 use anyhow::{ensure, Result};
 
 /// The Titanium command's outgoing opcode. Server support is independent
-/// of the world's command gate; stock EQEmu has no mapped handler for it.
+/// of the world's command gate; stock `EQEmu` has no mapped handler for it.
 pub const TITANIUM_OPCODE: u16 = 0x425c;
 
 /// Native aggregate that can replace an active Titanium profile in-zone.

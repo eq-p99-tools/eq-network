@@ -447,13 +447,13 @@ pub fn titanium(opcode: u16, body: &[u8]) -> Vec<Message> {
 /// What a Titanium packet no other reader took says: the task journal, the
 /// inventory, or the rest of the world; None when nothing reads it.
 fn titanium_other(opcode: u16, body: &[u8]) -> Option<Message> {
+    use crate::abilities::{BEGGING_OPCODE, PICK_POCKET_OPCODE};
     if opcode == crate::spell_scribe::TITANIUM_PROFILE_TRANSITION_OPCODE {
         return Some(crate::spell_scribe::transition_spawn(body).map_or_else(
             |error| unreadable(Part::World, &error),
             Message::TitaniumProfileTransition,
         ));
     }
-    use crate::abilities::{BEGGING_OPCODE, PICK_POCKET_OPCODE};
     if matches!(opcode, BEGGING_OPCODE | PICK_POCKET_OPCODE) {
         return match crate::abilities::titanium_answer(opcode, body) {
             Ok(Some(answer)) => Some(Message::Event(WorldEvent::AskAnswered(answer))),
