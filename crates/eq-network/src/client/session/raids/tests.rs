@@ -584,7 +584,7 @@ fn queued_loot_choices_do_not_invent_received_state_and_reset_with_the_raid() {
     let raid = raids.raid.as_ref().unwrap();
     assert_eq!(raid.loot_type, None);
     assert_eq!(raid.requested_loot_type, Some(LootType::Selected));
-    assert_eq!(raid.looters, []);
+    assert_eq!(raid.looters, Vec::<String>::new());
     assert_eq!(sent(&mut raids, &mut world, &select), []);
     let add = raid_command(RaidCommand::SetLooter {
         name: "Friend".into(),
@@ -593,7 +593,7 @@ fn queued_loot_choices_do_not_invent_received_state_and_reset_with_the_raid() {
     let outcome = testing::run(|out| raids.handle(&add, &mut world, out));
     outcome.result.unwrap();
     assert!(outcome.events.iter().any(|event| matches!(event, ClientEvent::World(WorldEvent::Raid(RaidUpdate::LooterRequested { name, allowed: true })) if name == "Friend")));
-    assert_eq!(raids.raid.as_ref().unwrap().looters, []);
+    assert_eq!(raids.raid.as_ref().unwrap().looters, Vec::<String>::new());
     hear(
         &mut raids,
         &mut world,
@@ -608,7 +608,7 @@ fn queued_loot_choices_do_not_invent_received_state_and_reset_with_the_raid() {
     let raid = raids.raid.as_ref().unwrap();
     assert_eq!(raid.loot_type, Some(2));
     assert_eq!(raid.requested_loot_type, None);
-    assert_eq!(raid.looters, []);
+    assert_eq!(raid.looters, Vec::<String>::new());
     assert_eq!(refused(&mut raids, &mut world, &add), Some(5095));
     hear(
         &mut raids,
@@ -620,7 +620,7 @@ fn queued_loot_choices_do_not_invent_received_state_and_reset_with_the_raid() {
     let raid = raids.raid.as_ref().unwrap();
     assert_eq!(raid.loot_type, None);
     assert_eq!(raid.requested_loot_type, None);
-    assert_eq!(raid.looters, []);
+    assert_eq!(raid.looters, Vec::<String>::new());
 }
 
 #[test]
