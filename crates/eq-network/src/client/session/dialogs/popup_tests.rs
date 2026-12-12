@@ -21,7 +21,7 @@ fn open(feature: &mut Dialogs, world: &mut World, popup: Popup, now: Instant) ->
         feature.observe(&Message::Event(WorldEvent::Popup(popup)), world, out)
     });
     opened.result.unwrap();
-    assert!(opened.sent.is_empty());
+    assert_eq!(opened.sent, []);
     feature.popup.as_ref().unwrap().serial
 }
 
@@ -59,7 +59,7 @@ fn a_popup_timer_uses_only_its_nonzero_id_once_after_the_strict_deadline() {
         let expired = testing::run(|out| feature.tick(expired_at, &mut world, out));
         expired.result.unwrap();
         if timeout_id == 0 {
-            assert!(expired.sent.is_empty());
+            assert_eq!(expired.sent, []);
         } else {
             assert_eq!(expired.sent.len(), 1);
             assert_eq!(expired.sent[0].opcode, popups::POPUP_RESPONSE_OPCODE);
@@ -89,7 +89,7 @@ fn a_popup_click_wins_through_equality_but_after_expiry_only_the_timer_responds(
             let serial = open(&mut feature, &mut world, popup(), now);
             let deadline = now + Duration::from_secs(10);
             let clicked_at = if offset < 0 {
-                deadline - Duration::from_nanos(1)
+                deadline.checked_sub(Duration::from_nanos(1)).unwrap()
             } else {
                 deadline + Duration::from_nanos(offset.unsigned_abs())
             };
@@ -118,7 +118,7 @@ fn a_popup_click_wins_through_equality_but_after_expiry_only_the_timer_responds(
                 feature.tick(out.now, &mut world, out)
             });
             repeated.result.unwrap();
-            assert!(repeated.sent.is_empty());
+            assert_eq!(repeated.sent, []);
         }
     }
 }
@@ -167,13 +167,13 @@ fn replacement_and_old_clicks_never_borrow_the_new_popups_response_ids() {
                 feature.handle(&command, &mut world, out)
             });
             stale.result.unwrap();
-            assert!(stale.sent.is_empty());
+            assert_eq!(stale.sent, []);
             assert_eq!(feature.popup.as_ref().unwrap().serial, new_serial);
         }
         let old_deadline =
             testing::run(|out| feature.tick(now + Duration::from_secs(11), &mut world, out));
         old_deadline.result.unwrap();
-        assert!(old_deadline.sent.is_empty());
+        assert_eq!(old_deadline.sent, []);
         let new_deadline =
             testing::run(|out| feature.tick(now + Duration::from_secs(16), &mut world, out));
         new_deadline.result.unwrap();
