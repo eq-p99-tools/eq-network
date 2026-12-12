@@ -710,6 +710,14 @@ mod tests {
             .expect("valid bounded native Raid delegation fixture")
             .body,
         );
+        // Exact usable Find geometry: destination then a remaining y/x/z
+        // triple; no target/request identity is present in these rows.
+        bodies.push(
+            [5.0f32, -2.0, 7.0, -8.0, 9.0, 10.0]
+                .into_iter()
+                .flat_map(f32::to_le_bytes)
+                .collect(),
+        );
         bodies
     }
 

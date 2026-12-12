@@ -64,6 +64,7 @@ use eq_network_game::{
 use std::time::{Duration, Instant};
 
 mod delegation;
+mod find_pc;
 
 /// The official client's strings for the invitations it refuses: one that
 /// names no one, one from a member who is not the leader, one to the player
@@ -94,6 +95,8 @@ const LIST_GAP: Duration = Duration::from_secs(1);
 /// The player's raid, as the server described it.
 #[derive(Default)]
 struct Raid {
+    /// Effective Find PC rank for this current roster incarnation.
+    find_pc_rank: Option<u32>,
     /// Effective ranks and received role caches for this roster incarnation.
     delegation: delegation::State,
     /// Its leader, once named.
@@ -158,6 +161,8 @@ impl Quiet {
 /// and removes.
 #[derive(Default)]
 pub(super) struct Raids {
+    /// Per-admission received entity turns and explicit Find input deduplication.
+    find_pc: find_pc::State,
     /// Bounded received setup facts awaiting this zone's admission. Invites
     /// received while unready are not staged as a later consent prompt.
     delegation_staged: Vec<RaidUpdate>,
@@ -234,7 +239,9 @@ impl Raids {
 
     /// Follows the server's word on the player's raid.
     fn follow_news(&mut self, update: &RaidUpdate, player: &str, now: Instant) {
+        self.find_authority(update, now);
         match update {
+            RaidUpdate::FindPcRank { .. } => {}
             RaidUpdate::DelegationExpansion { enabled } => self.delegation_expansion = *enabled,
             RaidUpdate::Leadership { ranks } => {
                 if let Some(raid) = self.raid.as_mut() {
@@ -612,7 +619,8 @@ impl Raids {
             | RaidCommand::SetLooter { .. }
             | RaidCommand::SetMotd { .. }
             | RaidCommand::SetNote { .. }
-            | RaidCommand::Delegate { .. } => return Ok(()),
+            | RaidCommand::Delegate { .. }
+            | RaidCommand::FindPc { .. } => return Ok(()),
         };
         match request {
             Ok(request) => {
@@ -709,7 +717,9 @@ impl Feature for Raids {
         }
         if matches!(
             update,
-            RaidUpdate::Leadership { .. } | RaidUpdate::Delegation(_)
+            RaidUpdate::Leadership { .. }
+                | RaidUpdate::Delegation(_)
+                | RaidUpdate::FindPcRank { .. }
         ) && self.raid.is_none()
             && world.ready()
         {
@@ -719,9 +729,11 @@ impl Feature for Raids {
         self.list(update);
     }
 
-    fn admit(&mut self, message: &Message, _world: &mut World, _now: Instant) -> Result<()> {
+    fn admit(&mut self, message: &Message, _world: &mut World, now: Instant) -> Result<()> {
+        self.find_pc.entities(message, now);
         if let Message::Event(WorldEvent::Raid(
             update @ (RaidUpdate::DelegationExpansion { .. }
+            | RaidUpdate::FindPcRank { .. }
             | RaidUpdate::Leadership { .. }
             | RaidUpdate::Delegation(_)
             | RaidUpdate::Created { .. }
@@ -801,7 +813,7 @@ impl Feature for Raids {
     fn carry_out(
         &mut self,
         command: &ClientCommand,
-        _world: &mut World,
+        world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Handled {
         let player = out.sender.name;
@@ -846,6 +858,9 @@ impl Feature for Raids {
                 }
             }
             RaidCommand::Delegate { role, name } => self.delegate(stamped, *role, name, out),
+            RaidCommand::FindPc { name, spawn_id } => {
+                self.find_member(stamped, name, *spawn_id, world, out)
+            }
             RaidCommand::SetLootType { .. } | RaidCommand::SetLooter { .. } => {
                 self.loot(&stamped.command, out)
             }
@@ -885,7 +900,7 @@ impl Feature for Raids {
     fn observe(
         &mut self,
         message: &Message,
-        _world: &mut World,
+        world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         self.player = Some(out.sender.name.to_owned());
@@ -903,6 +918,7 @@ impl Feature for Raids {
             self.delegation_news(update, out.now);
             self.follow_news(update, out.sender.name, out.now);
         }
+        self.find_geometry(message, world, out)?;
         Ok(())
     }
 }

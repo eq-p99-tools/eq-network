@@ -408,6 +408,13 @@ pub enum Request {
         /// Explicit canonical received member name.
         member: String,
     },
+    /// Request Find PC geometry after session member/identity/authority checks.
+    RaidFindPc {
+        /// Current selected same-zone living player's numeric ID.
+        spawn_id: u16,
+        /// Current own EQ coordinates, supplied by the session, not the host.
+        from: raid::find_pc::Point,
+    },
     /// Use a skill on the server's idea of the target.
     Ability {
         /// The skill.
@@ -880,6 +887,7 @@ pub fn titanium(request: &Request, sender: Sender<'_>) -> Result<EncodedCommand>
         Request::RaidMove { member, group } => raid::move_member(sender.name, member, *group)?,
         Request::RaidMakeLeader(member) => raid::make_leader(sender.name, member)?,
         Request::RaidDelegate { role, member } => raid::delegation::request(*role, member)?,
+        Request::RaidFindPc { spawn_id, from } => raid::find_pc::request(*spawn_id, *from)?,
         Request::RaidRemove(member) => raid::remove(sender.name, member)?,
         Request::RaidLootType(choice) => raid::loot_type(sender.name, *choice)?,
         Request::RaidMotd(text) => raid::motd(sender.name, text)?,

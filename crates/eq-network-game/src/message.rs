@@ -120,6 +120,9 @@ pub enum Message {
         /// Its body's length, for a gap that tells of it without its words.
         length: usize,
     },
+    /// Unattributed incoming Find Person geometry. Its provider forwards only
+    /// current-admission facts; errors invalidate the view, never confirm a request.
+    FindGeometry(Result<crate::raid::find_pc::Geometry, String>),
     /// The server logging the character out.
     LoggedOut,
     /// A Titanium system notice identifying an invalid tradeskill recipe.
@@ -462,11 +465,25 @@ fn titanium_raid_news(opcode: u16, body: &[u8], message: Message, messages: &mut
             },
         )));
     }
+    if opcode == crate::raid::UPDATE_OPCODE
+        && matches!(crate::read::word(body, 0).ok(), Some(14 | 30))
+    {
+        messages.push(Message::Event(WorldEvent::Raid(
+            crate::raid::RaidUpdate::FindPcRank {
+                rank: crate::raid::find_pc::rank(body),
+            },
+        )));
+    }
 }
 
 /// What a Titanium packet no other reader took says: the task journal, the
 /// inventory, or the rest of the world; None when nothing reads it.
 fn titanium_other(opcode: u16, body: &[u8]) -> Option<Message> {
+    if opcode == crate::raid::find_pc::REPLY_OPCODE {
+        return Some(Message::FindGeometry(
+            crate::raid::find_pc::decode(body).map_err(|error| error.to_string()),
+        ));
+    }
     use crate::abilities::{BEGGING_OPCODE, PICK_POCKET_OPCODE};
     if opcode == crate::spell_scribe::TITANIUM_PROFILE_TRANSITION_OPCODE {
         return Some(crate::spell_scribe::transition_spawn(body).map_or_else(

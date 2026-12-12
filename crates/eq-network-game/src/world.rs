@@ -1640,6 +1640,9 @@ pub enum WorldEvent {
     /// and members, who left, the player's end in it) and the requests the
     /// session sent or answered for the player.
     Raid(crate::raid::RaidUpdate),
+    /// Unattributed server geometry received in this admission only. No target,
+    /// request identity, ACK or movement authority is carried by this event.
+    FindGeometry(crate::stamp::Admitted<crate::raid::find_pc::Geometry>),
     /// A raid request was not sent, and why.
     RaidRefused(crate::stamp::Admitted<crate::raid::RaidRefusal>),
     /// A report that was sent or refused, for one admission.

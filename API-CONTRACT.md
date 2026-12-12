@@ -3428,3 +3428,47 @@ Only direct bounded known assignments enter it. A missing lookup is not proof
 that the server has no delegate; unknown fields stay in the raw update.
 Requests never enter it. The session uses this same reducer and the host should
 apply the documented roster/profile/unknown-bank invalidation with it.
+
+
+### Selected Raid Find PC and unattributed geometry
+
+`RaidCommand::FindPc { name, spawn_id }` is an explicit EQEmu Titanium request
+for the selected canonical current Raid member. The session requires current
+admission, an unchanged received roster and effective rank28, known enabled
+expansion eligibility, 18–72 unique received members, and an exact unique
+current living same-zone player entity. Unlike Assist/Mark, Find PC does not
+require the caller to be the Raid leader. Unknown facts stay blocked. Owned
+purchased ranks cannot supply the effective bank. `RaidUpdate::FindPcRank`
+replaces that projected effective rank; unknown bank/profile/leader changes
+withdraw the old projection. The pure shared button predicate is
+`raid::find_pc::eligibility(members, expansion, rank) -> Result<(), Unavailable>`.
+The ordinary session retains freshness, selected entity, transport and duplicate
+queued-input checks. A fresh deliberate action need not await any reply.
+
+A received spawn record establishes a local receive-turn fence even when its
+ID and name repeat. Despawn/death retire it; position updates do not renew it.
+This is not a protocol incarnation token: the host must also invalidate a stale
+selected row/entity incarnation before stamping a new deliberate command.
+The sender uses the current local player position and never selects a combat,
+nearest or name-only substitute for the explicitly selected entity.
+
+`Request::RaidFindPc { spawn_id, from }` emits the native low16 entity ID and
+raw EQ y/x/z coordinates. The upper ID word is deterministically zero for the
+EQEmu uint32 reader; this is a compatibility policy, not a proved native padding
+value. Group-rank13 Find fallback is outside this Raid-specific API.
+
+`WorldEvent::FindGeometry(Admitted<raid::find_pc::Geometry>)` belongs only to
+the currently receiving admission. Geometry carries no member, request token,
+correlation, ACK or success verdict. It may arrive without a preceding local
+request or Raid roster. Pre-admission geometry is not staged or replayed.
+The first raw triple is the destination; remaining triples retain their exact
+wire order and duplicates. Fewer than two valid triples means `NoPath`;
+malformed data produces a diagnostic and `Unknown`. The 4096-row bound is a
+local resource policy. Hosts perform renderer coordinate conversion and own
+any display/route lifecycle. The SDK neither follows nor moves toward it.
+
+No P99 capability or automatic request is added. Independent local `/find`
+remains separate. A request is not guaranteed to be visual-only on every
+EQEmu deployment: when Find pathing is disabled and Bazaar trader warp is
+enabled, server code can warp the requester to a trader/buyer. Those effective
+server rules and attended compatibility remain unverified here.
