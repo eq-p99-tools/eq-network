@@ -57,22 +57,7 @@ impl Inventory {
         let preserved = self.preserves_weight(&next);
         let bounded = self.record_stack_weight(&next, preserved);
         self.weight_history_uncertain |= !station && !preserved && !bounded;
-        if !changed.contains(&InventorySlot::CURSOR) && !preserved {
-            destroy_route = None;
-        }
-        if !self.destroyed.is_empty()
-            && changed.iter().any(|slot| {
-                self.destroyed
-                    .iter()
-                    .any(|removed| removed.origin == Some(*slot))
-                    && destroy_route
-                        .as_ref()
-                        .is_none_or(|route| route.source != *slot)
-            })
-        {
-            self.weight_history_uncertain = true;
-            destroy_route = None;
-        }
+        destroy_route = self.retain_destroy_route(destroy_route, &changed, preserved);
         self.trace_relocation(&next);
         let station_carried = station
             || changed
@@ -128,15 +113,7 @@ impl Inventory {
         if !changed.is_empty() {
             self.predictions.push_back(changed);
         }
-        if bounded_destroy_pickup {
-            if let Some(route) = &destroy_route {
-                self.weight_history_uncertain = route.weight_uncertain_before;
-            }
-        }
-        if cursor_changed {
-            self.destroy_received_cursor = false;
-        }
-        self.destroy_route = destroy_route;
+        self.finish_destroy_prediction(destroy_route, bounded_destroy_pickup, cursor_changed);
         self.items = next;
         self.predicted = !self.unconfirmed.is_empty();
     }

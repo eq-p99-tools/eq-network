@@ -97,7 +97,7 @@ impl Inventory {
             || self
                 .stack_weight
                 .as_ref()
-                .is_some_and(|bound| bound.active())
+                .is_some_and(crate::inventory::stack_weight::StackWeightBound::active)
             || self.cursor_projection_blocked
             || self.handoff_returns_unsettled()
             || self.station_moves_unconfirmed()
@@ -132,6 +132,48 @@ impl Inventory {
             item,
             weight_uncertain_before: self.weight_history_uncertain,
         })
+    }
+
+    pub(super) fn retain_destroy_route(
+        &mut self,
+        mut destroy_route: Option<DestroyRoute>,
+        changed: &BTreeSet<InventorySlot>,
+        preserved: bool,
+    ) -> Option<DestroyRoute> {
+        if !changed.contains(&InventorySlot::CURSOR) && !preserved {
+            destroy_route = None;
+        }
+        if !self.destroyed.is_empty()
+            && changed.iter().any(|slot| {
+                self.destroyed
+                    .iter()
+                    .any(|removed| removed.origin == Some(*slot))
+                    && destroy_route
+                        .as_ref()
+                        .is_none_or(|route| route.source != *slot)
+            })
+        {
+            self.weight_history_uncertain = true;
+            destroy_route = None;
+        }
+        destroy_route
+    }
+
+    pub(super) fn finish_destroy_prediction(
+        &mut self,
+        destroy_route: Option<DestroyRoute>,
+        bounded_destroy_pickup: bool,
+        cursor_changed: bool,
+    ) {
+        if bounded_destroy_pickup {
+            if let Some(route) = &destroy_route {
+                self.weight_history_uncertain = route.weight_uncertain_before;
+            }
+        }
+        if cursor_changed {
+            self.destroy_received_cursor = false;
+        }
+        self.destroy_route = destroy_route;
     }
 
     /// A partial slot-only reduction cannot identify a newer cursor occurrence.
@@ -604,7 +646,7 @@ mod tests {
         assert!(inventory
             .stack_weight
             .as_ref()
-            .is_some_and(|bound| bound.active()));
+            .is_some_and(crate::inventory::stack_weight::StackWeightBound::active));
         pickup(&mut inventory, 24);
         let received = inventory.items()[&InventorySlot(22)].clone();
         inventory.apply(InventoryUpdate::Set(vec![received]));

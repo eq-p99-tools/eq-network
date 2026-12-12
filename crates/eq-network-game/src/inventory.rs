@@ -819,6 +819,9 @@ impl Inventory {
     }
 
     fn change(&mut self, update: InventoryUpdate) {
+        if self.observe_destruction(&update) {
+            return;
+        }
         let returned = match update {
             InventoryUpdate::Remove(slot) => self.refused_station_pickup(slot),
             _ => None,
@@ -833,9 +836,6 @@ impl Inventory {
     }
 
     fn follow(&mut self, update: InventoryUpdate) {
-        if self.observe_destruction(&update) {
-            return;
-        }
         self.observe_stack_weight(&update);
         let arrival = self.rebase_cursor_arrival(&update);
         self.observe_rebased_weight(&update, arrival);
@@ -902,16 +902,10 @@ impl Inventory {
                 }
             }
             InventoryUpdate::Remove(slot) => {
-                if slot == CURSOR && !self.destroyed.is_empty() {
-                    // A new cursor arrival/replacement cannot be identified as
-                    // the item an unversioned late removal names.
-                    if self.items.contains_key(&CURSOR) {
-                        self.stale = true;
-                        return;
-                    }
-                    if self.destroyed.len() == 1 && self.destroyed[0].origin.is_none() {
-                        self.destroyed.clear();
-                    }
+                if slot == CURSOR
+                    && matches!(self.destroyed.as_slice(), [removed] if removed.origin.is_none())
+                {
+                    self.destroyed.clear();
                 }
                 if slot == CURSOR {
                     self.cursor_projection_blocked = false;
