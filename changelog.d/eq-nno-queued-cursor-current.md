@@ -1,0 +1,1 @@
+- Allow an explicit Destroy of the specific current cursor item while received successors wait. Advancing one queued root retains its identity for a new explicit request, without acknowledging prior actions or automatically destroying successors. Preserve transport, stale-state, container, consent and conservative removal-weight safeguards.

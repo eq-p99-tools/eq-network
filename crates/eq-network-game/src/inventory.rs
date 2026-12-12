@@ -800,6 +800,12 @@ impl Inventory {
             let Some(next) = self.queued.pop_front() else {
                 break;
             };
+            // A received queue group supplies only this next item's identity.
+            // Promotion neither acknowledges an earlier command nor requests Destroy.
+            self.destroy_route = None;
+            self.destroy_received_cursor = self.received()
+                && !self.stale()
+                && matches!(next.as_slice(), [item] if item.slot == CURSOR);
             self.rebase_arriving_items(&next);
             self.items
                 .extend(next.into_iter().map(|item| (item.slot, item)));

@@ -308,10 +308,6 @@ impl Inventory {
             "The cursor item changed; select Destroy again"
         );
         ensure!(
-            self.queued().next().is_none(),
-            "Place queued cursor items before destroying an item"
-        );
-        ensure!(
             item.stack_count
                 .is_none_or(|count| count > 0 && count <= item.rules.stack_size),
             "The cursor stack quantity is unavailable"
@@ -720,7 +716,7 @@ mod tests {
     }
 
     #[test]
-    fn containers_need_empty_known_contents_and_cursor_queue_is_not_destroyed() {
+    fn containers_need_empty_contents_and_a_plan_does_not_consume_the_queue() {
         let mut bag = item();
         bag.stack_count = None;
         bag.bag_slots = 4;
@@ -734,7 +730,11 @@ mod tests {
         let (mut inventory, mut request) = fixture(item());
         inventory.apply(InventoryUpdate::Cursor(vec![item()]));
         request.revision = inventory.revision();
-        assert!(inventory.plan_destroy(MoveRules::EqEmu, &request).is_err());
+        assert_eq!(
+            inventory.plan_destroy(MoveRules::EqEmu, &request).unwrap(),
+            InventoryUpdate::DestroyCursor
+        );
+        assert_eq!(inventory.items()[&InventorySlot::CURSOR], request.item);
         assert_eq!(inventory.queued().count(), 1);
     }
 
