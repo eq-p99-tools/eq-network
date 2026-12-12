@@ -113,6 +113,7 @@ fn an_invitation_is_answered_once_by_accepting_or_declining() {
         inviter: "Leader".into(),
     };
     hear(&mut raids, &mut world, invited());
+    let accept = raid_command(RaidCommand::Accept);
     assert_eq!(
         sent(&mut raids, &mut world, &accept),
         [raid::accept("Leader", "Tester").unwrap()]
@@ -127,6 +128,275 @@ fn an_invitation_is_answered_once_by_accepting_or_declining() {
         ClientEvent::World(WorldEvent::Raid(RaidUpdate::Declining { .. }))
     )));
     assert_eq!(sent(&mut raids, &mut world, &accept), []);
+}
+
+#[test]
+fn raid_invitation_first_prompt_survives_overlap_and_duplicate() {
+    let mut raids = Raids::default();
+    let mut world = World::new(5);
+    let first = RaidUpdate::Invited {
+        inviter: "First".into(),
+    };
+    assert_eq!(
+        hear(&mut raids, &mut world, first.clone()).as_slice(),
+        std::slice::from_ref(&first)
+    );
+    assert_eq!(hear(&mut raids, &mut world, first), []);
+    assert_eq!(
+        hear(
+            &mut raids,
+            &mut world,
+            RaidUpdate::Invited {
+                inviter: "Second".into()
+            }
+        ),
+        []
+    );
+    let accept = raid_command(RaidCommand::Accept);
+    assert_eq!(
+        sent(&mut raids, &mut world, &accept),
+        [raid::accept("First", "Tester").unwrap()]
+    );
+    assert_eq!(sent(&mut raids, &mut world, &accept), []);
+}
+
+#[test]
+fn raid_invitation_active_raid_never_reaches_host() {
+    for leader in ["Tester", "Leader"] {
+        let mut raids = Raids::default();
+        let mut world = World::new(5);
+        hear(
+            &mut raids,
+            &mut world,
+            RaidUpdate::Created {
+                leader: leader.into(),
+            },
+        );
+        assert_eq!(
+            hear(
+                &mut raids,
+                &mut world,
+                RaidUpdate::Invited {
+                    inviter: "Other".into()
+                }
+            ),
+            []
+        );
+        assert_eq!(
+            sent(&mut raids, &mut world, &raid_command(RaidCommand::Accept)),
+            []
+        );
+    }
+}
+
+#[test]
+fn raid_invitation_queued_answer_cannot_answer_a_later_prompt() {
+    for command in [RaidCommand::Accept, RaidCommand::Decline] {
+        let mut raids = Raids::default();
+        let mut world = World::new(5);
+        let old = raid_command(command.clone());
+        hear(
+            &mut raids,
+            &mut world,
+            RaidUpdate::Invited {
+                inviter: "Leader".into(),
+            },
+        );
+        let refused = testing::run(|out| raids.handle(&old, &mut world, out));
+        assert_eq!(refused.sent, []);
+        assert!(refused
+            .events
+            .iter()
+            .any(|event| matches!(event, ClientEvent::World(WorldEvent::RaidRefused(_)))));
+        let current = raid_command(command);
+        let answered = testing::run(|out| raids.handle(&current, &mut world, out));
+        assert!(answered.events.iter().any(|event| matches!(event,
+            ClientEvent::World(WorldEvent::Raid(RaidUpdate::Accepting { inviter } | RaidUpdate::Declining { inviter })) if inviter == "Leader")));
+    }
+}
+
+#[test]
+fn raid_invitation_reset_expires_pending_before_a_new_same_name_prompt() {
+    let mut raids = Raids::default();
+    let mut world = World::new(5);
+    let invite = || RaidUpdate::Invited {
+        inviter: "Leader".into(),
+    };
+    hear(&mut raids, &mut world, invite());
+    let old = raid_command(RaidCommand::Accept);
+    assert_eq!(hear(&mut raids, &mut world, RaidUpdate::Disbanded), []);
+    assert_eq!(sent(&mut raids, &mut world, &old), []);
+    let heard = hear(&mut raids, &mut world, invite());
+    assert_eq!(heard, [RaidUpdate::Disbanded, invite()]);
+    assert_eq!(sent(&mut raids, &mut world, &old), []);
+    assert_eq!(
+        sent(&mut raids, &mut world, &raid_command(RaidCommand::Accept)),
+        [raid::accept("Leader", "Tester").unwrap()]
+    );
+}
+
+#[test]
+fn raid_invitation_real_leave_releases_before_fresh_prompt_but_move_keeps_raid_busy() {
+    let mut raids = Raids::default();
+    let mut world = World::new(5);
+    led_raid(&mut raids, &mut world);
+    hear(&mut raids, &mut world, RaidUpdate::Disbanded);
+    let invitation = RaidUpdate::Invited {
+        inviter: "Fresh".into(),
+    };
+    assert_eq!(
+        hear(&mut raids, &mut world, invitation.clone()),
+        [RaidUpdate::Disbanded, invitation]
+    );
+    assert_eq!(
+        sent(&mut raids, &mut world, &raid_command(RaidCommand::Accept)),
+        [raid::accept("Fresh", "Tester").unwrap()]
+    );
+
+    led_raid(&mut raids, &mut world);
+    hear(&mut raids, &mut world, RaidUpdate::Disbanded);
+    hear(&mut raids, &mut world, removed("Tester"));
+    hear(
+        &mut raids,
+        &mut world,
+        RaidUpdate::Created {
+            leader: "Tester".into(),
+        },
+    );
+    assert_eq!(
+        hear(
+            &mut raids,
+            &mut world,
+            RaidUpdate::Invited {
+                inviter: "Other".into()
+            }
+        ),
+        []
+    );
+}
+
+#[test]
+fn raid_invitation_own_removal_expires_but_other_removal_keeps_pending() {
+    for name in ["Tester", "Other"] {
+        let mut raids = Raids::default();
+        let mut world = World::new(5);
+        hear(
+            &mut raids,
+            &mut world,
+            RaidUpdate::Invited {
+                inviter: "Leader".into(),
+            },
+        );
+        hear(&mut raids, &mut world, removed(name));
+        let expected = if name == "Tester" {
+            vec![]
+        } else {
+            vec![raid::accept("Leader", "Tester").unwrap()]
+        };
+        assert_eq!(
+            sent(&mut raids, &mut world, &raid_command(RaidCommand::Accept)),
+            expected
+        );
+    }
+}
+
+#[test]
+fn raid_invitation_quiet_reset_and_roster_creation_clear_pending() {
+    for reset in [
+        RaidUpdate::Disbanded,
+        RaidUpdate::Created {
+            leader: "Tester".into(),
+        },
+    ] {
+        let mut raids = Raids::default();
+        let mut world = World::new(5);
+        hear(
+            &mut raids,
+            &mut world,
+            RaidUpdate::Invited {
+                inviter: "Leader".into(),
+            },
+        );
+        hear(&mut raids, &mut world, reset);
+        let now = Instant::now();
+        testing::run(|out| raids.tick(now, &mut world, out))
+            .result
+            .unwrap();
+        testing::run(|out| raids.tick(now + HOLD, &mut world, out))
+            .result
+            .unwrap();
+        assert_eq!(
+            sent(&mut raids, &mut world, &raid_command(RaidCommand::Accept)),
+            []
+        );
+    }
+}
+
+#[test]
+fn raid_invitation_failed_submission_is_not_confirmation_or_retry() {
+    struct Broken;
+    impl crate::client::session::feature::Sink for Broken {
+        fn send(&mut self, _: &eq_network_game::command::EncodedCommand) -> Result<()> {
+            anyhow::bail!("synthetic raid queue failure")
+        }
+        fn send_unreliable(&mut self, _: &eq_network_game::command::EncodedCommand) -> Result<()> {
+            anyhow::bail!("synthetic raid queue failure")
+        }
+        fn last_received_seconds(&self) -> u64 {
+            0
+        }
+    }
+    let mut raids = Raids::default();
+    let mut world = World::new(5);
+    hear(
+        &mut raids,
+        &mut world,
+        RaidUpdate::Invited {
+            inviter: "Leader".into(),
+        },
+    );
+    let accept = raid_command(RaidCommand::Accept);
+    let outcome = testing::run(|out| {
+        let mut broken = Broken;
+        let mut failing = Out {
+            sink: &mut broken,
+            log: &mut *out.log,
+            wire: out.wire,
+            sender: out.sender,
+            now: out.now,
+        };
+        raids.handle(&accept, &mut world, &mut failing)
+    });
+    assert!(outcome.result.is_err());
+    assert_eq!(outcome.sent, []);
+    assert!(!outcome.events.iter().any(|event| matches!(
+        event,
+        ClientEvent::World(WorldEvent::Raid(RaidUpdate::Accepting { .. }))
+    )));
+    assert_eq!(sent(&mut raids, &mut world, &accept), []);
+}
+
+#[test]
+fn raid_invitation_invalid_busy_name_cannot_end_or_replace_prompt() {
+    let mut raids = Raids::default();
+    let mut world = World::new(5);
+    hear(
+        &mut raids,
+        &mut world,
+        RaidUpdate::Invited {
+            inviter: "First".into(),
+        },
+    );
+    for inviter in [String::new(), "x".repeat(64), String::from("bad\0name")] {
+        assert_eq!(
+            hear(&mut raids, &mut world, RaidUpdate::Invited { inviter }),
+            []
+        );
+    }
+    assert_eq!(
+        sent(&mut raids, &mut world, &raid_command(RaidCommand::Accept)),
+        [raid::accept("First", "Tester").unwrap()]
+    );
 }
 
 #[test]

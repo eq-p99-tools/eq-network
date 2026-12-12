@@ -1,0 +1,1 @@
+Raid invitations on EQEmu now keep the first pending inviter and suppress overlapping or already-raided prompts before host delivery, with Titanium's automatic refusal response. Raid resets expire pending invitations, and an answer queued before a later invitation cannot consume it. Accepting still submits one request and waits for server state; P99 raids remain held.

@@ -40,6 +40,12 @@
 //! passes without a raid update; a member added later joined. The raid the
 //! player forms by inviting lists nothing: the one added with them joined
 //! (inferred: what the official client tells the inviter is not checked).
+//!
+//! Incoming invitations follow Titanium's first-pending rule (eqgame.exe
+//! 0x43136a). Busy and already-raided invitations are refused before host
+//! delivery; raid reset clears pending consent (0x4315f6). An answer's stamp
+//! must follow that invitation, so a queued old answer cannot consume a new
+//! prompt, even from the same inviter. This adds no invitation expiry timer.
 use super::{
     actions,
     feature::{Feature, Handled, Out, Refused, World},
@@ -51,7 +57,7 @@ use eq_network_game::{chat::ChatCommand, stamp::Stamped};
 use eq_network_game::{
     chat::OutboundChat,
     message::Message,
-    raid::{LootType, RaidCommand, RaidMember, RaidUpdate},
+    raid::{InvitationRefusal, LootType, RaidCommand, RaidMember, RaidUpdate},
     request::Request,
     world::WorldEvent,
 };
@@ -148,9 +154,10 @@ impl Quiet {
 /// and removes.
 #[derive(Default)]
 pub(super) struct Raids {
-    /// Who invited the player last, until the player answers or is in a
-    /// raid.
-    invitation: Option<String>,
+    /// The first invitation, until answered or the raid state is reset.
+    invitation: Option<Invitation>,
+    /// An incoming invitation suppressed before the host can display it.
+    rejected_invitation: Option<(String, InvitationRefusal)>,
     /// The player's raid, while they are in one.
     raid: Option<Raid>,
     /// Updates held until the next message.
@@ -165,6 +172,12 @@ pub(super) struct Raids {
     /// The player invited someone out of a raid, so the next raid created
     /// for them is the one they formed, which lists nothing.
     forming: bool,
+}
+
+struct Invitation {
+    inviter: String,
+    /// Reject a queued answer made before this invitation was received.
+    opened: Instant,
 }
 
 /// A refusal: this library's words and the official client's string for
@@ -206,9 +219,14 @@ impl Raids {
     }
 
     /// Follows the server's word on the player's raid.
-    fn follow_news(&mut self, update: &RaidUpdate, player: &str) {
+    fn follow_news(&mut self, update: &RaidUpdate, player: &str, now: Instant) {
         match update {
-            RaidUpdate::Invited { inviter } => self.invitation = Some(inviter.clone()),
+            RaidUpdate::Invited { inviter } => {
+                self.invitation.get_or_insert_with(|| Invitation {
+                    inviter: inviter.clone(),
+                    opened: now,
+                });
+            }
             RaidUpdate::Created { leader } => {
                 self.raid = Some(Raid {
                     leader: Some(leader.clone()),
@@ -224,13 +242,17 @@ impl Raids {
             }
             RaidUpdate::Removed { member } if member.eq_ignore_ascii_case(player) => {
                 self.raid = None;
+                self.invitation = None;
             }
             RaidUpdate::Removed { member } => {
                 if let Some(raid) = self.raid.as_mut() {
                     raid.members.retain(|known| known.name != *member);
                 }
             }
-            RaidUpdate::Disbanded => self.raid = None,
+            RaidUpdate::Disbanded => {
+                self.raid = None;
+                self.invitation = None;
+            }
             RaidUpdate::Leader { name } => {
                 if let Some(raid) = self.raid.as_mut() {
                     raid.leader = Some(name.clone());
@@ -278,7 +300,7 @@ impl Raids {
     /// Tells the host of held updates, as the server sent them.
     fn release(&mut self, updates: Vec<RaidUpdate>, out: &mut Out<'_, '_>) -> Result<()> {
         for update in updates {
-            self.follow_news(&update, out.sender.name);
+            self.follow_news(&update, out.sender.name, out.now);
             said(update, out)?;
         }
         Ok(())
@@ -289,6 +311,31 @@ impl Raids {
         self.player
             .as_deref()
             .is_some_and(|player| player.eq_ignore_ascii_case(name))
+    }
+
+    /// Judge against any removal/end that will be delivered before this
+    /// invitation, not the pre-release raid. A move/re-list stays in the raid.
+    fn invitation_refusal(&self) -> Option<InvitationRefusal> {
+        let mut raided = self.raid.is_some();
+        let mut pending = self.invitation.is_some();
+        for update in &self.released {
+            match update {
+                RaidUpdate::Disbanded => {
+                    raided = false;
+                    pending = false;
+                }
+                RaidUpdate::Removed { member } if self.is_player(member) => {
+                    raided = false;
+                    pending = false;
+                }
+                _ => {}
+            }
+        }
+        if pending {
+            Some(InvitationRefusal::Pending)
+        } else {
+            raided.then_some(InvitationRefusal::AlreadyRaided)
+        }
     }
 
     /// What a held removal or end of the raid turns out to be, as the next
@@ -592,6 +639,9 @@ impl Feature for Raids {
     /// is listed again to the player taken out, or else what it said, told
     /// before that message. Counts the members a list adds as listed.
     fn explain(&mut self, message: &mut Message, _world: &World, _now: Instant) {
+        // Unobserved/pre-admission messages cannot leave a response queued
+        // for an unrelated later message.
+        self.rejected_invitation = None;
         if let Some(held) = self.held.take() {
             if self.resolve(held, message) {
                 return;
@@ -600,7 +650,21 @@ impl Feature for Raids {
         let Message::Event(WorldEvent::Raid(update)) = message else {
             return;
         };
+        if let RaidUpdate::Invited { inviter } = update {
+            if let Some(reason) = self.invitation_refusal() {
+                self.rejected_invitation = Some((inviter.clone(), reason));
+                *message = Message::Withheld;
+                return;
+            }
+        }
         if matches!(update, RaidUpdate::Removed { .. } | RaidUpdate::Disbanded) {
+            if matches!(update, RaidUpdate::Disbanded)
+                || matches!(update, RaidUpdate::Removed { member } if self.is_player(member))
+            {
+                // Reset pending consent immediately; held host wording must
+                // not keep an old invitation answerable during the wait.
+                self.invitation = None;
+            }
             self.held = Some(Held {
                 updates: vec![update.clone()],
                 since: None,
@@ -678,20 +742,25 @@ impl Feature for Raids {
                     out,
                 )?)
             }
-            RaidCommand::Accept => {
-                let Some(inviter) = self.invitation.take() else {
+            RaidCommand::Accept | RaidCommand::Decline => {
+                let Some(invitation) = self.invitation.as_ref() else {
                     return Err(Refused::because("No raid invitation is waiting.").into());
                 };
-                // The invitation is spent either way: the answer is the
-                // server's due.
-                out.request_or_end(&Request::RaidAccept(inviter.clone()))?;
-                Ok(said(RaidUpdate::Accepting { inviter }, out)?)
-            }
-            RaidCommand::Decline => {
-                let Some(inviter) = self.invitation.take() else {
-                    return Err(Refused::because("No raid invitation is waiting.").into());
-                };
-                Ok(said(RaidUpdate::Declining { inviter }, out)?)
+                if stamped.stamp.created < invitation.opened {
+                    return Err(Refused::because(
+                        "That answer was made before the current raid invitation.",
+                    )
+                    .into());
+                }
+                let inviter = invitation.inviter.clone();
+                self.invitation = None;
+                if matches!(stamped.command, RaidCommand::Accept) {
+                    // Spent on submission; server acceptance is still unknown.
+                    out.request_or_end(&Request::RaidAccept(inviter.clone()))?;
+                    Ok(said(RaidUpdate::Accepting { inviter }, out)?)
+                } else {
+                    Ok(said(RaidUpdate::Declining { inviter }, out)?)
+                }
             }
             RaidCommand::SetLootType { .. } | RaidCommand::SetLooter { .. } => {
                 self.loot(&stamped.command, out)
@@ -738,8 +807,16 @@ impl Feature for Raids {
         self.player = Some(out.sender.name.to_owned());
         let released = std::mem::take(&mut self.released);
         self.release(released, out)?;
+        if let Some((inviter, reason)) = self.rejected_invitation.take() {
+            match eq_network_game::raid::refuse_invitation(&inviter, out.sender.name, reason) {
+                Ok(packet) => out.send(&packet)?,
+                Err(error) => out
+                    .log
+                    .diagnostic(format!("Raid invitation refusal not submitted: {error}"))?,
+            }
+        }
         if let Message::Event(WorldEvent::Raid(update)) = message {
-            self.follow_news(update, out.sender.name);
+            self.follow_news(update, out.sender.name, out.now);
         }
         Ok(())
     }

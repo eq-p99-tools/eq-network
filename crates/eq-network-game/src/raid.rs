@@ -99,7 +99,8 @@ impl TryFrom<u32> for LootType {
 
 /// What the player asks of raids. Each arrives under one
 /// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
-/// envelope; none grows stale with age.
+/// envelope. The session's command freshness gate applies; an invitation
+/// answer must also have been made after its invitation was received.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RaidCommand {
     /// Invite a player into the player's raid, by name: `/raidinvite`.
@@ -107,7 +108,7 @@ pub enum RaidCommand {
         /// Who is invited.
         name: String,
     },
-    /// Join the raid of whoever invited the player last: `/raidaccept`.
+    /// Join the raid of the first inviter still waiting: `/raidaccept`.
     Accept,
     /// Decline the raid invitation waiting for an answer: `/raiddecline`.
     Decline,
@@ -380,6 +381,33 @@ pub fn accept(inviter: &str, player: &str) -> Result<EncodedCommand> {
     command(ACCEPT, inviter, player)
 }
 
+/// Why Titanium refuses a newly received raid invitation automatically.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InvitationRefusal {
+    /// An earlier invitation is still waiting for an answer.
+    Pending,
+    /// The player is already in a raid.
+    AlreadyRaided,
+}
+
+/// Refuses an incoming invitation without replacing the pending inviter.
+/// Titanium sends action 31 with string 5066 or 5060 (eqgame.exe 0x43136a).
+/// This is a client response, not confirmation that the server acted on it.
+///
+/// # Errors
+/// Rejects a name its field cannot hold.
+pub fn refuse_invitation(
+    inviter: &str,
+    player: &str,
+    refusal: InvitationRefusal,
+) -> Result<EncodedCommand> {
+    let reason = match refusal {
+        InvitationRefusal::Pending => 5066,
+        InvitationRefusal::AlreadyRaided => 5060,
+    };
+    with_parameter(31, inviter, player, reason)
+}
+
 /// Takes a member out of the player's raid: the player themself, to leave.
 /// The server finds the member by the exact name it gave them.
 ///
@@ -611,6 +639,24 @@ mod tests {
         let left = remove("Tester", "Tester").unwrap();
         assert_eq!(left.body[..4], 5u32.to_le_bytes());
         assert!(invite("", "Tester").is_err());
+    }
+
+    #[test]
+    fn native_invitation_refusals_keep_names_and_reason_separate() {
+        for (reason, value) in [
+            (InvitationRefusal::Pending, 5066_u32),
+            (InvitationRefusal::AlreadyRaided, 5060_u32),
+        ] {
+            let refused = refuse_invitation("Inviter", "Tester", reason).unwrap();
+            assert_eq!(refused.opcode, COMMAND_OPCODE);
+            assert_eq!(refused.body.len(), GENERAL);
+            assert_eq!(refused.body[..4], 31_u32.to_le_bytes());
+            assert_eq!(&refused.body[PLAYER..PLAYER + 8], b"Inviter\0");
+            assert_eq!(&refused.body[LEADER..LEADER + 7], b"Tester\0");
+            assert_eq!(refused.body[PARAMETER..], value.to_le_bytes());
+        }
+        assert!(refuse_invitation("", "Tester", InvitationRefusal::Pending).is_err());
+        assert!(refuse_invitation(&"x".repeat(64), "Tester", InvitationRefusal::Pending).is_err());
     }
 
     #[test]
