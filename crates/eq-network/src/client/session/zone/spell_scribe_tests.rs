@@ -1,6 +1,7 @@
 //! Guarded utility actions through the ordinary admitted zone dispatcher.
 use super::super::feature::testing;
 use super::*;
+use crate::client::ServerProtocol;
 use eq_network_game::{rules::SpellScribeSelector, socials::SocialCommand, stamp::Stamp};
 
 fn command(session_id: u64) -> ClientCommand {
