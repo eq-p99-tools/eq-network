@@ -195,3 +195,41 @@ fn equip_with_a_queue_keeps_actor_eligibility_and_moves_only_the_current_item() 
         assert_eq!(world.inventory.queued().count(), 1);
     }
 }
+
+#[test]
+fn queued_destroys_keep_admission_expiry_revision_death_and_stale_refusers() {
+    for protocol in [ServerProtocol::Project1999, ServerProtocol::EqEmu] {
+        for case in 0..5 {
+            let (mut features, mut world) = queue(protocol);
+            let mut command = destroy(&world);
+            let ClientCommand::Inventory(request) = &mut command else {
+                unreachable!()
+            };
+            match case {
+                0 => request.stamp.session_id += 1,
+                1 => request.stamp.created -= Duration::from_secs(2),
+                2 => {
+                    let item = world.inventory.items()[&InventorySlot::CURSOR].clone();
+                    observe(
+                        protocol,
+                        &mut features,
+                        &mut world,
+                        InventoryUpdate::Set(vec![item]),
+                    );
+                }
+                3 => world.lifecycle.mark_dead(),
+                _ => observe(
+                    protocol,
+                    &mut features,
+                    &mut world,
+                    InventoryUpdate::Invalidated,
+                ),
+            }
+            let before = world.inventory.clone();
+            let outcome = submit(protocol, &mut features, &mut world, &command);
+            assert!(outcome.result.unwrap());
+            assert_eq!(outcome.sent, [], "{protocol:?} case {case}");
+            assert_eq!(&**world.inventory, &before, "{protocol:?} case {case}");
+        }
+    }
+}
