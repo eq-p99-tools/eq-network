@@ -1042,3 +1042,140 @@ fn matching_replacement_preserves_the_trace_but_a_correction_remains_uncertain()
         );
     }
 }
+
+fn display_merge(reduction: u8) -> (Inventory, Vec<InventoryItem>, Vec<InventoryItem>) {
+    let mut bag = item(22, 10);
+    bag.details.id = 9;
+    bag.bag_slots = 2;
+    bag.rules.bag_weight_reduction = reduction;
+    let mut held = item(30, 100);
+    held.stack_count = Some(2);
+    held.rules.stack_size = 20;
+    let mut stacked = held.clone();
+    stacked.slot = InventorySlot(251);
+    stacked.stack_count = Some(3);
+    let before = vec![bag.clone(), held, stacked.clone()];
+    stacked.stack_count = Some(5);
+    let after = vec![bag, stacked];
+    let mut inventory = Inventory::default();
+    inventory.apply(InventoryUpdate::Snapshot(before.clone()));
+    (inventory, before, after)
+}
+
+#[test]
+fn carried_stack_merge_has_a_provisional_display_without_movement_authority() {
+    for reduction in [0, 50, 100] {
+        let (mut inventory, before, after) = display_merge(reduction);
+        let baseline = inventory.titanium_display_weight_tenths(40).unwrap();
+        assert!(!baseline.forecasted);
+        inventory.apply(InventoryUpdate::Prediction(after.clone()));
+        let movement = inventory.carried_weight_tenths(GameDialect::Titanium, 40);
+        assert_eq!(movement, Err(WeightUnavailable::Prediction));
+        let revision = inventory.revision();
+        let forecast = inventory.titanium_display_weight_tenths(40).unwrap();
+        assert!(forecast.forecasted);
+        let mut accepted = Inventory::default();
+        accepted.apply(InventoryUpdate::Snapshot(after.clone()));
+        assert_eq!(
+            forecast.tenths,
+            accepted
+                .carried_weight_tenths(GameDialect::Titanium, 40)
+                .unwrap()
+        );
+        assert_eq!(
+            inventory.carried_weight_tenths(GameDialect::Titanium, 40),
+            movement
+        );
+        assert_eq!(inventory.revision(), revision);
+        // Matching partial coverage keeps the forecast, never acceptance.
+        inventory.apply(InventoryUpdate::Set(vec![after[1].clone()]));
+        assert_eq!(inventory.titanium_display_weight_tenths(40), Ok(forecast));
+        // A contradictory received baseline rolls back the display too.
+        inventory.apply(InventoryUpdate::Snapshot(before));
+        assert_eq!(inventory.titanium_display_weight_tenths(40), Ok(baseline));
+        inventory.apply(InventoryUpdate::Snapshot(after));
+        assert!(
+            !inventory
+                .titanium_display_weight_tenths(40)
+                .unwrap()
+                .forecasted
+        );
+    }
+}
+
+#[test]
+fn display_forecast_keeps_stale_bag_augment_and_unsupported_history_guards() {
+    let (mut inventory, _, after) = display_merge(50);
+    inventory.apply(InventoryUpdate::Prediction(after.clone()));
+    for bad in [101, 255] {
+        let mut changed = after.clone();
+        changed[0].rules.bag_weight_reduction = bad;
+        let mut invalid = inventory.clone();
+        invalid.apply(InventoryUpdate::Prediction(changed));
+        assert!(invalid.titanium_display_weight_tenths(0).is_err());
+    }
+    let mut stale = inventory.clone();
+    stale.apply(InventoryUpdate::Invalidated);
+    assert_eq!(
+        stale.titanium_display_weight_tenths(0),
+        Err(WeightUnavailable::Inventory)
+    );
+    for destination in [2000, 4000, 3000] {
+        let (mut unsupported, _, mut changed) = display_merge(50);
+        changed[1].slot = InventorySlot(destination);
+        unsupported.apply(InventoryUpdate::Prediction(changed));
+        assert!(unsupported.titanium_display_weight_tenths(0).is_err());
+        unsupported.apply(InventoryUpdate::Prediction(after.clone()));
+        assert!(
+            unsupported.titanium_display_weight_tenths(0).is_err(),
+            "a carried endpoint cannot erase the unsupported prefix"
+        );
+    }
+    let mut destroyed = inventory;
+    // An explicit destructive projection has separate retained-mass semantics.
+    let mut held = item(30, 100);
+    held.rules.ground_drop_serial = std::num::NonZeroU32::new(7);
+    destroyed.apply(InventoryUpdate::Snapshot(vec![held]));
+    destroyed.apply(InventoryUpdate::DestroyCursor);
+    let strict = destroyed.carried_weight_tenths(GameDialect::Titanium, 0);
+    assert_eq!(
+        destroyed
+            .titanium_display_weight_tenths(0)
+            .map(|w| w.tenths),
+        strict
+    );
+}
+
+#[test]
+fn display_forecast_never_manufactures_units_or_ignores_augments_and_cursor_arrivals() {
+    let (base, _, after) = display_merge(50);
+    for units in [0, 4, 6, 21] {
+        let mut invalid = base.clone();
+        let mut changed = after.clone();
+        changed[1].stack_count = Some(units);
+        invalid.apply(InventoryUpdate::Prediction(changed));
+        assert!(
+            invalid.titanium_display_weight_tenths(0).is_err(),
+            "not a conserving move: {units}"
+        );
+    }
+    let mut augmented = base.clone();
+    let mut changed = after.clone();
+    changed[1].augments[0] = Some(42);
+    augmented.apply(InventoryUpdate::Prediction(changed));
+    assert!(augmented.titanium_display_weight_tenths(0).is_err());
+    let mut arrival = base;
+    arrival.apply(InventoryUpdate::Prediction(after));
+    assert!(
+        arrival
+            .titanium_display_weight_tenths(0)
+            .unwrap()
+            .forecasted
+    );
+    arrival.apply(InventoryUpdate::Cursor(vec![item(30, 200)]));
+    let strict = arrival.carried_weight_tenths(GameDialect::Titanium, 0);
+    assert_eq!(
+        arrival.titanium_display_weight_tenths(0).map(|w| w.tenths),
+        strict
+    );
+}

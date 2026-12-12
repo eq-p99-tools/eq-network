@@ -54,7 +54,9 @@ impl Inventory {
         self.track_station_cursor_return(&changed, &next, station);
         // Equal endpoints cannot certify an affecting intermediate prefix.
         // A station route keeps its carried footprint beyond ordinary settlement.
+        let forecast = self.can_forecast_carried_move(&changed, &next);
         let preserved = self.preserves_weight(&next);
+        self.display_weight_forecast = forecast && (!preserved || self.display_weight_forecast);
         let bounded = self.record_stack_weight(&next, preserved);
         self.weight_history_uncertain |= !station && !preserved && !bounded;
         destroy_route = self.retain_destroy_route(destroy_route, &changed, preserved);
