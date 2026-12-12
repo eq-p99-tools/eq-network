@@ -21,6 +21,12 @@ fn conserved_items(
             let mut definition = item.clone();
             definition.slot = InventorySlot(0);
             definition.stack_count = definition.stack_count.map(|_| 1);
+            // Two stacks of the same item have distinct drop serials. The
+            // destination keeps its own serial when quantities merge. Ignore
+            // that instance field only in the display comparison copy.
+            if definition.stack_count.is_some() {
+                definition.rules.ground_drop_serial = None;
+            }
             if let Some((_, count)) = families.iter_mut().find(|(other, _)| *other == definition) {
                 *count += units;
             } else {
