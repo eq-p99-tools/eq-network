@@ -124,6 +124,11 @@ pub enum Message {
     LoggedOut,
     /// A Titanium system notice identifying an invalid tradeskill recipe.
     TradeskillNoRecipe,
+    /// `EQMac`'s empty `OP_ClickObjectAction`: TAKP and Quarm answer every
+    /// close with it, after which the player uses no world container. What
+    /// the container held stays in it (`Object::Close` saves it), so its
+    /// places leave the player's view (6.598).
+    ContainerReleased,
     /// The server refusing a scribe or memorization because the player has
     /// not reached the spell's level: `EQEmu`'s `SPELL_LEVEL_TO_LOW` (string
     /// 12048), the only answer its `OPMemorizeSpell` gives before returning.
