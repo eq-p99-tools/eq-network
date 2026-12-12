@@ -145,13 +145,28 @@ pub fn decode(body: &[u8]) -> Result<Update> {
 /// Malformed replacement withdraws both ranks.
 #[must_use]
 pub fn ranks(body: &[u8]) -> Option<Ranks> {
-    if body.len() != 388 {
+    Some(Ranks {
+        main_assist: effective_rank(body, 19)?,
+        mark_npc: effective_rank(body, 20)?,
+    })
+}
+
+/// Shared received bank layout; projections do not substitute purchased ranks.
+pub(crate) fn effective_rank(body: &[u8], id: usize) -> Option<u32> {
+    if body.len() != 388 || id >= 64 {
         return None;
     }
-    Some(Ranks {
-        main_assist: read::word(body, 132 + 19 * 4).ok()?,
-        mark_npc: read::word(body, 132 + 20 * 4).ok()?,
-    })
+    read::word(body, 132 + id * 4).ok()
+}
+
+/// Unique nonempty canonical member names used by native Raid population gates.
+pub(crate) fn member_count<'a>(members: impl IntoIterator<Item = &'a str>) -> usize {
+    members
+        .into_iter()
+        .filter(|name| !name.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect::<std::collections::BTreeSet<_>>()
+        .len()
 }
 
 /// Canonical admission profile expansion bit used by the native gate.
@@ -254,14 +269,16 @@ mod tests {
         let messages = message::titanium(super::super::UPDATE_OPCODE, &body);
         assert!(matches!(messages.as_slice(), [
             Message::Event(WorldEvent::Raid(RaidUpdate::Leader { name })),
-            Message::Event(WorldEvent::Raid(RaidUpdate::Leadership { ranks: Some(Ranks {main_assist: 1, mark_npc: 0}) }))
+            Message::Event(WorldEvent::Raid(RaidUpdate::Leadership { ranks: Some(Ranks {main_assist: 1, mark_npc: 0}) })),
+            Message::Event(WorldEvent::Raid(RaidUpdate::FindPcRank { rank: Some(0) }))
         ] if name == "Leader"));
         body[..4].copy_from_slice(&14u32.to_le_bytes());
         assert!(matches!(
             message::titanium(super::super::UPDATE_OPCODE, &body[..387]).as_slice(),
-            [Message::Event(WorldEvent::Raid(RaidUpdate::Leadership {
-                ranks: None
-            }))]
+            [
+                Message::Event(WorldEvent::Raid(RaidUpdate::Leadership { ranks: None })),
+                Message::Event(WorldEvent::Raid(RaidUpdate::FindPcRank { rank: None }))
+            ]
         ));
         let mut unknown = request(Role::MainAssist, "Member").unwrap().body;
         unknown[..4].copy_from_slice(&5u32.to_le_bytes());
@@ -354,12 +371,7 @@ pub fn eligibility<'a>(
     if player.is_empty() || !leader.eq_ignore_ascii_case(player) {
         return Err(Unavailable::NotLeader);
     }
-    let unique: std::collections::BTreeSet<_> = members
-        .into_iter()
-        .filter(|name| !name.is_empty())
-        .map(str::to_ascii_lowercase)
-        .collect();
-    if !(18..=72).contains(&unique.len()) {
+    if !(18..=72).contains(&member_count(members)) {
         return Err(Unavailable::Population);
     }
     match expansion {

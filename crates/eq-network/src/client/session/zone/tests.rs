@@ -51,7 +51,7 @@ use eq_network_game::{guild::GuildCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 
 /// How many kinds of command there are.
-const KINDS: usize = 179;
+const KINDS: usize = 180;
 
 /// The kinds the login and world servers take, before any zone session.
 const BEFORE_ZONES: [usize; 5] = [0, 1, 70, 75, 113];
@@ -644,6 +644,7 @@ fn kind(command: &ClientCommand) -> usize {
                 RaidCommand::SetLooter { .. } => 173,
                 RaidCommand::SetMotd { .. } => 174,
                 RaidCommand::SetNote { .. } => 175,
+                RaidCommand::FindPc { .. } => 179,
                 RaidCommand::Delegate {
                     role: eq_network_game::raid::delegation::Role::MainAssist,
                     ..
@@ -1801,6 +1802,10 @@ fn zone_commands() -> Vec<ClientCommand> {
         raid(RaidCommand::Delegate {
             role: eq_network_game::raid::delegation::Role::MarkNpc,
             name: "Friend".into(),
+        }),
+        raid(RaidCommand::FindPc {
+            name: "Friend".into(),
+            spawn_id: 8,
         }),
         raid(RaidCommand::SetLootType {
             choice: eq_network_game::raid::LootType::Selected,
@@ -4160,4 +4165,199 @@ fn raid_delegation_zone_delivery_preserves_server_roles_admission_and_p99_hold()
             assert_eq!(output.sent, []);
         }
     }
+}
+/// Received Raid and entity setup for the ordinary feature-owner path.
+fn raid_find_setup() -> Vec<Message> {
+    use super::super::feature::testing;
+    use eq_network_game::raid::{RaidMember, RaidUpdate};
+    let mut messages = vec![Message::Event(WorldEvent::Raid(RaidUpdate::Created {
+        leader: "Other".into(),
+    }))];
+    for index in 0..18 {
+        messages.push(Message::Event(WorldEvent::Raid(RaidUpdate::Added(
+            RaidMember {
+                name: if index == 0 {
+                    "Tester".into()
+                } else {
+                    format!("Member{index}")
+                },
+                group: None,
+                class: 2,
+                level: 30,
+                group_leader: false,
+            },
+        ))));
+    }
+    messages.push(Message::Event(WorldEvent::Raid(
+        RaidUpdate::DelegationExpansion {
+            enabled: Some(true),
+        },
+    )));
+    let mut bank = vec![0; 388];
+    bank[0..4].copy_from_slice(&14u32.to_le_bytes());
+    bank[244..248].copy_from_slice(&1u32.to_le_bytes());
+    messages.extend(eq_network_game::message::titanium(
+        eq_network_game::raid::UPDATE_OPCODE,
+        &bank,
+    ));
+    let mut member = testing::spawn(8, eq_network_game::world::SpawnKind::Player);
+    member.name = "Member1".into();
+    member.hp_percent = Some(100);
+    messages.push(Message::Event(WorldEvent::Spawns(vec![member])));
+    messages
+}
+
+#[test]
+fn raid_find_pc_zone_delivery_checks_queue_identity_and_preserves_p99_hold() {
+    use super::super::feature::testing;
+    use eq_network_game::raid::{find_pc, RaidCommand};
+    for protocol in [
+        crate::client::ServerProtocol::EqEmu,
+        crate::client::ServerProtocol::Project1999,
+    ] {
+        let server = servers::server_type(protocol);
+        let mut features =
+            Features::new(server, "Tester", eq_network_game::food::AutoEat::default());
+        let mut world = World::new(5);
+        world.player.admit(testing::player(7));
+        *world.admitted.write(&OWNER) = Some(Instant::now());
+        let before = world.player.as_ref().unwrap().position;
+        let output = testing::run_on(server.wire(), |out| -> Result<()> {
+            hear(raid_find_setup(), &mut features, &mut world, out, true)?;
+            let command = |stamp: Stamp| {
+                ClientCommand::Raid(stamp.on(RaidCommand::FindPc {
+                    name: "member1".into(),
+                    spawn_id: 8,
+                }))
+            };
+            let wrong = command(Stamp::now(4));
+            let future = command(Stamp {
+                session_id: 5,
+                created: Instant::now() + Duration::from_secs(1),
+            });
+            testing::step(out);
+            apply_commands(&[wrong, future], &mut features, &mut world, out, true)?;
+            let request = command(Stamp::now(5));
+            testing::step(out);
+            apply_commands(
+                &[request.clone(), request],
+                &mut features,
+                &mut world,
+                out,
+                true,
+            )?;
+            Ok(())
+        });
+        output.result.unwrap();
+        if protocol == crate::client::ServerProtocol::EqEmu {
+            assert_eq!(
+                output.sent,
+                [find_pc::request(8, find_pc::Point::from_eq_position(before)).unwrap()]
+            );
+        } else {
+            assert_eq!(output.sent, []);
+        }
+        assert_eq!(output.unreliable, []);
+        assert_eq!(world.player.as_ref().unwrap().position, before);
+        assert!(output
+            .events
+            .iter()
+            .all(|event| !matches!(event, ClientEvent::World(WorldEvent::FindGeometry(_)))));
+    }
+}
+
+#[test]
+fn raid_find_pc_zone_geometry_is_received_only_in_current_admission_without_a_request() {
+    use super::super::feature::testing;
+    use eq_network_game::raid::find_pc::{self, Geometry};
+    let body: Vec<_> = [1.0_f32, -2.0, 3.0, 4.0, 5.0, -6.0]
+        .into_iter()
+        .flat_map(f32::to_le_bytes)
+        .collect();
+    for protocol in [
+        crate::client::ServerProtocol::EqEmu,
+        crate::client::ServerProtocol::Project1999,
+    ] {
+        let server = servers::server_type(protocol);
+        let mut features =
+            Features::new(server, "Tester", eq_network_game::food::AutoEat::default());
+        let mut world = World::new(5);
+        let receive = |features: &mut Features, world: &mut World| {
+            testing::run_on(server.wire(), |out| {
+                hear(
+                    read_messages(
+                        server.wire(),
+                        find_pc::REPLY_OPCODE,
+                        &body,
+                        eq_network_game::inventory::ItemRules::Takp,
+                    ),
+                    features,
+                    world,
+                    out,
+                    true,
+                )
+            })
+        };
+        let unready = receive(&mut features, &mut world);
+        assert!(unready.result.unwrap().is_none());
+        assert!(unready
+            .events
+            .iter()
+            .all(|event| !matches!(event, ClientEvent::World(WorldEvent::FindGeometry(_)))));
+        world.player.admit(testing::player(7));
+        *world.admitted.write(&OWNER) = Some(Instant::now());
+        let admission = testing::run_on(server.wire(), |out| features.admitted(&mut world, out));
+        admission.result.unwrap();
+        assert!(admission
+            .events
+            .iter()
+            .all(|event| !matches!(event, ClientEvent::World(WorldEvent::FindGeometry(_)))));
+        let output = receive(&mut features, &mut world);
+        assert!(output.result.unwrap().is_none());
+        let geometries: Vec<_> = output
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                ClientEvent::World(WorldEvent::FindGeometry(geometry)) => Some(geometry),
+                _ => None,
+            })
+            .collect();
+        if protocol == crate::client::ServerProtocol::EqEmu {
+            assert!(matches!(
+                geometries.as_slice(),
+                [Admitted {
+                    session_id: 5,
+                    event: Geometry::Path { .. }
+                }]
+            ));
+            assert_eq!(geometries[0].event, find_pc::decode(&body).unwrap());
+        } else {
+            assert_eq!(geometries, Vec::<&Admitted<Geometry>>::new());
+        }
+        assert_eq!(output.sent, []);
+        assert_eq!(output.unreliable, []);
+    }
+}
+
+#[test]
+fn raid_find_pc_zone_unready_command_cannot_send_or_move() {
+    use super::super::feature::testing;
+    use eq_network_game::raid::RaidCommand;
+    let server = servers::server_type(crate::client::ServerProtocol::EqEmu);
+    let mut features = Features::new(server, "Tester", eq_network_game::food::AutoEat::default());
+    let mut world = World::new(5);
+    let output = testing::run(|out| -> Result<()> {
+        hear(raid_find_setup(), &mut features, &mut world, out, true)?;
+        let command = ClientCommand::Raid(Stamp::now(5).on(RaidCommand::FindPc {
+            name: "Member1".into(),
+            spawn_id: 8,
+        }));
+        testing::step(out);
+        apply_commands(&[command], &mut features, &mut world, out, true)?;
+        Ok(())
+    });
+    output.result.unwrap();
+    assert_eq!(output.sent, []);
+    assert_eq!(output.unreliable, []);
+    assert!(!world.ready());
 }

@@ -22,6 +22,9 @@ use serde::Serialize;
 /// Received Raid delegation and its effective leadership authority.
 pub mod delegation;
 
+/// Unattributed Titanium Find PC transport geometry.
+pub mod find_pc;
+
 /// `OP_RaidInvite`: every raid command the player sends.
 pub const COMMAND_OPCODE: u16 = 0x5891;
 /// `OP_RaidUpdate` (and `OP_RaidJoin`, the same number): every raid update
@@ -106,6 +109,13 @@ impl TryFrom<u32> for LootType {
 /// answer must also have been made after its invitation was received.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RaidCommand {
+    /// Request received Find PC geometry for the explicit current Raid member.
+    FindPc {
+        /// Canonical selected roster name; never a combat-target fallback.
+        name: String,
+        /// Selected same-zone entity whose receive turn must still be current.
+        spawn_id: u16,
+    },
     /// Delegate the selected canonical current raid member; server news
     /// alone establishes or removes the role.
     Delegate {
@@ -194,6 +204,7 @@ impl RaidCommand {
             Self::SetMotd { .. } => "RaidSetMotd",
             Self::SetNote { .. } => "RaidSetNote",
             Self::Delegate { .. } => "RaidDelegate",
+            Self::FindPc { .. } => "RaidFindPc",
         }
     }
 }
@@ -230,6 +241,11 @@ pub struct RaidMember {
 /// player, which the server does not answer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum RaidUpdate {
+    /// Effective native Raid Find PC rank (table ID 28), not purchased ranks.
+    FindPcRank {
+        /// None withdraws malformed or unavailable received authority.
+        rank: Option<u32>,
+    },
     /// Effective current-raid bank replacement. None withdraws malformed
     /// authority; purchased leadership ranks cannot substitute for it.
     Leadership {
