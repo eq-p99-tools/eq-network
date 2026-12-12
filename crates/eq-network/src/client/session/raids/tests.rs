@@ -113,6 +113,7 @@ fn an_invitation_is_answered_once_by_accepting_or_declining() {
         inviter: "Leader".into(),
     };
     hear(&mut raids, &mut world, invited());
+    let accept = raid_command(RaidCommand::Accept);
     assert_eq!(
         sent(&mut raids, &mut world, &accept),
         [raid::accept("Leader", "Tester").unwrap()]
@@ -269,6 +270,107 @@ fn raid_invitation_real_leave_releases_before_fresh_prompt_but_move_keeps_raid_b
         ),
         []
     );
+}
+
+#[test]
+fn raid_invitation_own_removal_expires_but_other_removal_keeps_pending() {
+    for name in ["Tester", "Other"] {
+        let mut raids = Raids::default();
+        let mut world = World::new(5);
+        hear(
+            &mut raids,
+            &mut world,
+            RaidUpdate::Invited {
+                inviter: "Leader".into(),
+            },
+        );
+        hear(&mut raids, &mut world, removed(name));
+        let expected = if name == "Tester" {
+            vec![]
+        } else {
+            vec![raid::accept("Leader", "Tester").unwrap()]
+        };
+        assert_eq!(
+            sent(&mut raids, &mut world, &raid_command(RaidCommand::Accept)),
+            expected
+        );
+    }
+}
+
+#[test]
+fn raid_invitation_quiet_reset_and_roster_creation_clear_pending() {
+    for reset in [
+        RaidUpdate::Disbanded,
+        RaidUpdate::Created {
+            leader: "Tester".into(),
+        },
+    ] {
+        let mut raids = Raids::default();
+        let mut world = World::new(5);
+        hear(
+            &mut raids,
+            &mut world,
+            RaidUpdate::Invited {
+                inviter: "Leader".into(),
+            },
+        );
+        hear(&mut raids, &mut world, reset);
+        let now = Instant::now();
+        testing::run(|out| raids.tick(now, &mut world, out))
+            .result
+            .unwrap();
+        testing::run(|out| raids.tick(now + HOLD, &mut world, out))
+            .result
+            .unwrap();
+        assert_eq!(
+            sent(&mut raids, &mut world, &raid_command(RaidCommand::Accept)),
+            []
+        );
+    }
+}
+
+#[test]
+fn raid_invitation_failed_submission_is_not_confirmation_or_retry() {
+    struct Broken;
+    impl crate::client::session::feature::Sink for Broken {
+        fn send(&mut self, _: &eq_network_game::command::EncodedCommand) -> Result<()> {
+            anyhow::bail!("synthetic raid queue failure")
+        }
+        fn send_unreliable(&mut self, _: &eq_network_game::command::EncodedCommand) -> Result<()> {
+            anyhow::bail!("synthetic raid queue failure")
+        }
+        fn last_received_seconds(&self) -> u64 {
+            0
+        }
+    }
+    let mut raids = Raids::default();
+    let mut world = World::new(5);
+    hear(
+        &mut raids,
+        &mut world,
+        RaidUpdate::Invited {
+            inviter: "Leader".into(),
+        },
+    );
+    let accept = raid_command(RaidCommand::Accept);
+    let outcome = testing::run(|out| {
+        let mut broken = Broken;
+        let mut failing = Out {
+            sink: &mut broken,
+            log: &mut *out.log,
+            wire: out.wire,
+            sender: out.sender,
+            now: out.now,
+        };
+        raids.handle(&accept, &mut world, &mut failing)
+    });
+    assert!(outcome.result.is_err());
+    assert_eq!(outcome.sent, []);
+    assert!(!outcome.events.iter().any(|event| matches!(
+        event,
+        ClientEvent::World(WorldEvent::Raid(RaidUpdate::Accepting { .. }))
+    )));
+    assert_eq!(sent(&mut raids, &mut world, &accept), []);
 }
 
 #[test]
