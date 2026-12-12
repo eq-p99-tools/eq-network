@@ -9,9 +9,11 @@
 //! the same (read R49-23), so the player's window does what the original's
 //! does. `EQMac` feedback is built and tested, and listed nowhere yet.
 //!
-//! The session paces each kind on its own: a second report of a kind waits
+//! The session paces each staff report kind on its own: a second report waits
 //! [`BETWEEN`] after the first. This bound is this library's own (inferred,
 //! 6.511a), so a held key cannot fill a staff queue.
+//! Player petition view/delete requests are not staff reports and do not
+//! participate in that inferred wait. Sending them supplies no server outcome.
 //!
 //! What the servers answer, so a host adds its own line only where the
 //! server sends none (6.511b):
@@ -56,8 +58,8 @@ pub(super) struct Listed {
     petitions: bool,
     bugs: bool,
     feedback: bool,
-    /// Titanium's `/viewpetition` and `/deletepetition` for a player who is
-    /// not a GM. Nobody reads these, so they need no live check of their
+    /// Titanium's `/viewpetition` and `/deletepetition` in the text form
+    /// selected by the world. Nobody reads these, so they need no live check of their
     /// own; stock `EQEmu` drops both, as it drops the official program's.
     queue: bool,
 }
@@ -89,23 +91,23 @@ impl Listed {
 pub(super) struct Reports {
     listed: Listed,
     /// When each kind last went out.
-    sent: [Option<Instant>; 4],
+    sent: [Option<Instant>; 3],
 }
 
 impl Reports {
     pub(super) const fn new(listed: Listed) -> Self {
         Self {
             listed,
-            sent: [None; 4],
+            sent: [None; 3],
         }
     }
 
-    const fn slot(kind: ReportKind) -> usize {
+    const fn slot(kind: ReportKind) -> Option<usize> {
         match kind {
-            ReportKind::Petition => 0,
-            ReportKind::Bug => 1,
-            ReportKind::Feedback => 2,
-            ReportKind::PetitionQueue => 3,
+            ReportKind::Petition => Some(0),
+            ReportKind::Bug => Some(1),
+            ReportKind::Feedback => Some(2),
+            ReportKind::PetitionQueue => None,
         }
     }
 
@@ -168,7 +170,10 @@ impl Feature for Reports {
         };
         let kind = kind(&stamped.command);
         let slot = Self::slot(kind);
-        if self.sent[slot].is_some_and(|sent| out.now.saturating_duration_since(sent) < BETWEEN) {
+        if slot
+            .and_then(|slot| self.sent[slot])
+            .is_some_and(|sent| out.now.saturating_duration_since(sent) < BETWEEN)
+        {
             return Err(Refused::because(format!(
                 "Wait a little before sending another {}.",
                 words(kind)
@@ -193,7 +198,9 @@ impl Feature for Reports {
             Err(error) => return Err(Refused::because(refusal(kind, error)).into()),
         };
         out.send(&packet)?;
-        self.sent[slot] = Some(out.now);
+        if let Some(slot) = slot {
+            self.sent[slot] = Some(out.now);
+        }
         let session_id = stamped.stamp.session_id;
         Ok(out
             .log
@@ -217,6 +224,7 @@ fn refusal(kind: ReportKind, error: ReportError) -> String {
 
 #[cfg(test)]
 mod tests {
+    mod queue;
     use super::super::feature::testing;
     use super::*;
     use crate::world::Capability;
@@ -345,7 +353,8 @@ mod tests {
         assert_eq!(other.sent.len(), 1);
         assert_eq!(other.sent[0].opcode, reports::TITANIUM_BUG_OPCODE);
         // Past the wait, a petition goes again.
-        feature.sent[Reports::slot(ReportKind::Petition)] = Instant::now().checked_sub(BETWEEN * 2);
+        feature.sent[Reports::slot(ReportKind::Petition).unwrap()] =
+            Instant::now().checked_sub(BETWEEN * 2);
         let later = testing::run(|out| feature.handle(&petition("Later."), &mut world, out));
         later.result.unwrap();
         assert_eq!(later.sent.len(), 1);
@@ -375,7 +384,7 @@ mod tests {
             }
         }
         // Nothing went, so nothing waits.
-        assert_eq!(feature.sent, [None; 4]);
+        assert_eq!(feature.sent, [None; 3]);
     }
 
     #[test]
@@ -394,7 +403,6 @@ mod tests {
         let mut world = World::new(5);
         let outcome = testing::run(|out| {
             feature.handle(&queue(ReportCommand::ViewPetition), &mut world, out)?;
-            feature.sent[Reports::slot(ReportKind::PetitionQueue)] = None;
             feature.handle(&queue(ReportCommand::DeletePetition), &mut world, out)
         });
         outcome.result.unwrap();
@@ -416,7 +424,6 @@ mod tests {
             [ReportKind::PetitionQueue, ReportKind::PetitionQueue]
         );
         let mac = testing::run_on(&super::super::wire::EqMac, |out| {
-            feature.sent = [None; 4];
             feature.handle(&queue(ReportCommand::DeletePetition), &mut world, out)
         });
         mac.result.unwrap();
