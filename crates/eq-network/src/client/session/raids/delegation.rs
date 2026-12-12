@@ -1,5 +1,8 @@
 //! The current roster incarnation owns effective ranks and received roles.
-use super::*;
+use super::{
+    Handled, Instant, Out, RaidCommand, RaidUpdate, Raids, Refused, Request, Stamped, NOT_IN_RAID,
+    NOT_THE_LEADER,
+};
 use eq_network_game::raid::delegation::{Ranks, Role, Roles};
 
 /// Distinct explicit actions at the latest submitted stamp. Current membership
