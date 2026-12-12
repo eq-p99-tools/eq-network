@@ -56,6 +56,100 @@ const KINDS: usize = 177;
 /// The kinds the login and world servers take, before any zone session.
 const BEFORE_ZONES: [usize; 5] = [0, 1, 70, 75, 113];
 
+#[test]
+fn raid_invitation_zone_delivery_preserves_first_prompt_and_admission() {
+    use super::super::feature::testing;
+    use eq_network_game::raid::{self, RaidCommand, RaidUpdate};
+    let server = servers::server_type(crate::client::ServerProtocol::EqEmu);
+    let mut features = Features::new(server, "Tester", eq_network_game::food::AutoEat::default());
+    let mut world = World::new(5);
+    world.player.admit(testing::player(7));
+    *world.admitted.write(&OWNER) = Some(Instant::now());
+    let output = testing::run(|out| -> Result<()> {
+        let messages = ["First", "Second"].map(|name| {
+            Message::Event(WorldEvent::Raid(RaidUpdate::Invited {
+                inviter: name.into(),
+            }))
+        });
+        hear(messages.into(), &mut features, &mut world, out, true)?;
+        testing::step(out);
+        let stale = ClientCommand::Raid(Stamp::now(4).on(RaidCommand::Accept));
+        apply_commands(&[stale], &mut features, &mut world, out, true)?;
+        testing::step(out);
+        let accept = ClientCommand::Raid(Stamp::now(5).on(RaidCommand::Accept));
+        testing::step(out);
+        apply_commands(
+            &[accept.clone(), accept],
+            &mut features,
+            &mut world,
+            out,
+            true,
+        )?;
+        Ok(())
+    });
+    output.result.unwrap();
+    let invitations: Vec<_> = output
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            ClientEvent::World(WorldEvent::Raid(RaidUpdate::Invited { inviter })) => {
+                Some(inviter.as_str())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(invitations, ["First"]);
+    assert_eq!(output.sent.len(), 2);
+    let refusal = &output.sent[0];
+    assert_eq!(refusal.opcode, raid::COMMAND_OPCODE);
+    assert_eq!(refusal.body.len(), 136);
+    assert_eq!(&refusal.body[..4], &31_u32.to_le_bytes());
+    assert_eq!(&refusal.body[4..11], b"Second\0");
+    assert_eq!(&refusal.body[68..75], b"Tester\0");
+    assert_eq!(&refusal.body[132..], &5066_u32.to_le_bytes());
+    assert_eq!(output.sent[1], raid::accept("First", "Tester").unwrap());
+}
+
+#[test]
+fn raid_invitation_unready_and_p99_commands_do_not_answer() {
+    use super::super::feature::testing;
+    use eq_network_game::raid::{RaidCommand, RaidUpdate};
+    for protocol in [
+        crate::client::ServerProtocol::EqEmu,
+        crate::client::ServerProtocol::Project1999,
+    ] {
+        let server = servers::server_type(protocol);
+        let mut features =
+            Features::new(server, "Tester", eq_network_game::food::AutoEat::default());
+        let mut world = World::new(5);
+        let output = testing::run(|out| -> Result<()> {
+            hear(
+                vec![Message::Event(WorldEvent::Raid(RaidUpdate::Invited {
+                    inviter: "Old".into(),
+                }))],
+                &mut features,
+                &mut world,
+                out,
+                true,
+            )?;
+            world.player.admit(testing::player(7));
+            *world.admitted.write(&OWNER) = Some(Instant::now());
+            let accept = ClientCommand::Raid(Stamp::now(5).on(RaidCommand::Accept));
+            testing::step(out);
+            apply_commands(&[accept], &mut features, &mut world, out, true)?;
+            Ok(())
+        });
+        output.result.unwrap();
+        assert_eq!(output.sent, []);
+        assert!(!output.events.iter().any(|event| matches!(
+            event,
+            ClientEvent::World(WorldEvent::Raid(
+                RaidUpdate::Invited { .. } | RaidUpdate::Accepting { .. }
+            ))
+        )));
+    }
+}
+
 /// Which kind of command this is. A new command is a compile error here
 /// until it has a number, and then a test failure until the list below
 /// has one of it, so no command can go without an owner unnoticed.
