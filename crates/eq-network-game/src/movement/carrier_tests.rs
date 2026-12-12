@@ -477,7 +477,7 @@ fn walking_off_or_a_missing_report_removes_carrier_allowance() {
 }
 
 #[test]
-fn a_replaced_id_or_point_outside_the_radius_cannot_carry() {
+fn a_replaced_id_or_excessive_deck_travel_cannot_carry() {
     let start = Instant::now();
     let mut session = setup(start);
     let local = attach(&mut session, start);
@@ -498,7 +498,7 @@ fn a_replaced_id_or_point_outside_the_radius_cannot_carry() {
     session.allow_carrier(Some((sample(start, at), pose)));
     assert!(session
         .send_move_sample(request(start, at, pose, near).as_ref(), at, |_| panic!(
-            "outside radius"
+            "excessive deck travel"
         ))
         .is_err());
     assert_eq!(

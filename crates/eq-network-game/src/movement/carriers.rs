@@ -9,8 +9,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Conservative rider reach from a carrier origin, in world units. This is
-/// an inferred guard bound, not a ship dimension (recording checklist 6.469).
+/// Legacy nearby-actor query radius, in world units, retained for API
+/// compatibility. This is not a rider attachment or floor-contact limit
+/// (eqgame.exe 0x445412, 0x48a252, 0x42cf54).
 pub const CARRIER_REACH: f32 = 600.0;
 const HISTORY: Duration = Duration::from_secs(2);
 const MOST_REPORTS: usize = 64;
@@ -307,8 +308,13 @@ pub fn carrier_world(carrier: Position, local: Position) -> Position {
     }
 }
 
-pub(super) fn within_carrier(position: Position) -> bool {
-    position.x.hypot(position.y).hypot(position.z) <= CARRIER_REACH
+pub(super) fn valid_local(position: Position) -> bool {
+    // eqgame.exe 0x4bf9b2 / 0x4bfc71 carries linked riders in the carrier
+    // frame without a radius test. Preserve representable local endpoints:
+    // subtracting finite world coordinates can itself overflow.
+    // [I] This shared guard is also used by other dialects; only the
+    // Titanium link and nearby-query paths above have been verified here.
+    super::valid_position(position)
 }
 
 /// Shortest signed difference in EQ heading units.
