@@ -869,6 +869,9 @@ fn titanium_owned(
                 if packet.opcode == rules::TITANIUM_LOG_SERVER_OPCODE {
                     if let Ok(world_rules) = rules::titanium_rules(&packet.body) {
                         context.world_ruleset.set(Some(world_rules.pvp));
+                        context
+                            .spell_scribe_selector
+                            .set(world_rules.spell_scribe_selector);
                     }
                 }
                 if !zoning && packet.opcode == rules::TITANIUM_LOG_SERVER_OPCODE {

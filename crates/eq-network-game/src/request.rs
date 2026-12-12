@@ -220,6 +220,9 @@ pub enum Request {
     MoveLog,
     /// Titanium's `/webupdate`, with the player's name.
     WebUpdate,
+    /// Titanium's guarded utility, distinct from cursor-item scribing.
+    /// The feature must first check the world gate and active profile type.
+    SpellScribe,
     /// Play an emote's animation on the player's own spawn.
     EmoteAnimation(u8),
     /// Roll a die from the lowest to the highest number.
@@ -755,6 +758,7 @@ pub fn titanium(request: &Request, sender: Sender<'_>) -> Result<EncodedCommand>
         Request::Rewind => socials::titanium_rewind(),
         Request::MoveLog => socials::titanium_move_log(),
         Request::WebUpdate => socials::titanium_web_update(sender.name),
+        Request::SpellScribe => crate::spell_scribe::titanium_request(sender.name)?,
         Request::EmoteAnimation(animation) => {
             socials::titanium_emote_animation(sender.spawn(), *animation)?
         }

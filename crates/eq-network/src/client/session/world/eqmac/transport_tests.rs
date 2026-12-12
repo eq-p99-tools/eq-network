@@ -107,7 +107,7 @@ impl WorldPeer {
                     io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
                 ) =>
             {
-                return None
+                return None;
             }
             Err(error) => panic!("synthetic peer receive: {error}"),
         };
@@ -252,6 +252,7 @@ fn selection_creation_and_handoff(protocol: ServerProtocol, camp_return: bool) {
             chat: std::sync::Arc::default(),
             chat_pace: std::sync::Arc::default(),
             world_ruleset: std::cell::Cell::new(None),
+            spell_scribe_selector: std::cell::Cell::new(None),
         };
         let mut handler = |event| {
             events.send(event).unwrap();
@@ -319,7 +320,7 @@ fn next_selection(events: &mpsc::Receiver<ClientEvent>) -> u64 {
     loop {
         match events.recv_timeout(Duration::from_secs(3)).unwrap() {
             ClientEvent::World(WorldEvent::CharacterSelection { selection_id, .. }) => {
-                return selection_id
+                return selection_id;
             }
             ClientEvent::World(WorldEvent::CharacterCreation { outcome, .. }) => {
                 assert_eq!(outcome, CreationOutcome::Created);
@@ -375,6 +376,7 @@ fn deletion_world(
             chat: std::sync::Arc::default(),
             chat_pace: std::sync::Arc::default(),
             world_ruleset: std::cell::Cell::new(None),
+            spell_scribe_selector: std::cell::Cell::new(None),
         };
         let mut handler = |event| {
             events.send(event).unwrap();
