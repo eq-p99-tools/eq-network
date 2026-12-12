@@ -1,2 +1,9 @@
-Raid Main Assist and Mark NPC delegation now preserve raw server role updates and require the native leader, roster size, expansion and effective raid leadership prerequisites. Unknown eligibility remains blocked, queued requests do not grant roles, and P99 Raid support remains held.
-Delegation button eligibility is shared with session admission. Duplicate queued role/member input is suppressed while fresh deliberate actions remain independent of chat-only, absent or unrelated server replies.
+- Add Raid Main Assist and Mark NPC delegation with raw received role updates,
+  shared eligibility and role reducers, and native leader, roster, expansion and
+  effective-rank prerequisites. Unknown eligibility stays blocked and requests
+  grant no role. Suppress duplicate queued input while allowing fresh deliberate
+  actions after chat-only, absent or unrelated replies. Keep P99 Raid support held.
+  - **Breaking:** Add `RaidCommand::Delegate`, `Request::RaidDelegate` and
+    `RaidUpdate::{Leadership, Delegation, DelegationExpansion}`. Update exhaustive
+    matches in SDK adapters and eq-client's Raid state reducer, renderer controls
+    and script command consumers when adopting this API.
