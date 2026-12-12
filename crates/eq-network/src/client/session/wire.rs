@@ -700,6 +700,16 @@ mod tests {
                 bodies.push(body);
             }
         }
+        // The strict delegation decoder needs its exact 92-byte layout;
+        // the generic spawn-ID prefix is not a known delegation ability.
+        bodies.push(
+            eq_network_game::raid::delegation::request(
+                eq_network_game::raid::delegation::Role::MainAssist,
+                "Member",
+            )
+            .expect("valid bounded native Raid delegation fixture")
+            .body,
+        );
         bodies
     }
 
