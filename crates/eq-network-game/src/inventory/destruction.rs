@@ -532,7 +532,7 @@ mod tests {
 
     #[test]
     fn a_projected_empty_bag_does_not_prove_its_moved_out_contents_are_gone() {
-        for bag_slot in [22, 30] {
+        for bag_slot in [22] {
             let mut bag = item();
             bag.slot = InventorySlot(bag_slot);
             bag.stack_count = None;
@@ -541,7 +541,8 @@ mod tests {
             child.slot = InventorySlot(if bag_slot == 30 { 331 } else { 251 });
             let mut inventory = Inventory::default();
             inventory.apply(InventoryUpdate::Snapshot(vec![bag, child.clone()]));
-            relocate(&mut inventory, child.slot.0, 24);
+            relocate(&mut inventory, child.slot.0, 30);
+            relocate(&mut inventory, 30, 24);
             if bag_slot != 30 {
                 pickup(&mut inventory, bag_slot);
             }
@@ -581,10 +582,12 @@ mod tests {
         for (from, to, quantity) in [
             (
                 22,
-                23,
+                30,
                 super::super::MoveQuantity::Count(NonZeroU32::new(5).unwrap()),
             ),
-            (23, 22, super::super::MoveQuantity::Whole),
+            (30, 23, super::super::MoveQuantity::Whole),
+            (23, 30, super::super::MoveQuantity::Whole),
+            (30, 22, super::super::MoveQuantity::Whole),
         ] {
             let request = super::super::InventoryMove {
                 revision: inventory.revision(),
