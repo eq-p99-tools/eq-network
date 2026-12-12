@@ -1104,6 +1104,58 @@ fn carried_stack_merge_has_a_provisional_display_without_movement_authority() {
 }
 
 #[test]
+fn distinct_stack_serials_do_not_blank_a_pending_bag_merge() {
+    let (mut inventory, mut before, mut after) = display_merge(0);
+    let held = std::num::NonZeroU32::new(11);
+    let bagged = std::num::NonZeroU32::new(22);
+    before[1].rules.ground_drop_serial = held;
+    before[2].rules.ground_drop_serial = bagged;
+    before[2].stack_count = Some(6);
+    after[1].rules.ground_drop_serial = bagged;
+    after[1].stack_count = Some(8);
+    inventory.apply(InventoryUpdate::Snapshot(before.clone()));
+    let mut mismatch = inventory.clone();
+    inventory.apply(InventoryUpdate::Prediction(after.clone()));
+    assert_eq!(
+        inventory.titanium_display_weight_tenths(0),
+        Ok(DisplayWeight {
+            tenths: 110,
+            forecasted: true,
+        })
+    );
+    assert_eq!(
+        inventory.carried_weight_tenths(GameDialect::Titanium, 0),
+        Err(WeightUnavailable::Prediction)
+    );
+    assert_eq!(
+        inventory.items()[&InventorySlot(251)]
+            .rules
+            .ground_drop_serial,
+        bagged
+    );
+
+    // A changed definition still invalidates the forecast.
+    after[1].details.weight_tenths += 1;
+    mismatch.apply(InventoryUpdate::Prediction(after));
+    assert!(mismatch.titanium_display_weight_tenths(0).is_err());
+
+    inventory.apply(InventoryUpdate::Snapshot(before));
+    assert_eq!(
+        inventory.items()[&InventorySlot::CURSOR]
+            .rules
+            .ground_drop_serial,
+        held
+    );
+    assert_eq!(
+        inventory.titanium_display_weight_tenths(0),
+        Ok(DisplayWeight {
+            tenths: 210,
+            forecasted: false,
+        })
+    );
+}
+
+#[test]
 fn display_forecast_keeps_stale_bag_augment_and_unsupported_history_guards() {
     let (mut inventory, _, after) = display_merge(50);
     inventory.apply(InventoryUpdate::Prediction(after.clone()));
