@@ -2091,3 +2091,5 @@ fn consecutive_explicit_destroys_follow_real_pickup_sends_without_settlement() {
         assert!(world.inventory.predicted());
     }
 }
+
+mod queued;

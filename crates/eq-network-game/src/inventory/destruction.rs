@@ -807,4 +807,5 @@ mod tests {
         assert!(!inventory.stale());
         assert!(!inventory.predicted());
     }
+    mod queued;
 }
