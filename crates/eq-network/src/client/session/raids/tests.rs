@@ -51,6 +51,10 @@ fn refused(raids: &mut Raids, world: &mut World, command: &ClientCommand) -> Opt
 /// The server's word on raids, as the session hears it, explained first
 /// as every message is; what the host hears of it.
 fn hear(raids: &mut Raids, world: &mut World, update: RaidUpdate) -> Vec<RaidUpdate> {
+    // This helper models ordinary post-admission delivery; admission has its own cases.
+    if !world.ready() {
+        *world.admitted = Some(Instant::now());
+    }
     let mut message = Message::Event(WorldEvent::Raid(update));
     raids.explain(&mut message, world, Instant::now());
     let outcome = testing::run(|out| raids.observe(&message, world, out));
@@ -984,4 +988,616 @@ fn raid_text_requests_need_the_leader_and_do_not_fabricate_received_text() {
     );
     assert_eq!(sent(&mut raids, &mut world, &motd), []);
     assert_eq!(sent(&mut raids, &mut world, &note("Friend")), []);
+}
+
+/// Arrange only server-received authority, independently of purchased ranks.
+fn delegation_raid(raids: &mut Raids, world: &mut World) {
+    *world.admitted = Some(Instant::now());
+    led_raid(raids, world);
+    for index in 0..15 {
+        hear(raids, world, added(&format!("Member{index}")));
+    }
+    hear(
+        raids,
+        world,
+        RaidUpdate::DelegationExpansion {
+            enabled: Some(true),
+        },
+    );
+    hear(
+        raids,
+        world,
+        RaidUpdate::Leadership {
+            ranks: Some(raid::delegation::Ranks {
+                main_assist: 1,
+                mark_npc: 1,
+            }),
+        },
+    );
+}
+
+fn delegate(role: raid::delegation::Role, name: &str) -> ClientCommand {
+    raid_command(RaidCommand::Delegate {
+        role,
+        name: name.into(),
+    })
+}
+
+fn delegate_update(role: raid::delegation::Role, slot: u32, action: u32, name: &str) -> RaidUpdate {
+    RaidUpdate::Delegation(raid::delegation::Update {
+        ability: role.ability(),
+        slot,
+        action,
+        entity_id: 88,
+        name: name.into(),
+        unknown: [0; 3],
+    })
+}
+
+#[test]
+fn raid_delegation_requires_received_native_authority_and_current_canonical_member() {
+    use raid::delegation::{Ranks, Role};
+    let mut raids = Raids::default();
+    let mut world = World::new(5);
+    delegation_raid(&mut raids, &mut world);
+    let outcome =
+        testing::run(|out| raids.handle(&delegate(Role::MainAssist, "friend"), &mut world, out));
+    assert_eq!(
+        outcome.sent,
+        [raid::delegation::request(Role::MainAssist, "Friend").unwrap()]
+    );
+    assert!(outcome
+        .events
+        .iter()
+        .all(|event| !matches!(event, ClientEvent::World(WorldEvent::Raid(_)))));
+    assert!(raids
+        .raid
+        .as_ref()
+        .unwrap()
+        .delegation
+        .roles
+        .iter()
+        .flatten()
+        .all(Option::is_none));
+    assert!(sent(&mut raids, &mut world, &delegate(Role::MarkNpc, "Friend")).is_empty());
+    hear(
+        &mut raids,
+        &mut world,
+        delegate_update(Role::MainAssist, 0, 0, "Friend"),
+    );
+    assert!(raids.delegation_pending.is_none());
+    assert!(raids.raid.as_ref().unwrap().delegation.roles[0][0].is_some());
+    assert_eq!(
+        sent(&mut raids, &mut world, &delegate(Role::MarkNpc, "Friend")),
+        [raid::delegation::request(Role::MarkNpc, "Friend").unwrap()]
+    );
+    hear(
+        &mut raids,
+        &mut world,
+        delegate_update(Role::MarkNpc, 0, 1, "Friend"),
+    );
+    assert!(raids.delegation_pending.is_none());
+    assert!(sent(
+        &mut raids,
+        &mut world,
+        &delegate(Role::MainAssist, "Missing")
+    )
+    .is_empty());
+    for expansion in [None, Some(false)] {
+        hear(
+            &mut raids,
+            &mut world,
+            RaidUpdate::DelegationExpansion { enabled: expansion },
+        );
+        hear(
+            &mut raids,
+            &mut world,
+            RaidUpdate::Leadership {
+                ranks: Some(Ranks {
+                    main_assist: 1,
+                    mark_npc: 1,
+                }),
+            },
+        );
+        assert!(sent(
+            &mut raids,
+            &mut world,
+            &delegate(Role::MainAssist, "Friend")
+        )
+        .is_empty());
+    }
+    hear(
+        &mut raids,
+        &mut world,
+        RaidUpdate::DelegationExpansion {
+            enabled: Some(true),
+        },
+    );
+    for ranks in [
+        None,
+        Some(Ranks {
+            main_assist: 0,
+            mark_npc: 0,
+        }),
+        Some(Ranks {
+            main_assist: 4,
+            mark_npc: 4,
+        }),
+    ] {
+        hear(&mut raids, &mut world, RaidUpdate::Leadership { ranks });
+        for role in [Role::MainAssist, Role::MarkNpc] {
+            assert!(sent(&mut raids, &mut world, &delegate(role, "Friend")).is_empty());
+        }
+    }
+    // Own purchased leadership ranks are not effective current-raid authority.
+    let purchased = Message::PointPurchases(eq_network_game::purchases::Message::Update(
+        eq_network_game::purchases::Update::LeadershipRanks(Some([3; 32])),
+    ));
+    testing::run(|out| raids.observe(&purchased, &mut world, out))
+        .result
+        .unwrap();
+    assert!(sent(
+        &mut raids,
+        &mut world,
+        &delegate(Role::MainAssist, "Friend")
+    )
+    .is_empty());
+}
+
+#[test]
+fn raid_delegation_roster_revision_and_native_leader_population_gate_queued_requests() {
+    use raid::delegation::{Ranks, Role};
+    let mut raids = Raids::default();
+    let mut world = World::new(5);
+    delegation_raid(&mut raids, &mut world);
+    let stale = delegate(Role::MainAssist, "Friend");
+    hear(&mut raids, &mut world, added("NewMember"));
+    assert!(sent(&mut raids, &mut world, &stale).is_empty());
+    hear(
+        &mut raids,
+        &mut world,
+        RaidUpdate::Leader {
+            name: "Other".into(),
+        },
+    );
+    hear(
+        &mut raids,
+        &mut world,
+        RaidUpdate::Leadership {
+            ranks: Some(Ranks {
+                main_assist: 1,
+                mark_npc: 1,
+            }),
+        },
+    );
+    assert!(sent(
+        &mut raids,
+        &mut world,
+        &delegate(Role::MainAssist, "Friend")
+    )
+    .is_empty());
+    hear(
+        &mut raids,
+        &mut world,
+        RaidUpdate::Leader {
+            name: "Tester".into(),
+        },
+    );
+    assert!(sent(
+        &mut raids,
+        &mut world,
+        &delegate(Role::MainAssist, "Friend")
+    )
+    .is_empty());
+    hear(
+        &mut raids,
+        &mut world,
+        RaidUpdate::Leadership {
+            ranks: Some(Ranks {
+                main_assist: 1,
+                mark_npc: 1,
+            }),
+        },
+    );
+    raids.raid.as_mut().unwrap().members.truncate(17);
+    assert!(sent(
+        &mut raids,
+        &mut world,
+        &delegate(Role::MainAssist, "Friend")
+    )
+    .is_empty());
+    assert!(Raids::default().delegation_expansion.is_none());
+    assert!(Raids::default().delegation_changed.is_none());
+}
+
+#[test]
+fn raid_delegation_raw_slots_unknown_actions_and_roster_replacement_do_not_invent_roles() {
+    use raid::delegation::Role;
+    let mut raids = Raids::default();
+    let mut world = World::new(5);
+    delegation_raid(&mut raids, &mut world);
+    hear(
+        &mut raids,
+        &mut world,
+        delegate_update(Role::MainAssist, 0, 0, "Friend"),
+    );
+    hear(
+        &mut raids,
+        &mut world,
+        delegate_update(Role::MainAssist, 1, 0, "Friend"),
+    );
+    assert!(raids.raid.as_ref().unwrap().delegation.roles[0][0].is_none());
+    assert_eq!(
+        raids.raid.as_ref().unwrap().delegation.roles[0][1]
+            .as_ref()
+            .unwrap()
+            .slot,
+        1
+    );
+    hear(
+        &mut raids,
+        &mut world,
+        delegate_update(Role::MarkNpc, 0, 0, "Other"),
+    );
+    hear(
+        &mut raids,
+        &mut world,
+        delegate_update(Role::MainAssist, 3, 0, "NewMember"),
+    );
+    assert!(raids.raid.as_ref().unwrap().delegation.roles[1][0].is_some());
+    hear(
+        &mut raids,
+        &mut world,
+        delegate_update(Role::MainAssist, 1, 9, "Friend"),
+    );
+    assert!(raids.raid.as_ref().unwrap().delegation.roles[0][1].is_none());
+    let mut unknown = raid::delegation::Update {
+        ability: 5,
+        slot: 0,
+        action: 0,
+        entity_id: 3,
+        name: "Friend".into(),
+        unknown: [0; 3],
+    };
+    hear(
+        &mut raids,
+        &mut world,
+        RaidUpdate::Delegation(unknown.clone()),
+    );
+    unknown.ability = 3;
+    unknown.entity_id = 0;
+    hear(&mut raids, &mut world, RaidUpdate::Delegation(unknown));
+    assert!(raids.raid.as_ref().unwrap().delegation.roles[0]
+        .iter()
+        .all(Option::is_none));
+    hear(
+        &mut raids,
+        &mut world,
+        RaidUpdate::Created {
+            leader: "Tester".into(),
+        },
+    );
+    assert!(raids.raid.as_ref().unwrap().delegation.ranks.is_none());
+    assert!(raids
+        .raid
+        .as_ref()
+        .unwrap()
+        .delegation
+        .roles
+        .iter()
+        .flatten()
+        .all(Option::is_none));
+    assert!(raids.delegation_pending.is_none());
+}
+
+#[test]
+fn raid_delegation_resolved_move_keeps_role_but_real_removal_and_disband_expire_it() {
+    use raid::delegation::Role;
+    let mut raids = Raids::default();
+    let mut world = World::new(5);
+    delegation_raid(&mut raids, &mut world);
+    hear(
+        &mut raids,
+        &mut world,
+        delegate_update(Role::MainAssist, 0, 0, "Friend"),
+    );
+    hear(
+        &mut raids,
+        &mut world,
+        RaidUpdate::Removed {
+            member: "Friend".into(),
+        },
+    );
+    assert!(sent(&mut raids, &mut world, &delegate(Role::MarkNpc, "Friend")).is_empty());
+    hear(&mut raids, &mut world, added("Friend"));
+    assert!(raids.raid.as_ref().unwrap().delegation.roles[0][0].is_some());
+    hear(
+        &mut raids,
+        &mut world,
+        RaidUpdate::Removed {
+            member: "Friend".into(),
+        },
+    );
+    hear(
+        &mut raids,
+        &mut world,
+        RaidUpdate::Locked {
+            locked: false,
+            by: "Tester".into(),
+        },
+    );
+    assert!(raids.raid.as_ref().unwrap().delegation.roles[0][0].is_none());
+    hear(&mut raids, &mut world, RaidUpdate::Disbanded);
+    hear(
+        &mut raids,
+        &mut world,
+        RaidUpdate::Locked {
+            locked: false,
+            by: "Tester".into(),
+        },
+    );
+    assert!(raids.raid.is_none());
+    assert!(hear(
+        &mut raids,
+        &mut world,
+        delegate_update(Role::MainAssist, 0, 0, "Friend")
+    )
+    .is_empty());
+    assert!(hear(
+        &mut raids,
+        &mut world,
+        RaidUpdate::Leadership {
+            ranks: Some(raid::delegation::Ranks {
+                main_assist: 1,
+                mark_npc: 1
+            }),
+        }
+    )
+    .is_empty());
+}
+
+#[test]
+fn raid_delegation_admission_replays_setup_in_order_and_connection_end_clears_it() {
+    use raid::delegation::{Ranks, Role};
+    let mut raids = Raids::default();
+    let mut world = World::new(5);
+    let before = [
+        RaidUpdate::DelegationExpansion {
+            enabled: Some(true),
+        },
+        RaidUpdate::Created {
+            leader: "Tester".into(),
+        },
+        added("Friend"),
+        RaidUpdate::Leadership {
+            ranks: Some(Ranks {
+                main_assist: 2,
+                mark_npc: 1,
+            }),
+        },
+        delegate_update(Role::MainAssist, 0, 0, "Friend"),
+    ];
+    for update in &before {
+        let mut message = Message::Event(WorldEvent::Raid(update.clone()));
+        raids.explain(&mut message, &world, Instant::now());
+        raids.admit(&message, &mut world, Instant::now()).unwrap();
+    }
+    // Consent received before admission remains discarded.
+    raids
+        .admit(
+            &Message::Event(WorldEvent::Raid(RaidUpdate::Invited {
+                inviter: "Other".into(),
+            })),
+            &mut world,
+            Instant::now(),
+        )
+        .unwrap();
+    assert!(raids.raid.is_none());
+    assert!(raids.delegation_expansion.is_none());
+    *world.admitted = Some(Instant::now());
+    let outcome = testing::run(|out| raids.admitted(&mut world, out));
+    outcome.result.unwrap();
+    let heard: Vec<_> = outcome
+        .events
+        .into_iter()
+        .filter_map(|event| match event {
+            ClientEvent::World(WorldEvent::Raid(update)) => Some(update),
+            _ => None,
+        })
+        .collect();
+    assert!(matches!(
+        heard.as_slice(),
+        [
+            RaidUpdate::DelegationExpansion {
+                enabled: Some(true)
+            },
+            RaidUpdate::Created { .. },
+            RaidUpdate::Listed(_),
+            RaidUpdate::Leadership { .. },
+            RaidUpdate::Delegation(_)
+        ]
+    ));
+    assert_eq!(
+        raids.raid.as_ref().unwrap().delegation.ranks,
+        Some(Ranks {
+            main_assist: 2,
+            mark_npc: 1
+        })
+    );
+    assert!(raids.raid.as_ref().unwrap().delegation.roles[0][0].is_some());
+    assert!(raids.invitation.is_none());
+    raids.connection_ended(&mut world);
+    assert!(raids.raid.is_none());
+    assert!(raids.delegation_expansion.is_none());
+    assert!(raids.delegation_pending.is_none());
+    assert!(raids.delegation_staged.is_empty());
+    assert!(sent(
+        &mut raids,
+        &mut world,
+        &delegate(Role::MainAssist, "Friend")
+    )
+    .is_empty());
+}
+
+#[test]
+fn raid_delegation_admission_overflow_does_not_admit_partial_authority() {
+    let mut raids = Raids::default();
+    let mut world = World::new(5);
+    let message = Message::Event(WorldEvent::Raid(RaidUpdate::DelegationExpansion {
+        enabled: Some(true),
+    }));
+    for _ in 0..256 {
+        raids.admit(&message, &mut world, Instant::now()).unwrap();
+    }
+    assert!(raids.admit(&message, &mut world, Instant::now()).is_err());
+    assert!(raids.raid.is_none());
+    assert!(raids.delegation_expansion.is_none());
+    raids.connection_ended(&mut world);
+    assert!(raids.delegation_staged.is_empty());
+}
+
+#[test]
+fn raid_delegation_unmapped_bank_replacements_withdraw_instead_of_reusing_authority() {
+    use raid::delegation::Role;
+    let mut raids = Raids::default();
+    let mut world = World::new(5);
+    delegation_raid(&mut raids, &mut world);
+    hear(
+        &mut raids,
+        &mut world,
+        delegate_update(Role::MainAssist, 0, 0, "Friend"),
+    );
+    for (opcode, action, length) in [(raid::UPDATE_OPCODE, 15u32, 472), (0x0844, 0, 320)] {
+        let mut body = vec![0; length];
+        body[..4].copy_from_slice(&action.to_le_bytes());
+        let update = raid::decode(opcode, &body).unwrap().unwrap();
+        assert_eq!(update, RaidUpdate::Leadership { ranks: None });
+        hear(&mut raids, &mut world, update);
+        assert!(raids.raid.as_ref().unwrap().delegation.ranks.is_none());
+        assert!(raids
+            .raid
+            .as_ref()
+            .unwrap()
+            .delegation
+            .roles
+            .iter()
+            .flatten()
+            .all(Option::is_none));
+        assert!(sent(
+            &mut raids,
+            &mut world,
+            &delegate(Role::MainAssist, "Friend")
+        )
+        .is_empty());
+    }
+}
+
+#[test]
+fn raid_delegation_owned_rank_clear_does_not_clear_effective_bank_and_duplicate_names_do_not_count()
+{
+    use raid::delegation::Role;
+    let mut raids = Raids::default();
+    let mut world = World::new(5);
+    delegation_raid(&mut raids, &mut world);
+    let owned_clear = Message::PointPurchases(eq_network_game::purchases::Message::Update(
+        eq_network_game::purchases::Update::LeadershipRanks(Some([0; 32])),
+    ));
+    testing::run(|out| raids.observe(&owned_clear, &mut world, out))
+        .result
+        .unwrap();
+    assert_eq!(
+        sent(
+            &mut raids,
+            &mut world,
+            &delegate(Role::MainAssist, "Friend")
+        )
+        .len(),
+        1
+    );
+    hear(
+        &mut raids,
+        &mut world,
+        delegate_update(Role::MainAssist, 0, 1, "Friend"),
+    );
+    let list = &mut raids.raid.as_mut().unwrap().members;
+    list.clear();
+    for index in 0..18 {
+        list.push(member(
+            if index % 2 == 0 { "Friend" } else { "FRIEND" },
+            None,
+        ));
+    }
+    assert!(sent(
+        &mut raids,
+        &mut world,
+        &delegate(Role::MainAssist, "Friend")
+    )
+    .is_empty());
+}
+
+#[test]
+fn raid_delegation_explicit_rejections_end_only_the_matching_wait_and_never_confirm_a_role() {
+    use raid::delegation::Role;
+    let mut raids = Raids::default();
+    let mut world = World::new(5);
+    delegation_raid(&mut raids, &mut world);
+    assert_eq!(
+        sent(
+            &mut raids,
+            &mut world,
+            &delegate(Role::MainAssist, "Friend")
+        )
+        .len(),
+        1
+    );
+    for (role, member) in [
+        (Some(Role::MarkNpc), None),
+        (None, Some("Other".to_owned())),
+    ] {
+        let message = Message::RaidDelegationRefused { role, member };
+        let outcome = testing::run(|out| raids.observe(&message, &mut world, out));
+        outcome.result.unwrap();
+        assert!(outcome.sent.is_empty());
+        assert!(raids.delegation_pending.is_some());
+    }
+    let outcome = testing::run(|out| {
+        raids.observe(
+            &Message::RaidDelegationRefused {
+                role: Some(Role::MainAssist),
+                member: None,
+            },
+            &mut world,
+            out,
+        )
+    });
+    outcome.result.unwrap();
+    assert!(outcome.events.is_empty());
+    assert!(outcome.sent.is_empty());
+    assert!(raids.delegation_pending.is_none());
+    assert!(raids
+        .raid
+        .as_ref()
+        .unwrap()
+        .delegation
+        .roles
+        .iter()
+        .flatten()
+        .all(Option::is_none));
+    assert_eq!(
+        sent(&mut raids, &mut world, &delegate(Role::MarkNpc, "Friend")).len(),
+        1
+    );
+    testing::run(|out| {
+        raids.observe(
+            &Message::RaidDelegationRefused {
+                role: None,
+                member: Some("fRiEnD".into()),
+            },
+            &mut world,
+            out,
+        )
+    })
+    .result
+    .unwrap();
+    assert!(raids.delegation_pending.is_none());
 }

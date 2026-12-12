@@ -51,7 +51,7 @@ use eq_network_game::{guild::GuildCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 
 /// How many kinds of command there are.
-const KINDS: usize = 177;
+const KINDS: usize = 179;
 
 /// The kinds the login and world servers take, before any zone session.
 const BEFORE_ZONES: [usize; 5] = [0, 1, 70, 75, 113];
@@ -644,6 +644,14 @@ fn kind(command: &ClientCommand) -> usize {
                 RaidCommand::SetLooter { .. } => 173,
                 RaidCommand::SetMotd { .. } => 174,
                 RaidCommand::SetNote { .. } => 175,
+                RaidCommand::Delegate {
+                    role: eq_network_game::raid::delegation::Role::MainAssist,
+                    ..
+                } => 177,
+                RaidCommand::Delegate {
+                    role: eq_network_game::raid::delegation::Role::MarkNpc,
+                    ..
+                } => 178,
             }
         }
         ClientCommand::Hazard(Stamped {
@@ -1784,6 +1792,14 @@ fn zone_commands() -> Vec<ClientCommand> {
             name: "Friend".into(),
         }),
         raid(RaidCommand::Remove {
+            name: "Friend".into(),
+        }),
+        raid(RaidCommand::Delegate {
+            role: eq_network_game::raid::delegation::Role::MainAssist,
+            name: "Friend".into(),
+        }),
+        raid(RaidCommand::Delegate {
+            role: eq_network_game::raid::delegation::Role::MarkNpc,
             name: "Friend".into(),
         }),
         raid(RaidCommand::SetLootType {
@@ -4016,6 +4032,128 @@ fn sacrifice_wire_offer_only_becomes_answerable_on_the_offering_protocol() {
                     .flat_map(u32::to_le_bytes)
                     .collect::<Vec<_>>()
             );
+        }
+    }
+}
+
+#[test]
+fn raid_delegation_zone_delivery_preserves_server_roles_admission_and_p99_hold() {
+    use super::super::feature::testing;
+    use eq_network_game::raid::{
+        self,
+        delegation::{Ranks, Role},
+        RaidCommand, RaidMember, RaidUpdate,
+    };
+    for protocol in [
+        crate::client::ServerProtocol::EqEmu,
+        crate::client::ServerProtocol::Project1999,
+    ] {
+        let server = servers::server_type(protocol);
+        let mut features =
+            Features::new(server, "Tester", eq_network_game::food::AutoEat::default());
+        let mut world = World::new(5);
+        world.player.admit(testing::player(7));
+        *world.admitted.write(&OWNER) = Some(Instant::now());
+        let output = testing::run(|out| -> Result<()> {
+            let mut setup = vec![RaidUpdate::Created {
+                leader: "Tester".into(),
+            }];
+            for index in 0..18 {
+                setup.push(RaidUpdate::Added(RaidMember {
+                    name: if index == 0 {
+                        "Tester".into()
+                    } else {
+                        format!("Member{index}")
+                    },
+                    group: None,
+                    class: 2,
+                    level: 30,
+                    group_leader: false,
+                }));
+            }
+            setup.extend([
+                RaidUpdate::DelegationExpansion {
+                    enabled: Some(true),
+                },
+                RaidUpdate::Leadership {
+                    ranks: Some(Ranks {
+                        main_assist: 1,
+                        mark_npc: 1,
+                    }),
+                },
+            ]);
+            hear(
+                setup
+                    .into_iter()
+                    .map(|update| Message::Event(WorldEvent::Raid(update)))
+                    .collect(),
+                &mut features,
+                &mut world,
+                out,
+                true,
+            )?;
+            let command = |session_id| {
+                ClientCommand::Raid(Stamp::now(session_id).on(RaidCommand::Delegate {
+                    role: Role::MainAssist,
+                    name: "member1".into(),
+                }))
+            };
+            let wrong = command(4);
+            testing::step(out);
+            apply_commands(&[wrong], &mut features, &mut world, out, true)?;
+            let future = ClientCommand::Raid(
+                Stamp {
+                    session_id: 5,
+                    created: Instant::now() + Duration::from_secs(1),
+                }
+                .on(RaidCommand::Delegate {
+                    role: Role::MainAssist,
+                    name: "Member1".into(),
+                }),
+            );
+            testing::step(out);
+            apply_commands(&[future], &mut features, &mut world, out, true)?;
+            let request = command(5);
+            testing::step(out);
+            apply_commands(
+                &[request.clone(), request],
+                &mut features,
+                &mut world,
+                out,
+                true,
+            )?;
+            // Only a real incoming packet establishes the received role.
+            let mut response = raid::delegation::request(Role::MainAssist, "Member1")?.body;
+            response[20..24].copy_from_slice(&88u32.to_le_bytes());
+            testing::step(out);
+            hear(
+                eq_network_game::message::titanium(raid::delegation::OPCODE, &response),
+                &mut features,
+                &mut world,
+                out,
+                true,
+            )?;
+            Ok(())
+        });
+        output.result.unwrap();
+        if protocol == crate::client::ServerProtocol::EqEmu {
+            assert_eq!(
+                output.sent,
+                [raid::delegation::request(Role::MainAssist, "Member1").unwrap()]
+            );
+            assert_eq!(
+                output
+                    .events
+                    .iter()
+                    .filter(|event| matches!(
+                        event,
+                        ClientEvent::World(WorldEvent::Raid(RaidUpdate::Delegation(_)))
+                    ))
+                    .count(),
+                1
+            );
+        } else {
+            assert!(output.sent.is_empty());
         }
     }
 }

@@ -287,7 +287,7 @@ pub(in crate::client) fn titanium(opcode: u16) -> Option<ServerMessage> {
         0x55bc => sent("OP_DeleteSpawn", EQEMU, Read(&[Zone])),
         0x5639 => sent("OP_TributeUpdate", EQEMU, planned(LaterSystems)),
         0x56cd => sent("OP_AdventureStatsReply", EQEMU, planned(LaterSystems)),
-        0x56eb => sent("OP_RaidDelegateAbility", EQEMU, planned(Raids)),
+        0x56eb => sent("OP_RaidDelegateAbility", EQEMU, Read(&[Zone])),
         0x5711 => sent("OP_FindPersonReply", EQEMU, planned(LaterSystems)),
         0x5886 => sent("OP_SharedTaskMemberChange", EQEMU, planned(LaterSystems)),
         0x5918 => sent("OP_ClearAA", EQEMU, Read(&[Zone])),

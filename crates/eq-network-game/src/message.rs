@@ -124,6 +124,15 @@ pub enum Message {
     LoggedOut,
     /// A Titanium system notice identifying an invalid tradeskill recipe.
     TradeskillNoRecipe,
+    /// An evidenced Raid delegation rejection, never a grant or an ACK.
+    /// Ordinary chat delivery is independent and still presents the line.
+    RaidDelegationRefused {
+        /// A maximum-capacity rejection names its role; a named nonmember
+        /// rejection instead names the selected member.
+        role: Option<crate::raid::delegation::Role>,
+        /// Canonical argument of the server's nonmember refusal, if present.
+        member: Option<String>,
+    },
     /// `EQMac`'s empty `OP_ClickObjectAction`: TAKP and Quarm answer every
     /// close with it, after which the player uses no world container. What
     /// the container held stays in it (`Object::Close` saves it), so its
@@ -371,6 +380,9 @@ pub fn titanium(opcode: u16, body: &[u8]) -> Vec<Message> {
                 Message::VehicleTransfer,
             ),
         LOGOUT_REPLY_OPCODE => Message::LoggedOut,
+        opcode if let Some((role, member)) = crate::raid::delegation::refusal(opcode, body) => {
+            Message::RaidDelegationRefused { role, member }
+        }
         // EQEmu's TRADESKILL_NOCOMBINE (zone/string_ids.h) accompanies
         // the early return that sends a reset without a station clear.
         0x673c if body.len() == 12 && body.starts_with(&334_u32.to_le_bytes()) => {
@@ -440,7 +452,21 @@ pub fn titanium(opcode: u16, body: &[u8]) -> Vec<Message> {
             None => return messages,
         },
     };
+    if opcode == crate::raid::delegation::OPCODE && matches!(message, Message::Unreadable { .. }) {
+        messages.push(message);
+        messages.push(Message::Event(WorldEvent::Raid(
+            crate::raid::RaidUpdate::Leadership { ranks: None },
+        )));
+        return messages;
+    }
     messages.push(message);
+    if opcode == crate::raid::UPDATE_OPCODE && crate::read::word(body, 0).ok() == Some(30) {
+        messages.push(Message::Event(WorldEvent::Raid(
+            crate::raid::RaidUpdate::Leadership {
+                ranks: crate::raid::delegation::ranks(body),
+            },
+        )));
+    }
     messages
 }
 
@@ -512,6 +538,11 @@ fn titanium_aa_message(opcode: u16, body: &[u8], messages: &mut Vec<Message>) ->
 }
 
 fn titanium_profile_messages(body: &[u8], messages: &mut Vec<Message>) -> Message {
+    messages.push(Message::Event(WorldEvent::Raid(
+        crate::raid::RaidUpdate::DelegationExpansion {
+            enabled: crate::raid::delegation::expansion(body),
+        },
+    )));
     match crate::alternate_advancement::titanium_profile(body) {
         Ok(updates) => messages.extend(updates.map(Message::AlternateAdvancement)),
         Err(error) => {

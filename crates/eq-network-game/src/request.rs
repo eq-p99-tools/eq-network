@@ -401,6 +401,13 @@ pub enum Request {
         /// Add (true) or remove (false).
         allowed: bool,
     },
+    /// Ask the server to toggle a selected member's Raid delegation.
+    RaidDelegate {
+        /// The verified Raid role.
+        role: raid::delegation::Role,
+        /// Explicit canonical received member name.
+        member: String,
+    },
     /// Use a skill on the server's idea of the target.
     Ability {
         /// The skill.
@@ -872,6 +879,7 @@ pub fn titanium(request: &Request, sender: Sender<'_>) -> Result<EncodedCommand>
         Request::RaidLock(locked) => raid::lock(sender.name, *locked)?,
         Request::RaidMove { member, group } => raid::move_member(sender.name, member, *group)?,
         Request::RaidMakeLeader(member) => raid::make_leader(sender.name, member)?,
+        Request::RaidDelegate { role, member } => raid::delegation::request(*role, member)?,
         Request::RaidRemove(member) => raid::remove(sender.name, member)?,
         Request::RaidLootType(choice) => raid::loot_type(sender.name, *choice)?,
         Request::RaidMotd(text) => raid::motd(sender.name, text)?,
