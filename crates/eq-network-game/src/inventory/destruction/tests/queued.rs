@@ -135,7 +135,7 @@ fn an_occupied_cursor_swap_with_a_queue_does_not_gain_destroy_custody() {
     source.stack_count = None;
     source.details.id = 88;
     inventory.apply(InventoryUpdate::Set(vec![source]));
-    relocate(&mut inventory, 23, 30);
+    relocate(&mut inventory, 30, 23);
     assert_eq!(inventory.items()[&InventorySlot::CURSOR].details.id, 88);
     assert_eq!(inventory.queued().count(), 2);
     assert!(inventory
