@@ -29,7 +29,7 @@ pub use eqmac::{
 pub use ground_drop::{titanium_ground_drop, InventoryDrop, InventoryDropProjection};
 pub use titanium::decode;
 pub(crate) use titanium::{parse as parse_items, parse_at};
-pub use weight::{WeightUnavailable, MAX_CARRIED_WEIGHT};
+pub use weight::{DisplayWeight, WeightUnavailable, MAX_CARRIED_WEIGHT};
 
 use crate::items::ItemDetails;
 use serde::Serialize;
@@ -472,6 +472,10 @@ pub struct Inventory {
     /// An affecting transition invalidated the narrow arrival weight proof.
     #[serde(skip)]
     weight_history_uncertain: bool,
+    /// A display forecast may follow only ordinary carried moves from a known
+    /// baseline. This never relaxes the movement or custody weight proof.
+    #[serde(skip)]
+    display_weight_forecast: bool,
     /// Conserved units in a finite root-slot footprint, not confirmed placement.
     #[serde(skip)]
     stack_weight: Option<stack_weight::StackWeightBound>,
@@ -772,6 +776,9 @@ impl Inventory {
                 return;
             }
         }
+        if matches!(&update, InventoryUpdate::Cursor(_)) {
+            self.display_weight_forecast = false;
+        }
         let drop_history = self.ground_drop_projected();
         self.revision = self.revision.wrapping_add(1);
         if self.ground_drop_projected() && ground_drop::unidentified_cursor_mutation(&update) {
@@ -999,6 +1006,7 @@ impl Inventory {
         self.equipment_uncertainty.clear();
         self.weight_rebased.clear();
         self.weight_history_uncertain = false;
+        self.display_weight_forecast = false;
         self.stack_weight = None;
         self.resolved();
     }
@@ -1059,6 +1067,7 @@ impl Inventory {
         self.station_equipment_uncertainty.clear();
         self.weight_rebased.clear();
         self.weight_history_uncertain = false;
+        self.display_weight_forecast = false;
         self.stack_weight = None;
         self.correcting = false;
     }
