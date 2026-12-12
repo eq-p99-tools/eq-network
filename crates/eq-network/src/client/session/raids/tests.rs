@@ -137,7 +137,10 @@ fn raid_invitation_first_prompt_survives_overlap_and_duplicate() {
     let first = RaidUpdate::Invited {
         inviter: "First".into(),
     };
-    assert_eq!(hear(&mut raids, &mut world, first.clone()), [first.clone()]);
+    assert_eq!(
+        hear(&mut raids, &mut world, first.clone()).as_slice(),
+        std::slice::from_ref(&first)
+    );
     assert_eq!(hear(&mut raids, &mut world, first), []);
     assert_eq!(
         hear(
