@@ -1172,7 +1172,11 @@ fn deep_floor_read_does_not_change_unread_dialect_arrival_bounds() {
     for dialect in [GameDialect::EqMac, GameDialect::Rof2] {
         let outcome = testing::run(|out| {
             let mut riders = Riders::for_generation(dialect);
-            let (mut world, _) = aboard(out, &mut riders);
+            let mut world = match dialect {
+                GameDialect::EqMac => mac_arrival(out, &mut riders, true),
+                GameDialect::Rof2 => aboard(out, &mut riders).0,
+                GameDialect::Titanium => unreachable!("unread dialect control"),
+            };
             let safe = world.safe_point.unwrap();
             let Some(Pending::Aboard { sample, local, .. }) = *world.arrival else {
                 panic!("pending arrival")
