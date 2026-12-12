@@ -108,7 +108,11 @@ impl Inventory {
 
     /// Permission comes from a known baseline and shrinks on every move.
     /// Endpoint equality cannot erase an earlier unsupported route.
-    pub(super) fn can_forecast_carried_move(&self, changed: &BTreeSet<InventorySlot>) -> bool {
+    pub(super) fn can_forecast_carried_move(
+        &self,
+        changed: &BTreeSet<InventorySlot>,
+        next: &BTreeMap<InventorySlot, InventoryItem>,
+    ) -> bool {
         let carried = |slot: InventorySlot| {
             (0..=30).contains(&slot.0)
                 || slot
