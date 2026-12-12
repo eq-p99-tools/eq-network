@@ -440,22 +440,28 @@ pub fn titanium(opcode: u16, body: &[u8]) -> Vec<Message> {
             None => return messages,
         },
     };
-    if opcode == crate::raid::delegation::OPCODE && matches!(message, Message::Unreadable { .. }) {
-        messages.push(message);
-        messages.push(Message::Event(WorldEvent::Raid(
-            crate::raid::RaidUpdate::Leadership { ranks: None },
-        )));
-        return messages;
-    }
+    titanium_raid_news(opcode, body, message, &mut messages);
+    messages
+}
+
+/// Keep supplemental Raid authority in the same order as its received message.
+fn titanium_raid_news(opcode: u16, body: &[u8], message: Message, messages: &mut Vec<Message>) {
+    let invalid_role =
+        opcode == crate::raid::delegation::OPCODE && matches!(message, Message::Unreadable { .. });
+    let leader =
+        opcode == crate::raid::UPDATE_OPCODE && crate::read::word(body, 0).ok() == Some(30);
     messages.push(message);
-    if opcode == crate::raid::UPDATE_OPCODE && crate::read::word(body, 0).ok() == Some(30) {
+    if invalid_role || leader {
         messages.push(Message::Event(WorldEvent::Raid(
             crate::raid::RaidUpdate::Leadership {
-                ranks: crate::raid::delegation::ranks(body),
+                ranks: if invalid_role {
+                    None
+                } else {
+                    crate::raid::delegation::ranks(body)
+                },
             },
         )));
     }
-    messages
 }
 
 /// What a Titanium packet no other reader took says: the task journal, the
