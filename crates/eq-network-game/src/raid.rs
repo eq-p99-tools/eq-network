@@ -53,6 +53,47 @@ const MAKE_LEADER: u32 = 30;
 /// A move's parameter for no raid group: out of every group.
 const NO_GROUP: u32 = u32::MAX;
 
+/// Entries in Titanium's selected-looter cache (eqgame.exe 0x42fdba).
+/// This bounds client tracking; it does not assert a server-side limit.
+pub const MAX_LOOTERS: usize = 19;
+
+/// The three loot choices offered by the Titanium Raid Options window.
+/// These values describe a request, not the server's confirmed configuration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum LootType {
+    /// Only the raid leader.
+    Leader,
+    /// The raid leader and group leaders.
+    GroupLeaders,
+    /// The raid leader and selected raid members.
+    Selected,
+}
+
+impl LootType {
+    /// The Titanium parameter for this choice.
+    #[must_use]
+    pub const fn value(self) -> u32 {
+        match self {
+            Self::Leader => 1,
+            Self::GroupLeaders => 2,
+            Self::Selected => 3,
+        }
+    }
+}
+
+impl TryFrom<u32> for LootType {
+    type Error = anyhow::Error;
+
+    fn try_from(value: u32) -> Result<Self> {
+        match value {
+            1 => Ok(Self::Leader),
+            2 => Ok(Self::GroupLeaders),
+            3 => Ok(Self::Selected),
+            _ => anyhow::bail!("Titanium offers raid loot types 1 to 3"),
+        }
+    }
+}
+
 /// What the player asks of raids. Each arrives under one
 /// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
 /// envelope; none grows stale with age.
@@ -88,6 +129,18 @@ pub enum RaidCommand {
         /// The new leader.
         name: String,
     },
+    /// Select the requested raid loot rule: `/setloottype` and Raid Options.
+    SetLootType {
+        /// The player's explicit choice, not a received server result.
+        choice: LootType,
+    },
+    /// Add or remove the selected raid member as an early looter.
+    SetLooter {
+        /// The member selected in the Raid window.
+        name: String,
+        /// Add (true) or remove (false).
+        allowed: bool,
+    },
     /// Remove a member from the player's raid: the Raid window's Disband
     /// with a member chosen.
     Remove {
@@ -109,6 +162,8 @@ impl RaidCommand {
             Self::Move { .. } => "RaidMove",
             Self::MakeLeader { .. } => "RaidMakeLeader",
             Self::Remove { .. } => "RaidRemove",
+            Self::SetLootType { .. } => "RaidSetLootType",
+            Self::SetLooter { .. } => "RaidSetLooter",
         }
     }
 }
@@ -210,6 +265,31 @@ pub enum RaidUpdate {
         /// The name the update gives.
         by: String,
     },
+    /// The server reported this loot mode. Unknown numeric modes remain
+    /// distinguishable from the three choices Titanium can request.
+    LootType {
+        /// The server's parameter, without substituting a client default.
+        value: u32,
+    },
+    /// The server added or removed an early looter.
+    Looter {
+        /// The name carried by the server.
+        name: String,
+        /// Added (true) or removed (false).
+        allowed: bool,
+    },
+    /// The session queued a loot-rule request. This is not server confirmation.
+    LootTypeRequested {
+        /// What the player requested.
+        choice: LootType,
+    },
+    /// The session queued a looter request. This does not change the received list.
+    LooterRequested {
+        /// The current member's canonical name.
+        name: String,
+        /// Added (true) or removed (false).
+        allowed: bool,
+    },
     /// A member moved to another raid group, or out of every group. The
     /// server takes them out of the raid and adds them back in their new
     /// place, which the session reads as this one move.
@@ -243,8 +323,8 @@ fn with_parameter(
     body[PARAMETER..].copy_from_slice(&parameter.to_le_bytes());
     for (at, text) in [(PLAYER, player), (LEADER, leader)] {
         ensure!(
-            !text.is_empty() && text.len() < NAME,
-            "a raid command's name must be 1 to 63 bytes"
+            !text.is_empty() && text.len() < NAME && !text.contains('\0'),
+            "a raid command's name must be 1 to 63 bytes without NUL"
         );
         body[at..at + text.len()].copy_from_slice(text.as_bytes());
     }
@@ -312,6 +392,26 @@ pub fn make_leader(player: &str, member: &str) -> Result<EncodedCommand> {
     command(MAKE_LEADER, player, member)
 }
 
+/// Requests one of the Titanium raid loot choices.
+/// The native command and Raid Options combo share this operation
+/// (`eqgame.exe` 0x431136 and 0x54dca9).
+///
+/// # Errors
+/// Rejects a name its field cannot hold.
+pub fn loot_type(player: &str, choice: LootType) -> Result<EncodedCommand> {
+    with_parameter(32, player, player, choice.value())
+}
+
+/// Adds or removes a selected raid member as an early looter.
+/// The leader and selected member occupy the same fields as other leader
+/// commands (`eqgame.exe` 0x4311cc, 0x431258 and 0x43060e).
+///
+/// # Errors
+/// Rejects a name its field cannot hold.
+pub fn looter(player: &str, member: &str, allowed: bool) -> Result<EncodedCommand> {
+    command(if allowed { 33 } else { 34 }, player, member)
+}
+
 /// Decodes a Titanium raid update; None for any other opcode, and for an
 /// update this crate does not read (the zone-in marker, leadership
 /// abilities, notes and the message of the day).
@@ -350,6 +450,19 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<RaidUpdate>> {
                 level: byte(body, GENERAL + 1)?,
                 group_leader: byte(body, GENERAL + 2)? != 0,
             }))
+        }
+        32 => {
+            general()?;
+            Some(RaidUpdate::LootType {
+                value: word(body, PARAMETER)?,
+            })
+        }
+        33 | 34 => {
+            general()?;
+            Some(RaidUpdate::Looter {
+                name: name(body, LEADER)?,
+                allowed: word(body, 0)? == 33,
+            })
         }
         REMOVE => {
             general()?;
@@ -431,6 +544,74 @@ mod tests {
         assert_eq!(&led.body[68..74], b"Friend");
         let removed = remove("Tester", "Friend").unwrap();
         assert_eq!(&removed.body[68..74], b"Friend");
+    }
+
+    #[test]
+    fn titanium_loot_commands_keep_the_native_actions_names_and_parameter() {
+        for (value, choice) in [
+            (1, LootType::Leader),
+            (2, LootType::GroupLeaders),
+            (3, LootType::Selected),
+        ] {
+            assert_eq!(LootType::try_from(value).unwrap(), choice);
+            let packet = loot_type("Tester", choice).unwrap();
+            assert_eq!(packet.opcode, COMMAND_OPCODE);
+            assert_eq!(packet.body.len(), GENERAL);
+            assert_eq!(word(&packet.body, 0).unwrap(), 32);
+            assert_eq!(name(&packet.body, PLAYER).unwrap(), "Tester");
+            assert_eq!(name(&packet.body, LEADER).unwrap(), "Tester");
+            assert_eq!(word(&packet.body, PARAMETER).unwrap(), value);
+        }
+        for (allowed, action) in [(true, 33), (false, 34)] {
+            let packet = looter("Tester", "Friend", allowed).unwrap();
+            assert_eq!(packet.opcode, COMMAND_OPCODE);
+            assert_eq!(packet.body.len(), GENERAL);
+            assert_eq!(word(&packet.body, 0).unwrap(), action);
+            assert_eq!(name(&packet.body, PLAYER).unwrap(), "Tester");
+            assert_eq!(name(&packet.body, LEADER).unwrap(), "Friend");
+            assert_eq!(word(&packet.body, PARAMETER).unwrap(), 0);
+        }
+        for value in [0, 4, u32::MAX] {
+            assert!(LootType::try_from(value).is_err());
+        }
+    }
+
+    #[test]
+    fn raid_names_cannot_change_the_player_or_member_by_embedded_terminators() {
+        for bad in ["", "Friend\0Other"] {
+            assert!(looter("Tester", bad, true).is_err());
+            assert!(looter(bad, "Friend", false).is_err());
+            assert!(loot_type(bad, LootType::Selected).is_err());
+            assert!(invite(bad, "Tester").is_err());
+        }
+        assert!(looter("Tester", &"x".repeat(NAME), true).is_err());
+        assert!(looter("Tester", &"x".repeat(NAME - 1), true).is_ok());
+    }
+
+    #[test]
+    fn native_loot_updates_are_received_separately_from_requests_and_legacy_action_eleven() {
+        let mut mode = update(32, GENERAL, "Leader", "Leader");
+        mode[PARAMETER..].copy_from_slice(&4u32.to_le_bytes());
+        assert_eq!(
+            decode(UPDATE_OPCODE, &mode).unwrap(),
+            Some(RaidUpdate::LootType { value: 4 })
+        );
+        for (action, allowed) in [(33, true), (34, false)] {
+            let packet = update(action, GENERAL, "Leader", "Friend");
+            assert_eq!(
+                decode(UPDATE_OPCODE, &packet).unwrap(),
+                Some(RaidUpdate::Looter {
+                    name: "Friend".into(),
+                    allowed
+                })
+            );
+            assert!(decode(UPDATE_OPCODE, &packet[..GENERAL - 1]).is_err());
+        }
+        assert!(decode(UPDATE_OPCODE, &mode[..GENERAL - 1]).is_err());
+        assert_eq!(
+            decode(UPDATE_OPCODE, &update(11, GENERAL, "Leader", "Leader")).unwrap(),
+            None
+        );
     }
 
     #[test]

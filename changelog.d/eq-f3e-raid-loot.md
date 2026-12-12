@@ -1,0 +1,1 @@
+Titanium EQEmu raid leaders can request the three native loot rules and add or remove a current raid member as an early looter. Native loot updates are decoded separately from queued requests; a queued choice does not establish received server state, and P99 raids remain held.

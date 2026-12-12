@@ -542,6 +542,8 @@ fn kind(command: &ClientCommand) -> usize {
                 RaidCommand::Move { .. } => 63,
                 RaidCommand::MakeLeader { .. } => 64,
                 RaidCommand::Remove { .. } => 65,
+                RaidCommand::SetLootType { .. } => 250,
+                RaidCommand::SetLooter { .. } => 251,
             }
         }
         ClientCommand::Hazard(Stamped {
@@ -1682,6 +1684,13 @@ fn zone_commands() -> Vec<ClientCommand> {
         }),
         raid(RaidCommand::Remove {
             name: "Friend".into(),
+        }),
+        raid(RaidCommand::SetLootType {
+            choice: eq_network_game::raid::LootType::Selected,
+        }),
+        raid(RaidCommand::SetLooter {
+            name: "Friend".into(),
+            allowed: true,
         }),
         ClientCommand::Item(
             Stamp {
