@@ -17,7 +17,7 @@ pub(super) struct DestroyRoute {
 }
 use anyhow::{ensure, Context, Result};
 
-/// Confirmed intent bound to the exact received cursor and inventory revision.
+/// Explicit intent bound to the exact current cursor and inventory revision.
 /// Its stamp's time is the fresh confirmation, not when the dialog opened.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InventoryDestroy {
@@ -583,7 +583,11 @@ mod tests {
             ),
             (30, 23, super::super::MoveQuantity::Whole),
             (23, 30, super::super::MoveQuantity::Whole),
-            (30, 22, super::super::MoveQuantity::Whole),
+            (
+                30,
+                22,
+                super::super::MoveQuantity::Count(NonZeroU32::new(5).unwrap()),
+            ),
         ] {
             let request = super::super::InventoryMove {
                 revision: inventory.revision(),
