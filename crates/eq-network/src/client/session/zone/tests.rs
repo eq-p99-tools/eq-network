@@ -4037,6 +4037,10 @@ fn sacrifice_wire_offer_only_becomes_answerable_on_the_offering_protocol() {
 }
 
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one ordered receive and request fixture with its negative controls"
+)]
 fn raid_delegation_zone_delivery_preserves_server_roles_admission_and_p99_hold() {
     use super::super::feature::testing;
     use eq_network_game::raid::{

@@ -1035,6 +1035,10 @@ fn delegate_update(role: raid::delegation::Role, slot: u32, action: u32, name: &
 }
 
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one ordered receive and request fixture with its negative controls"
+)]
 fn raid_delegation_requires_received_native_authority_and_current_canonical_member() {
     use raid::delegation::{Ranks, Role};
     let mut raids = Raids::default();
@@ -1226,6 +1230,10 @@ fn raid_delegation_roster_revision_and_native_leader_population_gate_queued_requ
 }
 
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one ordered receive and request fixture with its negative controls"
+)]
 fn raid_delegation_raw_slots_unknown_actions_and_roster_replacement_do_not_invent_roles() {
     use raid::delegation::Role;
     let mut raids = Raids::default();

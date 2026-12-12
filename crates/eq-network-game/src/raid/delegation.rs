@@ -525,7 +525,7 @@ impl Roles {
 
     /// Withdraw all retained assignments; this does not assert a server clear.
     pub fn clear(&mut self) {
-        self.entries = Default::default();
+        *self = Self::default();
     }
 
     /// A retained received assignment at its exact raw native cache index.
