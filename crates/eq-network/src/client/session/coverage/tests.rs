@@ -26,6 +26,34 @@ fn every_listed_message_is_named_and_says_what_reads_it() {
 }
 
 #[test]
+fn spellscribe_profile_transition_gaps_count_the_unread_body_without_a_sample() {
+    use crate::client::{Gap, GapStage};
+    let config = ClientConfig::new("ACCOUNT", "PASSWORD", "Test Server", "Tester");
+    let mut gaps: Vec<Gap> = Vec::new();
+    let mut handler = |event| {
+        if let ClientEvent::Gap(gap) = event {
+            gaps.push(*gap);
+        }
+        Ok(())
+    };
+    let mut log = Events::new(&config, &mut handler);
+    log.begin_stage(GapStage::Zone).unwrap();
+    let mut unheard = Unheard::new(Stage::Zone);
+    let mut body = vec![0xab; 389];
+    body[..4].copy_from_slice(&7_u32.to_le_bytes());
+    let opcode = eq_network_game::spell_scribe::TITANIUM_PROFILE_TRANSITION_OPCODE;
+    for _ in 0..2 {
+        unheard.tell(&Titanium, opcode, &body, &mut log).unwrap();
+    }
+    log.end_stage().unwrap();
+    drop(log);
+    assert_eq!(gaps.iter().map(|gap| gap.count).sum::<u64>(), 2);
+    assert!(gaps.iter().all(|gap| gap.opcode == opcode
+        && gap.sample.is_none()
+        && matches!(gap.kind, GapKind::PartlyRead { .. })));
+}
+
+#[test]
 fn every_arrival_the_zone_leaves_unread_is_counted_as_a_gap_of_its_kind() {
     use crate::client::{Gap, GapStage};
     let find = |test: &dyn Fn(&ServerMessage) -> bool| {
@@ -36,7 +64,8 @@ fn every_arrival_the_zone_leaves_unread_is_counted_as_a_gap_of_its_kind() {
     let planned = find(&|message| matches!(message.reading, Reading::Unread(Reason::Planned(_))));
     let needless = find(&|message| matches!(message.reading, Reading::Unread(Reason::Needless(_))));
     let partly = find(&|message| {
-        matches!(message.reading, Reading::Partly(readers, parts)
+        !message.private
+            && matches!(message.reading, Reading::Partly(readers, parts)
             if readers.iter().any(|reader| reader.at(Stage::Zone))
                 && parts.iter().any(Part::is_gap))
     });

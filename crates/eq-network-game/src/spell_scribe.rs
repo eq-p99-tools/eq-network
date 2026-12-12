@@ -34,8 +34,9 @@ pub fn eligibility(
     rules: Option<&WorldRules>,
     profile_type: Option<u32>,
 ) -> Option<bool> {
-    if dialect != GameDialect::Titanium {
-        return None;
+    match dialect {
+        GameDialect::Titanium => (),
+        GameDialect::EqMac | GameDialect::Rof2 => return None,
     }
     let world = rules.and_then(|rules| rules.spell_scribe_selector);
     if world.is_some_and(|selector| !selector.enabled())
