@@ -133,6 +133,13 @@ impl Inventory {
         if self.weight_history_uncertain {
             return Err(WeightUnavailable::Prediction);
         }
+        if self
+            .destroyed
+            .iter()
+            .any(|removed| removed.item.augmented())
+        {
+            return Err(WeightUnavailable::Augments);
+        }
         let stack_bound = self.stack_weight.as_ref().filter(|bound| bound.active());
         if let Some(bound) = stack_bound {
             return bound
@@ -143,9 +150,7 @@ impl Inventory {
         if self.predicted() {
             let mut before = current;
             for (slot, origin) in self.prediction_origins() {
-                if (slot == InventorySlot::CURSOR && self.destroyed.is_some())
-                    || self.weight_rebased.contains(&slot)
-                {
+                if self.destruction_rebases(slot) || self.weight_rebased.contains(&slot) {
                     continue;
                 }
                 if let Some(item) = origin {
@@ -166,13 +171,15 @@ impl Inventory {
             + possibly_offered_weight
             + self
                 .destroyed
-                .as_ref()
-                .filter(|item| {
-                    !item.rules.ground_drop_serial.is_some_and(|serial| {
-                        self.drop_mass.contains_key(&(item.details.id, serial))
+                .iter()
+                .filter(|removed| {
+                    !removed.item.rules.ground_drop_serial.is_some_and(|serial| {
+                        self.drop_mass
+                            .contains_key(&(removed.item.details.id, serial))
                     })
                 })
-                .map_or(0, |item| u64::from(item.details.weight_tenths)))
+                .map(|removed| u64::from(removed.item.details.weight_tenths))
+                .sum::<u64>())
     }
 
     /// Unplaced whole instances remain full-weight even after later bag moves.
