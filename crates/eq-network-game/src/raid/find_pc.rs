@@ -72,10 +72,10 @@ pub enum Geometry {
 
 /// Encode the selected same-zone entity after the session has established
 /// Raid eligibility and current member/incarnation. This codec grants none.
-/// Bytes2..3 are deterministically zeroed for EQEmu's uint32 ID reader; only
+/// Bytes2..3 are deterministically zeroed for `EQEmu`'s uint32 ID reader; only
 /// the native low16 store is proved, so zero upper bits are compatibility policy.
 ///
-/// This is not guaranteed to be a visual-only server operation: EQEmu can
+/// This is not guaranteed to be a visual-only server operation: `EQEmu` can
 /// warp to a trader/buyer when Find pathing is disabled and its Bazaar warp
 /// rule is enabled. Callers must retain that deployment-specific boundary.
 ///
@@ -108,7 +108,7 @@ pub fn decode(body: &[u8]) -> Result<Geometry> {
         body.len() / 12 <= MAX_ROWS,
         "Find Person geometry exceeds local row bound"
     );
-    let mut rows = body.chunks_exact(12).map(Point::read);
+    let mut rows = body.as_chunks::<12>().0.iter().map(|row| Point::read(row));
     let Some(destination) = rows.next().transpose()? else {
         return Ok(Geometry::NoPath);
     };
