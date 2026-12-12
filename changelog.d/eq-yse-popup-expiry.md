@@ -1,0 +1,1 @@
+- Retain Titanium's independent Popup timeout response ID and send its native timer response once when the current dialog expires. Preserve scoped Yes/No choices, local dismissal, replacement and zone/death retirement, and the native strict deadline comparison.
