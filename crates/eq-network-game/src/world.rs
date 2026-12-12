@@ -1685,6 +1685,10 @@ pub enum WorldEvent {
     /// ([`crate::abilities::titanium_unhide`]); TAKP and Quarm end both
     /// before they send it.
     HideAndSneakEnded,
+    /// The active Titanium profile's utility guard became unknown after a
+    /// recognized own-player aggregate. This does not confirm replacement
+    /// spawn/profile creation; only a new decoded snapshot restores it.
+    ProfileTypeInvalidated(crate::stamp::Admitted<u32>),
     /// Own-character skill update; unknown skill IDs remain available to consumers.
     Skill {
         /// Protocol skill index (22 is dual wield); from

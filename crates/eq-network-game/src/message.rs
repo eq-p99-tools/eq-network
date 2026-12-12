@@ -31,6 +31,9 @@ pub enum Message {
     /// clear, mode 1 of 0x40f8a0, which sends nothing. The session makes it
     /// for its casting feature to clear; the host hears what that changes.
     HitInterrupt,
+    /// A native Titanium aggregate may replace this spawn's active profile.
+    /// The session invalidates only its own guard; the aggregate is unread.
+    TitaniumProfileTransition(u32),
     /// TAKP or Quarm refused the player's split, with string 12328 or 13112
     /// ([`crate::split::eqmac_refused`]); the additions that follow give the
     /// coins back. The line itself still reaches the host as chat.
@@ -444,6 +447,12 @@ pub fn titanium(opcode: u16, body: &[u8]) -> Vec<Message> {
 /// What a Titanium packet no other reader took says: the task journal, the
 /// inventory, or the rest of the world; None when nothing reads it.
 fn titanium_other(opcode: u16, body: &[u8]) -> Option<Message> {
+    if opcode == crate::spell_scribe::TITANIUM_PROFILE_TRANSITION_OPCODE {
+        return Some(crate::spell_scribe::transition_spawn(body).map_or_else(
+            |error| unreadable(Part::World, &error),
+            Message::TitaniumProfileTransition,
+        ));
+    }
     use crate::abilities::{BEGGING_OPCODE, PICK_POCKET_OPCODE};
     if matches!(opcode, BEGGING_OPCODE | PICK_POCKET_OPCODE) {
         return match crate::abilities::titanium_answer(opcode, body) {

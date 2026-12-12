@@ -146,3 +146,87 @@ fn spellscribe_failed_send_does_not_publish_success_or_change_the_profile() {
     assert_eq!(outcome.events.len(), 0);
     assert_eq!(world.player.as_ref(), Some(&before));
 }
+
+#[test]
+fn spellscribe_own_aggregate_invalidates_until_a_confirmed_profile_replacement() {
+    let (mut features, mut world) = visit(ServerProtocol::Project1999);
+    *world.spell_scribe_selector = Some(SpellScribeSelector(1));
+    let mut body = vec![0; 389];
+    body[..4].copy_from_slice(&7_u32.to_le_bytes());
+    let outcome = testing::run(|out| {
+        hear(
+            eq_network_game::message::titanium(
+                eq_network_game::spell_scribe::TITANIUM_PROFILE_TRANSITION_OPCODE,
+                &body,
+            ),
+            &mut features,
+            &mut world,
+            out,
+            true,
+        )
+    });
+    outcome.result.unwrap();
+    assert_eq!(world.player.as_ref().unwrap().titanium_profile_type, None);
+    assert!(outcome.events.iter().any(|event| matches!(
+        event,
+        ClientEvent::World(WorldEvent::ProfileTypeInvalidated(
+            eq_network_game::stamp::Admitted {
+                session_id: 5,
+                event: 7
+            }
+        ))
+    )));
+    assert_eq!(
+        submit(&mut features, &mut world, command(5)).sent,
+        Vec::new()
+    );
+    world.player.admit(testing::player(7));
+    assert_eq!(submit(&mut features, &mut world, command(5)).sent.len(), 1);
+}
+
+#[test]
+fn spellscribe_other_high_bit_short_cosmetic_and_stale_transitions_do_not_invalidate() {
+    let (mut features, mut world) = visit(ServerProtocol::Project1999);
+    *world.spell_scribe_selector = Some(SpellScribeSelector(1));
+    for (raw, length) in [(8_u32, 389), (0x1_0007, 389), (0, 389), (7, 388)] {
+        let mut body = vec![0; length];
+        body[..4].copy_from_slice(&raw.to_le_bytes());
+        let outcome = testing::run(|out| {
+            hear(
+                eq_network_game::message::titanium(
+                    eq_network_game::spell_scribe::TITANIUM_PROFILE_TRANSITION_OPCODE,
+                    &body,
+                ),
+                &mut features,
+                &mut world,
+                out,
+                true,
+            )
+        });
+        outcome.result.unwrap();
+        assert_eq!(
+            world.player.as_ref().unwrap().titanium_profile_type,
+            Some(0)
+        );
+    }
+    let controls = vec![
+        Message::Event(WorldEvent::Appearance {
+            spawn_id: 7,
+            change: eq_network_game::appearance::AppearanceChange::Size(6.0),
+        }),
+        Message::Event(WorldEvent::ProfileTypeInvalidated(
+            eq_network_game::stamp::Admitted {
+                session_id: 4,
+                event: 7,
+            },
+        )),
+    ];
+    testing::run(|out| hear(controls, &mut features, &mut world, out, true))
+        .result
+        .unwrap();
+    assert_eq!(
+        world.player.as_ref().unwrap().titanium_profile_type,
+        Some(0)
+    );
+    assert_eq!(submit(&mut features, &mut world, command(5)).sent.len(), 1);
+}

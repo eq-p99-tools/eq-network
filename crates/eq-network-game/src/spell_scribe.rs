@@ -8,6 +8,22 @@ use anyhow::{ensure, Result};
 /// of the world's command gate; stock EQEmu has no mapped handler for it.
 pub const TITANIUM_OPCODE: u16 = 0x425c;
 
+/// Native aggregate that can replace an active Titanium profile in-zone.
+/// Only its envelope is recognized; its profile and spawn are not decoded.
+pub const TITANIUM_PROFILE_TRANSITION_OPCODE: u16 = 0x12b2;
+
+/// The envelope's raw spawn identity. Its minimum length is not enough to
+/// decode or authorize a replacement profile.
+pub(crate) fn transition_spawn(body: &[u8]) -> Result<u32> {
+    ensure!(
+        body.len() >= 389,
+        "short Titanium profile-transition envelope"
+    );
+    let spawn_id = crate::read::word(body, 0)?;
+    ensure!(spawn_id != 0, "zero profile-transition spawn");
+    Ok(spawn_id)
+}
+
 /// The native command's two independent checks, when their inputs are
 /// known. A missing input stays unknown; it is not a received zero.
 /// `profile_type` must come from the active profile, not account status.
@@ -62,6 +78,38 @@ pub fn titanium_request(player: &str) -> Result<EncodedCommand> {
 mod tests {
     use super::*;
     use crate::rules::SpellScribeSelector;
+
+    #[test]
+    fn aggregate_envelope_preserves_identity_but_never_decodes_or_restores_a_profile() {
+        use crate::message::{self, Message};
+        let mut body = vec![0; 389];
+        for raw in [7_u32, 0x1_0007, u32::MAX] {
+            body[..4].copy_from_slice(&raw.to_le_bytes());
+            assert!(
+                matches!(message::titanium(TITANIUM_PROFILE_TRANSITION_OPCODE, &body).as_slice(),
+                [Message::TitaniumProfileTransition(id)] if *id == raw)
+            );
+        }
+        for length in [0, 3, 4, 388] {
+            assert!(transition_spawn(&body[..length]).is_err());
+        }
+        body[..4].fill(0);
+        assert!(transition_spawn(&body).is_err());
+        body[..4].copy_from_slice(&7_u32.to_le_bytes());
+        body.resize(19977, 0);
+        assert!(matches!(
+            message::titanium(TITANIUM_PROFILE_TRANSITION_OPCODE, &body).as_slice(),
+            [Message::TitaniumProfileTransition(7)]
+        ));
+        for messages in [
+            message::eqmac(TITANIUM_PROFILE_TRANSITION_OPCODE, &body),
+            message::rof2(TITANIUM_PROFILE_TRANSITION_OPCODE, &body),
+        ] {
+            assert!(!messages
+                .iter()
+                .any(|message| matches!(message, Message::TitaniumProfileTransition(_))));
+        }
+    }
 
     #[test]
     fn guards_distinguish_unknown_zero_enabled_and_active_profile_type() {
