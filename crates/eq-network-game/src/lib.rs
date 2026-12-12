@@ -166,6 +166,8 @@ pub mod shielding;
 /// Rolling dice, emoting and assisting; and other players' yells for help,
 /// voice macros, requests to inspect the player and duels.
 pub mod socials;
+/// The guarded Titanium `/spellscribe` request, separate from item scribing.
+pub mod spell_scribe;
 /// P99 spell-ID registration and cached-definition replay records and events.
 pub mod spell_tables;
 /// Server-driven spellbook and casting notifications.

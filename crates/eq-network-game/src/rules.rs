@@ -46,6 +46,21 @@ impl LanguageZeroSelector {
     }
 }
 
+/// The received Titanium world setting gating `/spellscribe`.
+/// Only zero versus nonzero has an established meaning here. This is not
+/// an account privilege or a promise that the server handles the request.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct SpellScribeSelector(pub u32);
+
+impl SpellScribeSelector {
+    /// Whether this world setting allows the command's remaining checks.
+    #[must_use]
+    pub const fn enabled(self) -> bool {
+        self.0 != 0
+    }
+}
+
 /// A world's rules, as far as it tells the client of them. Each generation's
 /// copy carries its own set beside the two every copy carries; what a copy
 /// does not carry is `None`.
@@ -68,6 +83,9 @@ pub struct WorldRules {
     /// off there. The `EQMac` copy's word at 16 is [`Self::gibberish`],
     /// which TAKP's program uses the same way (read R49-4m).
     pub listener_garble: Option<bool>,
+    /// Titanium's raw `/spellscribe` gate at word 20. Absent means the
+    /// field has not been received or its generation is not mapped.
+    pub spell_scribe_selector: Option<SpellScribeSelector>,
     /// Titanium: whether the petition window is open to players.
     pub petition_window: Option<bool>,
     /// Titanium: whether voice macros are enabled.
@@ -117,6 +135,7 @@ pub fn titanium_rules(body: &[u8]) -> Result<WorldRules> {
         pvp: u32::from(byte(body, 4)?),
         no_drop_trades: byte(body, 8)? != 0,
         listener_garble: Some(word(body, 16)? != 0),
+        spell_scribe_selector: Some(SpellScribeSelector(word(body, 20)?)),
         petition_window: Some(byte(body, 260)? != 0),
         voice_macros: Some(byte(body, 261)? != 0),
         mail: Some(byte(body, 262)? != 0),
@@ -222,6 +241,7 @@ mod tests {
                 pvp: 2,
                 no_drop_trades: true,
                 listener_garble: Some(false),
+                spell_scribe_selector: Some(SpellScribeSelector(0)),
                 petition_window: Some(true),
                 voice_macros: Some(false),
                 mail: Some(true),
@@ -257,6 +277,31 @@ mod tests {
         }
         for length in [0, 3, 263] {
             assert!(titanium_rules(&vec![0; length]).is_err());
+        }
+    }
+
+    #[test]
+    fn spellscribe_selector_preserves_absent_zero_and_nonzero_without_cross_generation_guessing() {
+        assert_eq!(WorldRules::default().spell_scribe_selector, None);
+        for raw in [0_u32, 1, 0x100, 0x8000_0000, u32::MAX] {
+            let mut body = [0_u8; 264];
+            body[20..24].copy_from_slice(&raw.to_le_bytes());
+            let selector = titanium_rules(&body)
+                .unwrap()
+                .spell_scribe_selector
+                .unwrap();
+            assert_eq!(selector.0, raw);
+            assert_eq!(selector.enabled(), raw != 0);
+        }
+        for length in 0..264 {
+            assert!(titanium_rules(&vec![0; length]).is_err());
+        }
+        for length in [24, 244] {
+            let mut body = vec![0; length];
+            body[20..24].copy_from_slice(&u32::MAX.to_le_bytes());
+            let rules = eqmac_rules(&body).unwrap();
+            assert_eq!(rules.test_server, Some(true));
+            assert_eq!(rules.spell_scribe_selector, None);
         }
     }
 

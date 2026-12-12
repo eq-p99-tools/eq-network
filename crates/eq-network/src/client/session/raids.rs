@@ -51,7 +51,7 @@ use eq_network_game::{chat::ChatCommand, stamp::Stamped};
 use eq_network_game::{
     chat::OutboundChat,
     message::Message,
-    raid::{RaidCommand, RaidMember, RaidUpdate},
+    raid::{LootType, RaidCommand, RaidMember, RaidUpdate},
     request::Request,
     world::WorldEvent,
 };
@@ -92,6 +92,12 @@ struct Raid {
     members: Vec<RaidMember>,
     /// Whether it is locked.
     locked: bool,
+    /// The last mode explicitly received from the server, if any.
+    loot_type: Option<u32>,
+    /// The player's last queued choice, separate from the received mode.
+    requested_loot_type: Option<LootType>,
+    /// Early looters explicitly reported by the server.
+    looters: Vec<String>,
 }
 
 impl Raid {
@@ -235,7 +241,29 @@ impl Raids {
                     raid.locked = *locked;
                 }
             }
-            RaidUpdate::Inviting { .. }
+            RaidUpdate::LootType { value } => {
+                if let Some(raid) = self.raid.as_mut() {
+                    raid.loot_type = Some(*value);
+                    raid.requested_loot_type = None;
+                    if matches!(*value, 1 | 2) {
+                        raid.looters.clear();
+                    }
+                }
+            }
+            RaidUpdate::Looter { name, allowed } => {
+                if let Some(raid) = self.raid.as_mut() {
+                    raid.looters
+                        .retain(|known| !known.eq_ignore_ascii_case(name));
+                    if *allowed && raid.looters.len() < eq_network_game::raid::MAX_LOOTERS {
+                        raid.looters.push(name.clone());
+                    }
+                }
+            }
+            RaidUpdate::Motd { .. }
+            | RaidUpdate::Note { .. }
+            | RaidUpdate::LootTypeRequested { .. }
+            | RaidUpdate::LooterRequested { .. }
+            | RaidUpdate::Inviting { .. }
             | RaidUpdate::Accepting { .. }
             | RaidUpdate::Declining { .. }
             | RaidUpdate::Leaving
@@ -332,6 +360,122 @@ impl Raids {
         Ok(said(RaidUpdate::Leaving, out)?)
     }
 
+    /// Sends an explicit loot request, retaining a queued choice separately
+    /// from server state. Native setters use the local choice to permit a
+    /// subsequent selected-looter command (eqgame.exe 0x431136..0x4312bd).
+    fn loot(&mut self, command: &RaidCommand, out: &mut Out<'_, '_>) -> Handled {
+        let (request, update) = match command {
+            RaidCommand::SetLootType { choice } => {
+                let raid = match self.led(
+                    out.sender.name,
+                    "Only the raid leader may select loot rules.",
+                ) {
+                    Ok(raid) => raid,
+                    Err((reason, _)) => {
+                        return Err(Refused::because(reason).officially(Some(5094)).into())
+                    }
+                };
+                if raid
+                    .requested_loot_type
+                    .map(LootType::value)
+                    .or(raid.loot_type)
+                    == Some(choice.value())
+                {
+                    return Ok(());
+                }
+                (
+                    Request::RaidLootType(*choice),
+                    RaidUpdate::LootTypeRequested { choice: *choice },
+                )
+            }
+            RaidCommand::SetLooter { name, allowed } => {
+                let official = if *allowed { 5095 } else { 5096 };
+                let raid = match self.led(
+                    out.sender.name,
+                    "Only the raid leader may change early looters.",
+                ) {
+                    Ok(raid) => raid,
+                    Err((reason, _)) => {
+                        return Err(Refused::because(reason).officially(Some(official)).into());
+                    }
+                };
+                let mode = raid
+                    .requested_loot_type
+                    .map(LootType::value)
+                    .or(raid.loot_type);
+                if mode != Some(LootType::Selected.value()) {
+                    return Err(Refused::because(
+                        "Select raid loot type 3 before changing early looters.",
+                    )
+                    .officially(Some(official))
+                    .into());
+                }
+                let Some(member) = raid.member(name) else {
+                    return Err(Refused::because("Choose a current raid member.")
+                        .officially(Some(official))
+                        .into());
+                };
+                let name = member.name.clone();
+                if *allowed
+                    && raid
+                        .looters
+                        .iter()
+                        .any(|known| known.eq_ignore_ascii_case(&name))
+                {
+                    return Ok(());
+                }
+                (
+                    Request::RaidLooter {
+                        member: name.clone(),
+                        allowed: *allowed,
+                    },
+                    RaidUpdate::LooterRequested {
+                        name,
+                        allowed: *allowed,
+                    },
+                )
+            }
+            _ => return Ok(()),
+        };
+        out.request(&request)?;
+        if let Request::RaidLootType(choice) = request {
+            if let Some(raid) = self.raid.as_mut() {
+                raid.requested_loot_type = Some(choice);
+            }
+        }
+        Ok(said(update, out)?)
+    }
+
+    /// Native Raid window text controls are enabled for the raid leader
+    /// (eqgame.exe 0x54e7ef..0x54e9bc). Received text is the server's to update.
+    fn text(&self, command: &ClientCommand, out: &mut Out<'_, '_>) -> Handled {
+        let ClientCommand::Raid(stamped) = command else {
+            return Ok(());
+        };
+        let raid = match self.led(
+            out.sender.name,
+            "Only the raid leader may edit raid messages and notes.",
+        ) {
+            Ok(raid) => raid,
+            Err(refusal) => return Ok(actions::refuse_officially(command, refusal, out.log)?),
+        };
+        let request = match &stamped.command {
+            RaidCommand::SetMotd { text } => Request::RaidMotd(text.clone()),
+            RaidCommand::SetNote { name, text } => {
+                let Some(member) = raid.member(name) else {
+                    return Ok(not_in_raid(command, name, out)?);
+                };
+                Request::RaidNote {
+                    member: member.name.clone(),
+                    text: text.clone(),
+                }
+            }
+            _ => return Ok(()),
+        };
+        out.request(&request)?;
+        Ok(())
+    }
+
     /// Carries out a raid leader's command: locking, moving, handing on the
     /// lead or removing.
     fn lead(&self, command: &ClientCommand, out: &mut Out<'_, '_>) -> Handled {
@@ -385,7 +529,11 @@ impl Raids {
             RaidCommand::Invite { .. }
             | RaidCommand::Accept
             | RaidCommand::Decline
-            | RaidCommand::Leave => return Ok(()),
+            | RaidCommand::Leave
+            | RaidCommand::SetLootType { .. }
+            | RaidCommand::SetLooter { .. }
+            | RaidCommand::SetMotd { .. }
+            | RaidCommand::SetNote { .. } => return Ok(()),
         };
         match request {
             Ok(request) => {
@@ -545,6 +693,10 @@ impl Feature for Raids {
                 };
                 Ok(said(RaidUpdate::Declining { inviter }, out)?)
             }
+            RaidCommand::SetLootType { .. } | RaidCommand::SetLooter { .. } => {
+                self.loot(&stamped.command, out)
+            }
+            RaidCommand::SetMotd { .. } | RaidCommand::SetNote { .. } => self.text(command, out),
             // Removing oneself is leaving.
             RaidCommand::Leave => Ok(self.leave(out)?),
             RaidCommand::Remove { name } if name.eq_ignore_ascii_case(player) => {

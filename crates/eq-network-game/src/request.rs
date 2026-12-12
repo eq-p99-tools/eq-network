@@ -220,6 +220,9 @@ pub enum Request {
     MoveLog,
     /// Titanium's `/webupdate`, with the player's name.
     WebUpdate,
+    /// Titanium's guarded utility, distinct from cursor-item scribing.
+    /// The feature must first check the world gate and active profile type.
+    SpellScribe,
     /// Play an emote's animation on the player's own spawn.
     EmoteAnimation(u8),
     /// Roll a die from the lowest to the highest number.
@@ -380,6 +383,24 @@ pub enum Request {
     /// Remove a member from the player's raid, by the name the server gave
     /// them.
     RaidRemove(String),
+    /// The Titanium raid leader's explicit loot-rule selection.
+    RaidLootType(raid::LootType),
+    /// Update the raid's message of the day.
+    RaidMotd(String),
+    /// Update a current member's raid note.
+    RaidNote {
+        /// The server's member name.
+        member: String,
+        /// The note's text.
+        text: String,
+    },
+    /// Add or remove a selected raid member as an early looter.
+    RaidLooter {
+        /// The server's member name.
+        member: String,
+        /// Add (true) or remove (false).
+        allowed: bool,
+    },
     /// Use a skill on the server's idea of the target.
     Ability {
         /// The skill.
@@ -737,6 +758,7 @@ pub fn titanium(request: &Request, sender: Sender<'_>) -> Result<EncodedCommand>
         Request::Rewind => socials::titanium_rewind(),
         Request::MoveLog => socials::titanium_move_log(),
         Request::WebUpdate => socials::titanium_web_update(sender.name),
+        Request::SpellScribe => crate::spell_scribe::titanium_request(sender.name)?,
         Request::EmoteAnimation(animation) => {
             socials::titanium_emote_animation(sender.spawn(), *animation)?
         }
@@ -851,6 +873,10 @@ pub fn titanium(request: &Request, sender: Sender<'_>) -> Result<EncodedCommand>
         Request::RaidMove { member, group } => raid::move_member(sender.name, member, *group)?,
         Request::RaidMakeLeader(member) => raid::make_leader(sender.name, member)?,
         Request::RaidRemove(member) => raid::remove(sender.name, member)?,
+        Request::RaidLootType(choice) => raid::loot_type(sender.name, *choice)?,
+        Request::RaidMotd(text) => raid::motd(sender.name, text)?,
+        Request::RaidNote { member, text } => raid::note(sender.name, member, text)?,
+        Request::RaidLooter { member, allowed } => raid::looter(sender.name, member, *allowed)?,
         Request::ReadBook(book) => books::titanium_request(book)?,
         Request::Combine(container) => tradeskills::titanium_combine(*container)?,
         Request::Trade(with) => exchange::request(sender.spawn(), *with)?,

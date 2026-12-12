@@ -105,6 +105,7 @@ fn every_capability_is_listed_once_in_order() {
         Capability::GuildWars => 98,
         Capability::PetitionQueue => 99,
         Capability::ServerReports => 100,
+        Capability::SpellScribeUtility => 101,
     };
     for (index, capability) in Capability::ALL.into_iter().enumerate() {
         assert_eq!(place(capability), index, "{capability:?}");
@@ -410,6 +411,28 @@ fn profile_and_spawn_keep_distinct_axes_and_allow_default_model_size() {
     );
     profile[13116..13120].copy_from_slice(&f32::NAN.to_le_bytes());
     assert!(titanium_player(&profile, &spawn, 256.0).is_err());
+}
+
+#[test]
+fn titanium_profile_type_is_received_separately_from_belt_tail_skills_and_available_slots() {
+    let mut profile = vec![0; 19592];
+    let mut spawn = vec![0; 385];
+    spawn[340..344].copy_from_slice(&7_u32.to_le_bytes());
+    profile[12848..12852].copy_from_slice(&0x1122_3344_u32.to_le_bytes());
+    profile[12856..12860].copy_from_slice(&0x5566_7788_u32.to_le_bytes());
+    profile[12860..12864].copy_from_slice(&0x99aa_bbcc_u32.to_le_bytes());
+    profile[4644..4648].copy_from_slice(&37_u32.to_le_bytes());
+    for raw in [0_u32, 1, 2, 3, 0x8000_0000, u32::MAX] {
+        profile[12852..12856].copy_from_slice(&raw.to_le_bytes());
+        let player = titanium_player(&profile, &spawn, 512.0).unwrap();
+        assert_eq!(player.titanium_profile_type, Some(raw));
+        assert_eq!(player.skills.as_ref().unwrap()[46], 37);
+    }
+    for length in [0, 12851, 12852, 12855, 19591] {
+        assert!(titanium_player(&profile[..length], &spawn, 512.0).is_err());
+    }
+    profile.push(0);
+    assert!(titanium_player(&profile, &spawn, 512.0).is_err());
 }
 
 #[test]

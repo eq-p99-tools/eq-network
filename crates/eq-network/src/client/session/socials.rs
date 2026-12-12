@@ -159,6 +159,9 @@ impl Feature for Socials {
         if self.server_reports() {
             offered.push(Capability::ServerReports);
         }
+        if !self.eqmac {
+            offered.push(Capability::SpellScribeUtility);
+        }
         offered
     }
 
@@ -172,7 +175,7 @@ impl Feature for Socials {
             | SocialCommand::SocialEmote { .. }
             | SocialCommand::Assist { .. }
             | SocialCommand::YellForHelp => true,
-            SocialCommand::Animate { .. } => !self.eqmac,
+            SocialCommand::Animate { .. } | SocialCommand::SpellScribe => !self.eqmac,
             SocialCommand::ToggleStance { .. } => !self.eqmac && self.weapon_stances(),
             SocialCommand::Rewind => self.rewinds(),
             SocialCommand::MoveLog | SocialCommand::WebUpdate => self.server_reports(),
@@ -260,6 +263,7 @@ impl Feature for Socials {
             SocialCommand::Rewind => Ok(out.request(&Request::Rewind)?),
             SocialCommand::MoveLog => Ok(out.request(&Request::MoveLog)?),
             SocialCommand::WebUpdate => Ok(out.request(&Request::WebUpdate)?),
+            SocialCommand::SpellScribe => spell_scribe(world, out),
             SocialCommand::ToggleStance { stance, .. } => {
                 Ok(self.toggle_stance(*stance, world, out)?)
             }
@@ -311,6 +315,26 @@ impl Feature for Socials {
                 Ok(())
             }
         }
+    }
+}
+
+/// The native utility has no inventory action or local success response.
+fn spell_scribe(world: &World, out: &mut Out<'_, '_>) -> Handled {
+    let rules = eq_network_game::rules::WorldRules {
+        spell_scribe_selector: *world.spell_scribe_selector,
+        ..eq_network_game::rules::WorldRules::default()
+    };
+    let profile = world
+        .player
+        .as_ref()
+        .and_then(|player| player.titanium_profile_type);
+    match eq_network_game::spell_scribe::eligibility(out.wire.dialect(), Some(&rules), profile) {
+        Some(false) => Ok(()),
+        Some(true) => Ok(out.request(&Request::SpellScribe)?),
+        None => Err(Refused::because(
+            "The world or active profile has not supplied the spellscribe setting.",
+        )
+        .into()),
     }
 }
 

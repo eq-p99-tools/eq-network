@@ -1085,6 +1085,8 @@ pub enum SocialCommand {
     MoveLog,
     /// Titanium's `/webupdate` (0x465a7e), naming the player. No line.
     WebUpdate,
+    /// The native guarded utility, unrelated to cursor-item scribing.
+    SpellScribe,
 }
 
 impl SocialCommand {
@@ -1098,7 +1100,8 @@ impl SocialCommand {
             | Self::ToggleStance { .. }
             | Self::Rewind
             | Self::MoveLog
-            | Self::WebUpdate => true,
+            | Self::WebUpdate
+            | Self::SpellScribe => true,
             Self::Random { .. }
             | Self::Emote { .. }
             | Self::SocialEmote { .. }
@@ -1120,6 +1123,7 @@ impl SocialCommand {
             Self::Rewind => "Rewind",
             Self::MoveLog => "MoveLog",
             Self::WebUpdate => "WebUpdate",
+            Self::SpellScribe => "SpellScribe",
         }
     }
 }

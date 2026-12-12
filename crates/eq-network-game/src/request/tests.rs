@@ -7,6 +7,16 @@ const PLAYER: Sender<'static> = Sender {
 };
 
 #[test]
+fn spellscribe_uses_the_sender_name_only_on_titanium() {
+    let packet = titanium(&Request::SpellScribe, PLAYER).unwrap();
+    assert_eq!(
+        packet,
+        crate::spell_scribe::titanium_request("Tester").unwrap()
+    );
+    assert!(eqmac(&Request::SpellScribe, PLAYER).is_err());
+}
+
+#[test]
 fn lfg_goes_only_on_titanium() {
     assert_eq!(
         titanium(&Request::SetLooking(true), PLAYER).unwrap(),

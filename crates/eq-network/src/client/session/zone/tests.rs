@@ -51,7 +51,7 @@ use eq_network_game::{guild::GuildCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 
 /// How many kinds of command there are.
-const KINDS: usize = 172;
+const KINDS: usize = 177;
 
 /// The kinds the login and world servers take, before any zone session.
 const BEFORE_ZONES: [usize; 5] = [0, 1, 70, 75, 113];
@@ -409,6 +409,10 @@ fn kind(command: &ClientCommand) -> usize {
             command: SocialCommand::WebUpdate,
             ..
         }) => 171,
+        ClientCommand::Social(Stamped {
+            command: SocialCommand::SpellScribe,
+            ..
+        }) => 176,
         ClientCommand::Skill(Stamped {
             command: SkillCommand::Use { .. },
             ..
@@ -542,6 +546,10 @@ fn kind(command: &ClientCommand) -> usize {
                 RaidCommand::Move { .. } => 63,
                 RaidCommand::MakeLeader { .. } => 64,
                 RaidCommand::Remove { .. } => 65,
+                RaidCommand::SetLootType { .. } => 172,
+                RaidCommand::SetLooter { .. } => 173,
+                RaidCommand::SetMotd { .. } => 174,
+                RaidCommand::SetNote { .. } => 175,
             }
         }
         ClientCommand::Hazard(Stamped {
@@ -1394,6 +1402,7 @@ fn zone_commands() -> Vec<ClientCommand> {
         ),
         ClientCommand::Social(Stamp::now(session_id).on(SocialCommand::MoveLog)),
         ClientCommand::Social(Stamp::now(session_id).on(SocialCommand::WebUpdate)),
+        ClientCommand::Social(Stamp::now(session_id).on(SocialCommand::SpellScribe)),
         ClientCommand::Task(
             Stamp {
                 session_id,
@@ -1682,6 +1691,20 @@ fn zone_commands() -> Vec<ClientCommand> {
         }),
         raid(RaidCommand::Remove {
             name: "Friend".into(),
+        }),
+        raid(RaidCommand::SetLootType {
+            choice: eq_network_game::raid::LootType::Selected,
+        }),
+        raid(RaidCommand::SetLooter {
+            name: "Friend".into(),
+            allowed: true,
+        }),
+        raid(RaidCommand::SetMotd {
+            text: "Meet at the bank".into(),
+        }),
+        raid(RaidCommand::SetNote {
+            name: "Friend".into(),
+            text: "Group healer".into(),
         }),
         ClientCommand::Item(
             Stamp {

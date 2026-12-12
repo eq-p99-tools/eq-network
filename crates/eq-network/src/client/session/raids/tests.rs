@@ -507,3 +507,211 @@ fn the_players_own_raid_chat_is_heard_as_the_others_hear_it() {
     );
     assert_eq!(records(&mut raids, &mut world), 1);
 }
+
+#[test]
+fn loot_requests_need_the_current_raid_leader_and_canonical_members() {
+    let mut raids = Raids::default();
+    let mut world = World::new(5);
+    let select = raid_command(RaidCommand::SetLootType {
+        choice: LootType::Selected,
+    });
+    assert_eq!(refused(&mut raids, &mut world, &select), Some(5094));
+    led_raid(&mut raids, &mut world);
+    let change = |name: &str, allowed| {
+        raid_command(RaidCommand::SetLooter {
+            name: name.into(),
+            allowed,
+        })
+    };
+    assert_eq!(
+        refused(&mut raids, &mut world, &change("Friend", true)),
+        Some(5095)
+    );
+    assert_eq!(
+        sent(&mut raids, &mut world, &select),
+        [raid::loot_type("Tester", LootType::Selected).unwrap()]
+    );
+    assert_eq!(
+        refused(&mut raids, &mut world, &change("Missing", true)),
+        Some(5095)
+    );
+    assert_eq!(
+        sent(&mut raids, &mut world, &change("fRiEnD", true)),
+        [raid::looter("Tester", "Friend", true).unwrap()]
+    );
+    assert_eq!(
+        sent(&mut raids, &mut world, &change("friend", false)),
+        [raid::looter("Tester", "Friend", false).unwrap()]
+    );
+    hear(
+        &mut raids,
+        &mut world,
+        RaidUpdate::Leader {
+            name: "Other".into(),
+        },
+    );
+    assert_eq!(refused(&mut raids, &mut world, &select), Some(5094));
+    assert_eq!(
+        refused(&mut raids, &mut world, &change("Friend", true)),
+        Some(5095)
+    );
+    assert_eq!(
+        refused(&mut raids, &mut world, &change("Friend", false)),
+        Some(5096)
+    );
+}
+
+#[test]
+fn queued_loot_choices_do_not_invent_received_state_and_reset_with_the_raid() {
+    let mut raids = Raids::default();
+    let mut world = World::new(5);
+    led_raid(&mut raids, &mut world);
+    let select = raid_command(RaidCommand::SetLootType {
+        choice: LootType::Selected,
+    });
+    let outcome = testing::run(|out| raids.handle(&select, &mut world, out));
+    outcome.result.unwrap();
+    assert_eq!(
+        outcome.sent,
+        [raid::loot_type("Tester", LootType::Selected).unwrap()]
+    );
+    assert!(outcome.events.iter().any(|event| matches!(
+        event,
+        ClientEvent::World(WorldEvent::Raid(RaidUpdate::LootTypeRequested {
+            choice: LootType::Selected
+        }))
+    )));
+    let raid = raids.raid.as_ref().unwrap();
+    assert_eq!(raid.loot_type, None);
+    assert_eq!(raid.requested_loot_type, Some(LootType::Selected));
+    assert_eq!(raid.looters, Vec::<String>::new());
+    assert_eq!(sent(&mut raids, &mut world, &select), []);
+    let add = raid_command(RaidCommand::SetLooter {
+        name: "Friend".into(),
+        allowed: true,
+    });
+    let outcome = testing::run(|out| raids.handle(&add, &mut world, out));
+    outcome.result.unwrap();
+    assert!(outcome.events.iter().any(|event| matches!(event, ClientEvent::World(WorldEvent::Raid(RaidUpdate::LooterRequested { name, allowed: true })) if name == "Friend")));
+    assert_eq!(raids.raid.as_ref().unwrap().looters, Vec::<String>::new());
+    hear(
+        &mut raids,
+        &mut world,
+        RaidUpdate::Looter {
+            name: "Friend".into(),
+            allowed: true,
+        },
+    );
+    assert_eq!(raids.raid.as_ref().unwrap().looters, ["Friend"]);
+    assert_eq!(sent(&mut raids, &mut world, &add), []);
+    hear(&mut raids, &mut world, RaidUpdate::LootType { value: 2 });
+    let raid = raids.raid.as_ref().unwrap();
+    assert_eq!(raid.loot_type, Some(2));
+    assert_eq!(raid.requested_loot_type, None);
+    assert_eq!(raid.looters, Vec::<String>::new());
+    assert_eq!(refused(&mut raids, &mut world, &add), Some(5095));
+    hear(
+        &mut raids,
+        &mut world,
+        RaidUpdate::Created {
+            leader: "Tester".into(),
+        },
+    );
+    let raid = raids.raid.as_ref().unwrap();
+    assert_eq!(raid.loot_type, None);
+    assert_eq!(raid.requested_loot_type, None);
+    assert_eq!(raid.looters, Vec::<String>::new());
+}
+
+#[test]
+fn received_looters_are_deduplicated_removed_and_bounded_by_the_native_cache() {
+    let mut raids = Raids::default();
+    let mut world = World::new(5);
+    led_raid(&mut raids, &mut world);
+    for index in 0..raid::MAX_LOOTERS + 3 {
+        hear(
+            &mut raids,
+            &mut world,
+            RaidUpdate::Looter {
+                name: format!("Member{index}"),
+                allowed: true,
+            },
+        );
+    }
+    assert_eq!(
+        raids.raid.as_ref().unwrap().looters.len(),
+        raid::MAX_LOOTERS
+    );
+    hear(
+        &mut raids,
+        &mut world,
+        RaidUpdate::Looter {
+            name: "mEmBeR0".into(),
+            allowed: true,
+        },
+    );
+    assert_eq!(
+        raids.raid.as_ref().unwrap().looters.len(),
+        raid::MAX_LOOTERS
+    );
+    hear(
+        &mut raids,
+        &mut world,
+        RaidUpdate::Looter {
+            name: "member0".into(),
+            allowed: false,
+        },
+    );
+    assert_eq!(
+        raids.raid.as_ref().unwrap().looters.len(),
+        raid::MAX_LOOTERS - 1
+    );
+    hear(&mut raids, &mut world, RaidUpdate::LootType { value: 4 });
+    assert_eq!(raids.raid.as_ref().unwrap().loot_type, Some(4));
+}
+
+#[test]
+fn raid_text_requests_need_the_leader_and_do_not_fabricate_received_text() {
+    let mut raids = Raids::default();
+    let mut world = World::new(5);
+    let motd = raid_command(RaidCommand::SetMotd {
+        text: "Meet at the bank".into(),
+    });
+    let note = |name: &str| {
+        raid_command(RaidCommand::SetNote {
+            name: name.into(),
+            text: "Group healer".into(),
+        })
+    };
+    assert_eq!(sent(&mut raids, &mut world, &motd), []);
+    led_raid(&mut raids, &mut world);
+    assert_eq!(
+        sent(&mut raids, &mut world, &motd),
+        [raid::motd("Tester", "Meet at the bank").unwrap()]
+    );
+    assert_eq!(
+        sent(&mut raids, &mut world, &note("fRiEnD")),
+        [raid::note("Tester", "Friend", "Group healer").unwrap()]
+    );
+    assert_eq!(
+        refused(&mut raids, &mut world, &note("Missing")),
+        Some(NOT_IN_RAID)
+    );
+    let outcome = testing::run(|out| raids.handle(&motd, &mut world, out));
+    outcome.result.unwrap();
+    assert!(!outcome.events.iter().any(|event| matches!(
+        event,
+        ClientEvent::World(WorldEvent::Raid(
+            RaidUpdate::Motd { .. } | RaidUpdate::Note { .. }
+        ))
+    )));
+    hear(
+        &mut raids,
+        &mut world,
+        RaidUpdate::Leader {
+            name: "Other".into(),
+        },
+    );
+    assert_eq!(sent(&mut raids, &mut world, &motd), []);
+    assert_eq!(sent(&mut raids, &mut world, &note("Friend")), []);
+}

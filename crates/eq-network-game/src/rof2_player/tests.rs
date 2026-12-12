@@ -10,6 +10,7 @@ fn sample_player(sample: &Sample) -> Result<PlayerState> {
 fn rof2s_player_reads_every_field_from_the_place_it_is_named_for() {
     let sample = Sample::default();
     let player = sample_player(&sample).unwrap();
+    assert_eq!(player.titanium_profile_type, None);
     assert_eq!(player.name, "Tester");
     assert_eq!(player.gender, 1);
     assert_eq!(player.race, 6);
