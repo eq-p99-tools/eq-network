@@ -968,7 +968,7 @@ fn k2_carrier_relink_resets_two_tick_leave_and_long_gaps_do_not_catch_up() {
         );
         assert_eq!(world.vehicle.as_deref(), Some(BOAT));
         riders
-            .tick(start + Duration::from_millis(21000), &mut world, out)
+            .tick(start + Duration::from_secs(21), &mut world, out)
             .unwrap();
         assert_eq!(riders.unlinked, 1);
         riders
