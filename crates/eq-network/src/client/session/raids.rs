@@ -808,9 +808,12 @@ impl Feature for Raids {
         let released = std::mem::take(&mut self.released);
         self.release(released, out)?;
         if let Some((inviter, reason)) = self.rejected_invitation.take() {
-            let packet =
-                eq_network_game::raid::refuse_invitation(&inviter, out.sender.name, reason)?;
-            out.send(&packet)?;
+            match eq_network_game::raid::refuse_invitation(&inviter, out.sender.name, reason) {
+                Ok(packet) => out.send(&packet)?,
+                Err(error) => out
+                    .log
+                    .diagnostic(format!("Raid invitation refusal not submitted: {error}"))?,
+            }
         }
         if let Message::Event(WorldEvent::Raid(update)) = message {
             self.follow_news(update, out.sender.name, out.now);

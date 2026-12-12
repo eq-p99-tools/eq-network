@@ -374,6 +374,29 @@ fn raid_invitation_failed_submission_is_not_confirmation_or_retry() {
 }
 
 #[test]
+fn raid_invitation_invalid_busy_name_cannot_end_or_replace_prompt() {
+    let mut raids = Raids::default();
+    let mut world = World::new(5);
+    hear(
+        &mut raids,
+        &mut world,
+        RaidUpdate::Invited {
+            inviter: "First".into(),
+        },
+    );
+    for inviter in [String::new(), "x".repeat(64), String::from("bad\0name")] {
+        assert_eq!(
+            hear(&mut raids, &mut world, RaidUpdate::Invited { inviter }),
+            []
+        );
+    }
+    assert_eq!(
+        sent(&mut raids, &mut world, &raid_command(RaidCommand::Accept)),
+        [raid::accept("First", "Tester").unwrap()]
+    );
+}
+
+#[test]
 fn invitations_are_refused_as_the_official_client_refuses_them() {
     let mut raids = Raids::default();
     let mut world = World::new(5);
