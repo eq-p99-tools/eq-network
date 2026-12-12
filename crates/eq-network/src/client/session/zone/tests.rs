@@ -51,7 +51,7 @@ use eq_network_game::{guild::GuildCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 
 /// How many kinds of command there are.
-const KINDS: usize = 172;
+const KINDS: usize = 176;
 
 /// The kinds the login and world servers take, before any zone session.
 const BEFORE_ZONES: [usize; 5] = [0, 1, 70, 75, 113];
@@ -542,10 +542,10 @@ fn kind(command: &ClientCommand) -> usize {
                 RaidCommand::Move { .. } => 63,
                 RaidCommand::MakeLeader { .. } => 64,
                 RaidCommand::Remove { .. } => 65,
-                RaidCommand::SetLootType { .. } => 250,
-                RaidCommand::SetLooter { .. } => 251,
-                RaidCommand::SetMotd { .. } => 252,
-                RaidCommand::SetNote { .. } => 253,
+                RaidCommand::SetLootType { .. } => 172,
+                RaidCommand::SetLooter { .. } => 173,
+                RaidCommand::SetMotd { .. } => 174,
+                RaidCommand::SetNote { .. } => 175,
             }
         }
         ClientCommand::Hazard(Stamped {
