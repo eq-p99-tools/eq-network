@@ -56,6 +56,9 @@ pub struct Popup {
     pub popup_id: u32,
     /// The No button's response ID. `EQEmu`'s Titanium encoder sets it to zero.
     pub negative_id: u32,
+    /// The response ID used when the native dialog's timer expires. Zero
+    /// suppresses the response, independently of the Yes/OK and No IDs.
+    pub timeout_id: u32,
 }
 
 /// The locally offered dialog, scoped to one admission and one receipt.
@@ -102,7 +105,9 @@ impl Popup {
 }
 
 /// Encodes the response only if the chosen button has a nonzero response ID.
-/// The first word as the button index is uncited (recording checklist 6.401).
+/// Native callbacks 0x553909 (OK/Yes) and 0x5538fb (No) supply indices
+/// zero and one to 0x553886. Local dismissal is kept distinct from the
+/// timer callback; it does not choose either button.
 #[must_use]
 pub fn titanium_response(popup: &Popup, action: PopupAction) -> Option<EncodedCommand> {
     if !popup.allows(action) {
@@ -113,6 +118,19 @@ pub fn titanium_response(popup: &Popup, action: PopupAction) -> Option<EncodedCo
         PopupAction::Negative => (1u32, popup.negative_id),
         PopupAction::Dismiss => return None,
     };
+    response(button, id)
+}
+
+/// Encodes only the native timer response: callback 0x553917 supplies index
+/// two and the received final ID. The frame handler 0x5260fe invokes it
+/// after the nonzero deadline, then hides the dialog. This is neither a
+/// Yes/No choice nor a response to replacement or local dismissal.
+#[must_use]
+pub fn titanium_timeout_response(popup: &Popup) -> Option<EncodedCommand> {
+    response(2, popup.timeout_id)
+}
+
+fn response(button: u32, id: u32) -> Option<EncodedCommand> {
     (id != 0).then(|| EncodedCommand {
         opcode: POPUP_RESPONSE_OPCODE,
         body: [button.to_le_bytes(), id.to_le_bytes()].concat(),
@@ -162,8 +180,9 @@ fn field(bytes: &[u8], what: &str) -> Result<String> {
 /// bytes and the text in 4,096, each ended by a NUL within its field; the
 /// buttons, how long it stays open in milliseconds (0xffffffff until the
 /// player closes it) and the popup's number, each 32 bits; then the No
-/// response ID and a word this client leaves uninterpreted. A zero duration
-/// is read as no expiry, which is uncited (recording checklist 6.401).
+/// response ID and the timeout response ID. Native receive 0x55377e copies
+/// all three IDs. It clamps negative durations to zero, and 0x525fbc sets
+/// no deadline for zero.
 ///
 /// # Errors
 /// Rejects a wrong length, and a title or text that fills its field.
@@ -181,6 +200,7 @@ fn titanium_popup(body: &[u8]) -> Result<Popup> {
             .map(Duration::from_millis),
         popup_id: word(body, words + 8)?,
         negative_id: word(body, words + 12)?,
+        timeout_id: word(body, words + 16)?,
     })
 }
 
@@ -252,6 +272,7 @@ mod tests {
                 duration: None,
                 popup_id: 0,
                 negative_id: 0,
+                timeout_id: u32::MAX,
             }))
         );
         // A quest's question with two buttons, open for ten seconds.
@@ -265,6 +286,7 @@ mod tests {
                 duration: Some(Duration::from_secs(10)),
                 popup_id: 42,
                 negative_id: 0,
+                timeout_id: u32::MAX,
             }))
         );
         // The longest title and text fit with their NULs; one more byte
@@ -298,6 +320,45 @@ mod tests {
             ..offer
         };
         assert!(titanium_response(&unknown, PopupAction::Positive).is_none());
+    }
+
+    #[test]
+    fn the_timer_keeps_its_own_response_id_and_never_chooses_a_button() {
+        let mut body = popup(b"Question", b"Choose", [1, 10_000, 42]);
+        body[TITLE + TEXT + 12..TITLE + TEXT + 16].copy_from_slice(&65_u32.to_le_bytes());
+        for id in [0_u32, 77, u32::MAX] {
+            body[TITLE + TEXT + 16..].copy_from_slice(&id.to_le_bytes());
+            let offer = titanium_popup(&body).unwrap();
+            assert_eq!(offer.timeout_id, id);
+            assert_eq!(
+                titanium_response(&offer, PopupAction::Positive)
+                    .unwrap()
+                    .body,
+                [0_u32.to_le_bytes(), 42_u32.to_le_bytes()].concat()
+            );
+            assert_eq!(
+                titanium_response(&offer, PopupAction::Negative)
+                    .unwrap()
+                    .body,
+                [1_u32.to_le_bytes(), 65_u32.to_le_bytes()].concat()
+            );
+            assert!(titanium_response(&offer, PopupAction::Dismiss).is_none());
+            let timeout = titanium_timeout_response(&offer);
+            if id == 0 {
+                assert!(timeout.is_none());
+            } else {
+                let timeout = timeout.unwrap();
+                assert_eq!(timeout.opcode, POPUP_RESPONSE_OPCODE);
+                assert_eq!(
+                    timeout.body,
+                    [2_u32.to_le_bytes(), id.to_le_bytes()].concat()
+                );
+            }
+        }
+        for duration in [0_u32, u32::MAX, 0x8000_0000] {
+            body[TITLE + TEXT + 4..TITLE + TEXT + 8].copy_from_slice(&duration.to_le_bytes());
+            assert_eq!(titanium_popup(&body).unwrap().duration, None);
+        }
     }
 
     #[test]

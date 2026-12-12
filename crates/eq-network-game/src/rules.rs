@@ -23,7 +23,7 @@ pub const TITANIUM_EXPANSIONS_OPCODE: u16 = 0x04ec;
 /// `EQMac`'s `OP_ExpansionInfo`, from the world before the character list.
 pub const EQMAC_EXPANSIONS_OPCODE: u16 = 0xd841;
 
-/// The length of Titanium's log-server settings.
+/// The known prefix of Titanium's log-server settings.
 const TITANIUM_LENGTH: usize = 264;
 /// The length of `EQMac`'s log-server settings from the world.
 const EQMAC_WORLD_LENGTH: usize = 244;
@@ -104,10 +104,12 @@ pub struct WorldRules {
 /// [`crate::world::titanium_world_name`]'s.
 ///
 /// # Errors
-/// Rejects any other length.
+/// Rejects a body shorter than the known 264-byte prefix. Additional bytes
+/// remain uninterpreted. The native receiver (0x45c3d9) reads through offset
+/// 263 without requiring an exact body length.
 pub fn titanium_rules(body: &[u8]) -> Result<WorldRules> {
     ensure!(
-        body.len() == TITANIUM_LENGTH,
+        body.len() >= TITANIUM_LENGTH,
         "invalid log-server settings length"
     );
     Ok(WorldRules {
@@ -236,7 +238,6 @@ mod tests {
             Some(false)
         );
         assert!(titanium_rules(&body[..263]).is_err());
-        assert!(titanium_rules(&[0; 265]).is_err());
     }
 
     #[test]
@@ -254,8 +255,27 @@ mod tests {
             assert_eq!(selector.alternate_name(), raw != 0);
             assert_eq!(rules.pvp, u32::from(raw == 0));
         }
-        for length in [0, 3, 263, 265] {
+        for length in [0, 3, 263] {
             assert!(titanium_rules(&vec![0; length]).is_err());
+        }
+    }
+
+    #[test]
+    fn titanium_rules_keep_the_known_prefix_with_an_unread_tail() {
+        let mut body = vec![0; 264];
+        body[..4].copy_from_slice(&0x8000_0000_u32.to_le_bytes());
+        body[4] = 2;
+        body[8] = 1;
+        body[16] = 1;
+        body[260..264].copy_from_slice(&[1, 1, 1, 1]);
+        let expected = titanium_rules(&body).unwrap();
+        for tail in [vec![0xab, 0xcd], vec![0; 256], vec![0xff; 1024]] {
+            let mut extended = body.clone();
+            extended.extend(tail);
+            assert_eq!(titanium_rules(&extended).unwrap(), expected);
+        }
+        for length in 0..264 {
+            assert!(titanium_rules(&body[..length]).is_err());
         }
     }
 

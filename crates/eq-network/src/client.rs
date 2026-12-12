@@ -1184,6 +1184,8 @@ struct Events<'a> {
     gaps: gaps::Tally,
     /// When this run's zone admitted the player, if it did.
     ready: Option<Instant>,
+    /// Whether this attempt already sampled Titanium's unread rules tail.
+    rules_tail_sampled: bool,
 }
 
 impl<'a> Events<'a> {
@@ -1204,6 +1206,7 @@ impl<'a> Events<'a> {
             liquid_inputs: session::hazards::Observations::default(),
             gaps: gaps::Tally::default(),
             ready: None,
+            rules_tail_sampled: false,
         }
     }
 
@@ -1214,6 +1217,7 @@ impl<'a> Events<'a> {
         self.liquid_inputs = session::hazards::Observations::default();
         self.gaps = gaps::Tally::default();
         self.ready = None;
+        self.rules_tail_sampled = false;
         self.zone.clear();
         self.messages = 0;
         self.movement_packets_sent = 0;

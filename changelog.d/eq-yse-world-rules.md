@@ -1,0 +1,1 @@
+- Read Titanium world rules when the server appends bytes beyond the known 264-byte prefix. Count the uninterpreted tail and retain one bounded, local tail-only diagnostic per connection attempt; keep world/login body sampling disabled.

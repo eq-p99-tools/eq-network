@@ -430,6 +430,127 @@ fn a_titanium_world_tells_its_name_rules_expansions_and_chat_server() {
 }
 
 #[test]
+fn extended_titanium_rules_preserve_settings_and_sample_only_the_unread_tail() {
+    let mut settings = vec![0_u8; 266];
+    settings[..4].copy_from_slice(&0x8000_0000_u32.to_le_bytes());
+    settings[8] = 1;
+    settings[32..45].copy_from_slice(b"private-world");
+    settings[96..111].copy_from_slice(b"private-report!");
+    settings[264..].copy_from_slice(&[0xab, 0xcd]);
+    let events = heard(|log| {
+        assert!(news(0x0fa6, &settings, log).unwrap());
+    });
+    assert!(matches!(
+        &events[..],
+        [
+            ClientEvent::World(WorldEvent::WorldName { .. }),
+            ClientEvent::World(WorldEvent::Rules(rules)),
+            ClientEvent::Gap(gap),
+            ClientEvent::Diagnostic(message),
+        ] if rules.no_drop_trades
+            && rules.language_zero_selector == Some(eq_network_game::rules::LanguageZeroSelector(0x8000_0000))
+            && gap.stage == crate::client::GapStage::World
+            && gap.opcode == 0x0fa6 && gap.min_length == 266 && gap.max_length == 266
+            && gap.sample.is_none()
+            && matches!(&gap.kind, GapKind::PartlyRead { parts } if parts == &["uninterpreted bytes after the 264-byte Titanium rules prefix"])
+            && message == "World rules unread tail: offset=264 length=2 sample_bytes=2 sample_hex=abcd"
+    ));
+    let diagnostics: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            ClientEvent::Gap(gap) => Some(serde_json::to_string(gap).unwrap()),
+            ClientEvent::Diagnostic(message) => Some(message.clone()),
+            _ => None,
+        })
+        .collect();
+    let diagnostics = diagnostics.join("\n");
+    for secret in [
+        "private-world",
+        "private-report!",
+        &hex::encode(&settings[..264]),
+    ] {
+        assert!(!diagnostics.contains(secret));
+    }
+}
+
+#[test]
+fn titanium_rules_tail_samples_are_bounded_even_for_a_long_extension() {
+    let mut settings = vec![0_u8; 264 + crate::client::SAMPLE_BYTES + 100];
+    settings[32..41].copy_from_slice(b"testworld");
+    settings[264..264 + crate::client::SAMPLE_BYTES].fill(0xab);
+    settings[264 + crate::client::SAMPLE_BYTES..].fill(0xcd);
+    let events = heard(|log| {
+        news(0x0fa6, &settings, log).unwrap();
+    });
+    let diagnostic = events
+        .iter()
+        .find_map(|event| match event {
+            ClientEvent::Diagnostic(message) => Some(message),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        diagnostic,
+        &format!(
+            "World rules unread tail: offset=264 length=356 sample_bytes=256 sample_hex={}",
+            "ab".repeat(crate::client::SAMPLE_BYTES),
+        )
+    );
+    assert!(!diagnostic.contains("cd"));
+}
+
+#[test]
+fn titanium_rules_tail_counts_repeats_but_samples_once_until_attempt_reset() {
+    let mut settings = vec![0_u8; 266];
+    settings[32..41].copy_from_slice(b"testworld");
+    settings[264..].fill(0xab);
+    let events = heard(|log| {
+        news(0x0fa6, &settings, log).unwrap();
+        news(0x0fa6, &settings, log).unwrap();
+        log.end_stage().unwrap();
+        assert!(log.rules_tail_sampled);
+        log.reset();
+        assert!(!log.rules_tail_sampled);
+        log.begin_stage(crate::client::GapStage::World).unwrap();
+        news(0x0fa6, &settings, log).unwrap();
+    });
+    let diagnostics = events
+        .iter()
+        .filter(|event| matches!(event, ClientEvent::Diagnostic(_)))
+        .count();
+    assert_eq!(diagnostics, 2);
+    let gaps: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            ClientEvent::Gap(gap) => Some(gap),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(gaps.iter().map(|gap| gap.count).sum::<u64>(), 3);
+    assert!(gaps.iter().all(|gap| gap.sample.is_none()));
+}
+
+#[test]
+fn short_titanium_rules_remain_unreadable_and_never_get_a_tail_sample() {
+    let mut settings = vec![0xab; 263];
+    settings[32..64].fill(0);
+    settings[32..41].copy_from_slice(b"testworld");
+    let events = heard(|log| {
+        news(0x0fa6, &settings, log).unwrap();
+        assert!(!log.rules_tail_sampled);
+    });
+    assert!(matches!(
+        &events[..],
+        [
+            ClientEvent::World(WorldEvent::WorldName { .. }),
+            ClientEvent::Gap(gap),
+            ClientEvent::Diagnostic(message),
+        ] if unreadable_at_world(gap, 0x0fa6, "invalid log-server settings length")
+            && message == "World rules unreadable: invalid log-server settings length"
+    ));
+}
+
+#[test]
 fn an_unavailable_zone_ends_the_attempt_at_once_with_its_name() {
     let mut body = [0_u8; 24];
     body[..5].copy_from_slice(b"misty");
