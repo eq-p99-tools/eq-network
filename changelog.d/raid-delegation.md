@@ -1,1 +1,2 @@
 Raid Main Assist and Mark NPC delegation now preserve raw server role updates and require the native leader, roster size, expansion and effective raid leadership prerequisites. Unknown eligibility remains blocked, queued requests do not grant roles, and P99 Raid support remains held.
+Delegation button eligibility is shared with session admission. Duplicate queued role/member input is suppressed while fresh deliberate actions remain independent of chat-only, absent or unrelated server replies.

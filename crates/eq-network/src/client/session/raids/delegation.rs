@@ -1,72 +1,44 @@
 //! The current roster incarnation owns effective ranks and received roles.
 use super::*;
-use eq_network_game::raid::delegation::{Ranks, Role, Update, SLOTS};
+use eq_network_game::raid::delegation::{Ranks, Role, Roles};
+
+/// Distinct explicit actions at the latest submitted stamp. Current membership
+/// and two roles bound this set to at most 144 canonical member/role pairs.
+pub(super) struct Submitted {
+    stamp: Instant,
+    actions: Vec<(Role, String)>,
+}
+impl Submitted {
+    fn duplicate(&self, stamp: Instant, role: Role, member: &str) -> bool {
+        stamp < self.stamp
+            || (stamp == self.stamp
+                && self.actions.iter().any(|(sent_role, sent_name)| {
+                    *sent_role == role && sent_name.eq_ignore_ascii_case(member)
+                }))
+    }
+}
 
 #[derive(Default)]
 pub(super) struct State {
     /// Only received effective-raid bank replacements write these ranks.
     pub(super) ranks: Option<Ranks>,
     /// Direct bounded native indices; raw fields still reach the host.
-    pub(super) roles: [[Option<Update>; SLOTS]; 2],
+    pub(super) roles: Roles,
 }
-impl State {
-    pub(super) fn clear_roles(&mut self) {
-        self.roles = Default::default();
-    }
-    pub(super) fn receive(&mut self, update: &Update) {
-        let (Some(role), Some(slot)) = (update.role(), update.cache_slot()) else {
-            return;
-        };
-        let cache = &mut self.roles[role.index()];
-        // A name cannot retain an old slot after its received reassignment.
-        for known in cache.iter_mut() {
-            if known
-                .as_ref()
-                .is_some_and(|known| known.name.eq_ignore_ascii_case(&update.name))
-            {
-                *known = None;
-            }
-        }
-        cache[slot] = (update.action == 0 && update.entity_id != 0 && !update.name.is_empty())
-            .then(|| update.clone());
-    }
-
-    pub(super) fn remove(&mut self, member: &str) {
-        for known in self.roles.iter_mut().flatten() {
-            if known
-                .as_ref()
-                .is_some_and(|known| known.name.eq_ignore_ascii_case(member))
-            {
-                *known = None;
-            }
-        }
-    }
-}
-
 impl Raids {
     /// Follow the same resolved order as host events, including held removals.
-    pub(super) fn delegation_news(&mut self, update: &RaidUpdate, now: Instant, player: &str) {
+    pub(super) fn delegation_news(&mut self, update: &RaidUpdate, now: Instant) {
         match update {
-            RaidUpdate::Created { .. } | RaidUpdate::Disbanded | RaidUpdate::Leader { .. } => {
-                self.delegation_pending = None;
-            }
-            RaidUpdate::Removed { member } => {
-                if member.eq_ignore_ascii_case(player)
-                    || self
-                        .delegation_pending
-                        .as_ref()
-                        .is_some_and(|(_, name)| name.eq_ignore_ascii_case(member))
-                {
-                    self.delegation_pending = None;
-                }
-            }
             RaidUpdate::DelegationExpansion { .. } => {
                 if let Some(raid) = self.raid.as_mut() {
                     raid.delegation = State::default();
                 }
-                self.delegation_pending = None;
             }
-            RaidUpdate::Added(_)
+            RaidUpdate::Created { .. }
+            | RaidUpdate::Disbanded
+            | RaidUpdate::Leader { .. }
+            | RaidUpdate::Removed { .. }
+            | RaidUpdate::Added(_)
             | RaidUpdate::Listed(_)
             | RaidUpdate::Moved(_)
             | RaidUpdate::Leadership { .. }
@@ -99,71 +71,49 @@ impl Raids {
         let Some(raid) = self.raid.as_ref() else {
             return Err(Refused::because("You are not in a raid.").into());
         };
-        if !raid.led_by(out.sender.name) {
-            return Err(
-                Refused::because("Only the raid leader can delegate this raid role.")
-                    .officially(NOT_THE_LEADER)
-                    .into(),
-            );
-        }
-        let members: std::collections::BTreeSet<_> = raid
-            .members
-            .iter()
-            .filter(|member| !member.name.is_empty())
-            .map(|member| member.name.to_ascii_lowercase())
-            .collect();
-        if !(18..=72).contains(&members.len()) {
-            return Err(Refused::because(
-                "Raid delegation requires at least 18 received raid members.",
-            )
-            .into());
-        }
-        match self.delegation_expansion {
-            Some(true) => {}
-            Some(false) => {
-                return Err(Refused::because(
-                    "This admission does not enable raid leadership delegation.",
-                )
-                .into())
+        if let Err(unavailable) = eq_network_game::raid::delegation::eligibility(
+            role,
+            out.sender.name,
+            raid.leader.as_deref(),
+            raid.members.iter().map(|member| member.name.as_str()),
+            self.delegation_expansion,
+            raid.delegation.ranks,
+        ) {
+            let mut refusal = Refused::because(unavailable.reason());
+            if unavailable == eq_network_game::raid::delegation::Unavailable::NotLeader {
+                refusal = refusal.officially(NOT_THE_LEADER);
             }
-            None => {
-                return Err(Refused::because(
-                    "Raid delegation expansion eligibility has not been reported.",
-                )
-                .into())
-            }
-        }
-        match raid.delegation.ranks.and_then(|ranks| ranks.permits(role)) {
-            Some(true) => {}
-            Some(false) => {
-                return Err(Refused::because(
-                    "The effective raid leader lacks this delegation rank.",
-                )
-                .into())
-            }
-            None => {
-                return Err(Refused::because(
-                    "Effective raid delegation leadership has not been reported.",
-                )
-                .into())
-            }
+            return Err(refusal.into());
         }
         let Some(member) = raid.member(selected.trim()) else {
             return Err(Refused::because("Select a current member of your raid.")
                 .officially(NOT_IN_RAID)
                 .into());
         };
-        if self.delegation_pending.is_some() {
-            return Err(
-                Refused::because("A raid delegation request is awaiting server news.").into(),
-            );
+        if self
+            .delegation_submitted
+            .as_ref()
+            .is_some_and(|submitted| submitted.duplicate(stamped.stamp.created, role, &member.name))
+        {
+            return Err(Refused::because(
+                "This queued raid delegation action was already submitted.",
+            )
+            .into());
         }
         let canonical = member.name.clone();
         out.request(&Request::RaidDelegate {
             role,
             member: canonical.clone(),
         })?;
-        self.delegation_pending = Some((role, canonical));
+        let submitted = self.delegation_submitted.get_or_insert_with(|| Submitted {
+            stamp: stamped.stamp.created,
+            actions: Vec::new(),
+        });
+        if stamped.stamp.created > submitted.stamp {
+            submitted.stamp = stamped.stamp.created;
+            submitted.actions.clear();
+        }
+        submitted.actions.push((role, canonical));
         Ok(())
     }
 }

@@ -124,20 +124,6 @@ pub enum Message {
     LoggedOut,
     /// A Titanium system notice identifying an invalid tradeskill recipe.
     TradeskillNoRecipe,
-    /// An evidenced Raid delegation rejection, never a grant or an ACK.
-    /// Ordinary chat delivery is independent and still presents the line.
-    RaidDelegationRefused {
-        /// A maximum-capacity rejection names its role; a named nonmember
-        /// rejection instead names the selected member.
-        role: Option<crate::raid::delegation::Role>,
-        /// Canonical argument of the server's nonmember refusal, if present.
-        member: Option<String>,
-    },
-    /// `EQMac`'s empty `OP_ClickObjectAction`: TAKP and Quarm answer every
-    /// close with it, after which the player uses no world container. What
-    /// the container held stays in it (`Object::Close` saves it), so its
-    /// places leave the player's view (6.598).
-    ContainerReleased,
     /// The server refusing a scribe or memorization because the player has
     /// not reached the spell's level: `EQEmu`'s `SPELL_LEVEL_TO_LOW` (string
     /// 12048), the only answer its `OPMemorizeSpell` gives before returning.
@@ -380,9 +366,6 @@ pub fn titanium(opcode: u16, body: &[u8]) -> Vec<Message> {
                 Message::VehicleTransfer,
             ),
         LOGOUT_REPLY_OPCODE => Message::LoggedOut,
-        opcode if let Some((role, member)) = crate::raid::delegation::refusal(opcode, body) => {
-            Message::RaidDelegationRefused { role, member }
-        }
         // EQEmu's TRADESKILL_NOCOMBINE (zone/string_ids.h) accompanies
         // the early return that sends a reset without a station clear.
         0x673c if body.len() == 12 && body.starts_with(&334_u32.to_le_bytes()) => {

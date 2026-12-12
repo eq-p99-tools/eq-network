@@ -3382,8 +3382,9 @@ is independent of ordinary assist and target marking. The session resolves the
 canonical received name and requires current admission, unchanged queued
 prerequisites, raid leadership, 18–72 received members, a known enabled profile
 expansion bit, and a supported nonzero effective raid leadership rank. Purchased
-leadership ranks do not supply the effective raid bank. One submitted request
-waits for matching server role news; submission alone emits no role grant.
+leadership ranks do not supply the effective raid bank. Each explicit stamped
+action submits at most once. A fresh deliberate action
+does not require a response to its predecessor; submission emits no role grant.
 No P99 Raid capability is added.
 
 `RaidUpdate::Leadership` replaces the effective delegation ranks. `None` means
@@ -3406,8 +3407,24 @@ renumbered to match a server convention; unrecognized values establish no role.
 A received entity0 establishes no live delegate. These are protocol/source
 contracts, not attended server compatibility results.
 
-A known capacity rejection for the pending role, or the server's nonmember
-rejection naming that pending member, ends the local wait without granting a
-role or sending another packet. Unrelated and malformed strings cannot end
-that wait. Silence remains unconfirmed; no automatic retry or expiry is inferred.
+Repeated queued role/member input is rejected at the latest successful submission stamp,
+not a persistent pending-response flag. Chat-only refusal, silence and unrelated
+role news do not become ACKs, success or automatic retries; a fresh explicit
+action may submit again if all current authority and freshness checks still pass.
 Malformed delegation news withdraws authority after preserving the diagnostic.
+
+`raid::delegation::eligibility(role, player, leader, members, expansion, ranks)`
+is the pure shared button/session predicate, returning `Result<(), Unavailable>`.
+It takes an iterator of received member names and counts unique nonempty ASCII
+case-folded names. `Unavailable::reason()` gives the same local refusal wording
+to rendering and the session. Callers still own selected-member identity; only
+the session performs admission, chronology, duplicate-stamp and transport checks.
+
+`raid::delegation::Roles` is the shared pure received-assignment reducer.
+Use `receive(&Update)`, `remove_member(&str)`, `clear()`,
+`lookup(Role, raw_slot: u32) -> Option<&Update>`,
+`for_member(Role, &str) -> Option<&Update>` and `assignments()`.
+Only direct bounded known assignments enter it. A missing lookup is not proof
+that the server has no delegate; unknown fields stay in the raw update.
+Requests never enter it. The session uses this same reducer and the host should
+apply the documented roster/profile/unknown-bank invalidation with it.

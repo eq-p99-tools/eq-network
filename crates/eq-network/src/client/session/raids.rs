@@ -163,8 +163,9 @@ pub(super) struct Raids {
     delegation_staged: Vec<RaidUpdate>,
     /// Admission expansion fact, independent of a raid incarnation.
     delegation_expansion: Option<bool>,
-    /// One submitted delegation awaiting server news; never a role grant.
-    delegation_pending: Option<(eq_network_game::raid::delegation::Role, String)>,
+    /// Latest successfully submitted explicit action stamp, for queue deduplication.
+    /// No server response or guessed timer is required for a fresh action.
+    delegation_submitted: Option<delegation::Submitted>,
     /// Last changed delegation prerequisites, fencing already queued input.
     delegation_changed: Option<Instant>,
     /// The first invitation, until answered or the raid state is reset.
@@ -239,24 +240,13 @@ impl Raids {
                 if let Some(raid) = self.raid.as_mut() {
                     raid.delegation.ranks = *ranks;
                     if ranks.is_none() {
-                        raid.delegation.clear_roles();
+                        raid.delegation.roles.clear();
                     }
                 }
             }
             RaidUpdate::Delegation(update) => {
                 if let Some(raid) = self.raid.as_mut() {
-                    raid.delegation.receive(update);
-                }
-                if update.action <= 1
-                    && update.role().is_some_and(|role| {
-                        self.delegation_pending
-                            .as_ref()
-                            .is_some_and(|(pending, name)| {
-                                *pending == role && name.eq_ignore_ascii_case(&update.name)
-                            })
-                    })
-                {
-                    self.delegation_pending = None;
+                    raid.delegation.roles.receive(update);
                 }
             }
             RaidUpdate::Invited { inviter } => {
@@ -285,7 +275,7 @@ impl Raids {
             RaidUpdate::Removed { member } => {
                 if let Some(raid) = self.raid.as_mut() {
                     raid.members.retain(|known| known.name != *member);
-                    raid.delegation.remove(member);
+                    raid.delegation.roles.remove_member(member);
                 }
             }
             RaidUpdate::Disbanded => {
@@ -340,7 +330,7 @@ impl Raids {
     /// Tells the host of held updates, as the server sent them.
     fn release(&mut self, updates: Vec<RaidUpdate>, out: &mut Out<'_, '_>) -> Result<()> {
         for update in updates {
-            self.delegation_news(&update, out.now, out.sender.name);
+            self.delegation_news(&update, out.now);
             self.follow_news(&update, out.sender.name, out.now);
             said(update, out)?;
         }
@@ -897,20 +887,6 @@ impl Feature for Raids {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         self.player = Some(out.sender.name.to_owned());
-        if let Message::RaidDelegationRefused { role, member } = message {
-            if self
-                .delegation_pending
-                .as_ref()
-                .is_some_and(|(pending, name)| {
-                    role.is_some_and(|role| role == *pending)
-                        || member
-                            .as_ref()
-                            .is_some_and(|member| member.eq_ignore_ascii_case(name))
-                })
-            {
-                self.delegation_pending = None;
-            }
-        }
         let released = std::mem::take(&mut self.released);
         self.release(released, out)?;
         if let Some((inviter, reason)) = self.rejected_invitation.take() {
@@ -922,7 +898,7 @@ impl Feature for Raids {
             }
         }
         if let Message::Event(WorldEvent::Raid(update)) = message {
-            self.delegation_news(update, out.now, out.sender.name);
+            self.delegation_news(update, out.now);
             self.follow_news(update, out.sender.name, out.now);
         }
         Ok(())

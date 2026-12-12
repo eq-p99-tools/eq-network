@@ -297,56 +297,319 @@ mod malformed_delivery_tests {
     }
 }
 
-/// Known server rejection strings only; parsing a line never confirms a role.
-/// The retained EQEmu helpers use 8782/8783 for full delegate caches and
-/// 5082 with the selected name when that member is not in this raid.
-#[must_use]
-pub fn refusal(opcode: u16, body: &[u8]) -> Option<(Option<Role>, Option<String>)> {
-    let id = match opcode {
-        0x673c if body.len() == 12 => read::word(body, 0).ok()?,
-        crate::spells::TITANIUM_FORMATTED_OPCODE if body.len() >= 12 => read::word(body, 4).ok()?,
-        _ => return None,
-    };
-    match id {
-        8782 => Some((Some(Role::MainAssist), None)),
-        8783 => Some((Some(Role::MarkNpc), None)),
-        5082 if opcode == crate::spells::TITANIUM_FORMATTED_OPCODE && body.last() == Some(&0) => {
-            let line = crate::chat::parse_for(crate::GameDialect::Titanium, opcode, body, false)
-                .ok()??;
-            let mut args = line.arguments?.into_iter();
-            let member = args.next()?.text;
-            (!member.is_empty()).then_some((None, Some(member)))
+/// A pure eligibility refusal shared by rendering and session admission.
+/// Freshness, selected-member identity and transport are separate checks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum Unavailable {
+    /// This roster has not established its leader.
+    UnknownLeader,
+    /// The player is not the reported raid leader.
+    NotLeader,
+    /// The unique received roster falls outside native population bounds.
+    Population,
+    /// Admission expansion eligibility has not been received.
+    UnknownExpansion,
+    /// The known admission mask lacks the native required expansion.
+    ExpansionDisabled,
+    /// The effective bank or its native rank is unknown.
+    UnknownRank,
+    /// The known effective bank does not grant this delegation ability.
+    RankMissing,
+}
+impl Unavailable {
+    /// Shared local wording; this does not invent an original string ID.
+    #[must_use]
+    pub const fn reason(self) -> &'static str {
+        match self {
+            Self::UnknownLeader => "The current raid leader has not been reported.",
+            Self::NotLeader => "Only the raid leader can delegate this raid role.",
+            Self::Population => "Raid delegation requires 18 to 72 unique received raid members.",
+            Self::UnknownExpansion => {
+                "Raid delegation expansion eligibility has not been reported."
+            }
+            Self::ExpansionDisabled => "This admission does not enable raid leadership delegation.",
+            Self::UnknownRank => "Effective raid delegation leadership has not been reported.",
+            Self::RankMissing => "The effective raid leader lacks this delegation rank.",
         }
-        _ => None,
+    }
+}
+
+/// Shared native Raid Assist/Mark button prerequisites. Empty names do not
+/// contribute to population; ASCII case variants count as one received member.
+/// This pure helper neither admits a command nor changes received role state.
+///
+/// # Errors
+/// Returns the first missing or unknown native prerequisite.
+pub fn eligibility<'a>(
+    role: Role,
+    player: &str,
+    leader: Option<&str>,
+    members: impl IntoIterator<Item = &'a str>,
+    expansion: Option<bool>,
+    ranks: Option<Ranks>,
+) -> std::result::Result<(), Unavailable> {
+    let leader = leader
+        .filter(|name| !name.is_empty())
+        .ok_or(Unavailable::UnknownLeader)?;
+    if player.is_empty() || !leader.eq_ignore_ascii_case(player) {
+        return Err(Unavailable::NotLeader);
+    }
+    let unique: std::collections::BTreeSet<_> = members
+        .into_iter()
+        .filter(|name| !name.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect();
+    if !(18..=72).contains(&unique.len()) {
+        return Err(Unavailable::Population);
+    }
+    match expansion {
+        None => return Err(Unavailable::UnknownExpansion),
+        Some(false) => return Err(Unavailable::ExpansionDisabled),
+        Some(true) => {}
+    }
+    match ranks.and_then(|ranks| ranks.permits(role)) {
+        None => Err(Unavailable::UnknownRank),
+        Some(false) => Err(Unavailable::RankMissing),
+        Some(true) => Ok(()),
     }
 }
 
 #[cfg(test)]
-mod refusal_tests {
+mod eligibility_tests {
     use super::*;
     #[test]
-    fn raid_delegation_rejection_identity_does_not_use_unrelated_or_unterminated_chat() {
-        use crate::message::{self, Message};
-        for (id, role) in [(8782u32, Role::MainAssist), (8783, Role::MarkNpc)] {
-            let mut body = vec![0; 12];
-            body[..4].copy_from_slice(&id.to_le_bytes());
-            assert_eq!(refusal(0x673c, &body), Some((Some(role), None)));
-            assert!(matches!(message::titanium(0x673c, &body).as_slice(),
-                [Message::RaidDelegationRefused { role: Some(received), member: None }] if *received == role));
-            assert_eq!(refusal(0x673c, &body[..11]), None);
+    fn raid_delegation_shared_eligibility_covers_both_roles_unique_names_and_native_bounds() {
+        let roster: Vec<_> = (0..73).map(|index| format!("Member{index}")).collect();
+        let names = |count: usize| roster.iter().take(count).map(String::as_str);
+        let ranks = Some(Ranks {
+            main_assist: 1,
+            mark_npc: 3,
+        });
+        for role in [Role::MainAssist, Role::MarkNpc] {
+            assert_eq!(
+                eligibility(role, "Tester", Some("tEsTeR"), names(18), Some(true), ranks),
+                Ok(())
+            );
+            assert_eq!(
+                eligibility(role, "Tester", Some("Tester"), names(72), Some(true), ranks),
+                Ok(())
+            );
+            for count in [0, 17, 73] {
+                assert_eq!(
+                    eligibility(
+                        role,
+                        "Tester",
+                        Some("Tester"),
+                        names(count),
+                        Some(true),
+                        ranks
+                    ),
+                    Err(Unavailable::Population)
+                );
+            }
+            assert_eq!(
+                eligibility(role, "Tester", None, names(18), Some(true), ranks),
+                Err(Unavailable::UnknownLeader)
+            );
+            assert_eq!(
+                eligibility(role, "Tester", Some("Other"), names(18), Some(true), ranks),
+                Err(Unavailable::NotLeader)
+            );
+            assert_eq!(
+                eligibility(role, "Tester", Some("Tester"), names(18), None, ranks),
+                Err(Unavailable::UnknownExpansion)
+            );
+            assert_eq!(
+                eligibility(
+                    role,
+                    "Tester",
+                    Some("Tester"),
+                    names(18),
+                    Some(false),
+                    ranks
+                ),
+                Err(Unavailable::ExpansionDisabled)
+            );
+            assert_eq!(
+                eligibility(role, "Tester", Some("Tester"), names(18), Some(true), None),
+                Err(Unavailable::UnknownRank)
+            );
+            assert_eq!(
+                eligibility(
+                    role,
+                    "Tester",
+                    Some("Tester"),
+                    names(18),
+                    Some(true),
+                    Some(Ranks {
+                        main_assist: 0,
+                        mark_npc: 0
+                    })
+                ),
+                Err(Unavailable::RankMissing)
+            );
+            assert_eq!(
+                eligibility(
+                    role,
+                    "Tester",
+                    Some("Tester"),
+                    names(18),
+                    Some(true),
+                    Some(Ranks {
+                        main_assist: 4,
+                        mark_npc: 4
+                    })
+                ),
+                Err(Unavailable::UnknownRank)
+            );
         }
-        let mut formatted = vec![0; 12];
-        formatted[4..8].copy_from_slice(&5082u32.to_le_bytes());
-        formatted.extend(b"Member\0");
+        let duplicate = names(17).chain(["MEMBER0", "member1", ""]);
         assert_eq!(
-            refusal(crate::spells::TITANIUM_FORMATTED_OPCODE, &formatted),
-            Some((None, Some("Member".into())))
+            eligibility(
+                Role::MainAssist,
+                "Tester",
+                Some("Tester"),
+                duplicate,
+                Some(true),
+                ranks
+            ),
+            Err(Unavailable::Population)
         );
-        formatted.pop();
-        assert_eq!(
-            refusal(crate::spells::TITANIUM_FORMATTED_OPCODE, &formatted),
-            None
-        );
-        assert_eq!(refusal(0x673c, &[0; 12]), None);
+    }
+}
+
+/// Bounded retained received assignments, shared by the SDK and host views.
+/// Missing entries are not proof that the server has no delegate. Requests
+/// never enter this reducer; only received updates and explicit lifecycle
+/// invalidation may change it. Raw updates remain available independently.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Roles {
+    entries: [[Option<Update>; SLOTS]; 2],
+}
+impl Roles {
+    /// Reduce a received update using direct native indices. Unknown roles
+    /// and out-of-range slots leave the bounded cache untouched. Unknown
+    /// actions or zero entities never create a known assignment.
+    pub fn receive(&mut self, update: &Update) {
+        let (Some(role), Some(slot)) = (update.role(), update.cache_slot()) else {
+            return;
+        };
+        let Some(cache) = self.entries.get_mut(role.index()) else {
+            return;
+        };
+        for known in cache.iter_mut() {
+            if known
+                .as_ref()
+                .is_some_and(|known| known.name.eq_ignore_ascii_case(&update.name))
+            {
+                *known = None;
+            }
+        }
+        if let Some(known) = cache.get_mut(slot) {
+            *known = (update.action == 0 && update.entity_id != 0 && !update.name.is_empty())
+                .then(|| update.clone());
+        }
+    }
+
+    /// Invalidate a removed member's retained assignments in both roles.
+    pub fn remove_member(&mut self, member: &str) {
+        for known in self.entries.iter_mut().flatten() {
+            if known
+                .as_ref()
+                .is_some_and(|known| known.name.eq_ignore_ascii_case(member))
+            {
+                *known = None;
+            }
+        }
+    }
+
+    /// Withdraw all retained assignments; this does not assert a server clear.
+    pub fn clear(&mut self) {
+        self.entries = Default::default();
+    }
+
+    /// A retained received assignment at its exact raw native cache index.
+    #[must_use]
+    pub fn lookup(&self, role: Role, slot: u32) -> Option<&Update> {
+        self.entries
+            .get(role.index())?
+            .get(usize::try_from(slot).ok()?)?
+            .as_ref()
+    }
+
+    /// A retained received assignment for this canonical current roster name.
+    /// Callers still own current roster and spawn-incarnation membership.
+    #[must_use]
+    pub fn for_member(&self, role: Role, member: &str) -> Option<&Update> {
+        self.entries
+            .get(role.index())?
+            .iter()
+            .flatten()
+            .find(|update| update.name.eq_ignore_ascii_case(member))
+    }
+
+    /// All bounded known assignments; no unknown raw slot is normalized into it.
+    pub fn assignments(&self) -> impl Iterator<Item = &Update> {
+        self.entries.iter().flatten().filter_map(Option::as_ref)
+    }
+}
+
+#[cfg(test)]
+mod roles_tests {
+    use super::*;
+    #[test]
+    fn raid_delegation_shared_roles_preserve_unknowns_raw_slots_and_received_lifetime() {
+        let mut roles = Roles::default();
+        let mut update = Update {
+            ability: 3,
+            slot: 0,
+            action: 0,
+            entity_id: 88,
+            name: "Member".into(),
+            unknown: [12, 16, 24],
+        };
+        roles.receive(&update);
+        assert_eq!(roles.lookup(Role::MainAssist, 0), Some(&update));
+        assert_eq!(roles.for_member(Role::MainAssist, "MEMBER"), Some(&update));
+        update.slot = 1;
+        roles.receive(&update);
+        assert!(roles.lookup(Role::MainAssist, 0).is_none());
+        assert_eq!(roles.lookup(Role::MainAssist, 1), Some(&update));
+        let received = roles.clone();
+        for slot in [3, u32::MAX] {
+            update.slot = slot;
+            roles.receive(&update);
+            assert_eq!(roles, received);
+        }
+        update.slot = 0;
+        update.ability = 5;
+        roles.receive(&update);
+        assert_eq!(roles, received);
+        update.ability = 4;
+        update.name = "Other".into();
+        roles.receive(&update);
+        assert!(roles.lookup(Role::MarkNpc, 0).is_some());
+        update.ability = 3;
+        update.slot = 1;
+        update.name = "Member".into();
+        update.action = 9;
+        roles.receive(&update);
+        assert!(roles.for_member(Role::MainAssist, "Member").is_none());
+        assert!(roles.lookup(Role::MarkNpc, 0).is_some());
+        update.action = 0;
+        update.entity_id = 0;
+        roles.receive(&update);
+        assert!(roles.lookup(Role::MainAssist, 1).is_none());
+        update.entity_id = 89;
+        roles.receive(&update);
+        update.action = 1;
+        roles.receive(&update);
+        assert!(roles.for_member(Role::MainAssist, "Member").is_none());
+        roles.remove_member("oThEr");
+        assert!(roles.assignments().next().is_none());
+        update.action = 0;
+        roles.receive(&update);
+        roles.clear();
+        assert!(roles.assignments().next().is_none());
     }
 }
