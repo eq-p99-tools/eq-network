@@ -558,6 +558,7 @@ impl Feature for Riders {
     }
 
     fn admitted(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
+        // [I] The native character clock phase at admission is not established.
         self.next_tick = Some(out.now + TICK);
         self.arrive(world, out)
     }
@@ -585,7 +586,8 @@ impl Feature for Riders {
             GameDialect::EqMac => return Self::check_the_frame(world, out),
         }
         match self.next_tick {
-            Some(next) if now < next => return Ok(()),
+            // eqgame.exe 0x42313f-0x423145 does not run this work at equality.
+            Some(next) if now <= next => return Ok(()),
             _ => self.next_tick = Some(now + TICK),
         }
         self.name_the_boat(world, out)

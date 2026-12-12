@@ -94,7 +94,8 @@ fn the_first_linked_tick_boards_and_two_unlinked_ticks_leave() {
         let sample = boat(&mut world, 8, BOAT, Position::default());
         let mut riders = Riders::default();
         riders.admitted(&mut world, out).unwrap();
-        let start = Instant::now() + TICK;
+        let period = TICK + Duration::from_millis(1);
+        let start = out.now + period;
         world.body.record_carrier_support(Some(sample));
         riders.tick(start, &mut world, out).unwrap();
         assert_eq!(world.vehicle.as_deref(), Some(BOAT));
@@ -102,14 +103,14 @@ fn the_first_linked_tick_boards_and_two_unlinked_ticks_leave() {
         riders
             .tick(start + Duration::from_millis(500), &mut world, out)
             .unwrap();
-        riders.tick(start + TICK, &mut world, out).unwrap();
+        riders.tick(start + period, &mut world, out).unwrap();
         world.body.record_carrier_support(None);
-        riders.tick(start + TICK * 2, &mut world, out).unwrap();
+        riders.tick(start + period * 2, &mut world, out).unwrap();
         // One unlinked tick keeps the name, as a jump on deck does.
         assert_eq!(world.vehicle.as_deref(), Some(BOAT));
-        riders.tick(start + TICK * 3, &mut world, out).unwrap();
+        riders.tick(start + period * 3, &mut world, out).unwrap();
         assert_eq!(world.vehicle, None);
-        riders.tick(start + TICK * 4, &mut world, out).unwrap();
+        riders.tick(start + period * 4, &mut world, out).unwrap();
     });
     assert_eq!(
         outcome.sent,
@@ -892,4 +893,104 @@ fn a_mac_era_profile_without_a_boat_arrives_as_ever() {
     });
     assert_eq!(outcome.sent, []);
     assert_eq!(arrivals(&outcome.events), Vec::<&Arrival>::new());
+}
+
+#[test]
+fn k2_carrier_tick_waits_past_one_second_and_boards_once_on_both_titanium_servers() {
+    for protocol in [
+        crate::client::ServerProtocol::EqEmu,
+        crate::client::ServerProtocol::Project1999,
+    ] {
+        let server = crate::client::session::servers::server_type(protocol);
+        let result = testing::run_on(server.wire(), |out| {
+            let mut world = admitted(out);
+            let sample = boat(&mut world, 8, BOAT, Position::default());
+            world.body.record_carrier_support(Some(sample));
+            let mut riders = Riders::default();
+            riders.admitted(&mut world, out).unwrap();
+            let start = out.now;
+            for ms in [0, 999, 1000] {
+                riders
+                    .tick(start + Duration::from_millis(ms), &mut world, out)
+                    .unwrap();
+                assert!(world.vehicle.is_none());
+                assert!(!world.riding.aboard.load(Ordering::Relaxed));
+            }
+            riders
+                .tick(start + Duration::from_millis(1001), &mut world, out)
+                .unwrap();
+            assert_eq!(world.vehicle.as_deref(), Some(BOAT));
+            for ms in [1002, 2001, 2002, 3003, 5000] {
+                riders
+                    .tick(start + Duration::from_millis(ms), &mut world, out)
+                    .unwrap();
+            }
+        });
+        assert_eq!(result.sent, [titanium_board(BOAT).unwrap()]);
+        assert_eq!(result.unreliable, []);
+    }
+}
+
+#[test]
+fn k2_carrier_relink_resets_two_tick_leave_and_long_gaps_do_not_catch_up() {
+    let result = testing::run(|out| {
+        let mut world = admitted(out);
+        let sample = boat(&mut world, 8, BOAT, Position::default());
+        let mut riders = Riders::default();
+        riders.admitted(&mut world, out).unwrap();
+        let start = out.now;
+        world.body.record_carrier_support(Some(sample));
+        riders
+            .tick(start + Duration::from_millis(1001), &mut world, out)
+            .unwrap();
+        world.body.record_carrier_support(None);
+        riders
+            .tick(start + Duration::from_millis(2001), &mut world, out)
+            .unwrap();
+        assert_eq!(riders.unlinked, 0);
+        riders
+            .tick(start + Duration::from_millis(2002), &mut world, out)
+            .unwrap();
+        assert_eq!(riders.unlinked, 1);
+        assert_eq!(world.vehicle.as_deref(), Some(BOAT));
+        world.body.record_carrier_support(Some(sample));
+        riders
+            .tick(start + Duration::from_millis(3003), &mut world, out)
+            .unwrap();
+        assert_eq!(riders.unlinked, 0);
+        world.body.record_carrier_support(None);
+        riders
+            .tick(start + Duration::from_secs(20), &mut world, out)
+            .unwrap();
+        assert_eq!(
+            riders.unlinked, 1,
+            "a stalled loop is not multiple observed ticks"
+        );
+        assert_eq!(world.vehicle.as_deref(), Some(BOAT));
+        riders
+            .tick(start + Duration::from_millis(21000), &mut world, out)
+            .unwrap();
+        assert_eq!(riders.unlinked, 1);
+        riders
+            .tick(start + Duration::from_millis(21001), &mut world, out)
+            .unwrap();
+        assert!(world.vehicle.is_none());
+        assert!(!world.riding.aboard.load(Ordering::Relaxed));
+        riders
+            .tick(start + Duration::from_secs(30), &mut world, out)
+            .unwrap();
+        world.body.record_carrier_support(Some(sample));
+        riders
+            .tick(start + Duration::from_millis(31001), &mut world, out)
+            .unwrap();
+    });
+    assert_eq!(
+        result.sent,
+        [
+            titanium_board(BOAT).unwrap(),
+            titanium_leave(),
+            titanium_board(BOAT).unwrap()
+        ]
+    );
+    assert_eq!(result.unreliable, []);
 }

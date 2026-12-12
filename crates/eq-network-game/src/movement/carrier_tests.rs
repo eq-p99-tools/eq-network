@@ -1,6 +1,8 @@
 //! Carrier-relative budgets, yaw and existing update pacing.
 use super::*;
-use crate::movement::{carrier_local, carrier_world, CarrierSample, Support, TITANIUM_FLAGS};
+use crate::movement::{
+    carrier_local, carrier_world, CarrierSample, Support, POSITION_OPCODE, TITANIUM_FLAGS,
+};
 
 fn sample(start: Instant, at: Instant) -> CarrierSample {
     CarrierSample {
@@ -541,4 +543,57 @@ fn a_jump_on_a_boat_sends_only_its_own_rise() {
             Ok(())
         })
         .unwrap();
+}
+
+#[test]
+fn k2_still_carrier_world_packets_keep_the_shared_tick_and_zero_own_velocity() {
+    let start = Instant::now();
+    let mut session = setup(start).with_gate(Some(UpdateGate::Flagged {
+        pack: |sample| sample.packet(),
+        rule: TITANIUM_FLAGS,
+    }));
+    let local = attach(&mut session, start);
+    let mut sent = Vec::new();
+    for step in 2..=21_u16 {
+        let ms = u64::from(step) * 100;
+        let at = start + Duration::from_millis(ms);
+        let pose = Position {
+            x: 100.0 + f32::from(step),
+            y: -30.0,
+            heading: (f32::from(step) * 8.0).rem_euclid(512.0),
+            ..Position::default()
+        };
+        let proposed = request(start, at, pose, local);
+        let world_position = proposed.command.position;
+        session.allow_carrier(Some((sample(start, at), pose)));
+        session
+            .send_move_sample(proposed.as_ref(), at, |_| {
+                panic!("passive carry must not create an extra update flag")
+            })
+            .unwrap();
+        assert!(!session
+            .tick_sample(at, |_| panic!("timer is not past its next boundary"))
+            .unwrap());
+        let boundaries: &[u64] = match step {
+            2 => &[280, 281],
+            11 => &[1100, 1101],
+            21 => &[2101, 2102],
+            _ => &[],
+        };
+        for (index, &when) in boundaries.iter().enumerate() {
+            let released = session
+                .tick_sample(start + Duration::from_millis(when), |wire| {
+                    assert_eq!(wire.position, world_position);
+                    assert_eq!(wire.delta, [0.0; 3]);
+                    assert_eq!(wire.animation, 0);
+                    assert_eq!(wire.delta_heading, 0);
+                    assert_eq!(wire.packet()?.opcode, POSITION_OPCODE);
+                    sent.push(when);
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(released, index == 1);
+        }
+    }
+    assert_eq!(sent, [281, 1101, 2102]);
 }
