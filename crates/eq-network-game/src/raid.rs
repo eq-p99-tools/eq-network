@@ -22,6 +22,9 @@ use serde::Serialize;
 /// Received Raid delegation and its effective leadership authority.
 pub mod delegation;
 
+/// Unattributed Titanium Find PC transport geometry.
+pub mod find_pc;
+
 /// `OP_RaidInvite`: every raid command the player sends.
 pub const COMMAND_OPCODE: u16 = 0x5891;
 /// `OP_RaidUpdate` (and `OP_RaidJoin`, the same number): every raid update
