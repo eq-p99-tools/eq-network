@@ -1190,3 +1190,22 @@ fn deep_floor_read_does_not_change_unread_dialect_arrival_bounds() {
         assert_eq!(outcome.sent, []);
     }
 }
+
+#[test]
+fn deep_arrival_keeps_the_existing_capability_and_shared_command_stamp_checks() {
+    let riders = Riders::default();
+    assert_eq!(riders.capabilities(), [Capability::BoatRiding]);
+    let mut command = placement(Some(Position {
+        z: -100.0,
+        ..carrier_world(AT, DECK)
+    }));
+    let created = command.created().unwrap();
+    assert_eq!(super::super::actions::stale(&command, 5, created), None);
+    assert!(super::super::actions::stale(&command, 6, created).is_some());
+    assert!(super::super::actions::stale(&command, 5, created + Duration::from_secs(1)).is_some());
+    let ClientCommand::Zoning(stamped) = &mut command else {
+        unreachable!()
+    };
+    stamped.stamp.created = created + Duration::from_nanos(1);
+    assert!(super::super::actions::stale(&command, 5, created).is_some());
+}
