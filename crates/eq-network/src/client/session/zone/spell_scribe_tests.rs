@@ -101,7 +101,7 @@ fn spellscribe_is_unoffered_on_other_generations_and_stale_requests_never_send()
     let stale = ClientCommand::Social(
         Stamp {
             session_id: 5,
-            created: Instant::now() - Duration::from_secs(60),
+            created: Instant::now().checked_sub(Duration::from_secs(60)).unwrap(),
         }
         .on(SocialCommand::SpellScribe),
     );
