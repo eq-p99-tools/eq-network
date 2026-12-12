@@ -1539,9 +1539,12 @@ pub enum WorldEvent {
     /// An answer to a resurrection, sacrifice, translocation or duel offer that
     /// the session refused, for one admission.
     OfferAnswer(crate::stamp::Admitted<crate::confirmations::OfferAnswer>),
-    /// A sacrifice was cast on the player; the player may accept, giving
-    /// their life for the caster's gain, or decline it.
+    /// A raw decoded sacrifice observation. The session must register it
+    /// before the player can answer its admission-scoped question.
     SacrificeOffer(crate::confirmations::SacrificeOffer),
+    /// The session's admission-scoped invitation to answer this sacrifice.
+    /// A raw decoded offer alone is not an answerable question.
+    SacrificeQuestion(crate::confirmations::ConsentOffer<crate::confirmations::SacrificeOffer>),
     /// A translocate was cast on the player; the player may accept, going
     /// where it takes them, or decline it.
     TranslocateOffer(crate::confirmations::ConsentOffer<crate::confirmations::TranslocateOffer>),
