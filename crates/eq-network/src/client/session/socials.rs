@@ -175,11 +175,10 @@ impl Feature for Socials {
             | SocialCommand::SocialEmote { .. }
             | SocialCommand::Assist { .. }
             | SocialCommand::YellForHelp => true,
-            SocialCommand::Animate { .. } => !self.eqmac,
+            SocialCommand::Animate { .. } | SocialCommand::SpellScribe => !self.eqmac,
             SocialCommand::ToggleStance { .. } => !self.eqmac && self.weapon_stances(),
             SocialCommand::Rewind => self.rewinds(),
             SocialCommand::MoveLog | SocialCommand::WebUpdate => self.server_reports(),
-            SocialCommand::SpellScribe => !self.eqmac,
         }
     }
 

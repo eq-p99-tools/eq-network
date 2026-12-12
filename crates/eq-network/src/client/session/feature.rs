@@ -356,7 +356,7 @@ pub(in crate::client) struct World {
     /// (`CharacterSession::world_ruleset`): Pick Pockets on a player tests
     /// it for 4 (read R49-31 d, e).
     pub(super) ruleset: Owned<Option<u32>, super::zone::Owner>,
-    /// Received Titanium world gate, retained independently of PvP.
+    /// Received Titanium world gate, retained independently of `PvP`.
     pub(super) spell_scribe_selector:
         Owned<Option<eq_network_game::rules::SpellScribeSelector>, super::zone::Owner>,
     /// How the zone session ends, once a feature has decided; see [`World::end`].
