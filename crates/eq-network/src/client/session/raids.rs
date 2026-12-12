@@ -674,7 +674,9 @@ impl Feature for Raids {
         // Unobserved/pre-admission messages cannot leave a response queued
         // for an unrelated later message.
         self.rejected_invitation = None;
-        if !world.ready() { return; }
+        if !world.ready() {
+            return;
+        }
         if let Some(held) = self.held.take() {
             if self.resolve(held, message) {
                 return;
