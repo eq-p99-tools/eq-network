@@ -263,6 +263,7 @@ fn the_profile_says_what_is_in_the_spellbook() {
     assert!(matches!(
         &titanium(PROFILE_OPCODE, &profile)[..],
         [
+            Message::Event(WorldEvent::Raid(crate::raid::RaidUpdate::DelegationExpansion { enabled: Some(false) })),
             Message::AlternateAdvancement(crate::alternate_advancement::Update::Selections(Some(_))),
             Message::AlternateAdvancement(crate::alternate_advancement::Update::Points(Some(_))),
             Message::PointPurchases(crate::purchases::Message::Update(crate::purchases::Update::AdventurePoints(_))),
@@ -289,6 +290,9 @@ fn the_profile_says_what_is_in_the_spellbook() {
     assert!(matches!(
         titanium(PROFILE_OPCODE, &[0; 8])[..],
         [
+            Message::Event(WorldEvent::Raid(
+                crate::raid::RaidUpdate::DelegationExpansion { enabled: None }
+            )),
             Message::Unreadable {
                 part: Part::World,
                 ..

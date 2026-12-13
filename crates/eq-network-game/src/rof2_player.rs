@@ -936,6 +936,7 @@ pub fn player(profile_body: &[u8], spawn_body: &[u8], revolution: f32) -> Result
             wisdom,
         }),
         titanium_environment: None,
+        titanium_profile_type: None,
         spawn_id,
         race: profile.race,
         class: Some(u32::from(profile.class)).filter(|value| (1..=16).contains(value)),

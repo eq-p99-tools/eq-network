@@ -23,7 +23,7 @@ pub const TITANIUM_EXPANSIONS_OPCODE: u16 = 0x04ec;
 /// `EQMac`'s `OP_ExpansionInfo`, from the world before the character list.
 pub const EQMAC_EXPANSIONS_OPCODE: u16 = 0xd841;
 
-/// The length of Titanium's log-server settings.
+/// The known prefix of Titanium's log-server settings.
 const TITANIUM_LENGTH: usize = 264;
 /// The length of `EQMac`'s log-server settings from the world.
 const EQMAC_WORLD_LENGTH: usize = 244;
@@ -42,6 +42,21 @@ impl LanguageZeroSelector {
     /// Whether the program chooses the alternate installed name string.
     #[must_use]
     pub const fn alternate_name(self) -> bool {
+        self.0 != 0
+    }
+}
+
+/// The received Titanium world setting gating `/spellscribe`.
+/// Only zero versus nonzero has an established meaning here. This is not
+/// an account privilege or a promise that the server handles the request.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct SpellScribeSelector(pub u32);
+
+impl SpellScribeSelector {
+    /// Whether this world setting allows the command's remaining checks.
+    #[must_use]
+    pub const fn enabled(self) -> bool {
         self.0 != 0
     }
 }
@@ -68,6 +83,9 @@ pub struct WorldRules {
     /// off there. The `EQMac` copy's word at 16 is [`Self::gibberish`],
     /// which TAKP's program uses the same way (read R49-4m).
     pub listener_garble: Option<bool>,
+    /// Titanium's raw `/spellscribe` gate at word 20. Absent means the
+    /// field has not been received or its generation is not mapped.
+    pub spell_scribe_selector: Option<SpellScribeSelector>,
     /// Titanium: whether the petition window is open to players.
     pub petition_window: Option<bool>,
     /// Titanium: whether voice macros are enabled.
@@ -104,10 +122,12 @@ pub struct WorldRules {
 /// [`crate::world::titanium_world_name`]'s.
 ///
 /// # Errors
-/// Rejects any other length.
+/// Rejects a body shorter than the known 264-byte prefix. Additional bytes
+/// remain uninterpreted. The native receiver (0x45c3d9) reads through offset
+/// 263 without requiring an exact body length.
 pub fn titanium_rules(body: &[u8]) -> Result<WorldRules> {
     ensure!(
-        body.len() == TITANIUM_LENGTH,
+        body.len() >= TITANIUM_LENGTH,
         "invalid log-server settings length"
     );
     Ok(WorldRules {
@@ -115,6 +135,7 @@ pub fn titanium_rules(body: &[u8]) -> Result<WorldRules> {
         pvp: u32::from(byte(body, 4)?),
         no_drop_trades: byte(body, 8)? != 0,
         listener_garble: Some(word(body, 16)? != 0),
+        spell_scribe_selector: Some(SpellScribeSelector(word(body, 20)?)),
         petition_window: Some(byte(body, 260)? != 0),
         voice_macros: Some(byte(body, 261)? != 0),
         mail: Some(byte(body, 262)? != 0),
@@ -220,6 +241,7 @@ mod tests {
                 pvp: 2,
                 no_drop_trades: true,
                 listener_garble: Some(false),
+                spell_scribe_selector: Some(SpellScribeSelector(0)),
                 petition_window: Some(true),
                 voice_macros: Some(false),
                 mail: Some(true),
@@ -236,7 +258,6 @@ mod tests {
             Some(false)
         );
         assert!(titanium_rules(&body[..263]).is_err());
-        assert!(titanium_rules(&[0; 265]).is_err());
     }
 
     #[test]
@@ -254,8 +275,52 @@ mod tests {
             assert_eq!(selector.alternate_name(), raw != 0);
             assert_eq!(rules.pvp, u32::from(raw == 0));
         }
-        for length in [0, 3, 263, 265] {
+        for length in [0, 3, 263] {
             assert!(titanium_rules(&vec![0; length]).is_err());
+        }
+    }
+
+    #[test]
+    fn spellscribe_selector_preserves_absent_zero_and_nonzero_without_cross_generation_guessing() {
+        assert_eq!(WorldRules::default().spell_scribe_selector, None);
+        for raw in [0_u32, 1, 0x100, 0x8000_0000, u32::MAX] {
+            let mut body = [0_u8; 264];
+            body[20..24].copy_from_slice(&raw.to_le_bytes());
+            let selector = titanium_rules(&body)
+                .unwrap()
+                .spell_scribe_selector
+                .unwrap();
+            assert_eq!(selector.0, raw);
+            assert_eq!(selector.enabled(), raw != 0);
+        }
+        for length in 0..264 {
+            assert!(titanium_rules(&vec![0; length]).is_err());
+        }
+        for length in [24, 244] {
+            let mut body = vec![0; length];
+            body[20..24].copy_from_slice(&u32::MAX.to_le_bytes());
+            let rules = eqmac_rules(&body).unwrap();
+            assert_eq!(rules.test_server, Some(true));
+            assert_eq!(rules.spell_scribe_selector, None);
+        }
+    }
+
+    #[test]
+    fn titanium_rules_keep_the_known_prefix_with_an_unread_tail() {
+        let mut body = vec![0; 264];
+        body[..4].copy_from_slice(&0x8000_0000_u32.to_le_bytes());
+        body[4] = 2;
+        body[8] = 1;
+        body[16] = 1;
+        body[260..264].copy_from_slice(&[1, 1, 1, 1]);
+        let expected = titanium_rules(&body).unwrap();
+        for tail in [vec![0xab, 0xcd], vec![0; 256], vec![0xff; 1024]] {
+            let mut extended = body.clone();
+            extended.extend(tail);
+            assert_eq!(titanium_rules(&extended).unwrap(), expected);
+        }
+        for length in 0..264 {
+            assert!(titanium_rules(&body[..length]).is_err());
         }
     }
 

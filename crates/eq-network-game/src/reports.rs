@@ -43,12 +43,12 @@ pub const TITANIUM_PETITION_OPCODE: u16 = 0x251f;
 pub const TITANIUM_BUG_OPCODE: u16 = 0x7ac2;
 /// Titanium's `OP_Feedback`.
 pub const TITANIUM_FEEDBACK_OPCODE: u16 = 0x5306;
-/// Titanium's `/viewpetition` from a player who is not a GM (0x470c6a):
-/// the player's name. Stock `EQEmu`'s opcode list has no name for it, so
+/// Titanium's `/viewpetition` (0x470c6a) when the world's petition-window
+/// setting is off: the player's name. Stock `EQEmu`'s opcode list has no name for it, so
 /// the server drops it.
 pub const TITANIUM_VIEW_PETITION_OPCODE: u16 = 0x19d8;
-/// `OP_PetitionDelete`: Titanium's `/deletepetition` from a player who is
-/// not a GM (0x470ce3): the player's name. Stock `EQEmu` reads a GM
+/// `OP_PetitionDelete`: Titanium's `/deletepetition` (0x470ce3) when the
+/// world's petition-window setting is off: the player's name. Stock `EQEmu` reads a GM
 /// window's `PetitionUpdate_Struct` here and drops a body of any other
 /// length (`Client::Handle_OP_PetitionDelete`).
 pub const TITANIUM_DELETE_PETITION_OPCODE: u16 = 0x5692;
@@ -584,10 +584,10 @@ pub enum ReportCommand {
         /// feedback carries it.
         place: Option<BugPlace>,
     },
-    /// Titanium's `/viewpetition` from a player who is not a GM
-    /// ([`petition_queue`]); a GM's shows the petition window instead.
+    /// Titanium's `/viewpetition` in the world's text form
+    /// ([`petition_queue`]); its window form opens the ticket window instead.
     ViewPetition,
-    /// Titanium's `/deletepetition` from a player who is not a GM
+    /// Titanium's `/deletepetition` in the world's text form
     /// ([`petition_queue`]).
     DeletePetition,
 }

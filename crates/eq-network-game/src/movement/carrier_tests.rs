@@ -1,6 +1,8 @@
 //! Carrier-relative budgets, yaw and existing update pacing.
 use super::*;
-use crate::movement::{carrier_local, carrier_world, CarrierSample, Support, TITANIUM_FLAGS};
+use crate::movement::{
+    carrier_local, carrier_world, CarrierSample, Support, POSITION_OPCODE, TITANIUM_FLAGS,
+};
 
 fn sample(start: Instant, at: Instant) -> CarrierSample {
     CarrierSample {
@@ -13,16 +15,17 @@ fn sample(start: Instant, at: Instant) -> CarrierSample {
 }
 
 fn setup(start: Instant) -> MotionSession {
-    let mut session = MotionSession::new(
-        11,
-        7,
+    setup_at(
+        start,
         Position {
             x: 20.0,
             ..Position::default()
         },
-        start,
     )
-    .unwrap();
+}
+
+fn setup_at(start: Instant, position: Position) -> MotionSession {
+    let mut session = MotionSession::new(11, 7, position, start).unwrap();
     session
         .calibrate(
             MotionCalibration {
@@ -474,7 +477,7 @@ fn walking_off_or_a_missing_report_removes_carrier_allowance() {
 }
 
 #[test]
-fn a_replaced_id_or_point_outside_the_radius_cannot_carry() {
+fn a_replaced_id_or_excessive_deck_travel_cannot_carry() {
     let start = Instant::now();
     let mut session = setup(start);
     let local = attach(&mut session, start);
@@ -495,7 +498,7 @@ fn a_replaced_id_or_point_outside_the_radius_cannot_carry() {
     session.allow_carrier(Some((sample(start, at), pose)));
     assert!(session
         .send_move_sample(request(start, at, pose, near).as_ref(), at, |_| panic!(
-            "outside radius"
+            "excessive deck travel"
         ))
         .is_err());
     assert_eq!(
@@ -541,4 +544,186 @@ fn a_jump_on_a_boat_sends_only_its_own_rise() {
             Ok(())
         })
         .unwrap();
+}
+
+#[test]
+fn k2_still_carrier_world_packets_keep_the_shared_tick_and_zero_own_velocity() {
+    for radius in [20.0, 800.0] {
+        k2_still_carrier_at(radius);
+    }
+}
+
+fn k2_still_carrier_at(radius: f32) {
+    let start = Instant::now();
+    let local = Position {
+        x: radius,
+        ..Position::default()
+    };
+    let mut session = setup_at(start, local).with_gate(Some(UpdateGate::Flagged {
+        pack: |sample| sample.packet(),
+        rule: TITANIUM_FLAGS,
+    }));
+    let first = start + Duration::from_millis(100);
+    session.allow_carrier(Some((sample(start, first), Position::default())));
+    session
+        .send_move_sample(
+            request(start, first, Position::default(), local).as_ref(),
+            first,
+            |_| Ok(()),
+        )
+        .unwrap();
+    let mut sent = Vec::new();
+    for step in 2..=21_u16 {
+        let ms = u64::from(step) * 100;
+        let at = start + Duration::from_millis(ms);
+        let pose = Position {
+            x: 100.0 + f32::from(step),
+            y: -30.0,
+            heading: (f32::from(step) * 8.0).rem_euclid(512.0),
+            ..Position::default()
+        };
+        let proposed = request(start, at, pose, local);
+        let world_position = proposed.command.position;
+        session.allow_carrier(Some((sample(start, at), pose)));
+        session
+            .send_move_sample(proposed.as_ref(), at, |_| {
+                panic!("passive carry must not create an extra update flag")
+            })
+            .unwrap();
+        assert!(!session
+            .tick_sample(at, |_| panic!("timer is not past its next boundary"))
+            .unwrap());
+        let boundaries: &[u64] = match step {
+            2 => &[280, 281],
+            11 => &[1100, 1101],
+            21 => &[2101, 2102],
+            _ => &[],
+        };
+        for (index, &when) in boundaries.iter().enumerate() {
+            let released = session
+                .tick_sample(start + Duration::from_millis(when), |wire| {
+                    assert_eq!(wire.position, world_position);
+                    assert_eq!(wire.delta, [0.0; 3]);
+                    assert_eq!(wire.animation, 0);
+                    assert_eq!(wire.delta_heading, 0);
+                    assert_eq!(wire.packet()?.opcode, POSITION_OPCODE);
+                    sent.push(when);
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(released, index == 1);
+        }
+    }
+    assert_eq!(sent, [281, 1101, 2102]);
+}
+
+#[test]
+fn floor_supported_riders_on_either_side_of_six_hundred_keep_the_same_own_budget() {
+    let start = Instant::now();
+    for radius in [599.0, 600.0, 601.0, 800.0] {
+        let mut local = Position {
+            x: radius,
+            ..Position::default()
+        };
+        let mut session = setup_at(start, local);
+        let first = start + Duration::from_millis(100);
+        session.allow_carrier(Some((sample(start, first), Position::default())));
+        session
+            .send_move_sample(
+                request(start, first, Position::default(), local).as_ref(),
+                first,
+                |_| Ok(()),
+            )
+            .unwrap();
+        let at = start + Duration::from_millis(200);
+        let pose = Position {
+            x: 100.0,
+            heading: 128.0,
+            ..Position::default()
+        };
+        session.allow_carrier(Some((sample(start, at), pose)));
+        session
+            .send_move_sample(request(start, at, pose, local).as_ref(), at, |wire| {
+                assert_eq!(wire.delta, [0.0; 3]);
+                assert_eq!(wire.animation, 0);
+                Ok(())
+            })
+            .unwrap();
+        let walking = start + Duration::from_millis(300);
+        local.x += 0.6;
+        session.allow_carrier(Some((sample(start, walking), pose)));
+        session
+            .send_move_sample(
+                request(start, walking, pose, local).as_ref(),
+                walking,
+                |_| Ok(()),
+            )
+            .unwrap();
+        let excessive = start + Duration::from_millis(400);
+        local.x += 0.7;
+        let before = session.position();
+        session.allow_carrier(Some((sample(start, excessive), pose)));
+        assert!(session
+            .send_move_sample(
+                request(start, excessive, pose, local).as_ref(),
+                excessive,
+                |_| panic!("own walk exceeded budget")
+            )
+            .is_err());
+        assert_eq!(session.position(), before);
+    }
+}
+
+#[test]
+fn a_new_distant_carrier_attachment_never_buys_a_free_world_displacement() {
+    let start = Instant::now();
+    let at = start + Duration::from_millis(100);
+    let pose = Position {
+        x: 1000.0,
+        ..Position::default()
+    };
+    let local = Position {
+        x: 800.0,
+        ..Position::default()
+    };
+    for trusted in [false, true] {
+        let mut session = setup(start);
+        let before = session.position();
+        session.allow_carrier(trusted.then_some((sample(start, at), pose)));
+        let proposed = request(start, at, pose, local);
+        assert!(!session.is_passive(proposed.as_ref()));
+        assert!(session
+            .send_move_sample(proposed.as_ref(), at, |_| panic!(
+                "new support cannot teleport"
+            ))
+            .is_err());
+        assert_eq!(session.position(), before);
+        assert_eq!(session.counter.entries(), 0);
+    }
+}
+
+#[test]
+fn carrier_local_overflow_is_refused_for_both_endpoints() {
+    let now = Instant::now();
+    let at = now + Duration::from_millis(100);
+    let named = sample(now, at);
+    let pose = Position {
+        x: -f32::MAX,
+        ..Position::default()
+    };
+    let point = Position {
+        x: f32::MAX,
+        ..Position::default()
+    };
+    let mut guard = MovementGuard::new(11, Position::default(), now);
+    guard.allow_carrier(Some((named, pose)));
+    let proposed =
+        MovementRequest::new(MovementMode::Forward, point).supported_by(Support::Spawn(named));
+    assert!(guard.check_carrier(&proposed).is_err());
+    guard.allow_carrier(Some((named, Position::default())));
+    guard.position = point;
+    guard.carrier = Some((named, pose));
+    let proposed = MovementRequest::new(MovementMode::Forward, Position::default())
+        .supported_by(Support::Spawn(named));
+    assert!(guard.check_carrier(&proposed).is_err());
 }

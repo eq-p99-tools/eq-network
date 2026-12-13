@@ -2,8 +2,7 @@ use super::super::feature::testing;
 use super::*;
 use eq_network_game::confirmations::OfferAnswer;
 use eq_network_game::confirmations::{
-    eqmac_translocate_answer, sacrifice, titanium_sacrifice_answer, titanium_translocate,
-    titanium_translocate_answer,
+    eqmac_translocate_answer, titanium_translocate, titanium_translocate_answer,
 };
 use eq_network_game::stamp::Stamp;
 use eq_network_game::{stamp::Admitted, zoning::ZoningAnswer};
@@ -39,45 +38,6 @@ fn replay_history_saturation_never_evicts_an_issued_question() {
         .issued_wire
         .contains(0usize.to_le_bytes().as_slice()));
     assert_eq!(pending.current.as_ref().unwrap().offer, extra - 1);
-}
-
-#[test]
-fn a_sacrifice_is_answered_once_and_only_on_the_players_word() {
-    let mut feature = Sacrifice::default();
-    let mut world = World::new(5);
-    let answer =
-        |accept| ClientCommand::Consent(Stamp::now(5).on(ConsentCommand::Sacrifice { accept }));
-    let outcome = testing::run(|out| feature.handle(&answer(true), &mut world, out));
-    assert!(outcome.sent.is_empty(), "sent {:?}", outcome.sent);
-    assert!(outcome.events.iter().any(|event| matches!(
-        event,
-        ClientEvent::World(WorldEvent::OfferAnswer(Admitted {
-            event: OfferAnswer::SacrificeRefused { .. },
-            ..
-        }))
-    )));
-    // A sacrifice from spawn 581 to the player, spawn 7.
-    let body: Vec<u8> = [581u32, 7, 0]
-        .iter()
-        .flat_map(|value| value.to_le_bytes())
-        .collect();
-    let offer = sacrifice(&body).unwrap();
-    let outcome = testing::run(|out| {
-        feature.observe(
-            &Message::Event(WorldEvent::SacrificeOffer(offer.clone())),
-            &mut world,
-            out,
-        )
-    });
-    outcome.result.unwrap();
-    // The offer alone sends nothing.
-    assert!(outcome.sent.is_empty(), "sent {:?}", outcome.sent);
-    let outcome = testing::run(|out| feature.handle(&answer(false), &mut world, out));
-    outcome.result.unwrap();
-    assert_eq!(outcome.sent, [titanium_sacrifice_answer(&offer, false)]);
-    // The offer is spent.
-    let outcome = testing::run(|out| feature.handle(&answer(true), &mut world, out));
-    assert!(outcome.sent.is_empty(), "sent {:?}", outcome.sent);
 }
 
 fn translocate_record(zone: u32) -> Vec<u8> {

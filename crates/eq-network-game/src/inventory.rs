@@ -29,7 +29,7 @@ pub use eqmac::{
 pub use ground_drop::{titanium_ground_drop, InventoryDrop, InventoryDropProjection};
 pub use titanium::decode;
 pub(crate) use titanium::{parse as parse_items, parse_at};
-pub use weight::{WeightUnavailable, MAX_CARRIED_WEIGHT};
+pub use weight::{DisplayWeight, WeightUnavailable, MAX_CARRIED_WEIGHT};
 
 use crate::items::ItemDetails;
 use serde::Serialize;
@@ -472,6 +472,10 @@ pub struct Inventory {
     /// An affecting transition invalidated the narrow arrival weight proof.
     #[serde(skip)]
     weight_history_uncertain: bool,
+    /// A display forecast may follow only ordinary carried moves from a known
+    /// baseline. This never relaxes the movement or custody weight proof.
+    #[serde(skip)]
+    display_weight_forecast: bool,
     /// Conserved units in a finite root-slot footprint, not confirmed placement.
     #[serde(skip)]
     stack_weight: Option<stack_weight::StackWeightBound>,
@@ -479,7 +483,11 @@ pub struct Inventory {
     /// Original cursor mass retained after explicit destructive submission,
     /// until a covering record, a snapshot or the refusal window: `EQEmu`
     /// accepts a destroy in silence and refuses one by resending the cursor.
-    destroyed: Option<InventoryItem>,
+    destroyed: Vec<destruction::RemovedCursor>,
+    #[serde(skip)]
+    destroy_route: Option<destruction::DestroyRoute>,
+    #[serde(skip)]
+    destroy_received_cursor: bool,
     /// Whole instance mass retained independently of projected placement.
     #[serde(serialize_with = "ground_drop::serialize_drop_mass")]
     drop_mass: BTreeMap<(u32, NonZeroU32), InventoryItem>,
@@ -570,7 +578,7 @@ impl Inventory {
     pub fn projected_cursor_empty(&self) -> bool {
         self.received()
             && !self.stale()
-            && self.destroyed.is_none()
+            && self.destroyed.is_empty()
             && !self.cursor_projection_blocked
             && self.trade_cursor == TradeCursor::Clear
             && self.queued.is_empty()
@@ -606,7 +614,7 @@ impl Inventory {
     pub fn has_settleable_moves(&self) -> bool {
         let station_pending = self.station_moves_unconfirmed();
         self.handoff_returns_settleable()
-            || self.destroyed.is_some()
+            || !self.destroyed.is_empty()
             || self.weight_history_uncertain
             || !self.weight_rebased.is_empty()
             || self
@@ -670,7 +678,7 @@ impl Inventory {
     /// Whether any contents include post-send predictions.
     #[must_use]
     pub const fn predicted(&self) -> bool {
-        self.predicted || self.destroyed.is_some() || self.bandage_stock_pending
+        self.predicted || !self.destroyed.is_empty() || self.bandage_stock_pending
     }
 
     /// Number of local predictions with slots still awaiting server evidence.
@@ -768,6 +776,9 @@ impl Inventory {
                 return;
             }
         }
+        if matches!(&update, InventoryUpdate::Cursor(_)) {
+            self.display_weight_forecast = false;
+        }
         let drop_history = self.ground_drop_projected();
         self.revision = self.revision.wrapping_add(1);
         if self.ground_drop_projected() && ground_drop::unidentified_cursor_mutation(&update) {
@@ -796,6 +807,12 @@ impl Inventory {
             let Some(next) = self.queued.pop_front() else {
                 break;
             };
+            // A received queue group supplies only this next item's identity.
+            // Promotion neither acknowledges an earlier command nor requests Destroy.
+            self.destroy_route = None;
+            self.destroy_received_cursor = self.received()
+                && !self.stale()
+                && matches!(next.as_slice(), [item] if item.slot == CURSOR);
             self.rebase_arriving_items(&next);
             self.items
                 .extend(next.into_iter().map(|item| (item.slot, item)));
@@ -815,6 +832,9 @@ impl Inventory {
     }
 
     fn change(&mut self, update: InventoryUpdate) {
+        if self.observe_destruction(&update) {
+            return;
+        }
         let returned = match update {
             InventoryUpdate::Remove(slot) => self.refused_station_pickup(slot),
             _ => None,
@@ -895,14 +915,10 @@ impl Inventory {
                 }
             }
             InventoryUpdate::Remove(slot) => {
-                if slot == CURSOR && self.destroyed.is_some() {
-                    // A new cursor arrival/replacement cannot be identified as
-                    // the item an unversioned late removal names.
-                    if self.items.contains_key(&CURSOR) {
-                        self.stale = true;
-                        return;
-                    }
-                    self.destroyed = None;
+                if slot == CURSOR
+                    && matches!(self.destroyed.as_slice(), [removed] if removed.origin.is_none())
+                {
+                    self.destroyed.clear();
                 }
                 if slot == CURSOR {
                     self.cursor_projection_blocked = false;
@@ -964,7 +980,10 @@ impl Inventory {
         let station_pending = self.station_moves_unconfirmed();
         // An unrefused destroy took the item: `EQEmu` deletes it without a
         // record and refuses only by resending the cursor.
-        self.destroyed = None;
+        self.destroyed.clear();
+        if let Some(route) = &mut self.destroy_route {
+            route.weight_uncertain_before = false;
+        }
         self.unconfirmed.retain(|slot, _| {
             station_pending
                 && self
@@ -987,6 +1006,7 @@ impl Inventory {
         self.equipment_uncertainty.clear();
         self.weight_rebased.clear();
         self.weight_history_uncertain = false;
+        self.display_weight_forecast = false;
         self.stack_weight = None;
         self.resolved();
     }
@@ -1002,7 +1022,6 @@ impl Inventory {
         }
         if let Some(root) = items.first() {
             if root.slot == CURSOR {
-                self.destroyed = None;
                 self.cursor_projection_blocked = false;
                 self.trade_cursor = TradeCursor::Clear;
             } else {
@@ -1023,7 +1042,9 @@ impl Inventory {
 
     /// Replaces every inventory baseline with a complete received snapshot.
     fn replace_snapshot(&mut self, items: Vec<InventoryItem>) {
-        self.destroyed = None;
+        self.destroyed.clear();
+        self.destroy_route = None;
+        self.destroy_received_cursor = false;
         self.drop_mass.clear();
         self.drop_projection_revision = None;
         self.drop_mass_unknown = false;
@@ -1046,6 +1067,7 @@ impl Inventory {
         self.station_equipment_uncertainty.clear();
         self.weight_rebased.clear();
         self.weight_history_uncertain = false;
+        self.display_weight_forecast = false;
         self.stack_weight = None;
         self.correcting = false;
     }
@@ -1090,7 +1112,7 @@ impl Inventory {
     /// Replays accumulated pre-admission state without mistaking partial data for a snapshot.
     #[must_use]
     pub fn admission_updates(&self) -> Vec<InventoryUpdate> {
-        if self.ground_drop_projected() {
+        if self.ground_drop_projected() || !self.destroyed.is_empty() {
             return vec![InventoryUpdate::LocalReplica(Box::new(self.clone()))];
         }
         let mut updates = if self.received {
@@ -1205,12 +1227,12 @@ impl Inventory {
             prediction.retain(|slot| self.unconfirmed.contains_key(slot));
         }
         self.predictions.retain(|prediction| !prediction.is_empty());
-        self.predicted = !self.unconfirmed.is_empty() || self.destroyed.is_some();
+        self.predicted = !self.unconfirmed.is_empty() || !self.destroyed.is_empty();
         if !self.predicted {
             self.correcting = false;
             self.weight_rebased.clear();
             self.stack_weight = None;
-        } else if self.destroyed.is_none() && self.only_station_transfers_unconfirmed() {
+        } else if self.destroyed.is_empty() && self.only_station_transfers_unconfirmed() {
             // A station's places are never echoed while it stays open, so
             // they stay unconfirmed until it closes (`station_moves_unconfirmed`).
             // They cannot hold a correction open: the slots it was about are

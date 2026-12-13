@@ -78,6 +78,9 @@ pub struct PlayerState {
     pub base_attributes: Option<BaseAttributes>,
     /// The admission's Titanium environmental profile fields, when decoded.
     pub titanium_environment: Option<crate::hazards::TitaniumEnvironment>,
+    /// Raw active Titanium profile type, when received. No account role or
+    /// server privilege is inferred from it; other generations stay absent.
+    pub titanium_profile_type: Option<u32>,
     /// The active spawn, scoped to this zone connection.
     pub spawn_id: u16,
     /// Numeric race identifier.
@@ -792,12 +795,15 @@ pub enum Capability {
     /// ([`crate::socials::SocialCommand::MoveLog`],
     /// [`crate::socials::SocialCommand::WebUpdate`]).
     ServerReports,
+    /// Handling Titanium's guarded `/spellscribe` utility. This describes
+    /// local guard/encoding support, not server acceptance of the request.
+    SpellScribeUtility,
 }
 
 impl Capability {
     /// Every capability, in order: what a session offers when its server and
     /// client generation support everything.
-    pub const ALL: [Self; 101] = [
+    pub const ALL: [Self; 102] = [
         Self::Casting,
         Self::Spellbook,
         Self::Inventory,
@@ -899,6 +905,7 @@ impl Capability {
         Self::GuildWars,
         Self::PetitionQueue,
         Self::ServerReports,
+        Self::SpellScribeUtility,
     ];
 }
 
@@ -1539,9 +1546,12 @@ pub enum WorldEvent {
     /// An answer to a resurrection, sacrifice, translocation or duel offer that
     /// the session refused, for one admission.
     OfferAnswer(crate::stamp::Admitted<crate::confirmations::OfferAnswer>),
-    /// A sacrifice was cast on the player; the player may accept, giving
-    /// their life for the caster's gain, or decline it.
+    /// A raw decoded sacrifice observation. The session must register it
+    /// before the player can answer its admission-scoped question.
     SacrificeOffer(crate::confirmations::SacrificeOffer),
+    /// The session's admission-scoped invitation to answer this sacrifice.
+    /// A raw decoded offer alone is not an answerable question.
+    SacrificeQuestion(crate::confirmations::ConsentOffer<crate::confirmations::SacrificeOffer>),
     /// A translocate was cast on the player; the player may accept, going
     /// where it takes them, or decline it.
     TranslocateOffer(crate::confirmations::ConsentOffer<crate::confirmations::TranslocateOffer>),
@@ -1630,6 +1640,9 @@ pub enum WorldEvent {
     /// and members, who left, the player's end in it) and the requests the
     /// session sent or answered for the player.
     Raid(crate::raid::RaidUpdate),
+    /// Unattributed server geometry received in this admission only. No target,
+    /// request identity, ACK or movement authority is carried by this event.
+    FindGeometry(crate::stamp::Admitted<crate::raid::find_pc::Geometry>),
     /// A raid request was not sent, and why.
     RaidRefused(crate::stamp::Admitted<crate::raid::RaidRefusal>),
     /// A report that was sent or refused, for one admission.
@@ -1675,6 +1688,10 @@ pub enum WorldEvent {
     /// ([`crate::abilities::titanium_unhide`]); TAKP and Quarm end both
     /// before they send it.
     HideAndSneakEnded,
+    /// The active Titanium profile's utility guard became unknown after a
+    /// recognized own-player aggregate. This does not confirm replacement
+    /// spawn/profile creation; only a new decoded snapshot restores it.
+    ProfileTypeInvalidated(crate::stamp::Admitted<u32>),
     /// Own-character skill update; unknown skill IDs remain available to consumers.
     Skill {
         /// Protocol skill index (22 is dual wield); from
@@ -1757,6 +1774,7 @@ pub fn titanium_player(profile: &[u8], spawn: &[u8], revolution: f32) -> Result<
     Ok(PlayerState {
         name: String::from_utf8_lossy(until_nul(between(profile, 12940, 13004)?)).into_owned(),
         titanium_environment: Some(crate::hazards::titanium_environment(profile)?),
+        titanium_profile_type: Some(word(profile, 12852)?),
         base_attributes: Some(BaseAttributes {
             strength: i32::try_from(word(profile, 2236)?)?,
             stamina: i32::try_from(word(profile, 2240)?)?,

@@ -1,10 +1,60 @@
 //! Carried item weight from complete authoritative inventory definitions.
 use super::{Inventory, InventoryItem, InventorySlot, TradeCursor};
 use crate::GameDialect;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Compare complete item definitions and conserved units, without asserting
+/// placement acceptance. An arbitrary carried insertion/removal is not a move.
+fn conserved_items(
+    before: &BTreeMap<InventorySlot, InventoryItem>,
+    after: &BTreeMap<InventorySlot, InventoryItem>,
+    changed: &BTreeSet<InventorySlot>,
+) -> bool {
+    let families = |items: &BTreeMap<InventorySlot, InventoryItem>| {
+        let mut families: Vec<(InventoryItem, u64)> = Vec::new();
+        for item in changed.iter().filter_map(|slot| items.get(slot)) {
+            let units = match item.stack_count {
+                Some(count) if count > 0 && count <= item.rules.stack_size => u64::from(count),
+                Some(_) => return None,
+                None => 1,
+            };
+            let mut definition = item.clone();
+            definition.slot = InventorySlot(0);
+            definition.stack_count = definition.stack_count.map(|_| 1);
+            // Two stacks of the same item have distinct drop serials. The
+            // destination keeps its own serial when quantities merge. Ignore
+            // that instance field only in the display comparison copy.
+            if definition.stack_count.is_some() {
+                definition.rules.ground_drop_serial = None;
+            }
+            if let Some((_, count)) = families.iter_mut().find(|(other, _)| *other == definition) {
+                *count += units;
+            } else {
+                families.push((definition, units));
+            }
+        }
+        Some(families)
+    };
+    let (Some(before), Some(after)) = (families(before), families(after)) else {
+        return false;
+    };
+    before.len() == after.len()
+        && before
+            .iter()
+            .all(|family| after.iter().any(|other| other == family))
+}
 
 /// Maximum whole weight used by the native movement calculation.
 pub const MAX_CARRIED_WEIGHT: u16 = 32_766;
+
+/// Display load, kept separate from movement and custody authority.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DisplayWeight {
+    /// Carried load in tenths, using the native per-stack and bag rules.
+    pub tenths: u64,
+    /// The value describes a pending carried-move endpoint, not acceptance.
+    pub forecasted: bool,
+}
 
 /// A weight that cannot be established from this inventory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,6 +71,76 @@ pub enum WeightUnavailable {
 }
 
 impl Inventory {
+    /// Numeric Titanium display load through an ordinary pending carried move.
+    /// A forecast uses the visible endpoint and must be presented as provisional.
+    /// It never supplies movement, fall, custody or submission authority.
+    ///
+    /// # Errors
+    /// Retains missing/stale inventory, invalid bag/augment and unbounded
+    /// history failures. Bank, world, trade, destructive and cursor-queue
+    /// histories do not acquire forecast permission.
+    pub fn titanium_display_weight_tenths(
+        &self,
+        coins: u64,
+    ) -> Result<DisplayWeight, WeightUnavailable> {
+        match self.carried_weight_tenths(GameDialect::Titanium, coins) {
+            Ok(tenths) => Ok(DisplayWeight {
+                tenths,
+                forecasted: false,
+            }),
+            Err(WeightUnavailable::Prediction)
+                if self.display_weight_forecast
+                    && self.queued.is_empty()
+                    && self.station_carried.is_empty()
+                    && self.trade_cursor == TradeCursor::Clear
+                    && self.destroyed.is_empty()
+                    && !self.bandage_stock_pending
+                    && self.bandage_stock_uncertain.is_empty()
+                    && !self.ground_drop_projected() =>
+            {
+                let items = self
+                    .items
+                    .iter()
+                    .map(|(&slot, item)| (slot, item))
+                    .collect();
+                total(&items, GameDialect::Titanium, coins).map(|tenths| DisplayWeight {
+                    tenths,
+                    forecasted: true,
+                })
+            }
+            Err(reason) => Err(reason),
+        }
+    }
+
+    /// Permission comes from a known baseline and shrinks on every move.
+    /// Endpoint equality cannot erase an earlier unsupported route.
+    pub(super) fn can_forecast_carried_move(
+        &self,
+        changed: &BTreeSet<InventorySlot>,
+        next: &BTreeMap<InventorySlot, InventoryItem>,
+    ) -> bool {
+        let carried = |slot: InventorySlot| {
+            (0..=30).contains(&slot.0)
+                || slot
+                    .parent()
+                    .is_some_and(|(parent, _)| (22..=30).contains(&parent.0))
+        };
+        !changed.is_empty()
+            && changed.iter().copied().all(carried)
+            && self.received()
+            && !self.stale()
+            && self.queued.is_empty()
+            && self.station_carried.is_empty()
+            && self.trade_cursor == TradeCursor::Clear
+            && self.destroyed.is_empty()
+            && !self.bandage_stock_pending
+            && self.bandage_stock_uncertain.is_empty()
+            && !self.ground_drop_projected()
+            && conserved_items(&self.items, next, changed)
+            && (self.display_weight_forecast
+                || self.carried_weight_tenths(GameDialect::Titanium, 0).is_ok())
+    }
+
     /// Unread inventory outlives partial coverage of the submitted instance.
     /// Keep that fact separate so core falls cannot use a lighter estimate.
     pub(super) fn finish_drop_weight(&mut self, previous: bool) {
@@ -133,6 +253,13 @@ impl Inventory {
         if self.weight_history_uncertain {
             return Err(WeightUnavailable::Prediction);
         }
+        if self
+            .destroyed
+            .iter()
+            .any(|removed| removed.item.augmented())
+        {
+            return Err(WeightUnavailable::Augments);
+        }
         let stack_bound = self.stack_weight.as_ref().filter(|bound| bound.active());
         if let Some(bound) = stack_bound {
             return bound
@@ -143,9 +270,7 @@ impl Inventory {
         if self.predicted() {
             let mut before = current;
             for (slot, origin) in self.prediction_origins() {
-                if (slot == InventorySlot::CURSOR && self.destroyed.is_some())
-                    || self.weight_rebased.contains(&slot)
-                {
+                if self.destruction_rebases(slot) || self.weight_rebased.contains(&slot) {
                     continue;
                 }
                 if let Some(item) = origin {
@@ -166,13 +291,15 @@ impl Inventory {
             + possibly_offered_weight
             + self
                 .destroyed
-                .as_ref()
-                .filter(|item| {
-                    !item.rules.ground_drop_serial.is_some_and(|serial| {
-                        self.drop_mass.contains_key(&(item.details.id, serial))
+                .iter()
+                .filter(|removed| {
+                    !removed.item.rules.ground_drop_serial.is_some_and(|serial| {
+                        self.drop_mass
+                            .contains_key(&(removed.item.details.id, serial))
                     })
                 })
-                .map_or(0, |item| u64::from(item.details.weight_tenths)))
+                .map(|removed| u64::from(removed.item.details.weight_tenths))
+                .sum::<u64>())
     }
 
     /// Unplaced whole instances remain full-weight even after later bag moves.

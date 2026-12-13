@@ -20,7 +20,7 @@ impl Inventory {
     /// custody or unresolved root-stack distribution. Not a readiness grant.
     #[must_use]
     pub fn carried_weight_is_conservative(&self) -> bool {
-        self.destroyed.is_some()
+        !self.destroyed.is_empty()
             || self.ground_drop_projected()
             || matches!(self.trade_cursor, super::TradeCursor::Offered { .. })
             || !self.weight_rebased.is_empty()

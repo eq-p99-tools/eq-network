@@ -388,11 +388,20 @@ impl Feature for Dialogs {
             || self
                 .popup
                 .as_ref()
-                .is_some_and(|offer| offer.expires_at.is_some_and(|until| now >= until))
+                .is_some_and(|offer| offer.session_id != world.session_id())
         {
-            self.close_popup(out)?;
+            return self.close_popup(out);
         }
-        Ok(())
+        let Some(offer) = self.popup.as_ref().filter(|offer| {
+            // The native frame handler (0x5260fe) uses a strict comparison.
+            offer.expires_at.is_some_and(|until| now > until)
+        }) else {
+            return Ok(());
+        };
+        if let Some(packet) = popups::titanium_timeout_response(&offer.popup) {
+            out.send(&packet)?;
+        }
+        self.close_popup(out)
     }
 }
 
@@ -415,6 +424,7 @@ mod tests {
             duration: Some(Duration::from_secs(10)),
             popup_id: 42,
             negative_id: 0,
+            timeout_id: 0,
         }));
         for _ in 0..2 {
             let opened = testing::run(|out| feature.observe(&popup, &mut world, out));
@@ -680,3 +690,6 @@ mod tests {
         assert_eq!(throttled.sent, []);
     }
 }
+
+#[cfg(test)]
+mod popup_tests;

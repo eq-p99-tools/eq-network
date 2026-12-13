@@ -1,0 +1,1 @@
+- Permit a new explicit Destroy after a whole ordinary carried-item pickup without waiting for an earlier removal to settle. Retain every unresolved removal conservatively; partial cursor updates cannot discard another removal or erase a newer cursor item. Split, swap and handoff histories remain fenced.

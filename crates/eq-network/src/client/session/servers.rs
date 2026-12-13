@@ -932,8 +932,8 @@ mod shared {
         Box::<Resurrection>::default()
     }
 
-    pub(super) fn sacrifice() -> Box<dyn Feature> {
-        Box::<Sacrifice>::default()
+    pub(super) fn sacrifice(timeout: std::time::Duration) -> Box<dyn Feature> {
+        Box::new(Sacrifice::new(timeout))
     }
 
     pub(super) fn translocate(timeout: std::time::Duration) -> Box<dyn Feature> {
@@ -1548,7 +1548,9 @@ impl ServerType for EqEmu {
 
     /// Answered only on the player's word: a yes takes their life.
     fn sacrifice(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::sacrifice())
+        offer(shared::sacrifice(
+            super::confirmations::TITANIUM_SACRIFICE_TIMEOUT,
+        ))
     }
 
     /// A player answer or the Titanium timeout closes the question. On a yes
@@ -1846,7 +1848,7 @@ impl ServerType for Quarm {
     /// any answer but 0 gives the player's life; answered only on the
     /// player's word. Source-derived, not live (6.596).
     fn sacrifice(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::sacrifice())
+        offer(shared::sacrifice(EQMAC_CONSENT_WINDOW))
     }
 
     /// Training at a guildmaster in the `EQMac` program's packets
@@ -2393,7 +2395,7 @@ impl ServerType for Takp {
     /// if the caster is still the same; answered only on the player's word.
     /// Source-derived, not live (6.596).
     fn sacrifice(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::sacrifice())
+        offer(shared::sacrifice(EQMAC_CONSENT_WINDOW))
     }
 
     /// Training at a guildmaster in the `EQMac` program's packets

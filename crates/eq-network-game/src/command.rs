@@ -733,6 +733,10 @@ impl GameCommand {
                 command: SocialCommand::MoveLog | SocialCommand::WebUpdate,
                 ..
             }) => Capability::ServerReports,
+            Self::Social(Stamped {
+                command: SocialCommand::SpellScribe,
+                ..
+            }) => Capability::SpellScribeUtility,
             Self::Guild(Stamped {
                 command: GuildCommand::DeclareWar { .. } | GuildCommand::MakePeace { .. },
                 ..

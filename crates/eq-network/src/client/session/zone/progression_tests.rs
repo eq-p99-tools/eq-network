@@ -84,6 +84,12 @@ impl Visit {
                     accept,
                 }))
             }
+            ConsentKind::Sacrifice => {
+                ClientCommand::Consent(Stamp::now(id.session_id).on(ConsentCommand::Sacrifice {
+                    offer_id: id,
+                    accept,
+                }))
+            }
             ConsentKind::Duel => {
                 ClientCommand::Duel(Stamp::now(id.session_id).on(DuelCommand::Answer {
                     offer_id: id,
@@ -114,6 +120,13 @@ fn prompt(kind: ConsentKind, x: f32) -> (u16, Vec<u8>) {
             body[80..84].copy_from_slice(&x.to_le_bytes());
             (TRANSLOCATE_OPCODE, body)
         }
+        ConsentKind::Sacrifice => (
+            eq_network_game::confirmations::SACRIFICE_OPCODE,
+            [581_u32, 7, 0]
+                .into_iter()
+                .flat_map(u32::to_le_bytes)
+                .collect(),
+        ),
         // A challenge carries no place; the duel's own tests are in
         // `confirmations.rs`.
         ConsentKind::Duel => (

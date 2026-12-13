@@ -80,9 +80,12 @@ const WAIT: Duration = Duration::from_secs(60);
 const RETRY: [f32; 3] = [0.0, 0.0, 25.0];
 /// The program sweeps for the floor from one unit above the restored point.
 const SWEEP_LIFT: f32 = 1.0;
-/// How far below the restored point the host's floor sweep may land
-/// (inferred, recording checklist 6.478): the program's reach is unread.
-const SWEEP_DROP: f32 = 30.0;
+/// The lower endpoint of Titanium's ordinary arrival floor sweep
+/// (eqgame.exe 0x4abc5e / 0x4abd06 -> 0x48a231).
+const SWEEP_END: f32 = -32767.0;
+/// [I] Keep the existing bounded policy for generations whose arrival
+/// floor query has not been verified by this read.
+const LEGACY_SWEEP_DROP: f32 = 30.0;
 /// How far across the placement may differ from the restored point, and its
 /// heading from the restored heading: float rounding only.
 const SAME_PLACE: f32 = 0.05;
@@ -216,6 +219,14 @@ pub(super) struct Riders {
 }
 
 impl Riders {
+    fn waits_for_tick(&self, now: Instant, next: Instant) -> bool {
+        // eqgame.exe 0x42313f-0x423145 waits at equality.
+        match self.dialect {
+            GameDialect::Titanium => now <= next,
+            GameDialect::EqMac | GameDialect::Rof2 => now < next,
+        }
+    }
+
     /// The riding wire as `dialect`'s program keeps it.
     #[cfg_attr(
         not(test),
@@ -262,13 +273,27 @@ impl Riders {
 
     /// Whether `position` is where the host's floor sweep could stand the
     /// player from the restored point `from`: the same place across and
-    /// heading, and at most one above or [`SWEEP_DROP`] below it.
-    fn swept_from(from: Position, position: Position) -> bool {
+    /// heading, no higher than the probe start and no lower than its floor
+    /// endpoint. The host remains responsible for observing the named deck;
+    /// this does not supply collision or movement authority.
+    fn swept_from(dialect: GameDialect, from: Position, position: Position) -> bool {
+        let finite = |point: Position| {
+            [point.x, point.y, point.z, point.heading]
+                .iter()
+                .all(|value| value.is_finite())
+        };
+        if !finite(from) || !finite(position) {
+            return false;
+        }
+        let minimum = match dialect {
+            GameDialect::Titanium => SWEEP_END,
+            GameDialect::EqMac | GameDialect::Rof2 => from.z - LEGACY_SWEEP_DROP,
+        };
         let turn = (position.heading - from.heading).rem_euclid(512.0);
         (position.x - from.x).abs() <= SAME_PLACE
             && (position.y - from.y).abs() <= SAME_PLACE
             && position.z <= from.z + SWEEP_LIFT
-            && position.z >= from.z - SWEEP_DROP
+            && position.z >= minimum
             && turn.min(512.0 - turn) <= SAME_HEADING
     }
 
@@ -302,7 +327,8 @@ impl Riders {
             (carrier_world(pose, local), carrier_world(pose, retry))
         });
         if restored.is_some_and(|(first, retry)| {
-            Self::swept_from(first, position) || retries && Self::swept_from(retry, position)
+            Self::swept_from(dialect, first, position)
+                || retries && Self::swept_from(dialect, retry, position)
         }) {
             *world.arrival.write(&OWNER) = None;
             Self::place(position, world, out)?;
@@ -558,6 +584,7 @@ impl Feature for Riders {
     }
 
     fn admitted(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
+        // [I] The native character clock phase at admission is not established.
         self.next_tick = Some(out.now + TICK);
         self.arrive(world, out)
     }
@@ -585,7 +612,9 @@ impl Feature for Riders {
             GameDialect::EqMac => return Self::check_the_frame(world, out),
         }
         match self.next_tick {
-            Some(next) if now < next => return Ok(()),
+            Some(next) if self.waits_for_tick(now, next) => {
+                return Ok(());
+            }
             _ => self.next_tick = Some(now + TICK),
         }
         self.name_the_boat(world, out)

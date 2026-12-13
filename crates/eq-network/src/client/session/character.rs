@@ -118,6 +118,29 @@ impl Staged {
 }
 
 impl Feature for Character {
+    fn explain(&mut self, message: &mut Message, world: &World, _now: Instant) {
+        let Message::TitaniumProfileTransition(spawn_id) = message else {
+            return;
+        };
+        let own = world.ready()
+            && !self.eqmac
+            && world.own_spawn.is_some_and(|id| u32::from(id) == *spawn_id)
+            && world
+                .player
+                .as_ref()
+                .is_some_and(|player| u32::from(player.spawn_id) == *spawn_id);
+        *message = if own {
+            Message::Event(WorldEvent::ProfileTypeInvalidated(
+                eq_network_game::stamp::Admitted {
+                    session_id: world.session_id(),
+                    event: *spawn_id,
+                },
+            ))
+        } else {
+            Message::Withheld
+        };
+    }
+
     fn admit(&mut self, message: &Message, world: &mut World, _now: Instant) -> Result<()> {
         let Message::Event(event) = message else {
             return Ok(());
@@ -223,6 +246,7 @@ impl Feature for Character {
         world: &mut World,
         _out: &mut Out<'_, '_>,
     ) -> Result<()> {
+        let session_id = world.session_id();
         let (Message::Event(event), Some(player)) =
             (message, world.player.write(&OWNER).0.as_mut())
         else {
@@ -247,6 +271,12 @@ impl Feature for Character {
                 ..
             }) if *from > 0 => player.apply_skill(*skill, from.saturating_add(1)),
             WorldEvent::Disciplines(list) => player.disciplines = Some(list.clone()),
+            WorldEvent::ProfileTypeInvalidated(answer)
+                if answer.session_id == session_id
+                    && answer.event == u32::from(player.spawn_id) =>
+            {
+                player.titanium_profile_type = None;
+            }
             // A practice at a guildmaster is a skill's new value too.
             WorldEvent::Training(TrainingUpdate::Trained { skill, value, .. }) => {
                 player.apply_skill(*skill, *value);

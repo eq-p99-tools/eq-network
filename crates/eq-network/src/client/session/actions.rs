@@ -728,11 +728,14 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             },
         }),
         ClientCommand::Consent(Stamped {
-            command: ConsentCommand::Sacrifice { .. },
+            command: ConsentCommand::Sacrifice { offer_id, .. },
             ..
         }) => WorldEvent::OfferAnswer(Admitted {
             session_id,
-            event: OfferAnswer::SacrificeRefused { reason },
+            event: OfferAnswer::SacrificeRefused {
+                offer_id: *offer_id,
+                reason,
+            },
         }),
         ClientCommand::Consent(Stamped {
             command: ConsentCommand::Translocate { offer_id, .. },

@@ -180,6 +180,7 @@ fn context<'a>(
         chat: std::sync::Arc::default(),
         chat_pace: std::sync::Arc::default(),
         world_ruleset: std::cell::Cell::new(None),
+        spell_scribe_selector: std::cell::Cell::new(None),
     }
 }
 

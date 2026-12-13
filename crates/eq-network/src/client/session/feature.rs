@@ -356,6 +356,9 @@ pub(in crate::client) struct World {
     /// (`CharacterSession::world_ruleset`): Pick Pockets on a player tests
     /// it for 4 (read R49-31 d, e).
     pub(super) ruleset: Owned<Option<u32>, super::zone::Owner>,
+    /// Received Titanium world gate, retained independently of `PvP`.
+    pub(super) spell_scribe_selector:
+        Owned<Option<eq_network_game::rules::SpellScribeSelector>, super::zone::Owner>,
     /// How the zone session ends, once a feature has decided; see [`World::end`].
     exit: Option<ZoneExit>,
     /// Death and zone transfers, which hold the player's actions.
@@ -452,6 +455,7 @@ impl World {
             camp_seat: Owned::new(super::camp::Seat::Inactive),
             attacking: Owned::new(false),
             ruleset: Owned::new(None),
+            spell_scribe_selector: Owned::new(None),
             exit: None,
             lifecycle: Owned::new(ZoneLifecycle::default()),
             zone: Owned::new((0, 0)),

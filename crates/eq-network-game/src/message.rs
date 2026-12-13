@@ -31,6 +31,9 @@ pub enum Message {
     /// clear, mode 1 of 0x40f8a0, which sends nothing. The session makes it
     /// for its casting feature to clear; the host hears what that changes.
     HitInterrupt,
+    /// A native Titanium aggregate may replace this spawn's active profile.
+    /// The session invalidates only its own guard; the aggregate is unread.
+    TitaniumProfileTransition(u32),
     /// TAKP or Quarm refused the player's split, with string 12328 or 13112
     /// ([`crate::split::eqmac_refused`]); the additions that follow give the
     /// coins back. The line itself still reaches the host as chat.
@@ -117,6 +120,9 @@ pub enum Message {
         /// Its body's length, for a gap that tells of it without its words.
         length: usize,
     },
+    /// Unattributed incoming Find Person geometry. Its provider forwards only
+    /// current-admission facts; errors invalidate the view, never confirm a request.
+    FindGeometry(Result<crate::raid::find_pc::Geometry, String>),
     /// The server logging the character out.
     LoggedOut,
     /// A Titanium system notice identifying an invalid tradeskill recipe.
@@ -437,14 +443,54 @@ pub fn titanium(opcode: u16, body: &[u8]) -> Vec<Message> {
             None => return messages,
         },
     };
-    messages.push(message);
+    titanium_raid_news(opcode, body, message, &mut messages);
     messages
+}
+
+/// Keep supplemental Raid authority in the same order as its received message.
+fn titanium_raid_news(opcode: u16, body: &[u8], message: Message, messages: &mut Vec<Message>) {
+    let invalid_role =
+        opcode == crate::raid::delegation::OPCODE && matches!(message, Message::Unreadable { .. });
+    let leader =
+        opcode == crate::raid::UPDATE_OPCODE && crate::read::word(body, 0).ok() == Some(30);
+    messages.push(message);
+    if invalid_role || leader {
+        messages.push(Message::Event(WorldEvent::Raid(
+            crate::raid::RaidUpdate::Leadership {
+                ranks: if invalid_role {
+                    None
+                } else {
+                    crate::raid::delegation::ranks(body)
+                },
+            },
+        )));
+    }
+    if opcode == crate::raid::UPDATE_OPCODE
+        && matches!(crate::read::word(body, 0).ok(), Some(14 | 30))
+    {
+        messages.push(Message::Event(WorldEvent::Raid(
+            crate::raid::RaidUpdate::FindPcRank {
+                rank: crate::raid::find_pc::rank(body),
+            },
+        )));
+    }
 }
 
 /// What a Titanium packet no other reader took says: the task journal, the
 /// inventory, or the rest of the world; None when nothing reads it.
 fn titanium_other(opcode: u16, body: &[u8]) -> Option<Message> {
     use crate::abilities::{BEGGING_OPCODE, PICK_POCKET_OPCODE};
+    if opcode == crate::raid::find_pc::REPLY_OPCODE {
+        return Some(Message::FindGeometry(
+            crate::raid::find_pc::decode(body).map_err(|error| error.to_string()),
+        ));
+    }
+    if opcode == crate::spell_scribe::TITANIUM_PROFILE_TRANSITION_OPCODE {
+        return Some(crate::spell_scribe::transition_spawn(body).map_or_else(
+            |error| unreadable(Part::World, &error),
+            Message::TitaniumProfileTransition,
+        ));
+    }
     if matches!(opcode, BEGGING_OPCODE | PICK_POCKET_OPCODE) {
         return match crate::abilities::titanium_answer(opcode, body) {
             Ok(Some(answer)) => Some(Message::Event(WorldEvent::AskAnswered(answer))),
@@ -503,6 +549,11 @@ fn titanium_aa_message(opcode: u16, body: &[u8], messages: &mut Vec<Message>) ->
 }
 
 fn titanium_profile_messages(body: &[u8], messages: &mut Vec<Message>) -> Message {
+    messages.push(Message::Event(WorldEvent::Raid(
+        crate::raid::RaidUpdate::DelegationExpansion {
+            enabled: crate::raid::delegation::expansion(body),
+        },
+    )));
     match crate::alternate_advancement::titanium_profile(body) {
         Ok(updates) => messages.extend(updates.map(Message::AlternateAdvancement)),
         Err(error) => {

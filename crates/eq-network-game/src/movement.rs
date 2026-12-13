@@ -887,15 +887,15 @@ impl MovementGuard {
                 "carrier report does not match"
             );
             ensure!(
-                carriers::within_carrier(carrier_local(pose, request.position)),
-                "rider exceeds carrier reach"
+                carriers::valid_local(carrier_local(pose, request.position)),
+                "rider carrier-local point is not finite"
             );
             if let Some((_, previous)) = self.carrier.filter(|(old, _)| {
                 old.spawn_id == sample.spawn_id && old.incarnation == sample.incarnation
             }) {
                 ensure!(
-                    carriers::within_carrier(carrier_local(previous, self.position)),
-                    "previous rider point exceeds carrier reach"
+                    carriers::valid_local(carrier_local(previous, self.position)),
+                    "previous rider carrier-local point is not finite"
                 );
             }
             ensure!(

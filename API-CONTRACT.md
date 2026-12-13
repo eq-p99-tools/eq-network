@@ -3373,3 +3373,102 @@ in hex, at the zone only; login and world records never carry one, and their
 other players said or their names, so a host keeps it local. No record names
 a host, an address, the account or a character. The diagnostic lines the
 session wrote before are unchanged.
+
+### Raid delegation authority and received roles
+
+Titanium EQEmu `RaidCommand::Delegate { role, name }` requests Raid Main Assist
+or Mark NPC delegation for an explicitly selected current roster member. This
+is independent of ordinary assist and target marking. The session resolves the
+canonical received name and requires current admission, unchanged queued
+prerequisites, raid leadership, 18–72 received members, a known enabled profile
+expansion bit, and a supported nonzero effective raid leadership rank. Purchased
+leadership ranks do not supply the effective raid bank. Each explicit stamped
+action submits at most once. A fresh deliberate action
+does not require a response to its predecessor; submission emits no role grant.
+No P99 Raid capability is added.
+
+`RaidUpdate::Leadership` replaces the effective delegation ranks. `None` means
+unknown and invalidates earlier projected roles too. Native full-data action15
+and standalone bank opcode0x0844 are recognized to withdraw authority; their
+complete role/name mapping is not implemented and cannot enable a request.
+`Leader` withdraws the previous ranks before the same packet's following
+`Leadership` update. `DelegationExpansion` is admission profile eligibility;
+a profile replacement also invalidates old effective ranks and role projections.
+Setup facts are staged in order before admission, bounded locally at256; overflow
+fails admission instead of applying a partial grant. Unready consent prompts
+are not staged. Real roster replacement, own removal, disband and connection
+end expire the old roster's authority. A resolved member move preserves roles;
+a real member removal withdraws that member's role.
+
+`RaidUpdate::Delegation(Update)` preserves raw ability, slot, action, entity,
+name and three uninterpreted words. Only abilities3/4, actions0/1 and direct
+native cache indices0–2 have verified projected role semantics. No slot is
+renumbered to match a server convention; unrecognized values establish no role.
+A received entity0 establishes no live delegate. These are protocol/source
+contracts, not attended server compatibility results.
+
+Repeated queued role/member input is rejected at the latest successful submission stamp,
+not a persistent pending-response flag. Chat-only refusal, silence and unrelated
+role news do not become ACKs, success or automatic retries; a fresh explicit
+action may submit again if all current authority and freshness checks still pass.
+Malformed delegation news withdraws authority after preserving the diagnostic.
+
+`raid::delegation::eligibility(role, player, leader, members, expansion, ranks)`
+is the pure shared button/session predicate, returning `Result<(), Unavailable>`.
+It takes an iterator of received member names and counts unique nonempty ASCII
+case-folded names. `Unavailable::reason()` gives the same local refusal wording
+to rendering and the session. Callers still own selected-member identity; only
+the session performs admission, chronology, duplicate-stamp and transport checks.
+
+`raid::delegation::Roles` is the shared pure received-assignment reducer.
+Use `receive(&Update)`, `remove_member(&str)`, `clear()`,
+`lookup(Role, raw_slot: u32) -> Option<&Update>`,
+`for_member(Role, &str) -> Option<&Update>` and `assignments()`.
+Only direct bounded known assignments enter it. A missing lookup is not proof
+that the server has no delegate; unknown fields stay in the raw update.
+Requests never enter it. The session uses this same reducer and the host should
+apply the documented roster/profile/unknown-bank invalidation with it.
+
+
+### Selected Raid Find PC and unattributed geometry
+
+`RaidCommand::FindPc { name, spawn_id }` is an explicit EQEmu Titanium request
+for the selected canonical current Raid member. The session requires current
+admission, an unchanged received roster and effective rank28, known enabled
+expansion eligibility, 18�72 unique received members, and an exact unique
+current living same-zone player entity. Unlike Assist/Mark, Find PC does not
+require the caller to be the Raid leader. Unknown facts stay blocked. Owned
+purchased ranks cannot supply the effective bank. `RaidUpdate::FindPcRank`
+replaces that projected effective rank; unknown bank/profile/leader changes
+withdraw the old projection. The pure shared button predicate is
+`raid::find_pc::eligibility(members, expansion, rank) -> Result<(), Unavailable>`.
+The ordinary session retains freshness, selected entity, transport and duplicate
+queued-input checks. A fresh deliberate action need not await any reply.
+
+A received spawn record establishes a local receive-turn fence even when its
+ID and name repeat. Despawn/death retire it; position updates do not renew it.
+This is not a protocol incarnation token: the host must also invalidate a stale
+selected row/entity incarnation before stamping a new deliberate command.
+The sender uses the current local player position and never selects a combat,
+nearest or name-only substitute for the explicitly selected entity.
+
+`Request::RaidFindPc { spawn_id, from }` emits the native low16 entity ID and
+raw EQ y/x/z coordinates. The upper ID word is deterministically zero for the
+EQEmu uint32 reader; this is a compatibility policy, not a proved native padding
+value. Group-rank13 Find fallback is outside this Raid-specific API.
+
+`WorldEvent::FindGeometry(Admitted<raid::find_pc::Geometry>)` belongs only to
+the currently receiving admission. Geometry carries no member, request token,
+correlation, ACK or success verdict. It may arrive without a preceding local
+request or Raid roster. Pre-admission geometry is not staged or replayed.
+The first raw triple is the destination; remaining triples retain their exact
+wire order and duplicates. Fewer than two valid triples means `NoPath`;
+malformed data produces a diagnostic and `Unknown`. The 4096-row bound is a
+local resource policy. Hosts perform renderer coordinate conversion and own
+any display/route lifecycle. The SDK neither follows nor moves toward it.
+
+No P99 capability or automatic request is added. Independent local `/find`
+remains separate. A request is not guaranteed to be visual-only on every
+EQEmu deployment: when Find pathing is disabled and Bazaar trader warp is
+enabled, server code can warp the requester to a trader/buyer. Those effective
+server rules and attended compatibility remain unverified here.

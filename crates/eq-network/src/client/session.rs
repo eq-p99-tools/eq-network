@@ -239,6 +239,9 @@ pub(in crate::client) struct CharacterSession<'a> {
     /// `OP_LogServer` (offset 4, \[0x900478\]; read R49-31 d), once the
     /// world sent it; kept across zones as the program keeps it.
     pub(in crate::client) world_ruleset: std::cell::Cell<Option<u32>>,
+    /// The last received Titanium utility gate, kept across zone transfers.
+    pub(in crate::client) spell_scribe_selector:
+        std::cell::Cell<Option<eq_network_game::rules::SpellScribeSelector>>,
 }
 
 impl<'a> CharacterSession<'a> {
@@ -274,6 +277,7 @@ impl<'a> CharacterSession<'a> {
             chat: std::sync::Arc::default(),
             chat_pace: chat_pace::SharedPace::default(),
             world_ruleset: std::cell::Cell::new(None),
+            spell_scribe_selector: std::cell::Cell::new(None),
         }
     }
 

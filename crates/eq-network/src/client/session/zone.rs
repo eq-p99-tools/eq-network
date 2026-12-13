@@ -417,6 +417,7 @@ fn run_connected(
     let session_id = rand::random();
     let mut world = World::for_zone(session_id, config);
     *world.ruleset.write(&OWNER) = context.world_ruleset.get();
+    *world.spell_scribe_selector.write(&OWNER) = context.spell_scribe_selector.get();
     *world.player_trade.write(&OWNER) = std::rc::Rc::clone(&context.player_trade);
     let mut recording_only = false;
     let mut reported_recording_offer = false;
@@ -1174,6 +1175,9 @@ mod target_tests;
 
 #[cfg(test)]
 mod social_tests;
+
+#[cfg(test)]
+mod spell_scribe_tests;
 
 #[cfg(test)]
 mod guild_tests;
