@@ -45,9 +45,9 @@
     )
 )]
 use super::{
-    ClientCommand, ClientEvent,
     actions::Resource,
     feature::{Feature, Handled, Out, Refused, World},
+    ClientCommand, ClientEvent,
 };
 use anyhow::Result;
 use eq_network_game::bazaar::BazaarCommand;

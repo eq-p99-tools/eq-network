@@ -1,4 +1,4 @@
-use super::super::{ClientEvent, feature::testing};
+use super::super::{feature::testing, ClientEvent};
 use super::*;
 use eq_network_game::bazaar::BazaarAnswer;
 use eq_network_game::bazaar::{BazaarCriteria, BazaarListing};
@@ -175,12 +175,10 @@ fn one_search_at_a_time_with_a_floor_between() {
         Some("Wait a moment before searching again.")
     );
     let welcome = ClientCommand::Bazaar(Stamp::now(5).on(BazaarCommand::Welcome));
-    assert!(
-        refused(&testing::run(
-            |out| feature.handle(&welcome, &mut world, out)
-        ))
-        .is_some()
-    );
+    assert!(refused(&testing::run(
+        |out| feature.handle(&welcome, &mut world, out)
+    ))
+    .is_some());
     // Past the floor, the next goes.
     feature.sent = Instant::now().checked_sub(FLOOR);
     let outcome = testing::run(|out| feature.handle(&welcome, &mut world, out));
@@ -252,10 +250,9 @@ fn an_answer_nobody_asked_for_is_withheld_and_a_gap_without_its_body() {
     // counted as its repeat.
     assert_eq!(gaps.len(), 1);
     assert_eq!(feature.unasked, Vec::<(usize, Unpassed)>::new());
-    assert!(
-        gaps.iter()
-            .all(|gap| gap.sample.is_none() && gap.opcode == bazaar::SEARCH_OPCODE)
-    );
+    assert!(gaps
+        .iter()
+        .all(|gap| gap.sample.is_none() && gap.opcode == bazaar::SEARCH_OPCODE));
     assert_eq!(gaps[0].min_length, bazaar::ROW_LENGTH);
 }
 
@@ -272,7 +269,7 @@ fn zoning_or_a_new_admission_forgets_the_search_in_flight() {
 }
 
 mod eqmac {
-    use super::super::super::{ClientEvent, feature::testing};
+    use super::super::super::{feature::testing, ClientEvent};
     use super::super::*;
     use super::{done, in_bazaar, refused, search};
     use eq_network_game::bazaar::{BazaarCriteria, BazaarListing};
@@ -419,7 +416,7 @@ mod eqmac {
 }
 
 mod browsing {
-    use super::super::super::{ClientEvent, actions, feature::testing};
+    use super::super::super::{actions, feature::testing, ClientEvent};
     use super::super::*;
     use eq_network_game::{
         bazaar::{BazaarAnswer, BazaarListing},

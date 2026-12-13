@@ -18,7 +18,6 @@
 use anyhow::Result;
 
 use super::{
-    CharacterSession, Events, ServerProtocol, ZoneExit,
     abilities::Abilities,
     bandolier::Bandolier,
     bleeding::{BleedingOut, ItemCount},
@@ -65,15 +64,16 @@ use super::{
     transfers::{Home, Transfers},
     who::{FriendsWho, PacedWho, Who},
     wire::{EqMac, Rof2, Titanium, Wire},
+    CharacterSession, Events, ServerProtocol, ZoneExit,
 };
 use crate::p99::{self, WorldCodec};
 use eq_network_game::{
-    GameDialect,
     abilities::Ability,
     chat::LinkExpansion,
     hazards::Hazard,
     inventory::{ItemRules, MoveRules},
     merchant::Quotes,
+    GameDialect,
 };
 
 /// What a zone session builds its features with.
