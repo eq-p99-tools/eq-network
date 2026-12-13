@@ -354,6 +354,7 @@ fn quarm_moves_and_jumps_with_eqmac_packets_and_obeys_corrections() {
                 position: corrected,
                 velocity: [0.0; 3],
                 forward: 0.0,
+                turn: 0.0,
             }),
             &mut world,
             out,

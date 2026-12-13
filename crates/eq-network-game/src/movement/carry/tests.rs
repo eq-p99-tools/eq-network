@@ -399,3 +399,37 @@ fn both_generations_stand_a_carried_spawn_on_its_floor() {
         assert_eq!(between_reports(dialect), ZBetween::OnFloor);
     }
 }
+
+#[test]
+fn a_reported_heading_rate_turns_the_spawn_by_capped_spans_and_wraps() {
+    let turning = |heading: f32, rate: f32| {
+        let mut spawn = titanium(SpawnKind::Npc, 72, [0.0; 3], 0.0).turning(rate);
+        spawn.position.heading = heading;
+        spawn
+    };
+    // 40 units a second for a 50 ms call is 2 units.
+    let mut spawn = turning(100.0, 40.0);
+    carry(GameDialect::Titanium, &mut spawn, Duration::from_millis(50));
+    assert!((spawn.position.heading - 102.0).abs() < 1e-4);
+    // Twenty calls make the second's 40 units, whatever the frame rate.
+    let mut spawn = turning(100.0, 40.0);
+    for _ in 0..20 {
+        carry(GameDialect::Titanium, &mut spawn, Duration::from_millis(50));
+    }
+    assert!((spawn.position.heading - 140.0).abs() < 1e-3);
+    // One long call counts three spans at most, and no debt is kept.
+    let mut spawn = turning(100.0, 40.0);
+    carry(GameDialect::Titanium, &mut spawn, Duration::from_secs(1));
+    assert!((spawn.position.heading - 106.0).abs() < 1e-4);
+    // Both ends wrap at a full turn.
+    let mut spawn = turning(511.0, 40.0);
+    carry(GameDialect::Titanium, &mut spawn, Duration::from_millis(50));
+    assert!((spawn.position.heading - 1.0).abs() < 1e-4);
+    let mut spawn = turning(1.0, -40.0);
+    carry(GameDialect::Titanium, &mut spawn, Duration::from_millis(50));
+    assert!((spawn.position.heading - 511.0).abs() < 1e-4);
+    // No rate, no turn; a rate that is not a number is none.
+    let mut spawn = turning(100.0, f32::NAN);
+    carry(GameDialect::Titanium, &mut spawn, Duration::from_millis(50));
+    assert!((spawn.position.heading - 100.0).abs() < f32::EPSILON);
+}

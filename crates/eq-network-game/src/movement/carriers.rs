@@ -64,8 +64,10 @@ impl CarrierReport {
     /// Carries the received spawn on using the existing spawn step, one call
     /// per 50 ms, held after 12 s. Fixed calls make the result independent of
     /// frontend frame rate and receipt delay. The carrier's between-report
-    /// path, the fixed calls and the hold are inferred (6.468). Heading stays
-    /// as reported; pitch and continuing yaw are not decoded here.
+    /// path, the fixed calls and the hold are inferred (6.468). The heading
+    /// advances by the report's rate in each call, as the program turns a
+    /// carrier between its reports before it carries a rider
+    /// (`eqgame.exe` 0x445392, 0x4c01c2). Pitch is not decoded here.
     #[must_use]
     pub fn pose(self, at: Instant) -> Position {
         let mut carried = self.carried;
@@ -209,6 +211,7 @@ impl Carriers {
                 position,
                 velocity,
                 forward,
+                turn,
             } => {
                 if let Some(previous) = self.latest(*spawn_id) {
                     self.1 = self.1.wrapping_add(1);
@@ -225,7 +228,8 @@ impl Carriers {
                             *position,
                             *velocity,
                             *forward,
-                        ),
+                        )
+                        .turning(*turn),
                         ..previous
                     }));
                 }
@@ -345,6 +349,50 @@ mod tests {
             assert!((restored.y - local.y).abs() < 0.001);
             assert!((restored.heading - local.heading).abs() < 0.001);
         }
+    }
+    #[test]
+    fn a_carrier_turns_between_its_reports_by_the_reported_rate() {
+        let mut carriers = Carriers::default();
+        let now = Instant::now();
+        carriers.apply(CarrierUpdate::Reported(CarrierReport {
+            sample: CarrierSample {
+                spawn_id: 7,
+                serial: 1,
+                incarnation: 1,
+                reported: now,
+                spawned: now,
+            },
+            dialect: GameDialect::Titanium,
+            race: 72,
+            carried: Carried::reported(
+                GameDialect::Titanium,
+                SpawnKind::Npc,
+                72,
+                Position::default(),
+                [0.0; 3],
+                0.0,
+            ),
+        }));
+        let moved = |turn| WorldEvent::Position {
+            spawn_id: 7,
+            position: Position {
+                heading: 500.0,
+                ..Position::default()
+            },
+            velocity: [0.0; 3],
+            forward: 0.0,
+            turn,
+        };
+        carriers.observe(&moved(40.0), GameDialect::Titanium, now);
+        let report = carriers.latest(7).unwrap();
+        assert!((report.pose(now).heading - 500.0).abs() < 1e-4);
+        // Half a second at 40 units a second, through the wrap.
+        let later = report.pose(now + Duration::from_millis(500)).heading;
+        assert!((later - 8.0).abs() < 1e-3, "{later}");
+        // A report without a rate holds its heading.
+        carriers.observe(&moved(0.0), GameDialect::Titanium, now);
+        let held = carriers.latest(7).unwrap();
+        assert!((held.pose(now + Duration::from_secs(1)).heading - 500.0).abs() < 1e-4);
     }
     #[test]
     fn report_history_preserves_lag_but_retires_old_incarnations_and_despawns() {

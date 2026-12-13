@@ -1610,6 +1610,7 @@ fn an_admitted_rof2_session_sends_nothing_past_its_entry_and_reads_no_other_gene
             position,
             velocity,
             forward,
+            ..
         } => Some((position.x, velocity[0], *forward)),
         _ => None,
     });

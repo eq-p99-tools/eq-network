@@ -1013,6 +1013,7 @@ fn a_deep_restored_or_retry_floor_is_one_placement_on_the_saved_report() {
                     position: Position { x: 500.0, ..AT },
                     velocity: [0.0; 3],
                     forward: 0.0,
+                    turn: 0.0,
                 },
                 GameDialect::Titanium,
                 Instant::now(),

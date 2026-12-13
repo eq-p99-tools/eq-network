@@ -2000,6 +2000,7 @@ fn raid_find_pc_position_update_keeps_incarnation_but_death_retires_it() {
         position: world.spawns.get(8).unwrap().position,
         velocity: [0.0; 3],
         forward: 0.0,
+        turn: 0.0,
     });
     testing::run(|out| raids.observe(&movement, &mut world, out))
         .result

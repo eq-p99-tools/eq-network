@@ -340,6 +340,7 @@ fn updates_reject_partial_batches_and_preserve_negative_positions() {
         },
         velocity: [0.0; 3],
         forward: 0.0,
+        turn: 0.0,
     };
     assert_eq!(updates(0xf340, &update).unwrap(), vec![expected.clone()]);
     let mut batch = 2u32.to_le_bytes().to_vec();

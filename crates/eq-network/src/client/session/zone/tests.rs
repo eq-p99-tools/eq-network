@@ -2101,6 +2101,7 @@ fn liquid_ticks_follow_current_worker_inputs_and_completed_falls_survive_correct
                 position: corrected,
                 velocity: [0.0; 3],
                 forward: 0.0,
+                turn: 0.0,
             })],
             &mut features,
             &mut world,

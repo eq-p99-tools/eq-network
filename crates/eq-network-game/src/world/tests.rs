@@ -318,6 +318,32 @@ fn position_updates_carry_velocity_from_deltas_and_input_from_animation() {
     assert!(close(motion([0; 3], 0, 512), ([0.0; 3], 0.0)));
 }
 #[test]
+#[allow(clippy::float_cmp)] // Small whole numbers.
+fn position_updates_carry_the_signed_heading_rate_except_in_the_paired_pattern() {
+    let turn = |rate: i32, animation: i32| {
+        let bits = |value: i32| u32::try_from(value & 0x3ff).unwrap();
+        let mut body = [0; 22];
+        // The position shares the first word, above the rate's ten bits.
+        body[2..6].copy_from_slice(&(bits(rate) | 80 << 10).to_le_bytes());
+        body[6..10].copy_from_slice(&(bits(animation) << 19).to_le_bytes());
+        let Some(WorldEvent::Position { position, turn, .. }) =
+            titanium_update(0x14cb, &body).unwrap()
+        else {
+            panic!("position");
+        };
+        assert_eq!(position.x, 10.0);
+        turn
+    };
+    assert_eq!(turn(0, 18), 0.0);
+    assert_eq!(turn(37, 18), 37.0);
+    assert_eq!(turn(-512, 0), -512.0);
+    assert_eq!(turn(511, 0), 511.0);
+    // Either value alone at 66 is an ordinary report.
+    assert_eq!(turn(66, 18), 66.0);
+    assert_eq!(turn(12, 66), 12.0);
+    assert_eq!(turn(66, 66), 0.0);
+}
+#[test]
 #[allow(clippy::float_cmp)] // Exactly representable fixed-point fixture values.
 fn p99_compact_positions_carry_coordinates_and_heading_without_motion() {
     // Coordinates in eighths of a unit, as 19-bit two's complement.
@@ -338,6 +364,7 @@ fn p99_compact_positions_carry_coordinates_and_heading_without_motion() {
             },
             velocity: [0.0; 3],
             forward: 0.0,
+            turn: 0.0,
         })
     );
     assert!(titanium_update(0x3a2b, &body[..11]).is_err());

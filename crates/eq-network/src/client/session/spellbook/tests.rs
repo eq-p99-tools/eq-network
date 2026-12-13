@@ -572,6 +572,7 @@ fn the_server_disturbing_the_player_cancels_a_waiting_request() {
                 position: Position::default(),
                 velocity: [0.0; 3],
                 forward: 0.0,
+                turn: 0.0,
             }),
             "Server corrected character position",
         ),

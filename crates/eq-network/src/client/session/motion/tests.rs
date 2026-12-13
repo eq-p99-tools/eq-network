@@ -254,6 +254,7 @@ fn the_server_correcting_the_player_withdraws_movement_until_recalibrated() {
         position: at(3.0),
         velocity: [0.0; 3],
         forward: 0.0,
+        turn: 0.0,
     });
     let outcome = testing::run(|out| motion.observe(&correction, &mut world, out));
     outcome.result.unwrap();
@@ -275,6 +276,7 @@ fn the_server_correcting_the_player_withdraws_movement_until_recalibrated() {
         position: at(9.0),
         velocity: [0.0; 3],
         forward: 0.0,
+        turn: 0.0,
     });
     testing::run(|out| motion.observe(&other, &mut world, out))
         .result
@@ -700,6 +702,7 @@ fn eqmac_grants_the_programs_speeds_once_the_host_reports_their_inputs() {
         position: at(3.0),
         velocity: [0.0; 3],
         forward: 0.0,
+        turn: 0.0,
     });
     let outcome = testing::run_on(eqmac, |out| motion.observe(&correction, &mut world, out));
     assert!(

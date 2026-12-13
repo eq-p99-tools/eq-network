@@ -882,6 +882,7 @@ fn moved(packed: Packed) -> (Position, [f32; 3], f32) {
             position,
             velocity,
             forward,
+            ..
         } => (position, velocity, forward),
         other => panic!("{other:?}"),
     }

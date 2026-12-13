@@ -65,6 +65,7 @@ fn aboard() -> Ride {
             position: boat,
             velocity: [0.; 3],
             forward: 0.,
+            turn: 0.0,
         },
         GameDialect::Titanium,
         stamp.created,

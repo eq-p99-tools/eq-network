@@ -749,6 +749,7 @@ pub fn position(body: &[u8]) -> Result<crate::world::WorldEvent> {
         velocity: [packed::DELTA_X, packed::DELTA_Y, packed::DELTA_Z]
             .map(|field| small(&words, field) * crate::world::DELTA_UNITS_PER_SECOND),
         forward: small(&words, packed::ANIMATION) * crate::world::ANIMATION_INPUT,
+        turn: 0.0,
     })
 }
 

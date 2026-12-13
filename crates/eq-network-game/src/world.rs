@@ -369,7 +369,9 @@ pub fn titanium_spawns(body: &[u8]) -> Result<Vec<SpawnState>> {
             // block, its forward input among it, as it does an update's
             // (checklist 6.327, which Decompile read R4 of spawn-record
             // motion answers).
-            let (position, velocity, forward) =
+            // [I] A spawn record's heading rate is not taken: only an
+            // update's is read (eqgame.exe 0x451c23).
+            let (position, velocity, forward, _) =
                 titanium_motion(words(record, [94, 98, 102, 106, 110])?)?;
             Ok(SpawnState {
                 class: Some(record[331]),
@@ -1310,6 +1312,10 @@ pub enum WorldEvent {
         /// [`carry`](crate::movement::carry)); `EQMac` sends it in tenths, and
         /// Titanium as its animation value, in fortieths.
         forward: f32,
+        /// How fast the heading was changing at this report, in heading
+        /// units per second, signed; zero where the generation's report
+        /// carries none. Clients turn the spawn by it until the next report.
+        turn: f32,
     },
     /// Current/max HP received from the server.
     HitPoints {
@@ -2152,12 +2158,13 @@ pub const ANIMATION_UNITS_PER_SECOND: f32 = 0.4 * 1.45;
 /// A server position update for another spawn.
 fn titanium_position(body: &[u8]) -> Result<WorldEvent> {
     ensure!(body.len() == 22, "invalid server position length");
-    let (position, velocity, forward) = titanium_motion(words(body, [2, 6, 10, 14, 18])?)?;
+    let (position, velocity, forward, turn) = titanium_motion(words(body, [2, 6, 10, 14, 18])?)?;
     Ok(WorldEvent::Position {
         spawn_id: half(body, 0)?,
         position,
         velocity,
         forward,
+        turn,
     })
 }
 
@@ -2166,8 +2173,13 @@ fn titanium_position(body: &[u8]) -> Result<WorldEvent> {
 /// the position, the velocity in EQ units per second from the deltas, and the
 /// forward input from the animation, as the program's decoder writes them
 /// (Titanium read R2 of 10-31, 0x465304). Newer `EQEmu` servers send no
-/// deltas, and their spawns move on their input alone.
-fn titanium_motion(words: [u32; 5]) -> Result<(Position, [f32; 3], f32)> {
+/// deltas, and their spawns move on their input alone. Last is the heading
+/// rate in heading units per second: the signed low ten bits of the first
+/// word, which the program stores as twentieths for each 50 ms
+/// (`eqgame.exe` 0x4653cc). The receiver clears it for one paired pattern,
+/// both it and the animation raw 66 (0x451b82); \[I\] what else that
+/// branch means is unread, and the rest of the record is kept here.
+fn titanium_motion(words: [u32; 5]) -> Result<(Position, [f32; 3], f32, f32)> {
     let position = Position {
         x: signed_position(words[0] >> 10),
         y: signed_position(words[1]),
@@ -2180,10 +2192,15 @@ fn titanium_motion(words: [u32; 5]) -> Result<(Position, [f32; 3], f32)> {
         signed_bits(words[4], 0, 13),
     ];
     let animation = signed_bits(words[1], 19, 10);
+    let turn = match signed_bits(words[0], 0, 10) {
+        66 if animation == 66 => 0,
+        turn => turn,
+    };
     Ok((
         position,
         deltas.map(|delta| f32::from(delta) * DELTA_UNITS_PER_SECOND),
         f32::from(animation) * ANIMATION_INPUT,
+        f32::from(turn),
     ))
 }
 
@@ -2222,6 +2239,7 @@ fn p99_compact_position(body: &[u8]) -> Result<WorldEvent> {
         },
         velocity: [0.0; 3],
         forward: 0.0,
+        turn: 0.0,
     })
 }
 

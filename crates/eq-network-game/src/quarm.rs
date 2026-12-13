@@ -825,6 +825,7 @@ fn position(body: &[u8]) -> Result<WorldEvent> {
         velocity: velocity(word(body, 11)?),
         // The speed byte, the forward input in tenths.
         forward: f32::from(byte(body, 2)?.cast_signed()) * 0.1,
+        turn: 0.0,
     })
 }
 

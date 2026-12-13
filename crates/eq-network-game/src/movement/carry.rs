@@ -16,6 +16,9 @@ pub struct Carried {
     /// Its forward input from the last report, as
     /// [`WorldEvent::Position`](crate::world::WorldEvent::Position) gives it.
     pub forward: f32,
+    /// How fast its heading changes, in heading units per second, as
+    /// [`WorldEvent::Position`](crate::world::WorldEvent::Position) gives it.
+    pub turn: f32,
     /// How long since the last report.
     pub since_report: Duration,
     /// What kind of spawn it is, which the `EQMac` step tells apart.
@@ -143,9 +146,18 @@ impl Carried {
             position,
             velocity,
             forward,
+            turn: 0.0,
             since_report: Duration::ZERO,
             kind,
         }
+    }
+
+    /// The same spawn with the report's heading rate. A rate that is not
+    /// finite is none.
+    #[must_use]
+    pub fn turning(mut self, turn: f32) -> Self {
+        self.turn = if turn.is_finite() { turn } else { 0.0 };
+        self
     }
 }
 
@@ -177,9 +189,9 @@ impl Carried {
 /// them.
 ///
 /// On `EQMac`, a spawn whose last report is over 12 s old and that still
-/// has an input stays where it is. Left out: the heading rate, whose unit
-/// is unread on `EQMac` (Titanium's, 0.05 a 50 ms span, is read but not
-/// decoded yet), so the heading stays as reported; gravity, the ground and
+/// has an input stays where it is. Titanium's heading turns by the report's
+/// rate. Left out: `EQMac`'s heading rate, whose unit is unread, so its
+/// heading stays as reported; gravity, the ground and
 /// other media, which the host's floor handles; the reports that keep the
 /// old Z, which the host's floor handles too: within 5 units for a spawn
 /// whose +0x10a (`EQMac`, checklist 6.317) or +0x28c (Titanium) is 2, and
@@ -198,8 +210,21 @@ pub fn carry(dialect: GameDialect, spawn: &mut Carried, elapsed: Duration) {
         return;
     }
     let spans = (elapsed.as_secs_f32() * step.ticks_per_second).min(step.most_spans);
-    // Heading 0 faces +Y and a quarter turn (128) faces +X.
+    // Heading 0 faces +Y and a quarter turn (128) faces +X. The push below
+    // uses the heading this call began with.
     let angle = spawn.position.heading / 512.0 * std::f32::consts::TAU;
+    // The heading advances by its rate over the same capped spans and wraps
+    // at a full turn (`eqgame.exe` 0x4c01c2, 0x4c01d3). \[I\] Its place after
+    // the stale return and before the position, and the push keeping the
+    // old heading, are unread.
+    if spawn.turn != 0.0 {
+        let heading = spawn.position.heading + spans * spawn.turn / step.ticks_per_second;
+        spawn.position.heading = if heading.is_finite() {
+            heading.rem_euclid(512.0)
+        } else {
+            0.0
+        };
+    }
     let push = spawn.forward * step.added;
     let push = [angle.sin() * push, angle.cos() * push, 0.0];
     // The programs' speed is in units per 50 ms.
