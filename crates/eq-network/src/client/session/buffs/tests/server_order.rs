@@ -134,7 +134,7 @@ fn server_order_snapshot_and_connection_reset_clear_ambiguous_evidence() {
         assert!(buffs.uncertain.contains(&0));
         buffs.connection_ended(&mut world);
         assert!(buffs.uncertain.is_empty());
-        Ok(())
+        Ok::<(), anyhow::Error>(())
     });
     outcome.result.unwrap();
 }
@@ -166,7 +166,7 @@ fn server_order_wrong_slot_fade_is_not_confirmation_of_the_selected_slot() {
                 assert!(buffs.pending.is_some());
                 buffs.tick(out.now + WAIT, &mut world, out)?;
             }
-            Ok(())
+            Ok::<(), anyhow::Error>(())
         });
         outcome.result.unwrap();
         assert_eq!(
