@@ -1,0 +1,1 @@
+- Validate Titanium buff cancellation against explicitly received server slots, including by-spell location corrections, while refusing conflicting fade-slot occupants.

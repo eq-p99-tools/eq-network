@@ -2,6 +2,8 @@ use super::super::feature::testing;
 use super::*;
 use eq_network_game::stamp::Stamp;
 
+mod server_order;
+
 #[test]
 fn failing_the_first_or_second_send_keeps_the_submitted_prefix_explicit() {
     use super::super::feature::Sink;
@@ -193,10 +195,10 @@ fn p99_pair_changes_no_membership_until_a_received_named_fade() {
         untyped[28] = 1;
         let mut fade = untyped.clone();
         fade[4] = 2;
-        // A fade whose record has no type byte matches no slot, as in
-        // the program (R20 (e)); a server's fade carries type 2.
+        // The real named fade is authoritative despite the native type
+        // mismatch; receiving its ordinary typed counterpart is harmless.
         buffs.observe(&packet(&untyped), &mut world, out)?;
-        assert_eq!(buffs.slots.as_ref().unwrap()[&3].spell_id, 42);
+        assert!(buffs.slots.as_ref().unwrap().is_empty());
         buffs.observe(&packet(&fade), &mut world, out)?;
         assert!(buffs.slots.as_ref().unwrap().is_empty());
         assert!(buffs.pending.is_none());
@@ -226,13 +228,13 @@ fn a_modelled_slot_sends_its_record_and_a_fade_of_its_spell_anywhere_is_observed
         placement: cancel::Placement::Modelled(record.clone()),
     });
     let outcome = testing::run(|out| {
-        // The server's duration correction for its own slot, 6: by
-        // spell, it changes no received slot and adds none.
+        // An unidentified slot retains the old by-spell matching behavior;
+        // it supplies no new slot authority for this modelled landing.
         let correction = Message::Event(WorldEvent::Buff(BuffUpdate {
             applies: Applies::BySpell,
             record_type: 2,
             entity_id: 7,
-            slot: 6,
+            slot: eq_network_game::buffs::UNKNOWN_SLOT,
             spell_id: 278,
             buff: Some(buff(278)),
         }));

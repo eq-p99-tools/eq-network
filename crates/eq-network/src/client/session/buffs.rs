@@ -15,16 +15,21 @@ use eq_network_game::{
     world::WorldEvent,
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     time::{Duration, Instant},
 };
 
 /// A local observation interval, never a resend or a server acknowledgement.
 const WAIT: Duration = Duration::from_secs(5);
 
+type FadeEvidence = (Option<(u32, u32)>, Option<u32>);
+
 #[derive(Default)]
 pub(super) struct Buffs {
     slots: Option<BTreeMap<u32, Buff>>,
+    /// Conflicting fade-slot evidence must not authorize a cancellation of
+    /// an unrelated local occupant. A later explicit record resolves it.
+    uncertain: BTreeSet<u32>,
     revision: u64,
     /// The cancellation waited on, with its admission and when it was sent.
     pending: Option<(u64, Request, Instant)>,
@@ -63,6 +68,10 @@ impl Buffs {
             self.pending.is_none(),
             "Wait for the buff cancellation observation",
         )?;
+        Refused::unless(
+            !self.uncertain.contains(&request.slot),
+            "The selected buff slot is uncertain",
+        )?;
         request
             .check(self.revision, self.slots.as_ref())
             .map_err(Refused::by_rule)?;
@@ -94,6 +103,7 @@ impl Buffs {
     }
 
     fn snapshot(&mut self, buffs: &[Option<Buff>]) {
+        self.uncertain.clear();
         self.slots = Some(
             buffs
                 .iter()
@@ -103,11 +113,14 @@ impl Buffs {
         );
     }
 
-    /// Applies a received buff update to the received slots, as the
-    /// program applies it ([`Applies`]), and says which fade evidence it
+    /// Applies received slots with the server-order correction policy for real
+    /// Titanium slots, retaining native matching for unknown slots. Says which fade evidence it
     /// gives: a received slot's fade, or a fade of a spell no received slot
     /// held, which is a modelled slot's evidence.
-    fn received_update(&mut self, update: &BuffUpdate) -> (Option<(u32, u32)>, Option<u32>) {
+    fn received_update(&mut self, update: &BuffUpdate) -> FadeEvidence {
+        if let Some(evidence) = self.server_order_update(update) {
+            return evidence;
+        }
         let mut faded = None;
         let mut modelled_fade = None;
         let pending = self.pending.as_ref().map(|(_, request, _)| request.slot);
@@ -156,9 +169,11 @@ impl Buffs {
                 }
                 (_, Some(buff)) => {
                     slots.insert(update.slot, buff.clone());
+                    self.uncertain.remove(&update.slot);
                 }
                 (_, None) if update.replaces_slot() => {
                     slots.remove(&update.slot);
+                    self.uncertain.remove(&update.slot);
                 }
                 (_, None) => {
                     if slots
@@ -176,6 +191,43 @@ impl Buffs {
             }
         }
         (faded, modelled_fade)
+    }
+
+    fn server_order_update(&mut self, update: &BuffUpdate) -> Option<FadeEvidence> {
+        if update.slot >= eq_network_game::buffs::placement::TITANIUM_PLAYER_SLOTS {
+            return None;
+        }
+        let slots = self.slots.as_mut()?;
+        match (update.applies, &update.buff) {
+            (Applies::BySpell, Some(buff)) => {
+                slots.retain(|_, old| old.spell_id != buff.spell_id);
+                self.uncertain.retain(|slot| slots.contains_key(slot));
+                slots.insert(update.slot, buff.clone());
+                self.uncertain.remove(&update.slot);
+                Some((None, None))
+            }
+            (Applies::FadeBySpell, _) if !matches!(update.spell_id, 0 | 0xffff | u32::MAX) => {
+                let named = slots
+                    .get(&update.slot)
+                    .is_some_and(|held| held.spell_id == update.spell_id);
+                slots.retain(|_, held| held.spell_id != update.spell_id);
+                if slots.contains_key(&update.slot) {
+                    self.uncertain.insert(update.slot);
+                } else {
+                    self.uncertain.remove(&update.slot);
+                }
+                // A mismatch is a change, not a fade of the guessed slot.
+                let modelled = self
+                    .pending
+                    .as_ref()
+                    .is_some_and(|(_, request, _)| request.slot == update.slot);
+                Some((
+                    named.then_some((update.slot, update.spell_id)),
+                    (!named && modelled).then_some(update.spell_id),
+                ))
+            }
+            _ => None,
+        }
     }
 
     fn report(
