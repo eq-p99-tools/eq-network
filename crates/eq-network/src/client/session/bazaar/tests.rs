@@ -62,7 +62,7 @@ fn local_search_admission_and_idle_ticks_send_nothing() {
         feature.tick(out.now + WAIT, &mut world, out)
     });
     assert!(outcome.result.is_ok());
-    assert!(outcome.sent.is_empty());
+    assert_eq!(outcome.sent, []);
     assert!(feature.asked.is_none() && feature.sent.is_none());
 }
 
@@ -97,7 +97,7 @@ fn a_failed_search_send_does_not_start_a_wait_or_pace() {
         feature.handle(&search(), &mut world, &mut failing)
     });
     assert!(failed.result.is_err());
-    assert!(failed.sent.is_empty());
+    assert_eq!(failed.sent, []);
     assert!(feature.asked.is_none() && feature.sent.is_none());
     let retry = testing::run(|out| feature.handle(&search(), &mut world, out));
     assert!(retry.result.is_ok());
