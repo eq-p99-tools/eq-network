@@ -590,10 +590,18 @@ impl Feature for Riders {
     }
 
     fn tick(&mut self, now: Instant, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
-        if matches!(
-            *world.arrival,
-            Some(Pending::Waiting { until } | Pending::Aboard { until, .. }) if now >= until
-        ) {
+        let expired = match *world.arrival {
+            // eqgame.exe 0x4a8b78 gives up only once more than 60,000 ms
+            // have passed. [I] Other generations keep the existing bound.
+            Some(Pending::Waiting { until }) => match self.dialect {
+                GameDialect::Titanium => now > until,
+                GameDialect::EqMac | GameDialect::Rof2 => now >= until,
+            },
+            // This bound on an unanswering host is the session's own.
+            Some(Pending::Aboard { until, .. }) => now >= until,
+            None => false,
+        };
+        if expired {
             return Self::safe_point(world, out);
         }
         let looks_again = match self.dialect {

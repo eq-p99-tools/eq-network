@@ -489,7 +489,12 @@ fn a_missing_boat_is_asked_for_and_the_wait_ends_at_the_safe_point() {
             )
             .unwrap();
         assert!(world.motion_held());
+        // eqgame.exe 0x4a8b78: exactly 60,000 ms still waits.
         riders.tick(until, &mut world, out).unwrap();
+        assert!(world.motion_held() && world.vehicle.is_some());
+        riders
+            .tick(until + Duration::from_millis(1), &mut world, out)
+            .unwrap();
         assert!(world.arrival.is_none() && world.vehicle.is_none());
     });
     assert_eq!(outcome.sent, [titanium_missing(BOAT).unwrap()]);
