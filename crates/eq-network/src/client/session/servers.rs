@@ -18,6 +18,7 @@
 use anyhow::Result;
 
 use super::{
+    CharacterSession, Events, ServerProtocol, ZoneExit,
     abilities::Abilities,
     bandolier::Bandolier,
     bleeding::{BleedingOut, ItemCount},
@@ -64,16 +65,15 @@ use super::{
     transfers::{Home, Transfers},
     who::{FriendsWho, PacedWho, Who},
     wire::{EqMac, Rof2, Titanium, Wire},
-    CharacterSession, Events, ServerProtocol, ZoneExit,
 };
 use crate::p99::{self, WorldCodec};
 use eq_network_game::{
+    GameDialect,
     abilities::Ability,
     chat::LinkExpansion,
     hazards::Hazard,
     inventory::{ItemRules, MoveRules},
     merchant::Quotes,
-    GameDialect,
 };
 
 /// What a zone session builds its features with.
@@ -1339,6 +1339,16 @@ impl ServerType for Project1999 {
 struct EqEmu;
 
 impl ServerType for EqEmu {
+    /// Read-only search is staged on endpoint-constrained local sessions until
+    /// its attended row passes (6.550a). Public sessions remain unlisted.
+    fn bazaar(&self, setup: &Setup<'_>) -> Provided {
+        if setup.local_only {
+            offer(Box::new(super::bazaar::Bazaar::titanium()))
+        } else {
+            None
+        }
+    }
+
     fn purchases(&self) -> Provided {
         offer(Box::<super::purchases::Purchases>::default())
     }

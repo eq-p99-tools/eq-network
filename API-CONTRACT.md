@@ -3055,8 +3055,11 @@ Stock `EQEmu` on Titanium has a Bazaar, and TAKP and Quarm have the
 Mac-era one (below); P99's era has none, and RoF2's search is unread.
 `Capability::BazaarSearching` is built and tested from each server's
 source. TAKP and Quarm offer it from source, not live yet (6.580a stays
-open, and the first use on either is attended); stock `EQEmu` offers it
-once its local live row passes (6.550a). No buy, browse or trader mode is
+open, and the first use on either is attended). Stock `EQEmu` stages the
+search only with `ClientConfig::local_only = true`, whose login, world and
+zone endpoints are constrained to this machine and its private network.
+Its local live row (6.550a) is still owed; ordinary/public sessions remain
+unlisted until that attended validation passes. No buy, browse or trader mode is
 sent: a later buy must send the listed price exactly, since stock `EQEmu`
 charges the price the client sends.
 

@@ -1,12 +1,12 @@
 use super::*;
 use crate::world::Capability;
 use eq_network_game::movement::MotionCommand;
+use eq_network_game::{command::PostureCommand, stamp::Stamp};
 use eq_network_game::{
     command::titanium_camp,
     food::AutoEat,
     request::{Request, Sender},
 };
-use eq_network_game::{command::PostureCommand, stamp::Stamp};
 
 /// A player with a spawn.
 const SENDER: Sender<'static> = Sender {
@@ -276,9 +276,11 @@ fn host_inventory_rules_come_from_the_policy_that_constructs_the_worker() {
         (ServerProtocol::Quarm, MoveRules::Quarm),
     ] {
         assert_eq!(super::super::inventory_move_rules(protocol), Some(rules));
-        assert!(server_type(protocol)
-            .inventory(&Setup::new("Synthetic", AutoEat::default()))
-            .is_some());
+        assert!(
+            server_type(protocol)
+                .inventory(&Setup::new("Synthetic", AutoEat::default()))
+                .is_some()
+        );
     }
 }
 
@@ -602,8 +604,8 @@ fn p99_protects_and_halves_saved_headings_while_eqemu_takes_falls() {
 #[test]
 fn p99_jump_uses_the_recorded_notice_only_after_motion_admission() {
     use super::super::{
-        feature::{testing, World},
         ClientCommand,
+        feature::{World, testing},
     };
     use std::time::Instant;
     let server = server_type(ServerProtocol::Project1999);
@@ -881,6 +883,34 @@ fn only_the_mac_era_servers_offer_the_bazaar_search_from_source() {
 }
 
 #[test]
+fn only_local_titanium_eqemu_adds_the_staged_read_only_search() {
+    let mut setup = Setup::new("Tester", AutoEat::default());
+    for local_only in [false, true] {
+        setup.local_only = local_only;
+        for (protocol, expected) in [
+            (ServerProtocol::EqEmu, local_only),
+            (ServerProtocol::Project1999, false),
+            (ServerProtocol::EqEmuRof2, false),
+            (ServerProtocol::Quarm, true),
+            (ServerProtocol::Takp, true),
+        ] {
+            let server = server_type(protocol);
+            let search = server.bazaar(&setup);
+            assert_eq!(
+                search.is_some(),
+                expected,
+                "{protocol:?} local {local_only}"
+            );
+            if let Some(search) = search {
+                assert!(!search.choice);
+                assert_eq!(search.feature.capabilities(), [Capability::BazaarSearching]);
+            }
+            assert!(server.trader_browsing(&setup).is_none());
+        }
+    }
+}
+
+#[test]
 fn no_server_offers_trader_browsing_before_its_live_row() {
     // Built and tested from source (6.558); stock EQEmu offers it once
     // the local live row passes.
@@ -1007,9 +1037,11 @@ fn only_eqemu_answers_the_end_of_hiding() {
             "{protocol:?}"
         );
     }
-    assert!(server_type(ServerProtocol::EqEmu)
-        .hide_answer(&setup)
-        .is_some());
+    assert!(
+        server_type(ServerProtocol::EqEmu)
+            .hide_answer(&setup)
+            .is_some()
+    );
 }
 
 #[test]

@@ -34,8 +34,9 @@
 //! taken because the servers flag it.
 //!
 //! Offered on TAKP and Quarm from their source, not live yet (6.580a).
-//! Built, and not yet offered on stock `EQEmu`: it offers each once its
-//! local live row passes (6.550a, 6.558a).
+//! Stock `EQEmu` stages search only on endpoint-constrained `local_only`
+//! sessions for its still-owed attended row (6.550a). Ordinary sessions and
+//! trader browsing remain unlisted until their live rows pass (6.558a).
 #![cfg_attr(
     not(test),
     expect(
@@ -44,9 +45,9 @@
     )
 )]
 use super::{
+    ClientCommand, ClientEvent,
     actions::Resource,
     feature::{Feature, Handled, Out, Refused, World},
-    ClientCommand, ClientEvent,
 };
 use anyhow::Result;
 use eq_network_game::bazaar::BazaarCommand;

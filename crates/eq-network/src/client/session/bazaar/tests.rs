@@ -1,4 +1,4 @@
-use super::super::{feature::testing, ClientEvent};
+use super::super::{ClientEvent, feature::testing};
 use super::*;
 use eq_network_game::bazaar::BazaarAnswer;
 use eq_network_game::bazaar::{BazaarCriteria, BazaarListing};
@@ -51,6 +51,57 @@ fn results() -> Message {
 
 fn done() -> Message {
     Message::Event(WorldEvent::Bazaar(BazaarEvent::SearchDone))
+}
+
+#[test]
+fn local_search_admission_and_idle_ticks_send_nothing() {
+    let mut world = in_bazaar();
+    let mut feature = Bazaar::titanium();
+    let outcome = testing::run(|out| {
+        feature.admitted(&mut world, out)?;
+        feature.tick(out.now + WAIT, &mut world, out)
+    });
+    assert!(outcome.result.is_ok());
+    assert!(outcome.sent.is_empty());
+    assert!(feature.asked.is_none() && feature.sent.is_none());
+}
+
+#[test]
+fn a_failed_search_send_does_not_start_a_wait_or_pace() {
+    struct Broken;
+    impl super::super::feature::Sink for Broken {
+        fn send(&mut self, _: &eq_network_game::command::EncodedCommand) -> Result<()> {
+            anyhow::bail!("synthetic send failure")
+        }
+
+        fn send_unreliable(&mut self, _: &eq_network_game::command::EncodedCommand) -> Result<()> {
+            anyhow::bail!("synthetic send failure")
+        }
+
+        fn last_received_seconds(&self) -> u64 {
+            0
+        }
+    }
+
+    let mut world = in_bazaar();
+    let mut feature = Bazaar::titanium();
+    let failed = testing::run(|out| {
+        let mut broken = Broken;
+        let mut failing = Out {
+            now: out.now,
+            sink: &mut broken,
+            log: &mut *out.log,
+            wire: out.wire,
+            sender: out.sender,
+        };
+        feature.handle(&search(), &mut world, &mut failing)
+    });
+    assert!(failed.result.is_err());
+    assert!(failed.sent.is_empty());
+    assert!(feature.asked.is_none() && feature.sent.is_none());
+    let retry = testing::run(|out| feature.handle(&search(), &mut world, out));
+    assert!(retry.result.is_ok());
+    assert_eq!(retry.sent.len(), 1);
 }
 
 #[test]
@@ -124,10 +175,12 @@ fn one_search_at_a_time_with_a_floor_between() {
         Some("Wait a moment before searching again.")
     );
     let welcome = ClientCommand::Bazaar(Stamp::now(5).on(BazaarCommand::Welcome));
-    assert!(refused(&testing::run(
-        |out| feature.handle(&welcome, &mut world, out)
-    ))
-    .is_some());
+    assert!(
+        refused(&testing::run(
+            |out| feature.handle(&welcome, &mut world, out)
+        ))
+        .is_some()
+    );
     // Past the floor, the next goes.
     feature.sent = Instant::now().checked_sub(FLOOR);
     let outcome = testing::run(|out| feature.handle(&welcome, &mut world, out));
@@ -199,9 +252,10 @@ fn an_answer_nobody_asked_for_is_withheld_and_a_gap_without_its_body() {
     // counted as its repeat.
     assert_eq!(gaps.len(), 1);
     assert_eq!(feature.unasked, Vec::<(usize, Unpassed)>::new());
-    assert!(gaps
-        .iter()
-        .all(|gap| gap.sample.is_none() && gap.opcode == bazaar::SEARCH_OPCODE));
+    assert!(
+        gaps.iter()
+            .all(|gap| gap.sample.is_none() && gap.opcode == bazaar::SEARCH_OPCODE)
+    );
     assert_eq!(gaps[0].min_length, bazaar::ROW_LENGTH);
 }
 
@@ -218,7 +272,7 @@ fn zoning_or_a_new_admission_forgets_the_search_in_flight() {
 }
 
 mod eqmac {
-    use super::super::super::{feature::testing, ClientEvent};
+    use super::super::super::{ClientEvent, feature::testing};
     use super::super::*;
     use super::{done, in_bazaar, refused, search};
     use eq_network_game::bazaar::{BazaarCriteria, BazaarListing};
@@ -365,7 +419,7 @@ mod eqmac {
 }
 
 mod browsing {
-    use super::super::super::{actions, feature::testing, ClientEvent};
+    use super::super::super::{ClientEvent, actions, feature::testing};
     use super::super::*;
     use eq_network_game::{
         bazaar::{BazaarAnswer, BazaarListing},

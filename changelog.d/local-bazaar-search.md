@@ -1,0 +1,1 @@
+- Stage read-only Titanium EQEmu Bazaar search on endpoint-constrained local-only sessions for attended validation. Public sessions and trader browsing remain unlisted.
