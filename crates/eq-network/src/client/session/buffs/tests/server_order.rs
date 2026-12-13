@@ -138,3 +138,47 @@ fn server_order_snapshot_and_connection_reset_clear_ambiguous_evidence() {
     });
     outcome.result.unwrap();
 }
+
+#[test]
+fn server_order_wrong_slot_fade_is_not_confirmation_of_the_selected_slot() {
+    for modelled in [false, true] {
+        let (mut buffs, mut world, command) = fixture();
+        let command = if modelled {
+            cancel_of(Request {
+                revision: 1,
+                slot: 0,
+                spell_id: 44,
+                beneficial: Some(true),
+                cancellable: Some(true),
+                placement: cancel::Placement::Modelled(buff(44)),
+            })
+        } else {
+            command
+        };
+        let outcome = testing::run(|out| {
+            buffs.handle(&command, &mut world, out)?;
+            buffs.observe(
+                &named(Applies::FadeBySpell, 4, if modelled { 44 } else { 42 }, 2),
+                &mut world,
+                out,
+            )?;
+            if modelled {
+                assert!(buffs.pending.is_some());
+                buffs.tick(out.now + WAIT, &mut world, out)?;
+            }
+            Ok(())
+        });
+        outcome.result.unwrap();
+        assert_eq!(
+            progress(&outcome.events),
+            [
+                Progress::Submitted,
+                if modelled {
+                    Progress::Unresolved
+                } else {
+                    Progress::Changed
+                }
+            ]
+        );
+    }
+}
