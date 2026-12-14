@@ -1,7 +1,9 @@
 //! The zone session: admission, the player's commands and the zone's traffic
 //! until the character leaves for another zone, the world or the character list.
 use super::{
-    actions, ensure,
+    actions,
+    doors::Received,
+    ensure,
     feature::{Feature, Out, World},
     servers, CharacterSession, ClientCommand, ClientEvent, ConnectionStage, ConnectionState,
     DecodeError, Duration, Events, Instant, RecordEvent, Result, Shield, ZoneExit,
@@ -692,7 +694,7 @@ fn run_connected(
             unheard.sift(
                 server.wire(),
                 (packet.opcode, &packet.body),
-                read_messages(
+                read_received(
                     server.wire(),
                     packet.opcode,
                     &packet.body,
@@ -705,14 +707,14 @@ fn run_connected(
             // A later handshake packet cannot restore a superseded fallback.
             entry_position_superseded = messages
                 .iter()
-                .any(|message| supersedes_entry_position(message, &world));
+                .any(|message| supersedes_entry_position(&message.message, &world));
         }
         let speaker = sender(&config.character, &world);
         if recording_only {
             // Keep the communication stream without giving the player
             // features a live world or ignoring an explicit logout.
             if !reported_recording_offer {
-                let offer = messages.iter().find_map(|message| match message {
+                let offer = messages.iter().find_map(|message| match &message.message {
                     Message::ZoneOffer(_) => {
                         Some("Zone offer received; record-only mode cannot follow it")
                     }
@@ -730,10 +732,10 @@ fn run_connected(
             ensure!(
                 !messages
                     .iter()
-                    .any(|message| matches!(message, Message::LoggedOut)),
+                    .any(|message| matches!(message.message, Message::LoggedOut)),
                 "server logged the character out"
             );
-        } else if let Some(exit) = hear(
+        } else if let Some(exit) = hear_received(
             messages,
             &mut features,
             &mut world,
@@ -840,18 +842,31 @@ const MOST_NEWS: usize = 16;
 
 /// Keeps opcode and body length on existing world rejection diagnostics.
 /// The decoder's reason and message count are preserved; no body is logged.
+#[cfg(test)]
 fn read_messages(
     wire: &dyn super::wire::Wire,
     opcode: u16,
     body: &[u8],
     item_rules: eq_network_game::inventory::ItemRules,
 ) -> Vec<Message> {
-    let mut messages = wire.messages(opcode, body, item_rules);
-    for message in &mut messages {
+    read_received(wire, opcode, body, item_rules)
+        .into_iter()
+        .map(|received| received.message)
+        .collect()
+}
+
+fn read_received(
+    wire: &dyn super::wire::Wire,
+    opcode: u16,
+    body: &[u8],
+    item_rules: eq_network_game::inventory::ItemRules,
+) -> Vec<Received> {
+    let mut messages = wire.received(opcode, body, item_rules);
+    for received in &mut messages {
         if let Message::Unreadable {
             part: eq_network_game::message::Part::World,
             error,
-        } = message
+        } = &mut received.message
         {
             *error = format!(
                 "{error} (opcode=0x{opcode:04x}, payload_len={})",
@@ -879,9 +894,26 @@ fn hear(
     out: &mut Out<'_, '_>,
     follows_zones: bool,
 ) -> Result<Option<ZoneExit>> {
+    hear_received(
+        messages.into_iter().map(Into::into).collect(),
+        features,
+        world,
+        out,
+        follows_zones,
+    )
+}
+
+fn hear_received(
+    messages: Vec<Received>,
+    features: &mut Features,
+    world: &mut World,
+    out: &mut Out<'_, '_>,
+    follows_zones: bool,
+) -> Result<Option<ZoneExit>> {
     let mut queue = std::collections::VecDeque::from(messages);
     let mut news = 0;
-    while let Some(mut message) = queue.pop_front() {
+    while let Some(received) = queue.pop_front() {
+        let (mut message, tails) = received.parts();
         features.explain(&mut message, world, out.now);
         // Mac 0x4e06ef does nothing for an equal/lower character level.
         // Drop it before other consumers or the host see a fictitious loss,
@@ -912,7 +944,17 @@ fn hear(
                 *world.underworld.write(&OWNER) =
                     super::transfers::underworld::Header::from_zone(description);
             }
-            features.observe(&message, world, out)?;
+            if let Some(tails) = tails.as_deref() {
+                for feature in &mut features.provided {
+                    feature.observe_received(&message, Some(tails), world, out)?;
+                }
+            } else {
+                features.observe(&message, world, out)?;
+            }
+        } else if let Some(tails) = tails.as_deref() {
+            for feature in &mut features.provided {
+                feature.admit_received(&message, Some(tails), world, out.now)?;
+            }
         } else {
             features.admit(&message, world, out.now)?;
         }
@@ -946,7 +988,7 @@ fn hear(
         news += made.len();
         ensure!(news <= MOST_NEWS, "the session's own news did not settle");
         for message in made.into_iter().rev() {
-            queue.push_front(message);
+            queue.push_front(message.into());
         }
     }
     Ok(None)
@@ -1160,6 +1202,12 @@ mod item_move_tests;
 
 #[cfg(test)]
 mod reading_tests;
+
+#[cfg(test)]
+mod door_records_tests;
+
+#[cfg(test)]
+mod door_records_projection_tests;
 
 #[cfg(test)]
 mod combat_tests;

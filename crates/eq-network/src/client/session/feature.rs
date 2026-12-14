@@ -785,6 +785,28 @@ impl World {
 /// One part of the game in the zone session. Each step defaults to doing
 /// nothing, so a feature implements only the steps it takes part in.
 pub(super) trait Feature {
+    /// Receive provenance for this exact root message; local news passes none.
+    fn admit_received(
+        &mut self,
+        message: &Message,
+        _tails: Option<&[[u8; 12]]>,
+        world: &mut World,
+        now: Instant,
+    ) -> Result<()> {
+        self.admit(message, world, now)
+    }
+
+    /// As `admit_received`, after admission; ordinary feature ordering is unchanged.
+    fn observe_received(
+        &mut self,
+        message: &Message,
+        _tails: Option<&[[u8; 12]]>,
+        world: &mut World,
+        out: &mut Out<'_, '_>,
+    ) -> Result<()> {
+        self.observe(message, world, out)
+    }
+
     /// What this feature lets the player do, for the session's report.
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         Vec::new()

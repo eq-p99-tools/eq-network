@@ -38,6 +38,19 @@ pub(super) type SpeedRule = fn(&SpeedState) -> Speeds;
 
 /// One client generation's zone packets.
 pub(super) trait Wire: Sync {
+    /// Session-private origin attached to the exact decoded message, never local news.
+    fn received(
+        &self,
+        opcode: u16,
+        body: &[u8],
+        item_rules: eq_network_game::inventory::ItemRules,
+    ) -> Vec<super::doors::Received> {
+        self.messages(opcode, body, item_rules)
+            .into_iter()
+            .map(Into::into)
+            .collect()
+    }
+
     /// The generation itself.
     fn dialect(&self) -> GameDialect;
 
@@ -215,6 +228,21 @@ pub(super) trait Wire: Sync {
 pub(super) struct Titanium;
 
 impl Wire for Titanium {
+    fn received(
+        &self,
+        opcode: u16,
+        body: &[u8],
+        item_rules: eq_network_game::inventory::ItemRules,
+    ) -> Vec<super::doors::Received> {
+        if opcode == 0x4c24 {
+            return vec![super::doors::Received::titanium_spawn(body)];
+        }
+        self.messages(opcode, body, item_rules)
+            .into_iter()
+            .map(Into::into)
+            .collect()
+    }
+
     fn dialect(&self) -> GameDialect {
         GameDialect::Titanium
     }

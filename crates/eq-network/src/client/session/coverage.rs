@@ -689,20 +689,20 @@ impl Unheard {
     ///
     /// # Errors
     /// Returns an error when the host's event handler fails.
-    pub(super) fn sift(
+    pub(super) fn sift<T: std::borrow::Borrow<Message>>(
         &mut self,
         wire: &dyn Wire,
         (opcode, body): (u16, &[u8]),
-        messages: Vec<Message>,
+        messages: Vec<T>,
         log: &mut Events<'_>,
-    ) -> Result<Vec<Message>> {
+    ) -> Result<Vec<T>> {
         let name = wire.coverage(opcode).map(|message| message.name);
         let private = wire.coverage(opcode).is_some_and(|message| message.private);
         let mut kept = Vec::with_capacity(messages.len());
         for message in messages {
-            let kind = match message {
-                Message::UnknownKind(kind) => kind,
-                Message::Unreadable { part, ref error } => {
+            let kind = match message.borrow() {
+                Message::UnknownKind(kind) => *kind,
+                Message::Unreadable { part, error } => {
                     let gap = GapKind::Unreadable {
                         part: part.to_string(),
                         error: error.clone(),
@@ -715,7 +715,7 @@ impl Unheard {
                     kept.push(message);
                     continue;
                 }
-                message => {
+                _ => {
                     kept.push(message);
                     continue;
                 }

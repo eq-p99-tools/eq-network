@@ -2,7 +2,7 @@
 
 pub mod eqmac;
 pub mod titanium;
-use crate::read::{between, byte, half, word};
+use crate::read::{between, byte, word};
 use crate::{command::EncodedCommand, refusal::Refused, world::Position};
 use anyhow::{ensure, Result};
 use serde::Serialize;
@@ -367,7 +367,14 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<DoorUpdate>> {
             Ok(Some(DoorUpdate::RemoveAll))
         }
         0x700d => door_move(body).map(Some),
-        0x4c24 => door_table(body, TITANIUM_RECORD, |record| Ok(half(record, 52)?)).map(Some),
+        0x4c24 => titanium::records::decode(body).map(|records| {
+            Some(DoorUpdate::Spawn(
+                records
+                    .into_iter()
+                    .map(|record| record.into_parts().0)
+                    .collect(),
+            ))
+        }),
         _ => Ok(None),
     }
 }
@@ -400,6 +407,21 @@ pub(crate) fn door_table(
     record_length: usize,
     size: impl Fn(&[u8]) -> Result<u16>,
 ) -> Result<DoorUpdate> {
+    Ok(DoorUpdate::Spawn(door_records(
+        body,
+        record_length,
+        size,
+        |door, _| Ok(door),
+    )?))
+}
+
+/// The shared atomic door-table validator, with a generation-specific observation.
+fn door_records<T>(
+    body: &[u8],
+    record_length: usize,
+    size: impl Fn(&[u8]) -> Result<u16>,
+    observe: impl Fn(Door, &[u8]) -> Result<T>,
+) -> Result<Vec<T>> {
     ensure!(
         body.len().is_multiple_of(record_length) && body.len() <= MOST_DOORS * record_length,
         "invalid door table length"
@@ -426,7 +448,7 @@ pub(crate) fn door_table(
             .position(|b| *b == 0)
             .unwrap_or(32);
         let size = size(record)?;
-        doors.push(Door {
+        let door = Door {
             id,
             model: String::from_utf8_lossy(between(record, 0, end)?).into_owned(),
             position,
@@ -437,9 +459,10 @@ pub(crate) fn door_table(
             invert_state: byte(record, 63)?,
             parameter: word(record, 64)?,
             action: None,
-        });
+        };
+        doors.push(observe(door, record)?);
     }
-    Ok(DoorUpdate::Spawn(doors))
+    Ok(doors)
 }
 
 /// What the player and the host do about doors. Each arrives under one

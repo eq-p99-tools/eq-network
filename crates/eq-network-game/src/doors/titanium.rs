@@ -9,6 +9,8 @@
 //! door only on the server's 0x700d action; a click sends 0x043b and changes
 //! nothing on its own.
 
+pub mod records;
+
 use super::{Door, CLICK_OPCODE};
 use crate::command::EncodedCommand;
 use std::collections::BTreeMap;
