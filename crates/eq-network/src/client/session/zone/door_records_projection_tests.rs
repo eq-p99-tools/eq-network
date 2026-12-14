@@ -99,6 +99,18 @@ fn ordinary_wire_batch_keeps_the_original_message_buffer_and_capacity() {
         capacity: AtomicUsize,
     }
     impl Wire for Ordinary {
+        fn window_closes(&self) -> eq_network_game::exchange::WindowCloses {
+            Wire::window_closes(&super::super::wire::Titanium)
+        }
+
+        fn reaches(&self) -> &'static eq_network_game::reach::Reaches {
+            Wire::reaches(&super::super::wire::Titanium)
+        }
+
+        fn update_counter(&self) -> eq_network_game::movement::UpdateCounter {
+            Wire::update_counter(&super::super::wire::Titanium)
+        }
+
         fn dialect(&self) -> eq_network_game::GameDialect {
             eq_network_game::GameDialect::Titanium
         }
