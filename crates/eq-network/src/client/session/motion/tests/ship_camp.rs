@@ -144,14 +144,33 @@ fn ship_camp_survives_passive_translation_and_yaw_until_gm_logout() {
 }
 
 #[test]
+fn ship_camp_survives_a_turn_in_place_aboard() {
+    // Titanium's turn keys only rotate a seated player (0x4a2019,
+    // 0x4a2347), aboard as on the ground: the rider keeps its place on the
+    // deck and only faces another way.
+    for ground in [false, true] {
+        let ride = aboard();
+        let request = ride.request(Position {
+            heading: ride.local.heading + 40.,
+            ..ride.local
+        });
+        let step = if ground {
+            StepCommand::Ground {
+                request,
+                state: GroundState::new([0.; 2], false).unwrap(),
+            }
+        } else {
+            StepCommand::Move(request)
+        };
+        ride.immediate_logout(step, true);
+    }
+}
+
+#[test]
 fn ship_camp_ends_for_the_riders_own_motion_or_unverified_support() {
     for offset in [
         Position {
             x: 1.,
-            ..Position::default()
-        },
-        Position {
-            heading: 1.,
             ..Position::default()
         },
         Position {
@@ -195,4 +214,56 @@ fn ship_camp_ends_for_the_riders_own_motion_or_unverified_support() {
         },
         false,
     );
+}
+
+#[test]
+fn a_seated_rider_who_turns_while_the_ship_sails_is_not_stood() {
+    // The ship carried the rider 80 units since the last sample, so the
+    // rider's world point moved; its place on the deck did not.
+    let Ride {
+        mut world,
+        stamp,
+        sample,
+        boat,
+        local,
+        ..
+    } = aboard();
+    testing::run(|out| world.posture.set(7, Posture::Sitting, out))
+        .result
+        .unwrap();
+    let turned = stamp.on(MovementRequest::new(
+        MovementMode::Forward,
+        carrier_world(
+            boat,
+            Position {
+                heading: local.heading - 40.,
+                ..local
+            },
+        ),
+    )
+    .supported_by(Support::Spawn(sample)));
+    let outcome =
+        testing::run(|out| Motion::step_at(turned.as_ref(), stamp.created, &mut world, out));
+    outcome.result.unwrap();
+    assert_eq!(world.posture.current(), Some(PostureState::Sitting));
+    // Walking across the deck still stands the rider.
+    let walked = Stamp {
+        session_id: 5,
+        created: stamp.created + Duration::from_millis(200),
+    }
+    .on(MovementRequest::new(
+        MovementMode::Forward,
+        carrier_world(
+            boat,
+            Position {
+                x: local.x + 0.5,
+                ..local
+            },
+        ),
+    )
+    .supported_by(Support::Spawn(sample)));
+    let outcome =
+        testing::run(|out| Motion::step_at(walked.as_ref(), walked.stamp.created, &mut world, out));
+    outcome.result.unwrap();
+    assert_eq!(world.posture.current(), Some(PostureState::Standing));
 }

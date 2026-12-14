@@ -1,0 +1,1 @@
+- A seated rider who only turns keeps sitting, and keeps a camp, while the ship sails: aboard, a step moves only when it leaves the rider's place on the carrier.

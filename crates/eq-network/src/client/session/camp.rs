@@ -357,7 +357,7 @@ impl Feature for Camp {
     ) -> Result<()> {
         let waiting = matches!(self.phase, Phase::WaitingForStop { .. });
         if self.active()
-            && matches!(command, ClientCommand::Step(step) if world.body.stationary_rider(step, &world.carriers))
+            && matches!(command, ClientCommand::Step(step) if world.body.rider_keeps_place(step, &world.carriers))
         {
             return Ok(());
         }

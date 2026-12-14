@@ -1284,10 +1284,13 @@ impl MotionSession {
         self.guard.sampled()
     }
 
-    /// Whether the rider keeps the same position and facing on its already accepted
-    /// carrier. Resolve the new pose from the received report at the proposal time.
+    /// Whether the rider keeps its place on its already accepted carrier,
+    /// whichever way it faces: the carrier's travel is all that moves it.
+    /// Resolve the new pose from the received report at the proposal time.
+    /// A turn there is a turn in place, as on the ground: Titanium's turn
+    /// keys only rotate a seated player (0x4a2019, 0x4a2347), aboard or not.
     #[must_use]
-    pub fn stationary_rider(
+    pub fn rider_keeps_place(
         &self,
         request: Stamped<&MovementRequest>,
         carriers: &super::Carriers,
@@ -1317,7 +1320,6 @@ impl MotionSession {
         (to.x - from.x).abs() < 0.001
             && (to.y - from.y).abs() < 0.001
             && (to.z - from.z).abs() < 0.001
-            && super::carriers::heading_arc(from.heading, to.heading).abs() < 0.001
     }
 
     /// Stops voluntary motion at the current owner point without revoking

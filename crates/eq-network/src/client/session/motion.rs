@@ -147,8 +147,9 @@ impl Body {
         self.motion.as_ref().map(MotionSession::position)
     }
 
-    /// A still rider reports carrier travel even while sitting to camp.
-    pub(super) fn stationary_rider(
+    /// A rider who keeps its place aboard reports only its carrier's travel,
+    /// whichever way it turns, even while sitting to camp.
+    pub(super) fn rider_keeps_place(
         &self,
         step: &Stamped<StepCommand>,
         carriers: &eq_network_game::movement::Carriers,
@@ -166,7 +167,7 @@ impl Body {
         };
         self.motion
             .as_ref()
-            .is_some_and(|motion| motion.stationary_rider(step.stamp.on(request), carriers))
+            .is_some_and(|motion| motion.rider_keeps_place(step.stamp.on(request), carriers))
     }
 
     /// The admitted movement owner's underworld report, if its accepted soles
@@ -1170,7 +1171,10 @@ impl Motion {
         // to move (read R19 c), so a step that goes anywhere is refused and
         // no stand is sent. A fall, a lift's carry and a turn alone go on:
         // mouse look turns a lying player in the chase views.
-        let moves = (to.x, to.y, to.z) != (from.x, from.y, from.z);
+        // A rider's point always changes while its carrier travels: aboard,
+        // a step moves only when it leaves the rider's place on the carrier.
+        let moves = (to.x, to.y, to.z) != (from.x, from.y, from.z)
+            && !motion.rider_keeps_place(stamped, &world.carriers);
         if lying && !passive && (moves || ground.is_some()) {
             return out
                 .log
