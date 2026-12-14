@@ -12,8 +12,8 @@ fn private_door_ingress_keeps_legacy_projection_and_existing_rejection_text() {
     for body in [&body[..], &[0; 79][..], &[][..]] {
         let old = server.wire().messages(0x4c24, body, server.item_rules());
         let new = read_received(server.wire(), 0x4c24, body, server.item_rules());
-        assert_eq!(old.len(), new.len());
-        match (&old[0], &new[0].message) {
+        assert_eq!(old.len(), new.messages().len());
+        match (&old[0], &new.messages()[0]) {
             (Message::Event(WorldEvent::Doors(a)), Message::Event(WorldEvent::Doors(b))) => {
                 assert_eq!(a, b)
             }
@@ -65,18 +65,68 @@ fn unrelated_default_delegation_keeps_received_and_local_news_order() {
     let mut world = World::new(5);
     world.player.admit(testing::player(7));
     *world.admitted.write(&super::OWNER) = Some(Instant::now());
-    let mut messages = read_received(server.wire(), 0x4c24, &[], server.item_rules());
-    messages.push(Message::Event(WorldEvent::Doors(DoorUpdate::RemoveAll)).into());
+    let messages = read_received(server.wire(), 0x4c24, &[], server.item_rules());
     let output = testing::run(|out| hear_received(messages, &mut features, &mut world, out, true));
     output.result.unwrap();
     assert!(output.sent.is_empty());
+    let next = testing::run(|out| {
+        hear(
+            vec![Message::Event(WorldEvent::Doors(DoorUpdate::RemoveAll))],
+            &mut features,
+            &mut world,
+            out,
+            true,
+        )
+    });
+    next.result.unwrap();
+    assert!(next.sent.is_empty());
     assert_eq!(*seen.borrow(), [1, 2, 3]);
     assert!(matches!(
         output.events.as_slice(),
         [
             ClientEvent::World(WorldEvent::Doors(DoorUpdate::Spawn(_))),
-            ClientEvent::World(WorldEvent::Doors(DoorUpdate::Move { .. })),
-            ClientEvent::World(WorldEvent::Doors(DoorUpdate::RemoveAll))
+            ClientEvent::World(WorldEvent::Doors(DoorUpdate::Move { .. }))
         ]
     ));
+}
+
+#[test]
+fn ordinary_wire_batch_keeps_the_original_message_buffer_and_capacity() {
+    use super::super::wire::Wire;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Ordinary {
+        pointer: AtomicUsize,
+        capacity: AtomicUsize,
+    }
+    impl Wire for Ordinary {
+        fn dialect(&self) -> eq_network_game::GameDialect {
+            eq_network_game::GameDialect::Titanium
+        }
+        fn messages(
+            &self,
+            _opcode: u16,
+            _body: &[u8],
+            _rules: eq_network_game::inventory::ItemRules,
+        ) -> Vec<Message> {
+            let mut messages = Vec::with_capacity(8);
+            messages.push(Message::LoggedOut);
+            self.pointer
+                .store(messages.as_ptr() as usize, Ordering::Relaxed);
+            self.capacity.store(messages.capacity(), Ordering::Relaxed);
+            messages
+        }
+    }
+    let wire = Ordinary {
+        pointer: AtomicUsize::new(0),
+        capacity: AtomicUsize::new(0),
+    };
+    let rules = servers::server_type(crate::client::ServerProtocol::EqEmu).item_rules();
+    let (messages, tails) = wire.received(0, &[], rules).parts();
+    assert_eq!(
+        messages.as_ptr() as usize,
+        wire.pointer.load(Ordering::Relaxed)
+    );
+    assert_eq!(messages.capacity(), wire.capacity.load(Ordering::Relaxed));
+    assert!(tails.is_none());
+    assert!(matches!(messages.as_slice(), [Message::LoggedOut]));
 }

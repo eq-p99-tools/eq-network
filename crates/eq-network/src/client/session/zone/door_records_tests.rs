@@ -83,10 +83,10 @@ fn receive(
     let server = servers::server_type(crate::client::ServerProtocol::EqEmu);
     testing::run_on(server.wire(), |out| {
         let mut unheard = Unheard::new(Stage::Zone);
-        let messages = unheard.sift(
+        let messages = read_received(server.wire(), opcode, body, server.item_rules()).sift(
+            &mut unheard,
             server.wire(),
             (opcode, body),
-            read_received(server.wire(), opcode, body, server.item_rules()),
             out.log,
         )?;
         hear_received(messages, features, world, out, true)
@@ -261,6 +261,7 @@ struct Mixed {
     owner: Rc<RefCell<Doors>>,
     seen: Rc<RefCell<Vec<Option<[u8; 12]>>>>,
     local: Option<Message>,
+    trigger_on_spawn: bool,
 }
 impl Feature for Mixed {
     fn observe(
@@ -280,7 +281,12 @@ impl Feature for Mixed {
         if matches!(
             message,
             Message::Event(WorldEvent::Doors(DoorUpdate::Move { id: 99, .. }))
-        ) {
+        ) || (self.trigger_on_spawn
+            && matches!(
+                message,
+                Message::Event(WorldEvent::Doors(DoorUpdate::Spawn(_)))
+            ))
+        {
             if let Some(local) = self.local.take() {
                 world.happened(local);
             }
@@ -299,19 +305,36 @@ fn front_queued_identical_local_news_cannot_borrow_a_root_receive_origin() {
             owner: owner.clone(),
             seen: seen.clone(),
             local: Some(legacy(&body)),
+            trigger_on_spawn: !local_first,
         }));
         let server = servers::server_type(crate::client::ServerProtocol::EqEmu);
-        let mut root = read_received(server.wire(), 0x4c24, &body, server.item_rules());
-        let trigger =
-            Message::Event(WorldEvent::Doors(DoorUpdate::Move { id: 99, action: 2 })).into();
+        let root = read_received(server.wire(), 0x4c24, &body, server.item_rules());
+        let trigger = Message::Event(WorldEvent::Doors(DoorUpdate::Move { id: 99, action: 2 }));
+        // No production constructor can append an ordinary root to a batch
+        // carrying a sidecar. The first case settles the local prefix first;
+        // the second makes local news from the actual received root's turn.
+        let mut outputs = Vec::new();
         if local_first {
-            root.insert(0, trigger);
+            outputs.push(testing::run(|out| {
+                hear(vec![trigger], &mut features, &mut world, out, true)
+            }));
+            outputs.push(testing::run(|out| {
+                hear_received(root, &mut features, &mut world, out, true)
+            }));
         } else {
-            root.push(trigger);
+            outputs.push(testing::run(|out| {
+                hear_received(root, &mut features, &mut world, out, true)
+            }));
+            outputs.push(testing::run(|out| {
+                hear(vec![trigger], &mut features, &mut world, out, true)
+            }));
         }
-        let output = testing::run(|out| hear_received(root, &mut features, &mut world, out, true));
-        output.result.unwrap();
-        assert!(output.sent.is_empty());
+        let mut events = 0;
+        for output in outputs {
+            output.result.unwrap();
+            assert!(output.sent.is_empty());
+            events += output.events.len();
+        }
         assert_eq!(
             seen.borrow().as_slice(),
             if local_first {
@@ -320,7 +343,7 @@ fn front_queued_identical_local_news_cannot_borrow_a_root_receive_origin() {
                 &[Some([4; 12]), None]
             }
         );
-        assert_eq!(output.events.len(), 3);
+        assert_eq!(events, 3);
     }
 }
 

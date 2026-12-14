@@ -44,11 +44,8 @@ pub(super) trait Wire: Sync {
         opcode: u16,
         body: &[u8],
         item_rules: eq_network_game::inventory::ItemRules,
-    ) -> Vec<super::doors::Received> {
-        self.messages(opcode, body, item_rules)
-            .into_iter()
-            .map(Into::into)
-            .collect()
+    ) -> super::doors::Received {
+        super::doors::Received::ordinary(self.messages(opcode, body, item_rules))
     }
 
     /// The generation itself.
@@ -233,14 +230,11 @@ impl Wire for Titanium {
         opcode: u16,
         body: &[u8],
         item_rules: eq_network_game::inventory::ItemRules,
-    ) -> Vec<super::doors::Received> {
+    ) -> super::doors::Received {
         if opcode == 0x4c24 {
-            return vec![super::doors::Received::titanium_spawn(body)];
+            return super::doors::Received::titanium_spawn(body);
         }
-        self.messages(opcode, body, item_rules)
-            .into_iter()
-            .map(Into::into)
-            .collect()
+        super::doors::Received::ordinary(self.messages(opcode, body, item_rules))
     }
 
     fn dialect(&self) -> GameDialect {
