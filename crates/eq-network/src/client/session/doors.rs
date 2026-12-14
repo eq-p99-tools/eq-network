@@ -79,12 +79,52 @@ impl Records {
         }
     }
 
-    fn received(&mut self, _update: &DoorUpdate, _tails: Option<&[[u8; 12]]>) {
-        // Control-first source: the legacy owner loses these observations.
+    fn received(&mut self, update: &DoorUpdate, tails: Option<&[[u8; 12]]>) {
+        let (DoorUpdate::Spawn(doors), Some(tails)) = (update, tails) else {
+            return;
+        };
+        // The private envelope carries both from one successful validation.
+        // A mismatched internal caller cannot attach a partial observation.
+        if doors.len() != tails.len() {
+            return;
+        }
+        let static_count = doors.iter().filter(|door| door.id == 255).count();
+        let mut next_static = self.statics.len().saturating_sub(static_count);
+        for (door, tail) in doors.iter().zip(tails) {
+            if door.id == 255 {
+                if let Some(slot) = self.statics.get_mut(next_static) {
+                    *slot = Some(*tail);
+                }
+                next_static += 1;
+            } else {
+                self.doors.insert(door.id, *tail);
+            }
+        }
+    }
+
+    fn invalidate(&mut self) {
+        self.doors.clear();
+        self.statics.fill(None);
     }
 }
 
 impl Doors {
+    fn invalidate_records(&mut self, message: &Message) {
+        if matches!(
+            message,
+            Message::ZoneOffer(_)
+                | Message::Handoff(_)
+                | Message::LoggedOut
+                | Message::Unreadable {
+                    part: eq_network_game::message::Part::ZoneOffer
+                        | eq_network_game::message::Part::ZoneAnswer,
+                    ..
+                }
+        ) {
+            self.records.invalidate();
+        }
+    }
+
     #[cfg(test)]
     pub(in crate::client::session) fn received_tail(&self, id: u8) -> Option<[u8; 12]> {
         self.records.doors.get(&id).copied()
@@ -350,7 +390,10 @@ impl Feature for Doors {
     ) -> Result<()> {
         self.admit(message, world, now)?;
         if let Message::Event(WorldEvent::Doors(update)) = message {
-            self.records.received(update, tails);
+            match self.dialect {
+                GameDialect::Titanium => self.records.received(update, tails),
+                GameDialect::EqMac | GameDialect::Rof2 => {}
+            }
         }
         Ok(())
     }
@@ -364,7 +407,10 @@ impl Feature for Doors {
     ) -> Result<()> {
         self.observe(message, world, out)?;
         if let Message::Event(WorldEvent::Doors(update)) = message {
-            self.records.received(update, tails);
+            match self.dialect {
+                GameDialect::Titanium => self.records.received(update, tails),
+                GameDialect::EqMac | GameDialect::Rof2 => {}
+            }
         }
         Ok(())
     }
@@ -375,6 +421,7 @@ impl Feature for Doors {
     }
 
     fn admit(&mut self, message: &Message, world: &mut World, now: Instant) -> Result<()> {
+        self.invalidate_records(message);
         if let Message::Event(WorldEvent::Doors(update)) = message {
             self.apply(update, now, world);
         }
@@ -446,6 +493,7 @@ impl Feature for Doors {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
+        self.invalidate_records(message);
         if let Message::Event(WorldEvent::Doors(update)) = message {
             if matches!(update, DoorUpdate::Spawn(_) | DoorUpdate::RemoveAll) {
                 self.changed_at = out.now;
@@ -453,6 +501,10 @@ impl Feature for Doors {
             self.apply(update, out.now, world);
         }
         Ok(())
+    }
+
+    fn connection_ended(&mut self, _world: &mut World) {
+        self.records.invalidate();
     }
 
     fn tick(&mut self, now: Instant, _world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
