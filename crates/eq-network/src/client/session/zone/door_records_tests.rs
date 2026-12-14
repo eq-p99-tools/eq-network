@@ -108,7 +108,7 @@ fn titanium_door_ingress_retains_exact_tail_before_and_after_admission() {
         let body = record(7, [0x81, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0, 12]);
         let output = receive(&mut features, &mut world, 0x4c24, &body);
         assert!(output.result.unwrap().is_none());
-        assert!(output.sent.is_empty());
+        assert_eq!(output.sent, []);
         assert_eq!(
             owner.borrow().received_tail(7),
             Some(body[68..].try_into().unwrap()),
@@ -211,7 +211,7 @@ fn malformed_batches_do_not_partially_replace_definitions_or_tails() {
     ] {
         let output = receive(&mut features, &mut world, 0x4c24, &body);
         output.result.unwrap();
-        assert!(output.sent.is_empty());
+        assert_eq!(output.sent, []);
         assert!(!output
             .events
             .iter()
@@ -334,7 +334,7 @@ fn front_queued_identical_local_news_cannot_borrow_a_root_receive_origin() {
         let mut events = 0;
         for output in outputs {
             output.result.unwrap();
-            assert!(output.sent.is_empty());
+            assert_eq!(output.sent, []);
             events += output.events.len();
         }
         assert_eq!(
@@ -468,14 +468,14 @@ fn staged_records_survive_admission_without_changing_the_host_projection() {
     let staged = receive(&mut features, &mut world, 0x4c24, &body);
     staged.result.unwrap();
     assert!(staged.events.is_empty());
-    assert!(staged.sent.is_empty());
+    assert_eq!(staged.sent, []);
     assert_eq!(owner.borrow().received_tail(7), Some([3; 12]));
     let expected = owner.borrow().definitions();
     world.player.admit(testing::player(7));
     *world.admitted.write(&super::OWNER) = Some(Instant::now());
     let admitted = testing::run(|out| features.admitted(&mut world, out));
     admitted.result.unwrap();
-    assert!(admitted.sent.is_empty());
+    assert_eq!(admitted.sent, []);
     let [ClientEvent::World(WorldEvent::Doors(update))] = admitted.events.as_slice() else {
         panic!("changed ordinary admission projection");
     };

@@ -15,7 +15,7 @@ fn private_door_ingress_keeps_legacy_projection_and_existing_rejection_text() {
         assert_eq!(old.len(), new.messages().len());
         match (&old[0], &new.messages()[0]) {
             (Message::Event(WorldEvent::Doors(a)), Message::Event(WorldEvent::Doors(b))) => {
-                assert_eq!(a, b)
+                assert_eq!(a, b);
             }
             (
                 Message::Unreadable { part: a, error: x },
@@ -68,7 +68,7 @@ fn unrelated_default_delegation_keeps_received_and_local_news_order() {
     let messages = read_received(server.wire(), 0x4c24, &[], server.item_rules());
     let output = testing::run(|out| hear_received(messages, &mut features, &mut world, out, true));
     output.result.unwrap();
-    assert!(output.sent.is_empty());
+    assert_eq!(output.sent, []);
     let next = testing::run(|out| {
         hear(
             vec![Message::Event(WorldEvent::Doors(DoorUpdate::RemoveAll))],
@@ -79,7 +79,7 @@ fn unrelated_default_delegation_keeps_received_and_local_news_order() {
         )
     });
     next.result.unwrap();
-    assert!(next.sent.is_empty());
+    assert_eq!(next.sent, []);
     assert_eq!(*seen.borrow(), [1, 2, 3]);
     assert!(matches!(
         output.events.as_slice(),
