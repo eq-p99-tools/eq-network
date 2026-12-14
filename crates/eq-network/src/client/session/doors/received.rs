@@ -8,10 +8,13 @@ use eq_network_game::{
     world::WorldEvent,
 };
 
+/// The retained tail array, allocated only for a validated spawn.
+type Tails = Box<[[u8; 12]]>;
+
 /// The original message vector, with no per-message wrapper or ordinary allocation.
 pub(in crate::client::session) struct Received {
     messages: Vec<Message>,
-    tails: Option<Box<[[u8; 12]]>>,
+    tails: Option<Tails>,
 }
 
 impl Received {
@@ -62,7 +65,7 @@ impl Received {
         Ok(self)
     }
 
-    pub(in crate::client::session) fn parts(self) -> (Vec<Message>, Option<Box<[[u8; 12]]>>) {
+    pub(in crate::client::session) fn parts(self) -> (Vec<Message>, Option<Tails>) {
         (self.messages, self.tails)
     }
 }

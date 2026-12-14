@@ -257,9 +257,11 @@ fn static_observations_keep_order_without_inventing_a_usable_id() {
     assert_eq!(doors.len(), 4);
 }
 
+type SeenTails = Rc<RefCell<Vec<Option<[u8; 12]>>>>;
+
 struct Mixed {
     owner: Rc<RefCell<Doors>>,
-    seen: Rc<RefCell<Vec<Option<[u8; 12]>>>>,
+    seen: SeenTails,
     local: Option<Message>,
     trigger_on_spawn: bool,
 }
