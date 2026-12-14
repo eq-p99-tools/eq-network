@@ -19,7 +19,7 @@ use super::{
 use anyhow::Result;
 use eq_network_game::doors::DoorCommand;
 use eq_network_game::items::ItemCommand;
-use eq_network_game::movement::{StepCommand, Support};
+use eq_network_game::movement::StepCommand;
 use eq_network_game::zoning::ZoningCommand;
 use eq_network_game::{
     command::Posture,
@@ -84,13 +84,13 @@ pub(super) struct Camp {
     said: Option<u8>,
 }
 
-/// A released Forward key can still be settling before camp is sent.
-/// Once seated, only an idle report can leave the ground seat unchanged.
+/// A camp that waits for a walk's stop is not ended by the still ground
+/// frames a released Forward key leaves behind while the body settles.
 #[allow(
     clippy::float_cmp,
     reason = "An unchanged sampled heading compares exactly"
 )]
-fn settling_ground(command: &ClientCommand, world: &World, waiting: bool) -> bool {
+fn settling_ground(command: &ClientCommand, world: &World) -> bool {
     let ClientCommand::Step(Stamped {
         command: StepCommand::Ground { request, state },
         ..
@@ -98,54 +98,47 @@ fn settling_ground(command: &ClientCommand, world: &World, waiting: bool) -> boo
     else {
         return false;
     };
-    let Some(at) = world.body.position() else {
-        return false;
-    };
-    if state.forward() || at.heading != request.position.heading {
-        return false;
-    }
-    waiting
-        || !matches!(request.support, Some(Support::Spawn(_)))
-            && state.velocity() == [0.; 2]
-            && at == request.position
-        || super::motion::idle_floor_roundoff(at, request, *state)
+    world
+        .body
+        .position()
+        .is_some_and(|at| !state.forward() && at.heading == request.position.heading)
 }
 
-/// A turn in place, or the still update that ends one: the step keeps the
-/// player's point and asks nothing of the legs. Titanium's turn keys only
-/// rotate a seated player (0x4a2019, 0x4a2347; no posture call), and its
-/// camp ends only when the player stops sitting (0x423003) or changes
-/// posture (0x483556), so neither a turn nor letting the turn key go
-/// stands the player or ends the camp. Once the camp is sent the heading
-/// is free (`after_camp`): the update sent as the key is let go keeps the
-/// heading the turn reached. Before then, a camp waiting for the stop of a
-/// walk takes only a real turn as in place.
-#[allow(
-    clippy::float_cmp,
-    reason = "a still ground state has exact zero velocity"
-)]
-fn turning_in_place(command: &ClientCommand, world: &World, after_camp: bool) -> bool {
+/// Whether a step leaves the player on the spot and asks nothing of the
+/// legs. A [`StepCommand::Turn`] says so itself. A host's own frame does
+/// when it is still and names the very point the session holds, as the
+/// frames made before the host learns the player sat do; nothing near that
+/// point counts, since a seated player's host names none. Titanium's turn
+/// keys only rotate a seated player (0x4a2019, 0x4a2347; no posture call),
+/// and its camp ends only when the player stops sitting (0x423003) or
+/// changes posture (0x483556), so neither a turn nor a still update ends
+/// the camp. A camp still waiting for a walk's stop takes a host's frame
+/// at the point as staying only when it turns: the same point and heading
+/// again is new input, not the stop it waits for.
+fn stays_put(command: &ClientCommand, world: &World, waiting: bool) -> bool {
     let ClientCommand::Step(Stamped { command: step, .. }) = command else {
         return false;
     };
-    let (request, ground) = match step {
-        StepCommand::Move(request) => (request, None),
-        StepCommand::Ground { request, state } => (request, Some(*state)),
+    let (request, still) = match step {
+        StepCommand::Turn { .. } => return true,
         StepCommand::Swim { .. } => return false,
+        StepCommand::Move(request) => (request, true),
+        StepCommand::Ground { request, state } => (
+            request,
+            !state.forward() && state.velocity().iter().all(|speed| *speed == 0.),
+        ),
     };
     let Some(at) = world.body.position() else {
         return false;
     };
     let to = request.position;
-    request.mode == eq_network_game::movement::MovementMode::Forward
+    still
+        && request.mode == eq_network_game::movement::MovementMode::Forward
         && request.support.is_none()
         && request.vertical_speed.is_none()
         && request.history.is_none()
-        && to.x.to_bits() == at.x.to_bits()
-        && to.y.to_bits() == at.y.to_bits()
-        && to.z.to_bits() == at.z.to_bits()
-        && (after_camp || to.heading.to_bits() != at.heading.to_bits())
-        && ground.is_none_or(|state| !state.forward() && state.velocity() == [0.; 2])
+        && [to.x, to.y, to.z].map(f32::to_bits) == [at.x, at.y, at.z].map(f32::to_bits)
+        && (!waiting || to.heading.to_bits() != at.heading.to_bits())
 }
 
 impl Camp {
@@ -368,7 +361,7 @@ impl Feature for Camp {
         {
             return Ok(());
         }
-        if settling_ground(command, world, waiting) {
+        if waiting && settling_ground(command, world) {
             return Ok(());
         }
         if let (
@@ -396,7 +389,7 @@ impl Feature for Camp {
                 return Ok(());
             }
         }
-        if turning_in_place(command, world, !waiting) {
+        if stays_put(command, world, waiting) {
             return Ok(());
         }
         let by = match command {

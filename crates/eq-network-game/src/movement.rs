@@ -1488,6 +1488,21 @@ pub enum StepCommand {
         /// Current owned velocity and actually observed input, not interval travel.
         state: GroundState,
     },
+    /// The player keeps the point the session holds and only faces
+    /// `heading`: a turn in place, or the still update between turns (a
+    /// turn to the heading already held). The host names no point, so the
+    /// session has none to compare with its own. A turn asks nothing of the
+    /// legs: it stands no one, ends no camp and interrupts no memorization.
+    /// Titanium's turn keys only rotate a seated player (`eqgame.exe`
+    /// 0x4a2019, 0x4a2347; no posture call). It is validated, paced, packed
+    /// and reported as a still ground frame at the session's point is; a
+    /// rider, whose point is its carrier's to move, keeps reporting frames.
+    Turn {
+        /// The heading faced when the stamp was made.
+        heading: f32,
+        /// Whether a paced turn or a completed mouse turn reached it.
+        update: HeadingUpdate,
+    },
 }
 
 impl StepCommand {
@@ -1498,6 +1513,7 @@ impl StepCommand {
             Self::Move(_) => "Move",
             Self::Swim { .. } => "SwimFrame",
             Self::Ground { .. } => "GroundFrame",
+            Self::Turn { .. } => "Turn",
         }
     }
 }

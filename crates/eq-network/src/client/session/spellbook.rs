@@ -575,6 +575,8 @@ impl Feature for Spellbook {
                 command: PostureCommand::Set { .. },
                 ..
             }) => true,
+            // Among the rest, a `StepCommand::Turn`: it keeps the player's
+            // point and asks nothing of the legs.
             _ => false,
         };
         if cancel {

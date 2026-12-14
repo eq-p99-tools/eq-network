@@ -51,7 +51,7 @@ use eq_network_game::{guild::GuildCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 
 /// How many kinds of command there are.
-const KINDS: usize = 180;
+const KINDS: usize = 181;
 
 /// The kinds the login and world servers take, before any zone session.
 const BEFORE_ZONES: [usize; 5] = [0, 1, 70, 75, 113];
@@ -375,6 +375,10 @@ fn kind(command: &ClientCommand) -> usize {
             command: StepCommand::Swim { .. },
             ..
         }) => 156,
+        ClientCommand::Step(Stamped {
+            command: StepCommand::Turn { .. },
+            ..
+        }) => 180,
         ClientCommand::Trade(Stamped {
             command: TradeCommand::Offer { .. },
             ..
@@ -1426,6 +1430,16 @@ fn zone_commands() -> Vec<ClientCommand> {
             .map(|request| StepCommand::Ground {
                 request,
                 state: eq_network_game::movement::GroundState::new([0.0; 2], false).unwrap(),
+            }),
+        ),
+        ClientCommand::Step(
+            Stamp {
+                session_id,
+                created,
+            }
+            .on(StepCommand::Turn {
+                heading: position.heading,
+                update: eq_network_game::movement::HeadingUpdate::Rate,
             }),
         ),
         ClientCommand::Trade(Stamp::now(session_id).on(TradeCommand::SetPolicy {

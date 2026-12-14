@@ -222,7 +222,9 @@ impl OwnPosture {
         if !matches!(
             command,
             ClientCommand::Step(Stamped {
-                command: StepCommand::Move(_) | StepCommand::Ground { .. },
+                command: StepCommand::Move(_)
+                    | StepCommand::Ground { .. }
+                    | StepCommand::Turn { .. },
                 ..
             }) | ClientCommand::Posture(_)
         ) {

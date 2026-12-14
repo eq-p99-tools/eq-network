@@ -539,12 +539,22 @@ fn the_player_moving_casting_or_standing_cancels_a_waiting_request_once() {
         spawn_id: Some(9),
         expected_pet: None,
     }));
-    let outcome = testing::run(|out| spellbook.notice(&target, &mut world, out));
-    assert!(
-        statuses(&outcome.events).is_empty(),
-        "expected no status, got {:?}",
-        statuses(&outcome.events)
-    );
+    // A turn among them: Titanium's turn keys only rotate a seated player
+    // (0x4a2019, 0x4a2347).
+    let turn = ClientCommand::Step(Stamp::now(5).on(
+        eq_network_game::movement::StepCommand::Turn {
+            heading: 40.,
+            update: eq_network_game::movement::HeadingUpdate::Rate,
+        },
+    ));
+    for command in [target, turn] {
+        let outcome = testing::run(|out| spellbook.notice(&command, &mut world, out));
+        assert!(
+            statuses(&outcome.events).is_empty(),
+            "expected no status, got {:?}",
+            statuses(&outcome.events)
+        );
+    }
 }
 
 #[test]

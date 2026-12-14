@@ -521,3 +521,131 @@ fn ground_frames_keep_moving_after_a_speed_change_mid_session() {
     x += 0.3;
     assert!(step(&mut world, 3100, x, 6.)[0].2);
 }
+
+/// A seated player at the session's first point.
+fn seated(start: Instant) -> World {
+    let mut world = world(start, &Titanium);
+    testing::run(|out| world.posture.set(7, Posture::Sitting, out))
+        .result
+        .unwrap();
+    world
+}
+
+fn stamp(start: Instant, ms: u64) -> Stamp {
+    Stamp {
+        session_id: 5,
+        created: start + Duration::from_millis(ms),
+    }
+}
+
+#[test]
+fn a_turn_faces_the_seated_player_at_the_session_point_and_stands_no_one() {
+    // Titanium's turn keys only rotate a seated player (0x4a2019, 0x4a2347).
+    let start = Instant::now();
+    let mut world = seated(start);
+    let origin = world.body.position().unwrap();
+    for (ms, heading, update) in [
+        (100, 40., HeadingUpdate::Rate),
+        (300, 90., HeadingUpdate::Rate),
+        // The still update between turns.
+        (500, 90., HeadingUpdate::Rate),
+    ] {
+        let at = stamp(start, ms);
+        let output = testing::run_on(&Titanium, |out| {
+            Motion::turn(at, heading, update, at.created, &mut world, out)
+        });
+        output.result.unwrap();
+        let faced = Position { heading, ..origin };
+        assert_eq!(
+            received(&output.events),
+            [(at.created, faced, true)],
+            "{:?}",
+            output.events
+        );
+        assert_eq!(
+            world.body.position(),
+            Some(faced),
+            "the session's own point"
+        );
+        assert_eq!(world.posture.current(), Some(PostureState::Sitting));
+        assert!(output.sent.is_empty(), "no Standing appearance");
+    }
+}
+
+#[test]
+fn a_turn_is_paced_as_a_still_ground_frame_is() {
+    let start = Instant::now();
+    let mut world = seated(start);
+    let first = stamp(start, 100);
+    testing::run(|out| {
+        Motion::turn(
+            first,
+            10.,
+            HeadingUpdate::Rate,
+            first.created,
+            &mut world,
+            out,
+        )
+    })
+    .result
+    .unwrap();
+    // Inside the minimum interval the turn waits: no answer and no change.
+    let early = stamp(start, 110);
+    let output = testing::run(|out| {
+        Motion::turn(
+            early,
+            20.,
+            HeadingUpdate::Rate,
+            early.created,
+            &mut world,
+            out,
+        )
+    });
+    output.result.unwrap();
+    assert!(received(&output.events).is_empty(), "{:?}", output.events);
+    assert_eq!(world.body.position().unwrap().heading, 10.);
+}
+
+#[test]
+fn a_turn_goes_through_the_feature_entry_and_a_rider_has_none() {
+    let start = Instant::now().checked_sub(Duration::from_secs(1)).unwrap();
+    let mut world = seated(start);
+    let mut motion = Motion::new(false, false, None);
+    let turn = |ms| {
+        ClientCommand::Step(stamp(start, ms).on(StepCommand::Turn {
+            heading: 40.,
+            update: HeadingUpdate::Rate,
+        }))
+    };
+    // The movement owner answers it, as it answers a frame.
+    let output = testing::run(|out| motion.handle(&turn(1000), &mut world, out));
+    output.result.unwrap();
+    assert_eq!(received(&output.events).len(), 1, "{:?}", output.events);
+    assert_eq!(world.posture.current(), Some(PostureState::Sitting));
+
+    // A rider's point is its carrier's to move.
+    let mut boat = testing::spawn(8, eq_network_game::world::SpawnKind::Npc);
+    boat.race = 141;
+    world.carriers.observe(
+        &WorldEvent::Spawns(vec![boat]),
+        eq_network_game::GameDialect::Titanium,
+        start,
+    );
+    let sample = world.carriers.latest(8).unwrap().sample();
+    world
+        .body
+        .write(&OWNER)
+        .record_carrier_support(Some(sample));
+    let at = world.body.position();
+    let output = testing::run(|out| motion.handle(&turn(1000), &mut world, out));
+    output.result.unwrap();
+    assert_eq!(world.body.position(), at);
+    assert!(
+        output.events.iter().any(|event| matches!(
+            event,
+            ClientEvent::Diagnostic(text) if text.contains("Rejected Turn")
+        )),
+        "{:?}",
+        output.events
+    );
+}

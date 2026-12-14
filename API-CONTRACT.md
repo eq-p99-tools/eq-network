@@ -139,6 +139,24 @@ The three movement frames are one group as well:
 | --- | --- | --- |
 | `Step(Stamped<movement::StepCommand>)` | `Move`, `Swim`, `Ground` | `Move`, `SwimFrame`, `GroundFrame` |
 
+`StepCommand::Turn { heading, update }` joins the group, with the diagnostic
+name `Turn`. The player keeps the point the session holds and only faces
+`heading`; the host names no point. A still update between turns is a turn to
+the heading already held. A turn asks nothing of the legs: it stands no one,
+ends no camp and cancels no memorization, as Titanium's turn keys only rotate
+a seated player (`eqgame.exe` 0x4a2019, 0x4a2347). The session makes the still
+ground frame itself, at its own point, so a turn is validated, paced, packed,
+reported and answered (`MotionAnswer::Sent`) as that frame is, and is refused
+where it would be. A rider's turn is refused: a rider's point is its carrier's
+to move, and a rider keeps sending frames.
+
+A host that sends a seated player's turns and still updates as `Turn` never
+names a point the session could tell from its own. For a host's own frames the
+session allows no tolerance: a still `Move` or `Ground` frame leaves a camp
+alone only at the session's point to the bit, and any other point is a move,
+which stands a seated player and ends a camp. The earlier allowance for a
+floor height one float away is gone.
+
 `MovementRequest` no longer has `session_id` or `created` fields, and
 `MovementRequest::new` takes the mode and the position. The stamp's admission
 ties a step to the zone session, and the stamp's time is the moment of the

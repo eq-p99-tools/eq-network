@@ -28,34 +28,6 @@ use std::time::{Duration, Instant};
 /// What lets this feature, and no other, write its part of the shared world.
 pub(super) struct Owner(());
 
-/// A still body on static ground can round its floor height to the adjacent
-/// float when its feet are converted back to its origin. The observation
-/// still goes through ordinary motion validation and reporting.
-#[allow(
-    clippy::float_cmp,
-    reason = "Only an adjacent height with exact horizontal position and heading is floor roundoff"
-)]
-pub(super) fn idle_floor_roundoff(
-    from: Position,
-    request: &MovementRequest,
-    state: GroundState,
-) -> bool {
-    let to = request.position;
-    matches!(
-        request.mode,
-        eq_network_game::movement::MovementMode::Forward
-    ) && request.support.is_none()
-        && request.vertical_speed.is_none()
-        && request.history.is_none()
-        && !state.forward()
-        && state.velocity() == [0.; 2]
-        && from.x == to.x
-        && from.y == to.y
-        && from.heading == to.heading
-        && (to.z - from.z).abs() < 0.001
-        && (to.z == from.z.next_up() || to.z == from.z.next_down())
-}
-
 /// This feature's token for [`super::feature::Owned::write`].
 const OWNER: Owner = Owner(());
 
@@ -188,7 +160,9 @@ impl Body {
             {
                 request
             }
-            StepCommand::Ground { .. } | StepCommand::Swim { .. } => return false,
+            StepCommand::Ground { .. } | StepCommand::Swim { .. } | StepCommand::Turn { .. } => {
+                return false
+            }
         };
         self.motion
             .as_ref()
@@ -1063,6 +1037,36 @@ impl Motion {
         Self::step_at(request, out.now, world, out)
     }
 
+    /// Faces the player `heading` at the point the session holds: the
+    /// still ground frame the session makes for itself, so that no point of
+    /// the host's can differ from it. Nothing here stands the player, since
+    /// the frame goes nowhere.
+    fn turn(
+        stamp: Stamp,
+        heading: f32,
+        update: eq_network_game::movement::HeadingUpdate,
+        now: Instant,
+        world: &mut World,
+        out: &mut Out<'_, '_>,
+    ) -> Result<()> {
+        let command = ClientCommand::Step(stamp.on(StepCommand::Turn { heading, update }));
+        let Some(at) = world.body.position() else {
+            return actions::refuse(&command, "The player cannot move yet", out.log);
+        };
+        // A rider's point is its carrier's to move: the session's own would
+        // leave them behind.
+        if world.body.carrier_support().is_some() {
+            return actions::refuse(&command, "A rider reports its carrier's travel", out.log);
+        }
+        let mut request = MovementRequest::new(
+            eq_network_game::movement::MovementMode::Forward,
+            Position { heading, ..at },
+        );
+        request.heading = update;
+        let still = GroundState::new([0.; 2], false)?;
+        Self::step_with_ground(stamp.on(&request), Some(still), now, world, out)
+    }
+
     fn step_at(
         request: Stamped<&MovementRequest>,
         now: Instant,
@@ -1186,8 +1190,7 @@ impl Motion {
         if let (true, Some(player)) = (
             (!world.control.stunned() || motion.options().walk_while_stunned)
                 && moves
-                && !motion.is_passive(stamped)
-                && !ground.is_some_and(|state| idle_floor_roundoff(from, request, state)),
+                && !motion.is_passive(stamped),
             world.player.as_ref(),
         ) {
             world.posture.stand_to_move(player.spawn_id, out)?;
@@ -1574,6 +1577,15 @@ impl Feature for Motion {
                     world,
                     out,
                 )?)
+            }
+            ClientCommand::Step(Stamped {
+                stamp,
+                command: StepCommand::Turn { heading, update },
+            }) => {
+                if world.arrival.is_some() {
+                    return Err(Refused::because("The player is arriving aboard a boat").into());
+                }
+                Ok(Self::turn(*stamp, *heading, *update, out.now, world, out)?)
             }
             ClientCommand::Posture(Stamped {
                 stamp: Stamp { created, .. },
