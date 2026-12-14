@@ -42,6 +42,10 @@ impl Feature for Owner {
             .borrow_mut()
             .observe_received(message, tails, world, out)
     }
+    fn admitted(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
+        self.0.borrow_mut().admitted(world, out)
+    }
+
     fn connection_ended(&mut self, world: &mut World) {
         self.0.borrow_mut().connection_ended(world);
     }
@@ -430,4 +434,26 @@ fn lifecycle_invalidation_only_forgets_facts_and_cannot_lend_them_to_local_news(
         .result
         .unwrap();
     assert_eq!(owner.borrow().received_tail(7), None);
+}
+
+#[test]
+fn staged_records_survive_admission_without_changing_the_host_projection() {
+    let (mut features, mut world, owner) = setup(false);
+    let body = record(7, [3; 12]);
+    let staged = receive(&mut features, &mut world, 0x4c24, &body);
+    staged.result.unwrap();
+    assert!(staged.events.is_empty());
+    assert!(staged.sent.is_empty());
+    assert_eq!(owner.borrow().received_tail(7), Some([3; 12]));
+    let expected = owner.borrow().definitions();
+    world.player.admit(testing::player(7));
+    *world.admitted.write(&super::OWNER) = Some(Instant::now());
+    let admitted = testing::run(|out| features.admitted(&mut world, out));
+    admitted.result.unwrap();
+    assert!(admitted.sent.is_empty());
+    let [ClientEvent::World(WorldEvent::Doors(update))] = admitted.events.as_slice() else {
+        panic!("changed ordinary admission projection");
+    };
+    assert_eq!(update, &expected);
+    assert_eq!(owner.borrow().received_tail(7), Some([3; 12]));
 }
