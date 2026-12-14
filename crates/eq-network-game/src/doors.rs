@@ -2,7 +2,7 @@
 
 pub mod eqmac;
 pub mod titanium;
-use crate::read::{between, byte, word};
+use crate::read::{between, byte, half, word};
 use crate::{command::EncodedCommand, refusal::Refused, world::Position};
 use anyhow::{ensure, Result};
 use serde::Serialize;
@@ -367,14 +367,7 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<DoorUpdate>> {
             Ok(Some(DoorUpdate::RemoveAll))
         }
         0x700d => door_move(body).map(Some),
-        0x4c24 => titanium::records::decode(body).map(|records| {
-            Some(DoorUpdate::Spawn(
-                records
-                    .into_iter()
-                    .map(|record| record.into_parts().0)
-                    .collect(),
-            ))
-        }),
+        0x4c24 => door_table(body, TITANIUM_RECORD, |record| Ok(half(record, 52)?)).map(Some),
         _ => Ok(None),
     }
 }
