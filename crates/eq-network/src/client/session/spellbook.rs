@@ -294,9 +294,9 @@ impl Spellbook {
         let pending = PendingBookAction {
             started,
             requested,
+            intent,
             requires_sitting,
             delay,
-            intent,
             memorization,
         };
         let checked = self
