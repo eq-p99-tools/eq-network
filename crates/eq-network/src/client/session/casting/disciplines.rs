@@ -248,6 +248,7 @@ mod tests {
                 created: Instant::now(),
             }
             .on(CastCommand::Discipline {
+                request_id: 1,
                 spell_id,
                 timer: 1,
                 target_id,
@@ -304,6 +305,7 @@ mod tests {
                     created: Instant::now(),
                 }
                 .on(CastCommand::Discipline {
+                    request_id: 1,
                     spell_id,
                     timer: 1,
                     target_id,

@@ -824,6 +824,8 @@ pub enum CastCommand {
     /// and class ([`crate::disciplines::eqmac`]) and refuses only a spell
     /// with none; the timer and target fields are unused there.
     Discipline {
+        /// Caller-generated identity, unique within this admission and producer kind.
+        request_id: u64,
         /// The discipline's spell, which must be in the server's list.
         spell_id: u32,
         /// The reuse timer the spell names (its spell data's timer slot).
@@ -842,6 +844,8 @@ pub enum CastCommand {
     AskDisciplineReuse,
     /// Cast a Paladin or Shadow Knight class ability at the selected target.
     KnightAbility {
+        /// Caller-generated identity, unique within this admission and producer kind.
+        request_id: u64,
         /// Which class ability was selected.
         ability: crate::knights::KnightAbility,
         /// The settled target selection, including an explicit self target.
@@ -879,10 +883,61 @@ impl CastCommand {
     }
 }
 
+/// Exact local intent identity, independent of a server spell or transaction.
+/// IDs are caller-unique within one admission and the named producer kind.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize)]
+pub enum CastProducerKey {
+    /// An inventory click, using its existing item-use identity.
+    ItemUse {
+        /// Original item-use identity.
+        request_id: u64,
+    },
+    /// A potion-belt click, using its existing belt-use identity.
+    BeltUse {
+        /// Original belt-use identity.
+        request_id: u64,
+    },
+    /// A discipline activation.
+    Discipline {
+        /// Original discipline identity.
+        request_id: u64,
+    },
+    /// A knight special, preserving its separate ability and target checks.
+    KnightAbility {
+        /// Original knight-special identity.
+        request_id: u64,
+    },
+}
+
+/// Why the SDK can retire one local producer bridge. Never server success.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum CastProducerOutcome {
+    /// Semantic refusal before submission; the original legacy answer is retained.
+    Refused {
+        /// Why this command was refused.
+        reason: String,
+    },
+    /// Relevant state was published first: a received cast update, local clear,
+    /// or replacement Pending. This identifies a local handoff, not its cause.
+    StatePublished,
+    /// The SDK released its existing acknowledgement or stop wait without a result.
+    Unconfirmed,
+    /// This path sends without entering the cast guard (the Mac-era discipline).
+    NoCastWait,
+}
+
 /// What the session tells of the player's own casting and songs, each for one
 /// admission in an [`Admitted`](crate::stamp::Admitted) envelope.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub enum CastAnswer {
+    /// Retire only this exact local non-gem producer bridge. Admission comes
+    /// from the enclosing answer; this does not identify a server transaction.
+    ProducerSettled {
+        /// Original local producer identity.
+        producer: CastProducerKey,
+        /// Why its bridge can be retired.
+        outcome: CastProducerOutcome,
+    },
     /// The local session installed this admission's casting policy.
     /// This is not a server acknowledgment or permission.
     OptionsApplied {

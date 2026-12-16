@@ -48,6 +48,7 @@ fn discipline(spell_id: u32) -> ClientCommand {
             created: Instant::now(),
         }
         .on(CastCommand::Discipline {
+            request_id: 1,
             spell_id,
             timer: 1,
             target_id: 0,

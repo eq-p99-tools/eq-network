@@ -1143,6 +1143,7 @@ pub(super) fn zone_commands() -> Vec<ClientCommand> {
                 created,
             }
             .on(CastCommand::Discipline {
+                request_id: 1,
                 spell_id: 4503,
                 timer: 1,
                 target_id: 7,
@@ -1165,6 +1166,7 @@ pub(super) fn zone_commands() -> Vec<ClientCommand> {
                 created,
             }
             .on(CastCommand::KnightAbility {
+                request_id: 1,
                 ability: eq_network_game::knights::KnightAbility::HarmTouch,
                 target: eq_network_game::targets::TargetState {
                     revision: 1,

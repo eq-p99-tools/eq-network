@@ -195,6 +195,7 @@ fn an_exact_empty_discipline_record_releases_the_slot_but_preserves_received_reu
     };
     let use_evasive = || {
         ClientCommand::Casting(Stamp::now(5).on(CastCommand::Discipline {
+            request_id: 1,
             spell_id: Discipline::Evasive.spell(),
             timer: Discipline::Evasive.timer(),
             target_id: 7,

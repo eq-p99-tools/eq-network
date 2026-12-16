@@ -112,6 +112,7 @@ fn pick_notifications_and_short_replies_leave_the_cast_and_split_hold_in_place()
         assert_eq!(holds.conflict(&spell).is_some(), held);
         for ability in [LayOnHands, HarmTouch] {
             let knight = ClientCommand::Casting(stamp.on(CastCommand::KnightAbility {
+                request_id: 1,
                 ability,
                 target: world.target.state(),
             }));
