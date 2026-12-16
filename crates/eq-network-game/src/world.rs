@@ -1114,6 +1114,8 @@ pub enum WorldEvent {
     /// The player's own casting, songs and memorization as the session follows
     /// them, each for one admission.
     CastAnswer(crate::stamp::Admitted<crate::spells::CastAnswer>),
+    /// Local spellbook option installation or refusal, scoped to its request's admission.
+    SpellbookAnswer(crate::stamp::Admitted<crate::spells::SpellbookAnswer>),
     /// Server-driven spell and casting state.
     Spell(crate::spells::SpellUpdate),
     /// Whether the player holds a Feign Death standing, by Move While

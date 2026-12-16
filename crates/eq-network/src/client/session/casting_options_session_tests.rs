@@ -40,6 +40,11 @@ fn fixture(bard: bool) -> (Features, World) {
     player.class = Some(if bard { 8 } else { 1 });
     player.memorized_spells[0] = Some(202);
     world.player.admit(player);
+    // These tests isolate non-posture restrictions; standing/unknown book actions
+    // are exercised through the dispatcher in book_posture_tests.
+    world
+        .posture
+        .observed(eq_network_game::world::PostureState::Sitting);
     (features, world)
 }
 

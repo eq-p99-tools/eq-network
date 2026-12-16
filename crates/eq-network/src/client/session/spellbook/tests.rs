@@ -772,7 +772,7 @@ fn an_unanswered_scribe_releases_the_book_and_the_cursor_and_a_late_answer_still
     assert_eq!(spellbook.holds(&world, timed_out), []);
     assert!(spellbook.answers.ambiguous(&scribe));
 
-    spellbook.memorize_without_sitting = true;
+    world.book_options.memorize_without_sitting = true;
     let memorize = ClientCommand::Spellbook(
         Stamp {
             session_id: 5,
@@ -1065,6 +1065,7 @@ fn book_edits_need_an_idle_admitted_book() {
 fn fast_memorization_skips_local_delay_but_keeps_book_and_reply_authority() {
     let (mut spellbook, mut world) = admitted(Some(73));
     let option = ClientCommand::Spellbook(Stamp::now(5).on(SpellbookCommand::SetOptions {
+        request_id: 1,
         memorize_without_sitting: true,
     }));
     let output = testing::run(|out| {
@@ -1086,7 +1087,7 @@ fn fast_memorization_skips_local_delay_but_keeps_book_and_reply_authority() {
         ]
     );
     let (mut spellbook, mut world) = admitted(None);
-    spellbook.memorize_without_sitting = true;
+    world.book_options.memorize_without_sitting = true;
     let output = testing::run(|out| spellbook.handle(&memorize(2), &mut world, out));
     output.result.unwrap();
     assert_eq!(output.sent, []);
@@ -1096,10 +1097,11 @@ fn fast_memorization_skips_local_delay_but_keeps_book_and_reply_authority() {
 #[test]
 fn disabling_fast_memorization_restores_preparation_and_scribing_is_unchanged() {
     let (mut spellbook, mut world) = admitted(Some(73));
-    spellbook.memorize_without_sitting = true;
+    world.book_options.memorize_without_sitting = true;
     let output = testing::run(|out| {
         spellbook.handle(
             &ClientCommand::Spellbook(Stamp::now(5).on(SpellbookCommand::SetOptions {
+                request_id: 1,
                 memorize_without_sitting: false,
             })),
             &mut world,
@@ -1116,6 +1118,7 @@ fn disabling_fast_memorization_restores_preparation_and_scribing_is_unchanged() 
     let output = testing::run(|out| {
         spellbook.handle(
             &ClientCommand::Spellbook(Stamp::now(5).on(SpellbookCommand::SetOptions {
+                request_id: 2,
                 memorize_without_sitting: true,
             })),
             &mut world,
@@ -1126,7 +1129,7 @@ fn disabling_fast_memorization_restores_preparation_and_scribing_is_unchanged() 
     assert!(spellbook.pending.is_none());
     assert_eq!(output.sent, []);
     let (mut spellbook, mut world) = admitted(None);
-    spellbook.memorize_without_sitting = true;
+    world.book_options.memorize_without_sitting = true;
     *world.inventory = consumption::tests::scroll_on_cursor().into();
     let scribe = ClientCommand::Spellbook(
         Stamp {
@@ -1195,7 +1198,7 @@ fn a_titanium_scribe_goes_out_at_the_gauges_31st_draw_at_60_a_second() {
 fn a_timed_out_forget_does_not_own_the_next_edit_on_the_same_gem() {
     let mut character = super::super::character::Character::default();
     let (mut spellbook, mut world) = admitted(Some(73));
-    spellbook.memorize_without_sitting = true;
+    world.book_options.memorize_without_sitting = true;
     let mut player = world.player.as_ref().unwrap().clone();
     player.memorized_spells[2] = Some(73);
     world.player.admit(player);
@@ -1312,7 +1315,7 @@ fn a_live_forget_matches_the_requested_spell_or_an_empty_sentinel() {
 fn both_prepared_and_fast_memorization_retain_stun_gates() {
     for fast in [false, true] {
         let (mut spellbook, mut world) = admitted(Some(73));
-        spellbook.memorize_without_sitting = fast;
+        world.book_options.memorize_without_sitting = fast;
         testing::run(|out| {
             super::super::control::Stuns::observe_at(
                 &Message::Event(WorldEvent::Stun(None)),

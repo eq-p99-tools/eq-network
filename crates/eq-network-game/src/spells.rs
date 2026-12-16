@@ -659,6 +659,10 @@ pub enum SpellbookCommand {
     Close,
     /// Change the automatic sitting and local preparation delay for memorization.
     SetOptions {
+        /// Increasing identity within this admission, echoed in the local answer.
+        /// Older stamps or non-increasing identities are refused; an exact
+        /// duplicate of the latest applied request may be acknowledged again.
+        request_id: u64,
         /// Memorize without automatic sitting or local delay; scribing is unchanged.
         memorize_without_sitting: bool,
     },
@@ -696,6 +700,54 @@ impl SpellbookCommand {
     }
 }
 
+/// A manual book action whose preparation may require sitting.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SpellbookAction {
+    /// Learn an already known spell in a gem.
+    Memorize,
+    /// Copy the cursor scroll into the book.
+    Scribe,
+}
+
+/// Local preparation policy installed for one admission, defaulting off.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+pub struct SpellbookOptions {
+    /// Skip automatic sitting and local delay for memorization only.
+    pub memorize_without_sitting: bool,
+}
+
+impl SpellbookAction {
+    /// Whether preparation asks to sit, even if an already seated stance makes
+    /// that request a no-op. Scribing never uses the memorization departure.
+    #[must_use]
+    pub const fn requires_sitting(self, options: SpellbookOptions) -> bool {
+        match self {
+            Self::Memorize => !options.memorize_without_sitting,
+            Self::Scribe => true,
+        }
+    }
+}
+
+/// Local option results, carried in an admission-scoped world event.
+/// These acknowledge session policy, never server permission or a book edit.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum SpellbookAnswer {
+    /// The session installed the correlated choice.
+    OptionsApplied {
+        /// Identity of the option request.
+        request_id: u64,
+        /// Policy now installed in the session.
+        options: SpellbookOptions,
+    },
+    /// The session kept its previous choice.
+    OptionsRefused {
+        /// Identity of the refused option request.
+        request_id: u64,
+        /// Why the choice was not installed.
+        reason: String,
+    },
+}
+
 /// Explicit local departures from the ordinary casting action restrictions.
 /// A new zone admission starts with every option disabled. Hosts persist their
 /// own choice and resend it only when gameplay departures are offered.
@@ -713,6 +765,23 @@ impl CastingOptions {
     #[must_use]
     pub const fn holds_courtesy(self, cast_held: bool) -> bool {
         cast_held && !self.act_while_casting
+    }
+
+    /// Courtesy for a manual book action during an acknowledged ordinary cast.
+    /// Supply the installed session options, not a desired or pending choice.
+    /// Pending casts, songs, automation and other resources retain their own gates.
+    #[must_use]
+    pub const fn holds_spellbook_courtesy(
+        self,
+        cast_held: bool,
+        action: SpellbookAction,
+        posture: Option<crate::world::PostureState>,
+        options: SpellbookOptions,
+    ) -> bool {
+        cast_held
+            && (!self.act_while_casting
+                || (action.requires_sitting(options)
+                    && !matches!(posture, Some(crate::world::PostureState::Sitting))))
     }
 }
 
@@ -912,6 +981,51 @@ pub enum CastAnswer {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn book_courtesy_uses_the_action_applied_no_sit_and_known_seated_posture() {
+        use super::{CastingOptions, SpellbookAction, SpellbookOptions};
+        use crate::world::PostureState;
+        assert_eq!(
+            SpellbookOptions::default(),
+            SpellbookOptions {
+                memorize_without_sitting: false
+            }
+        );
+        for (posture, no_sit, memorize_held, scribe_held) in [
+            (Some(PostureState::Standing), false, true, true),
+            (Some(PostureState::Standing), true, false, true),
+            (Some(PostureState::Sitting), false, false, false),
+            (Some(PostureState::Sitting), true, false, false),
+            (Some(PostureState::Ducking), false, true, true),
+            (Some(PostureState::Unknown(999)), false, true, true),
+            (None, false, true, true),
+            (None, true, false, true),
+        ] {
+            let options = SpellbookOptions {
+                memorize_without_sitting: no_sit,
+            };
+            for (action, held) in [
+                (SpellbookAction::Memorize, memorize_held),
+                (SpellbookAction::Scribe, scribe_held),
+            ] {
+                assert_eq!(
+                    CastingOptions {
+                        act_while_casting: true
+                    }
+                    .holds_spellbook_courtesy(true, action, posture, options),
+                    held
+                );
+                assert!(CastingOptions::default()
+                    .holds_spellbook_courtesy(true, action, posture, options));
+                for enabled in [false, true] {
+                    assert!(!CastingOptions {
+                        act_while_casting: enabled
+                    }
+                    .holds_spellbook_courtesy(false, action, posture, options));
+                }
+            }
+        }
+    }
     #[test]
     fn swap_waits_for_reply_and_preserves_gems_and_empty_slots() {
         let mut book = super::SpellBook::default();

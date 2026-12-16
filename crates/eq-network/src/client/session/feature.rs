@@ -347,6 +347,9 @@ pub(in crate::client) struct World {
     >,
     /// The player's posture as last sent or reported.
     pub(super) posture: Owned<OwnPosture, super::posture::Owner>,
+    /// Applied book preparation policy, changed only by the spellbook feature.
+    pub(super) book_options:
+        Owned<eq_network_game::spells::SpellbookOptions, super::spellbook::Owner>,
     /// How the active ordinary camp handles a damage-induced stand.
     pub(super) camp_seat: Owned<super::camp::Seat, super::camp::Owner>,
     /// Whether the player's melee auto attack is on, as last sent; only the
@@ -452,6 +455,7 @@ impl World {
             trade_group: Owned::new(Vec::new()),
             player_trade: Owned::new(std::rc::Rc::default()),
             posture: Owned::new(OwnPosture::default()),
+            book_options: Owned::new(eq_network_game::spells::SpellbookOptions::default()),
             camp_seat: Owned::new(super::camp::Seat::Inactive),
             attacking: Owned::new(false),
             ruleset: Owned::new(None),

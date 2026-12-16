@@ -1623,6 +1623,7 @@ pub(super) fn zone_commands() -> Vec<ClientCommand> {
             }),
         ),
         ClientCommand::Spellbook(Stamp::now(session_id).on(SpellbookCommand::SetOptions {
+            request_id: 1,
             memorize_without_sitting: false,
         })),
         ClientCommand::Leave(
@@ -2474,6 +2475,7 @@ fn the_explicit_gameplay_departures_are_gated_by_the_server_type() {
         }),
     );
     let book = ClientCommand::Spellbook(Stamp::now(5).on(SpellbookCommand::SetOptions {
+        request_id: 1,
         memorize_without_sitting: true,
     }));
     assert_eq!(options.capability(), Some(Capability::GameplayDepartures));

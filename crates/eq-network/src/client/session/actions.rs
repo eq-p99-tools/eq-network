@@ -137,6 +137,10 @@ pub(super) enum Resource {
     /// Optional local restrictions while an ordinary cast is held. Enabling
     /// the explicit departure releases only these, never another resource.
     CastingCourtesy,
+    /// Memorization that would sit the player during an ordinary cast.
+    MemorizeCourtesy,
+    /// Scribing that would sit the player during an ordinary cast.
+    ScribeCourtesy,
     /// A Bard's own song in flight, under the Titanium program's rules
     /// (read R49-21d): it holds only what a command waiting on `Casting` or `CastingCourtesy`
     /// still waits for during a song (`goes_during_song`).
@@ -285,8 +289,8 @@ fn touches_cursor_or_station(command: &ClientCommand) -> bool {
 #[allow(clippy::too_many_lines)] // Keep the exhaustive resource table together.
 pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
     use Resource::{
-        Casting, CastingCourtesy, CursorAndStation, GroundPickup, Inventory, PendingAsk,
-        PendingCast, Shopping, Spellbook,
+        Casting, CastingCourtesy, CursorAndStation, GroundPickup, Inventory, MemorizeCourtesy,
+        PendingAsk, PendingCast, ScribeCourtesy, Shopping, Spellbook,
     };
     match command {
         ClientCommand::Merchant(Stamped { command: MerchantCommand::Shop { open: true, .. }, .. }) => &[Shopping],
@@ -309,12 +313,12 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // A bandolier swap keeps inventory, cursor/station and shopping
         // restrictions independently of its optional casting restriction.
         ClientCommand::Bandolier(Stamped { command: BandolierCommand::Swap { .. }, .. }) => &[CastingCourtesy, Inventory, CursorAndStation, Shopping],
-        ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Scribe { .. }, .. }) => &[CastingCourtesy, Spellbook, Inventory, PendingAsk],
+        ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Scribe { .. }, .. }) => &[CastingCourtesy, ScribeCourtesy, Spellbook, Inventory, PendingAsk],
         // A right click forgets a filled gem at once, even mid-cast, while
         // no request is pending (0x4eccc6, read R49-34 d: Titanium's; the
         // Mac-era and RoF2 programs are taken to match, inferred).
         ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Forget { .. }, .. }) => &[PendingCast, Spellbook, PendingAsk],
-        ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Memorize { .. }, .. }) => &[CastingCourtesy, Spellbook, PendingAsk],
+        ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Memorize { .. }, .. }) => &[CastingCourtesy, MemorizeCourtesy, Spellbook, PendingAsk],
         ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Delete { .. } | SpellbookCommand::Swap { .. }, .. }) => &[Spellbook],
         // `EQEmu` and TAKP disconnect a player who moves an item from anywhere
         // but the cursor during a cast that is not a bard song
@@ -523,6 +527,10 @@ pub(super) fn refuse_naming(
 fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
     let error = Some(reason.to_owned());
     Some(match command {
+        ClientCommand::Spellbook(Stamped { stamp, command: SpellbookCommand::SetOptions { request_id, .. } }) => WorldEvent::SpellbookAnswer(Admitted {
+            session_id: stamp.session_id,
+            event: eq_network_game::spells::SpellbookAnswer::OptionsRefused { request_id: *request_id, reason: reason.into() },
+        }),
         ClientCommand::Casting(Stamped { stamp, command: CastCommand::SetOptions { request_id, .. } }) => WorldEvent::CastAnswer(Admitted {
             session_id: stamp.session_id,
             event: eq_network_game::spells::CastAnswer::OptionsRefused { request_id: *request_id, reason: reason.into() },
@@ -627,7 +635,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Food(Stamped { command: FoodCommand::AutoEat { .. }, .. })
         | ClientCommand::Poison(Stamped { command: PoisonCommand::Wait { .. }, .. })
         | ClientCommand::Setting(Stamped { command: SettingCommand::ListPolls { .. }, .. })
-        | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::SetOptions { .. } | SpellbookCommand::Poll | SpellbookCommand::Close, .. })
+        | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Poll | SpellbookCommand::Close, .. })
         | ClientCommand::Container(Stamped { command: ContainerCommand::Close { .. }, .. }) => return None,
     })
 }

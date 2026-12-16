@@ -28,7 +28,7 @@ use eq_network_game::{
     request::Request,
     spells::{
         self, BookActionStatus, MemorizationCountdown, MemorizationInputs, MemorizationProgress,
-        SpellBook, SpellUpdate,
+        SpellBook, SpellUpdate, SpellbookAction, SpellbookAnswer, SpellbookOptions,
     },
     world::{PostureState, WorldEvent},
 };
@@ -67,6 +67,15 @@ enum BookIntent {
         slot: u16,
         spell_id: u32,
     },
+}
+
+impl BookIntent {
+    fn action(&self) -> SpellbookAction {
+        match self {
+            Self::Memorize { .. } => SpellbookAction::Memorize,
+            Self::Scribe { .. } => SpellbookAction::Scribe,
+        }
+    }
 }
 
 /// A scribe or memorization waiting for the player to sit.
@@ -164,7 +173,7 @@ pub(super) struct Spellbook {
     /// What the server type lets the player do to the book's entries, as
     /// checked on that kind of server.
     edits: Edits,
-    memorize_without_sitting: bool,
+    options_at: Option<(Stamp, u64, SpellbookOptions)>,
     /// The book as the server last described it.
     book: Option<SpellBook>,
     /// A scribe or memorization waiting for the player to sit.
@@ -174,6 +183,9 @@ pub(super) struct Spellbook {
     /// A scribe whose scroll the server takes from the cursor.
     consumption: ScribeConsumption,
 }
+
+/// Only this feature installs the admission's preparation policy.
+pub(super) struct Owner;
 
 /// What a server type lets the player do to the spellbook's entries
 /// besides scribing them: each only once it has been checked on that kind
@@ -194,6 +206,42 @@ impl Spellbook {
         }
     }
 
+    /// Install one ordered, admission-scoped choice before acknowledging it.
+    fn set_options(
+        &mut self,
+        stamp: Stamp,
+        request_id: u64,
+        options: SpellbookOptions,
+        world: &mut World,
+        out: &mut Out<'_, '_>,
+    ) -> Handled {
+        Refused::unless(
+            stamp.session_id == world.session_id(),
+            "That was meant for an earlier zone visit",
+        )?;
+        if let Some((last, id, installed)) = self.options_at {
+            let duplicate = stamp == last && request_id == id && options == installed;
+            Refused::unless(
+                duplicate || (stamp.created >= last.created && request_id > id),
+                "A newer spellbook option request was already applied",
+            )?;
+        }
+        if *world.book_options != options {
+            self.cancel("Spellbook preparation option changed", out)?;
+            *world.book_options.write(&Owner) = options;
+        }
+        self.options_at = Some((stamp, request_id, options));
+        out.log
+            .send(ClientEvent::World(WorldEvent::SpellbookAnswer(Admitted {
+                session_id: world.session_id(),
+                event: SpellbookAnswer::OptionsApplied {
+                    request_id,
+                    options: *world.book_options,
+                },
+            })))?;
+        Ok(())
+    }
+
     /// Sits the player to scribe or memorize, once the request holds against
     /// the book (and, for a scroll, the cursor) as they are now.
     fn prepare(
@@ -212,7 +260,8 @@ impl Spellbook {
             ),
             BookIntent::Scribe { .. } => ("scribing is unavailable", "Scribing scroll", "scribing"),
         };
-        let fast = self.memorize_without_sitting && matches!(intent, BookIntent::Memorize { .. });
+        let requires_sitting = intent.action().requires_sitting(*world.book_options);
+        let fast = !requires_sitting;
         // Titanium's scribe gauge; the Mac-era and RoF2 programs' scribe
         // waits aren't read, so they keep this library's.
         let gauge = match out.wire.dialect() {
@@ -245,7 +294,7 @@ impl Spellbook {
         let pending = PendingBookAction {
             started,
             requested,
-            requires_sitting: !fast,
+            requires_sitting,
             delay,
             intent,
             memorization,
@@ -655,16 +704,17 @@ impl Feature for Spellbook {
             SpellbookCommand::Poll => Ok(self.poll(stamp.created, world, out)?),
             SpellbookCommand::Close => Ok(self.close(stamp.created, out)?),
             SpellbookCommand::SetOptions {
+                request_id,
                 memorize_without_sitting,
-            } => {
-                if stamp.session_id == world.session_id()
-                    && self.memorize_without_sitting != memorize_without_sitting
-                {
-                    self.cancel("Spellbook preparation option changed", out)?;
-                    self.memorize_without_sitting = memorize_without_sitting;
-                }
-                Ok(())
-            }
+            } => self.set_options(
+                *stamp,
+                request_id,
+                SpellbookOptions {
+                    memorize_without_sitting,
+                },
+                world,
+                out,
+            ),
             SpellbookCommand::Scribe {
                 revision,
                 slot,

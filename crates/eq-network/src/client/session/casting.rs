@@ -1181,8 +1181,33 @@ impl Feature for Casting {
         let courtesy = (cast.0 == Resource::Casting
             && (self.guard.pending().is_some() || self.options.holds_courtesy(true)))
         .then_some((Resource::CastingCourtesy, hold.1));
+        let book = [
+            (
+                eq_network_game::spells::SpellbookAction::Memorize,
+                Resource::MemorizeCourtesy,
+            ),
+            (
+                eq_network_game::spells::SpellbookAction::Scribe,
+                Resource::ScribeCourtesy,
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(action, resource)| {
+            self.options
+                .holds_spellbook_courtesy(
+                    // The ordinary courtesy hold already protects option OFF
+                    // and unacknowledged requests. Add only the posture gate
+                    // for an acknowledged cast whose courtesy was released.
+                    cast.0 == Resource::Casting && courtesy.is_none(),
+                    action,
+                    world.posture.current(),
+                    *world.book_options,
+                )
+                .then_some((resource, hold.1))
+        });
         std::iter::once(cast)
             .chain(courtesy)
+            .chain(book)
             .chain(pending)
             .collect()
     }

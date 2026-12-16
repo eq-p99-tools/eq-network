@@ -99,6 +99,7 @@ fn casting_option(enabled: bool) -> ClientCommand {
 
 fn book_option(enabled: bool) -> ClientCommand {
     ClientCommand::Spellbook(Stamp::now(1).on(SpellbookCommand::SetOptions {
+        request_id: 1,
         memorize_without_sitting: enabled,
     }))
 }
@@ -301,4 +302,237 @@ fn safe_posture_and_options_never_release_an_unacknowledged_cast_request() {
             check(scribe, Some(posture), Some(true), Some(true), false, false);
         }
     }
+}
+
+fn book_request(created: Instant, admission: u64, request_id: u64, enabled: bool) -> ClientCommand {
+    ClientCommand::Spellbook(
+        Stamp {
+            session_id: admission,
+            created,
+        }
+        .on(SpellbookCommand::SetOptions {
+            request_id,
+            memorize_without_sitting: enabled,
+        }),
+    )
+}
+
+fn answer(
+    output: &testing::Outcome<Result<Option<ZoneExit>>>,
+) -> &eq_network_game::stamp::Admitted<spells::SpellbookAnswer> {
+    assert_eq!(output.sent, Vec::<EncodedCommand>::new());
+    output
+        .events
+        .iter()
+        .find_map(|event| match event {
+            ClientEvent::World(WorldEvent::SpellbookAnswer(answer)) => Some(answer),
+            _ => None,
+        })
+        .expect("every option request has a correlated local answer")
+}
+
+fn expect_applied(output: &testing::Outcome<Result<Option<ZoneExit>>>, id: u64, enabled: bool) {
+    assert!(output.result.is_ok());
+    assert_eq!(
+        answer(output),
+        &eq_network_game::stamp::Admitted {
+            session_id: 1,
+            event: spells::SpellbookAnswer::OptionsApplied {
+                request_id: id,
+                options: spells::SpellbookOptions {
+                    memorize_without_sitting: enabled
+                },
+            },
+        }
+    );
+}
+
+fn expect_refused(output: &testing::Outcome<Result<Option<ZoneExit>>>, admission: u64, id: u64) {
+    assert!(output.result.is_ok());
+    let answer = answer(output);
+    assert_eq!(answer.session_id, admission);
+    assert!(
+        matches!(&answer.event, spells::SpellbookAnswer::OptionsRefused { request_id, reason }
+        if *request_id == id && !reason.is_empty())
+    );
+}
+
+#[test]
+fn book_options_correlate_initial_false_order_equal_stamp_choices_and_exact_duplicates() {
+    let (mut features, mut world) = fixture(Some(PostureState::Standing));
+    assert_eq!(*world.book_options, spells::SpellbookOptions::default());
+    let now = Instant::now();
+    let off = book_request(now, 1, 1, false);
+    let output = submit(&mut features, &mut world, off);
+    expect_applied(&output, 1, false);
+    let on = book_request(now, 1, 2, true);
+    let output = submit(&mut features, &mut world, on.clone());
+    expect_applied(&output, 2, true);
+    let duplicate = submit(&mut features, &mut world, on);
+    expect_applied(&duplicate, 2, true);
+    for request in [
+        book_request(now, 1, 1, false),
+        book_request(now, 1, 2, false),
+        book_request(
+            now.checked_sub(Duration::from_millis(1)).unwrap(),
+            1,
+            3,
+            false,
+        ),
+    ] {
+        let ClientCommand::Spellbook(Stamped {
+            command: SpellbookCommand::SetOptions { request_id, .. },
+            ..
+        }) = &request
+        else {
+            unreachable!()
+        };
+        let id = *request_id;
+        let output = submit(&mut features, &mut world, request);
+        expect_refused(&output, 1, id);
+        assert!(world.book_options.memorize_without_sitting);
+    }
+    let output = submit(&mut features, &mut world, book_request(now, 1, 3, false));
+    expect_applied(&output, 3, false);
+    assert!(!world.book_options.memorize_without_sitting);
+}
+
+#[test]
+fn book_option_refusals_preserve_choice_and_report_request_admission() {
+    let (mut features, mut world) = fixture(Some(PostureState::Standing));
+    let output = submit(&mut features, &mut world, book_option(true));
+    expect_applied(&output, 1, true);
+    let output = submit(
+        &mut features,
+        &mut world,
+        book_request(Instant::now(), 2, 2, false),
+    );
+    expect_refused(&output, 2, 2);
+    features.gameplay_departures = false;
+    let output = submit(
+        &mut features,
+        &mut world,
+        book_request(Instant::now(), 1, 2, false),
+    );
+    expect_refused(&output, 1, 2);
+    features.gameplay_departures = true;
+    *world.admitted.write(&OWNER) = None;
+    let output = submit(
+        &mut features,
+        &mut world,
+        book_request(Instant::now(), 1, 2, false),
+    );
+    expect_refused(&output, 1, 2);
+    assert!(world.book_options.memorize_without_sitting);
+    let (mut fresh, mut fresh_world) = fixture(Some(PostureState::Standing));
+    assert!(!fresh_world.book_options.memorize_without_sitting);
+    let output = submit(&mut fresh, &mut fresh_world, book_option(false));
+    expect_applied(&output, 1, false);
+}
+
+#[test]
+fn same_batch_disable_and_changed_posture_recheck_the_installed_book_policy() {
+    let (mut features, mut world) = fixture(Some(PostureState::Standing));
+    let output = submit(&mut features, &mut world, book_option(true));
+    expect_applied(&output, 1, true);
+    begin(&mut features, &mut world, true);
+    submit(&mut features, &mut world, casting_option(true))
+        .result
+        .unwrap();
+    let commands = [
+        book_request(Instant::now(), 1, 2, false),
+        action(false, &world),
+    ];
+    let output =
+        testing::run(|out| apply_commands_now(&commands, &mut features, &mut world, out, true));
+    expect_applied(&output, 2, false);
+    assert!(!status(&output.events, &BookActionStatus::Preparing));
+    assert_eq!(world.posture.current(), Some(PostureState::Standing));
+    world.posture.observed(PostureState::Sitting);
+    let command = action(false, &world);
+    assert_eq!(features.refusal(&command, &world, Instant::now()), None);
+    world.posture.observed(PostureState::Standing);
+    let output = submit(&mut features, &mut world, command);
+    output.result.unwrap();
+    assert_eq!(output.sent, Vec::<EncodedCommand>::new());
+    assert!(!status(&output.events, &BookActionStatus::Preparing));
+}
+
+#[test]
+fn refused_book_option_keeps_preparation_and_valid_change_cancels_without_stopping_cast() {
+    let (mut features, mut world) = fixture(Some(PostureState::Sitting));
+    let off = book_option(false);
+    let output = submit(&mut features, &mut world, off);
+    expect_applied(&output, 1, false);
+    begin(&mut features, &mut world, true);
+    submit(&mut features, &mut world, casting_option(true))
+        .result
+        .unwrap();
+    let command = action(false, &world);
+    let output = submit(&mut features, &mut world, command);
+    output.result.unwrap();
+    assert!(status(&output.events, &BookActionStatus::Preparing));
+    let output = submit(
+        &mut features,
+        &mut world,
+        book_request(Instant::now(), 1, 1, true),
+    );
+    expect_refused(&output, 1, 1);
+    assert!(!output.events.iter().any(|event| matches!(
+        event,
+        ClientEvent::World(WorldEvent::BookAction(BookActionStatus::Cancelled(_)))
+    )));
+    let output = submit(
+        &mut features,
+        &mut world,
+        book_request(Instant::now(), 1, 2, true),
+    );
+    expect_applied(&output, 2, true);
+    assert!(output.events.iter().any(|event| matches!(
+        event,
+        ClientEvent::World(WorldEvent::BookAction(BookActionStatus::Cancelled(_)))
+    )));
+    let later =
+        testing::run(|out| features.tick(out.now + Duration::from_secs(6), &mut world, out));
+    later.result.unwrap();
+    assert_eq!(later.sent, Vec::<EncodedCommand>::new());
+    assert!(features
+        .holds(&world, Instant::now())
+        .iter()
+        .any(|(resource, _)| *resource == actions::Resource::Casting));
+}
+
+#[test]
+fn a_new_admission_drops_applied_no_sit_and_rejects_old_admission_requests() {
+    let (mut previous, mut old_world) = fixture(Some(PostureState::Standing));
+    let output = submit(&mut previous, &mut old_world, book_option(true));
+    expect_applied(&output, 1, true);
+    let (mut fresh, _) = fixture(Some(PostureState::Standing));
+    let mut world = World::new(2);
+    *world.admitted.write(&OWNER) = Some(Instant::now());
+    *world.own_spawn = Some(7);
+    world.player.admit(testing::player(7));
+    assert!(!world.book_options.memorize_without_sitting);
+    let output = submit(
+        &mut fresh,
+        &mut world,
+        book_request(Instant::now(), 1, 99, true),
+    );
+    expect_refused(&output, 1, 99);
+    assert!(!world.book_options.memorize_without_sitting);
+    let output = submit(
+        &mut fresh,
+        &mut world,
+        book_request(Instant::now(), 2, 1, false),
+    );
+    assert_eq!(
+        answer(&output),
+        &eq_network_game::stamp::Admitted {
+            session_id: 2,
+            event: spells::SpellbookAnswer::OptionsApplied {
+                request_id: 1,
+                options: spells::SpellbookOptions::default(),
+            },
+        }
+    );
 }
