@@ -1002,3 +1002,23 @@ fn producer_failed_root_callback_emits_no_state_published_receipt() {
     drop(log);
     no_settlement(&seen);
 }
+
+#[test]
+fn gem_receipt_for_stale_or_old_admission_uses_the_original_stamp() {
+    for (admission, age) in [(4, Duration::ZERO), (5, Duration::from_secs(2))] {
+        let mut stream = CastStream::new(ServerProtocol::EqEmu, 5);
+        let mut command = gem_press(&stream, 19);
+        let ClientCommand::Casting(Stamped { stamp, .. }) = &mut command else {
+            unreachable!()
+        };
+        stamp.session_id = admission;
+        stamp.created = Instant::now().checked_sub(age).unwrap();
+        let output = submit(&mut stream, command);
+        output.result.unwrap();
+        assert_eq!(output.sent.len(), 0);
+        assert!(output.events.iter().any(|event| matches!(event,
+            ClientEvent::World(WorldEvent::CastAnswer(Admitted { session_id,
+                event: CastAnswer::ProducerSettled { producer: CastProducerKey::Gem { request_id: 19 }, outcome: CastProducerOutcome::Refused { .. } },
+            })) if *session_id == admission)));
+    }
+}
