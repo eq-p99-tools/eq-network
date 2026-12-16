@@ -83,6 +83,7 @@ impl CastStream {
                 created: Instant::now(),
             }
             .on(CastCommand::Spell {
+                request_id: 1,
                 gem: 0,
                 spell_id: u32::from(REQUESTED),
                 target_id: OWN,

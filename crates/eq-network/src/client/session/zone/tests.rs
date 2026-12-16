@@ -1181,6 +1181,7 @@ pub(super) fn zone_commands() -> Vec<ClientCommand> {
                 created,
             }
             .on(CastCommand::Spell {
+                request_id: 1,
                 gem: 0,
                 spell_id: 202,
                 target_id: 7,
@@ -2795,6 +2796,7 @@ fn a_forget_waits_only_on_a_pending_cast_request_as_the_programs_right_click() {
             created: Instant::now(),
         }
         .on(CastCommand::Spell {
+            request_id: 1,
             gem: 0,
             spell_id: 202,
             target_id: 7,
@@ -2885,6 +2887,7 @@ fn an_unconfirmed_cast_precedes_the_same_spell_retry_and_its_begin() {
                 created: Instant::now(),
             }
             .on(CastCommand::Spell {
+                request_id: 1,
                 gem: 0,
                 spell_id: 202,
                 target_id: 7,
@@ -2963,6 +2966,7 @@ fn a_late_begin_keeps_its_request_and_gem_through_the_zone_stream() {
                 created: Instant::now(),
             }
             .on(CastCommand::Spell {
+                request_id: 1,
                 gem: 2,
                 spell_id: 202,
                 target_id: 7,

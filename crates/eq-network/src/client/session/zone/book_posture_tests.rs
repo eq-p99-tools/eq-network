@@ -66,6 +66,7 @@ fn begin(features: &mut Features, world: &mut World, acknowledged: bool) {
         features,
         world,
         ClientCommand::Casting(Stamp::now(1).on(CastCommand::Spell {
+            request_id: 1,
             gem: 0,
             spell_id: 202,
             target_id: 7,

@@ -35,6 +35,7 @@ fn a_cast_stop_sends_the_empty_mana_change_mid_cast_and_holds_nothing() {
             created: Instant::now(),
         }
         .on(CastCommand::Spell {
+            request_id: 1,
             gem: 0,
             spell_id: 202,
             target_id: 7,

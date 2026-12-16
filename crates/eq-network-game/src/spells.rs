@@ -800,6 +800,8 @@ pub enum CastCommand {
     },
     /// Cast a memorized spell; the server decides completion and resource use.
     Spell {
+        /// Caller-generated identity, unique within this admission and producer kind.
+        request_id: u64,
         /// Zero-based memorized slot, 0 through 7.
         gem: u8,
         /// Spell currently occupying the slot.
@@ -887,6 +889,11 @@ impl CastCommand {
 /// IDs are caller-unique within one admission and the named producer kind.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize)]
 pub enum CastProducerKey {
+    /// A memorized spell press, including a click used only to stop a song.
+    Gem {
+        /// Original press identity.
+        request_id: u64,
+    },
     /// An inventory click, using its existing item-use identity.
     ItemUse {
         /// Original item-use identity.
@@ -922,7 +929,7 @@ pub enum CastProducerOutcome {
     StatePublished,
     /// The SDK released its existing acknowledgement or stop wait without a result.
     Unconfirmed,
-    /// This path sends without entering the cast guard (the Mac-era discipline).
+    /// No cast wait is created, as for a song stop or a Mac-era discipline.
     NoCastWait,
 }
 
@@ -930,7 +937,7 @@ pub enum CastProducerOutcome {
 /// admission in an [`Admitted`](crate::stamp::Admitted) envelope.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub enum CastAnswer {
-    /// Retire only this exact local non-gem producer bridge. Admission comes
+    /// Retire only this exact local producer bridge. Admission comes
     /// from the enclosing answer; this does not identify a server transaction.
     ProducerSettled {
         /// Original local producer identity.

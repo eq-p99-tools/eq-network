@@ -92,6 +92,7 @@ fn pick_notifications_and_short_replies_leave_the_cast_and_split_hold_in_place()
     assert_eq!(opcodes(&sent), [0x13e7]);
     let stamp = Stamp::now(5);
     let spell = ClientCommand::Casting(stamp.on(CastCommand::Spell {
+        request_id: 1,
         gem: 0,
         spell_id: 14,
         target_id: 7,

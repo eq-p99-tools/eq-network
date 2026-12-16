@@ -1551,6 +1551,7 @@ mod tests {
                 created: std::time::Instant::now(),
             }
             .on(CastCommand::Spell {
+                request_id: 1,
                 gem: 2,
                 spell_id: 42,
                 target_id: 19,

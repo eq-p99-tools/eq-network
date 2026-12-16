@@ -809,6 +809,7 @@ fn a_front_end_can_tell_what_the_zone_session_lets_the_player_do() {
             created: Instant::now(),
         }
         .on(CastCommand::Spell {
+            request_id: 1,
             gem: 0,
             spell_id: 202,
             target_id: 7,

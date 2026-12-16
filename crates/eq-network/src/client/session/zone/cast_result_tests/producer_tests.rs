@@ -535,7 +535,7 @@ fn producer_observer_failure_before_root_publication_emits_no_state_published() 
 }
 
 #[test]
-fn producer_eqmac_discipline_reports_no_cast_wait_and_gem_is_not_keyed() {
+fn producer_eqmac_discipline_reports_no_cast_wait() {
     let mut stream = CastStream::new(ServerProtocol::Takp, 5);
     stream.world.player.corrected().unwrap().class = Some(1);
     let command = ClientCommand::Casting(Stamp::now(5).on(CastCommand::Discipline {
@@ -554,13 +554,224 @@ fn producer_eqmac_discipline_reports_no_cast_wait_and_gem_is_not_keyed() {
         &CastProducerOutcome::NoCastWait,
     );
     assert!(!stream.held());
-    let mut gem = CastStream::new(ServerProtocol::EqEmu, 5);
-    let command = gem.gem();
-    submit(&mut gem, command).result.unwrap();
-    let output = testing::run(|out| gem.begin(OWN, REQUESTED, out));
+}
+
+fn gem_press(stream: &CastStream, id: u64) -> ClientCommand {
+    let mut command = stream.gem();
+    let ClientCommand::Casting(Stamped {
+        command: CastCommand::Spell { request_id, .. },
+        ..
+    }) = &mut command
+    else {
+        unreachable!()
+    };
+    *request_id = id;
+    command
+}
+
+fn send_gem(stream: &mut CastStream, id: u64) {
+    let command = gem_press(stream, id);
+    let sent = submit(stream, command);
+    sent.result.unwrap();
+    assert_eq!(sent.sent.len(), 1);
+    no_settlement(&sent.events);
+    assert!(sent.events.iter().any(|event| matches!(event,
+        ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+            session_id: 5, event: CastAnswer::Pending { spell_id: Some(spell), gem: Some(0) },
+        })) if *spell == u32::from(REQUESTED))));
+}
+
+fn one_gem_receipt(events: &[ClientEvent], id: u64, outcome: &CastProducerOutcome) -> usize {
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(
+                event,
+                ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                    event: CastAnswer::ProducerSettled { .. },
+                    ..
+                }))
+            ))
+            .count(),
+        1
+    );
+    settlement(events, CastProducerKey::Gem { request_id: id }, outcome)
+}
+
+#[test]
+fn gem_receipt_follows_the_pending_clear_and_own_begin() {
+    let mut stream = CastStream::new(ServerProtocol::EqEmu, 5);
+    send_gem(&mut stream, 11);
+    let output = testing::run(|out| stream.begin(OWN, REQUESTED, out));
     output.result.unwrap();
-    no_settlement(&output.events);
-    assert!(gem.held());
+    let clear = output
+        .events
+        .iter()
+        .position(|event| {
+            matches!(
+                event,
+                ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                    session_id: 5,
+                    event: CastAnswer::Pending { spell_id: None, .. },
+                }))
+            )
+        })
+        .unwrap();
+    let began = output
+        .events
+        .iter()
+        .position(|event| {
+            matches!(
+                event,
+                ClientEvent::World(WorldEvent::Spell(SpellUpdate::Began { caster_id: OWN, .. }))
+            )
+        })
+        .unwrap();
+    assert!(stream.held());
+    assert!(clear < began);
+    assert!(began < one_gem_receipt(&output.events, 11, &CastProducerOutcome::StatePublished));
+    let end = testing::run(|out| stream.mana(REQUESTED, out));
+    end.result.unwrap();
+    no_settlement(&end.events);
+}
+
+#[test]
+fn gem_receipt_follows_instant_mana_without_begin() {
+    let mut stream = CastStream::new(ServerProtocol::EqEmu, 5);
+    send_gem(&mut stream, 12);
+    let output = testing::run(|out| stream.mana(REQUESTED, out));
+    output.result.unwrap();
+    let mana = output
+        .events
+        .iter()
+        .position(|event| {
+            matches!(
+                event,
+                ClientEvent::World(WorldEvent::Spell(SpellUpdate::Mana {
+                    keep_casting: false,
+                    ..
+                }))
+            )
+        })
+        .unwrap();
+    assert!(!stream.held());
+    assert!(mana < one_gem_receipt(&output.events, 12, &CastProducerOutcome::StatePublished));
+}
+
+fn rejected_gem(stream: &mut CastStream, id: u64) {
+    let command = gem_press(stream, id);
+    let output = submit(stream, command);
+    output.result.unwrap();
+    assert_eq!(output.sent.len(), 0);
+    let (rejection, reason) = output
+        .events
+        .iter()
+        .enumerate()
+        .find_map(|(index, event)| match event {
+            ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                session_id: 5,
+                event: CastAnswer::Rejected { reason, .. },
+            })) => Some((index, reason.clone())),
+            _ => None,
+        })
+        .expect("legacy refusal");
+    assert!(
+        rejection < one_gem_receipt(&output.events, id, &CastProducerOutcome::Refused { reason })
+    );
+}
+
+#[test]
+fn gem_receipt_for_the_same_spell_refuses_only_the_second_press() {
+    let mut stream = CastStream::new(ServerProtocol::EqEmu, 5);
+    send_gem(&mut stream, 13);
+    assert!(stream.held());
+    rejected_gem(&mut stream, 14);
+    assert!(stream.held());
+    let output = testing::run(|out| stream.mana(REQUESTED, out));
+    output.result.unwrap();
+    one_gem_receipt(&output.events, 13, &CastProducerOutcome::StatePublished);
+}
+
+#[test]
+fn gem_receipt_for_a_changed_slot_follows_the_local_refusal() {
+    let mut stream = CastStream::new(ServerProtocol::EqEmu, 5);
+    stream.world.player.corrected().unwrap().memorized_spells[0] = None;
+    rejected_gem(&mut stream, 15);
+}
+
+#[test]
+fn gem_receipt_for_timeout_is_unconfirmed_even_if_begin_arrives_late() {
+    let mut stream = CastStream::new(ServerProtocol::EqEmu, 5);
+    send_gem(&mut stream, 16);
+    let output = testing::run(|out| {
+        stream
+            .features
+            .tick(out.now + Duration::from_secs(6), &mut stream.world, out)
+    });
+    output.result.unwrap();
+    let notice = output
+        .events
+        .iter()
+        .position(|event| {
+            matches!(
+                event,
+                ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                    session_id: 5,
+                    event: CastAnswer::RequestUnconfirmed { .. },
+                }))
+            )
+        })
+        .unwrap();
+    assert!(!stream.held());
+    assert!(notice < one_gem_receipt(&output.events, 16, &CastProducerOutcome::Unconfirmed));
+    let late = testing::run(|out| stream.begin(OWN, REQUESTED, out));
+    late.result.unwrap();
+    no_settlement(&late.events);
+    assert!(stream.held());
+}
+
+#[test]
+fn gem_receipt_for_a_song_stop_follows_singing_clear_without_a_new_cast() {
+    let mut stream = CastStream::new(ServerProtocol::EqEmu, 5);
+    stream.world.player.corrected().unwrap().class = Some(8);
+    send_gem(&mut stream, 17);
+    let started = testing::run(|out| stream.begin(OWN, REQUESTED, out));
+    started.result.unwrap();
+    assert!(started.events.iter().any(|event| matches!(
+        event,
+        ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+            session_id: 5,
+            event: CastAnswer::Singing { spell_id: Some(_) },
+        }))
+    )));
+    let stop = gem_press(&stream, 18);
+    let output = submit(&mut stream, stop);
+    output.result.unwrap();
+    assert_eq!(output.sent.len(), 1);
+    assert!(!output.events.iter().any(|event| matches!(
+        event,
+        ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+            event: CastAnswer::Pending {
+                spell_id: Some(_),
+                ..
+            },
+            ..
+        }))
+    )));
+    let cleared = output
+        .events
+        .iter()
+        .position(|event| {
+            matches!(
+                event,
+                ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                    session_id: 5,
+                    event: CastAnswer::Singing { spell_id: None },
+                }))
+            )
+        })
+        .unwrap();
+    assert!(cleared < one_gem_receipt(&output.events, 18, &CastProducerOutcome::NoCastWait));
 }
 
 #[test]

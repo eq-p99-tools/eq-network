@@ -2069,6 +2069,7 @@ fn a_sale_holds_the_inventory_until_the_merchant_echoes_it() {
             created: Instant::now(),
         }
         .on(CastCommand::Spell {
+            request_id: 1,
             gem: 0,
             spell_id: 202,
             target_id: 7,

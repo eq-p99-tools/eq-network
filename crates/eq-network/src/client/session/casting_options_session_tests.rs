@@ -62,6 +62,7 @@ fn apply(features: &mut Features, world: &mut World, command: &ClientCommand) {
 
 fn begin(features: &mut Features, world: &mut World) {
     let cast = ClientCommand::Casting(Stamp::now(1).on(CastCommand::Spell {
+        request_id: 1,
         gem: 0,
         spell_id: 202,
         target_id: 7,
@@ -204,6 +205,7 @@ fn casting_options_keep_harmful_and_pointless_actions_held() {
         }
         for gem in [0, 1] {
             let command = ClientCommand::Casting(Stamp::now(1).on(CastCommand::Spell {
+                request_id: 1,
                 gem,
                 spell_id: 202,
                 target_id: 7,
@@ -417,6 +419,7 @@ fn casting_option_uses_existing_gameplay_departure_offerings_on_every_dialect() 
 fn changing_casting_options_preserves_the_pending_cast_without_transitions_or_packets() {
     let (mut features, mut world) = fixture(false);
     let cast = ClientCommand::Casting(Stamp::now(1).on(CastCommand::Spell {
+        request_id: 1,
         gem: 0,
         spell_id: 202,
         target_id: 7,

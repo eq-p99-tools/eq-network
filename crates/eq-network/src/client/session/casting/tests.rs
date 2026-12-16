@@ -20,6 +20,7 @@ fn a_received_interrupt_resolves_a_requested_song_stop() {
             created: now,
         }
         .on(CastCommand::Spell {
+            request_id: 1,
             gem: 2,
             spell_id: 202,
             target_id: 7,
@@ -213,6 +214,7 @@ fn a_memorized_spell_goes_out_and_holds_casting_until_answered() {
                 created: Instant::now(),
             }
             .on(CastCommand::Spell {
+                request_id: 1,
                 gem,
                 spell_id: 202,
                 target_id: 7,
@@ -283,6 +285,7 @@ fn titanium_refuses_a_cast_while_the_player_lies() {
             created: Instant::now(),
         }
         .on(CastCommand::Spell {
+            request_id: 1,
             gem: 0,
             spell_id: 202,
             target_id: 7,
@@ -401,6 +404,7 @@ fn takps_wire_casts_a_gem_in_its_own_packet_and_the_spell_bar_ends_the_hold() {
             created: Instant::now(),
         }
         .on(CastCommand::Spell {
+            request_id: 1,
             gem: 0,
             spell_id: 202,
             target_id: 7,
@@ -432,6 +436,7 @@ fn rejection_preserves_request_identity_without_changing_cast_exclusion() {
             created: Instant::now(),
         }
         .on(CastCommand::Spell {
+            request_id: 1,
             gem: 0,
             spell_id: 73,
             target_id: 7,
@@ -656,6 +661,7 @@ fn confirmed_cast_blocks_spell_commands_but_allows_ducking_and_targeting() {
                 created,
             }
             .on(CastCommand::Spell {
+                request_id: 1,
                 gem: 0,
                 spell_id: 73,
                 target_id: 12,

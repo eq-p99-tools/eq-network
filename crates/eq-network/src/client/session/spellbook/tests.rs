@@ -168,6 +168,7 @@ fn titanium_stand_and_cast_keep_the_active_memorize_countdown_and_reply_custody(
             posture: Posture::Standing,
         })),
         ClientCommand::Casting(stamp.on(CastCommand::Spell {
+            request_id: 1,
             gem: 0,
             spell_id: 202,
             target_id: 7,
@@ -513,6 +514,7 @@ fn the_player_moving_casting_or_standing_cancels_a_waiting_request_once() {
                 created,
             }
             .on(CastCommand::Spell {
+                request_id: 1,
                 gem: 0,
                 spell_id: 202,
                 target_id: 7,

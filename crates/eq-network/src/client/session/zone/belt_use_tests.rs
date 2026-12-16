@@ -92,6 +92,7 @@ impl Belt {
                         created: Instant::now(),
                     }
                     .on(CastCommand::Spell {
+                        request_id: 1,
                         gem: 0,
                         spell_id: SPELL,
                         target_id: OWN,

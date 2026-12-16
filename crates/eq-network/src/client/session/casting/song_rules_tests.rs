@@ -79,6 +79,7 @@ impl Singer {
                 created: Instant::now(),
             }
             .on(CastCommand::Spell {
+                request_id: 1,
                 gem,
                 spell_id,
                 target_id: 7,

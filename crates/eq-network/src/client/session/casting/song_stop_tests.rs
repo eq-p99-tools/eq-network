@@ -35,6 +35,7 @@ impl Bard {
                 created: Instant::now(),
             }
             .on(CastCommand::Spell {
+                request_id: 1,
                 gem,
                 spell_id,
                 target_id: 7,
@@ -571,6 +572,7 @@ fn a_start_from_an_earlier_zone_visits_spawn_changes_nothing() {
             created: Instant::now(),
         }
         .on(CastCommand::Spell {
+            request_id: 1,
             gem: 0,
             spell_id: 202,
             target_id: 9,

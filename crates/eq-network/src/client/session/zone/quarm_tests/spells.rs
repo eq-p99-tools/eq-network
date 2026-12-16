@@ -37,6 +37,7 @@ fn cast(spell_id: u32, target_id: u16) -> ClientCommand {
             created: Instant::now(),
         }
         .on(CastCommand::Spell {
+            request_id: 1,
             gem: 0,
             spell_id,
             target_id,

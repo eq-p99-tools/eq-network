@@ -1116,6 +1116,7 @@ mod tests {
                 created: Instant::now(),
             }
             .on(CastCommand::Spell {
+                request_id: 1,
                 gem: 0,
                 spell_id: 42,
                 target_id: 7,
