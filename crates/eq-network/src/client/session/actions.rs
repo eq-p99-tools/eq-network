@@ -514,6 +514,7 @@ pub(super) fn refuse_naming(
         }
         log.send(ClientEvent::World(event))?;
     }
+    casting::producer::refused(command, reason, log)?;
     log.diagnostic(format!("Rejected {} command: {reason}", command.name()))
 }
 

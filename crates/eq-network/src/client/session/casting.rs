@@ -17,12 +17,16 @@ use eq_network_game::{
     spells::{SpellUpdate, ITEM_CAST_SLOT},
     world::{PostureState, WorldEvent},
 };
-use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 use eq_network_game::{spells::CastCommand, stamp::Stamp, stamp::Stamped};
+use eq_network_game::{
+    spells::{CastAnswer, CastProducerKey, CastProducerOutcome},
+    stamp::Admitted,
+};
 use std::time::{Duration, Instant};
 
 mod disciplines;
 mod knights;
+pub(super) mod producer;
 use eq_network_game::knights::KnightAbility;
 
 /// This library's words for a cast refused while the player lies.
@@ -360,6 +364,7 @@ const SONG_CAST_MS: u32 = 100;
 #[derive(Default)]
 pub(super) struct Casting {
     guard: CastGuard,
+    awaiting_producer: Option<CastProducerKey>,
     options: eq_network_game::spells::CastingOptions,
     options_at: Option<Instant>,
     song: Option<Song>,
@@ -753,7 +758,7 @@ impl Casting {
     /// line. Nothing is sent, so the server keeps the cast or song going,
     /// as with the original. A cast the guard holds is released and the
     /// host told (`CastAnswer::Cleared`), so the next gem press casts.
-    fn hit_interrupt(&mut self, world: &World, out: &mut Out<'_, '_>) -> Result<()> {
+    fn hit_interrupt(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
         let Some(spell) = self
             .song
             .map(|song| song.spell)
@@ -788,6 +793,7 @@ impl Casting {
                     session_id: world.session_id(),
                     event: CastAnswer::Cleared { spell_id: spell },
                 })))?;
+            producer::after_state(self.awaiting_producer.take(), world);
         }
         Ok(())
     }
@@ -906,7 +912,7 @@ impl Casting {
                         awaiting_start: true,
                         installed_class_spell: None,
                     });
-                    return self.submitted(*spell_id, Source::Gem(*gem), world, out);
+                    return self.submitted(*spell_id, Source::Gem(*gem), None, world, out);
                 }
                 Err(refused) => (
                     refused.reason().to_owned(),
@@ -950,57 +956,26 @@ impl Casting {
                 };
                 self.use_item(session_id, &item, Source::Belt, world, out)
             }
-            Err(error) => out.log.send(item_use_answer(
+            Err(error) => Self::item_refused(
                 session_id,
                 request.request_id,
-                Some(error.into()),
+                Source::Belt,
+                error,
                 None,
-            )),
+                out,
+            ),
         }
     }
 
-    /// Casts an item's click effect at a target the player can see.
-    fn use_item(
-        &mut self,
-        session_id: u64,
+    /// The existing item-use validation and encoding, before any send or state change.
+    fn item_packet(
         request: &ItemUse,
         source: Source,
         world: &World,
-        out: &mut Out<'_, '_>,
-    ) -> Result<()> {
-        if let Some(string_id) = lying_refusal(world, out) {
-            return out.log.send(item_use_answer(
-                session_id,
-                request.request_id,
-                Some(LYING.into()),
-                Some(string_id),
-            ));
-        }
-        // Titanium's program reads its item recasts first (step 6); the
-        // Mac-era and RoF2 programs' aren't read.
-        let program_lines = match out.wire.dialect() {
-            eq_network_game::GameDialect::Titanium => true,
-            eq_network_game::GameDialect::EqMac | eq_network_game::GameDialect::Rof2 => false,
-        };
-        let item = world.inventory.items().get(&request.slot).cloned();
-        let now = wall_seconds();
-        let recasting = item.as_ref().is_some_and(|item| {
-            item.activation
-                .effect
-                .as_ref()
-                .is_some_and(|effect| effect.recast_delay_seconds != 0)
-                && now < self.item_recasts.ready(request.slot, item)
-        });
-        if program_lines && recasting {
-            return out.log.send(item_use_answer(
-                session_id,
-                request.request_id,
-                Some("The item is not ready to use again yet".into()),
-                Some(ITEM_RECAST_LINE),
-            ));
-        }
+        out: &Out<'_, '_>,
+    ) -> Result<(u32, eq_network_game::command::EncodedCommand), Refused> {
         let target_available = world.player.is_some() && world.visible(request.target_id);
-        let prepared = world
+        world
             .player
             .as_ref()
             .ok_or_else(|| Refused::because("Character level is unavailable"))
@@ -1027,7 +1002,78 @@ impl Casting {
                     }
                 })?;
                 Ok((spell_id, packet))
-            });
+            })
+    }
+
+    fn item_refused(
+        session_id: u64,
+        request_id: u64,
+        source: Source,
+        reason: &str,
+        string_id: Option<u32>,
+        out: &mut Out<'_, '_>,
+    ) -> Result<()> {
+        out.log.send(item_use_answer(
+            session_id,
+            request_id,
+            Some(reason.into()),
+            string_id,
+        ))?;
+        producer::settle(
+            session_id,
+            producer::item_key(source, request_id),
+            CastProducerOutcome::Refused {
+                reason: reason.into(),
+            },
+            out.log,
+        )
+    }
+
+    /// Casts an item's click effect at a target the player can see.
+    fn use_item(
+        &mut self,
+        session_id: u64,
+        request: &ItemUse,
+        source: Source,
+        world: &World,
+        out: &mut Out<'_, '_>,
+    ) -> Result<()> {
+        if let Some(string_id) = lying_refusal(world, out) {
+            return Self::item_refused(
+                session_id,
+                request.request_id,
+                source,
+                LYING,
+                Some(string_id),
+                out,
+            );
+        }
+        // Titanium's program reads its item recasts first (step 6); the
+        // Mac-era and RoF2 programs' aren't read.
+        let program_lines = match out.wire.dialect() {
+            eq_network_game::GameDialect::Titanium => true,
+            eq_network_game::GameDialect::EqMac | eq_network_game::GameDialect::Rof2 => false,
+        };
+        let item = world.inventory.items().get(&request.slot).cloned();
+        let now = wall_seconds();
+        let recasting = item.as_ref().is_some_and(|item| {
+            item.activation
+                .effect
+                .as_ref()
+                .is_some_and(|effect| effect.recast_delay_seconds != 0)
+                && now < self.item_recasts.ready(request.slot, item)
+        });
+        if program_lines && recasting {
+            return Self::item_refused(
+                session_id,
+                request.request_id,
+                source,
+                "The item is not ready to use again yet",
+                Some(ITEM_RECAST_LINE),
+                out,
+            );
+        }
+        let prepared = Self::item_packet(request, source, world, out);
         let refused = match prepared {
             Ok((spell_id, packet)) => {
                 out.send(&packet)?;
@@ -1050,7 +1096,13 @@ impl Casting {
                         installed_class_spell: request.installed_class_spell,
                     });
                 }
-                self.submitted(spell_id, source, world, out)?;
+                self.submitted(
+                    spell_id,
+                    source,
+                    producer::item_key(source, request.request_id),
+                    world,
+                    out,
+                )?;
                 None
             }
             Err(refused) => Some(refused),
@@ -1061,12 +1113,23 @@ impl Casting {
             .as_ref()
             .and_then(Refused::official)
             .filter(|_| program_lines);
-        out.log.send(item_use_answer(
-            session_id,
-            request.request_id,
-            refused.map(|refused| refused.reason().to_owned()),
-            string_id,
-        ))
+        if let Some(refused) = refused {
+            Self::item_refused(
+                session_id,
+                request.request_id,
+                source,
+                refused.reason(),
+                string_id,
+                out,
+            )
+        } else {
+            out.log.send(item_use_answer(
+                session_id,
+                request.request_id,
+                None,
+                string_id,
+            ))
+        }
     }
 
     /// Holds casting until the server answers the request.
@@ -1074,6 +1137,7 @@ impl Casting {
         &mut self,
         spell_id: u32,
         source: Source,
+        producer: Option<CastProducerKey>,
         world: &World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
@@ -1088,7 +1152,16 @@ impl Casting {
                         _ => None,
                     },
                 },
-            })))
+            })))?;
+        // A prior allowed song/item Awaiting may be replaced. Publish the new
+        // Pending successfully before retiring the displaced local key.
+        let previous = std::mem::replace(&mut self.awaiting_producer, producer);
+        producer::settle(
+            world.session_id(),
+            previous,
+            CastProducerOutcome::StatePublished,
+            out.log,
+        )
     }
 }
 
@@ -1341,7 +1414,13 @@ impl Feature for Casting {
     fn tick(&mut self, now: Instant, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
         self.report_singing(world, out)?;
         if let Some(spell) = self.guard.expire_song_stop(now) {
-            return report_unconfirmed_stop(world.session_id(), Some(spell), out);
+            report_unconfirmed_stop(world.session_id(), Some(spell), out)?;
+            return producer::settle(
+                world.session_id(),
+                self.awaiting_producer.take(),
+                CastProducerOutcome::Unconfirmed,
+                out.log,
+            );
         }
         let Some(spell_id) = self.guard.expire(now) else {
             return Ok(());
@@ -1351,6 +1430,12 @@ impl Feature for Casting {
                 session_id: world.session_id(),
                 event: CastAnswer::RequestUnconfirmed { spell_id },
             })))?;
+        producer::settle(
+            world.session_id(),
+            self.awaiting_producer.take(),
+            CastProducerOutcome::Unconfirmed,
+            out.log,
+        )?;
         out.log
             .diagnostic("Cast acknowledgement timed out; a manual retry is available".into())
     }
@@ -1442,10 +1527,14 @@ impl Feature for Casting {
                 if let Some(event) = event {
                     out.log.send(ClientEvent::World(event))?;
                 }
+                if pending.is_some() && self.guard.pending().is_none() {
+                    producer::after_state(self.awaiting_producer.take(), world);
+                }
             }
             Message::Event(event) if world.owns_death(event) => {
                 self.disciplines.clear_active();
                 self.guard.clear();
+                self.awaiting_producer = None;
             }
             _ => (),
         }

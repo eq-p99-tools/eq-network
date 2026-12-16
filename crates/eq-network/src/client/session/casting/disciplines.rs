@@ -162,7 +162,13 @@ impl Casting {
             Ok(packet) => {
                 out.send(&packet)?;
                 self.disciplines.retry_at = Some(now + RETRY_DELAY);
-                self.submitted(spell_id, Source::Discipline, world, out)
+                self.submitted(
+                    spell_id,
+                    Source::Discipline,
+                    super::producer::key(command).map(|key| key.event),
+                    world,
+                    out,
+                )
             }
             Err(reason) => refused(command, &reason, out),
         }
@@ -194,7 +200,12 @@ impl Casting {
             Ok(packet) => {
                 out.send(&packet)?;
                 self.disciplines.retry_at = Some(now + RETRY_DELAY);
-                Ok(())
+                super::producer::settle(
+                    world.session_id(),
+                    super::producer::key(command).map(|key| key.event),
+                    eq_network_game::spells::CastProducerOutcome::NoCastWait,
+                    out.log,
+                )
             }
             Err(reason) => refused(command, &reason, out),
         }
@@ -230,6 +241,7 @@ fn refused(command: &ClientCommand, refused: &Refused, out: &mut Out<'_, '_>) ->
     if let Some(event) = rejected(command, reason) {
         out.log.send(ClientEvent::World(event))?;
     }
+    super::producer::refused(command, reason, out.log)?;
     out.log.diagnostic(reason.to_owned())
 }
 

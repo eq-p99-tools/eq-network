@@ -1,5 +1,8 @@
 use super::*;
-use eq_network_game::{spells::CastCommand, stamp::Stamp};
+use eq_network_game::{
+    spells::{CastCommand, CastProducerKey, CastProducerOutcome},
+    stamp::Stamp,
+};
 
 use crate::client::session::{
     feature::{testing, Feature},
@@ -118,6 +121,13 @@ fn titanium_refuses_a_knights_special_while_the_player_lies() {
                     spell_id: 87,
                     string_id: Some(0x3099),
                     ..
+                },
+                ..
+            })),
+            ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                event: CastAnswer::ProducerSettled {
+                    producer: CastProducerKey::KnightAbility { request_id: 1 },
+                    outcome: CastProducerOutcome::Refused { .. },
                 },
                 ..
             })),

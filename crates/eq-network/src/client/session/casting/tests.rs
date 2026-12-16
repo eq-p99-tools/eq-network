@@ -364,15 +364,24 @@ fn titanium_refuses_an_item_click_while_the_player_lies() {
     assert!(outcome.sent.is_empty(), "sent {:?}", outcome.sent);
     assert!(matches!(
         &outcome.events[..],
-        [ClientEvent::World(WorldEvent::InventoryAnswer(Admitted {
-            event: InventoryAnswer::ItemUse {
-                request_id: 3,
-                error: Some(_),
-                string_id: Some(0x3099),
+        [
+            ClientEvent::World(WorldEvent::InventoryAnswer(Admitted {
+                event: InventoryAnswer::ItemUse {
+                    request_id: 3,
+                    error: Some(_),
+                    string_id: Some(0x3099),
+                    ..
+                },
                 ..
-            },
-            ..
-        }))]
+            })),
+            ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                event: CastAnswer::ProducerSettled {
+                    producer: CastProducerKey::ItemUse { request_id: 3 },
+                    outcome: CastProducerOutcome::Refused { .. },
+                },
+                ..
+            }))
+        ]
     ));
     assert_eq!(casting.holds(&world, Instant::now()).len(), 0);
 }

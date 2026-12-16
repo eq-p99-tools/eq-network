@@ -186,6 +186,7 @@ impl Casting {
                         },
                     })))?;
             }
+            super::producer::refused(command, super::LYING, out.log)?;
             return out
                 .log
                 .diagnostic("Refused a knight's special: the player lies".into());
@@ -213,6 +214,7 @@ impl Casting {
                         },
                     })))?;
             }
+            super::producer::refused(command, GEM_WAITING, out.log)?;
             return out.log.diagnostic(GEM_WAITING.into());
         }
         let recast_known = world.sight.recast(ability.spell()).is_some();
@@ -230,13 +232,20 @@ impl Casting {
                     reuse.spend(ability, now);
                 }
                 self.report_knight_reuse(now, world, out)?;
-                self.submitted(ability.spell(), Source::Knight(ability), world, out)
+                self.submitted(
+                    ability.spell(),
+                    Source::Knight(ability),
+                    super::producer::key(command).map(|key| key.event),
+                    world,
+                    out,
+                )
             }
             Err(refused) => {
                 let reason = refused.reason();
                 if let Some(event) = rejected(command, reason) {
                     out.log.send(ClientEvent::World(event))?;
                 }
+                super::producer::refused(command, reason, out.log)?;
                 out.log.diagnostic(reason.to_owned())
             }
         }
