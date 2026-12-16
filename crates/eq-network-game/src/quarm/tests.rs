@@ -52,6 +52,8 @@ fn profile_skills_preserve_all_words_and_eligibility_sentinels() {
     data[3188..3190].copy_from_slice(&0xbeefu16.to_le_bytes());
     let player = decoded_profile(&data, "Example").unwrap();
     assert_eq!(player.titanium_profile_type, None);
+    assert_eq!(player.titanium_profile_expansions, None);
+    assert_eq!(player.titanium_aa_game_master, None);
     assert_eq!(player.skills.as_ref(), Some(&expected));
     let offered: Vec<_> = Ability::ALL
         .into_iter()

@@ -441,6 +441,56 @@ fn profile_and_spawn_keep_distinct_axes_and_allow_default_model_size() {
 }
 
 #[test]
+fn titanium_profile_retains_the_character_expansion_mask_including_zero() {
+    let mut profile = vec![0; 19592];
+    let mut spawn = vec![0; 385];
+    spawn[340..344].copy_from_slice(&7_u32.to_le_bytes());
+    profile[13244..13248].copy_from_slice(&0x5566_7788_u32.to_le_bytes());
+    for raw in [0_u32, 1, 2, 4, 8, 0x8000_0000, u32::MAX] {
+        // The preceding word must disagree on the Luclin bit.
+        profile[13236..13240].copy_from_slice(&(raw ^ 4).to_le_bytes());
+        profile[13240..13244].copy_from_slice(&raw.to_le_bytes());
+        let player = titanium_player(&profile, &spawn, 512.0).unwrap();
+        assert_eq!(
+            player.titanium_profile_expansions,
+            Some(crate::rules::Expansions(raw))
+        );
+        assert_eq!(player.titanium_profile_type, Some(0));
+    }
+    for length in [13235, 13236, 13239, 13240, 13243, 19591] {
+        assert!(titanium_player(&profile[..length], &spawn, 512.0).is_err());
+    }
+}
+
+#[test]
+fn titanium_aa_display_follows_the_profile_then_own_gm_updates() {
+    use crate::listing::ListingChange;
+
+    let mut profile = vec![0; 19592];
+    let mut spawn = vec![0; 385];
+    spawn[340..344].copy_from_slice(&7_u32.to_le_bytes());
+    for (gm, listed) in [(0, 1), (1, 0), (255, 0)] {
+        profile[13053..13056].copy_from_slice(&[listed, gm, listed]);
+        spawn[1] = listed;
+        let mut player = titanium_player(&profile, &spawn, 512.0).unwrap();
+        assert_eq!(player.listing.game_master, listed != 0);
+        assert_eq!(player.titanium_aa_game_master, Some(gm != 0));
+        player.apply_own_listing(ListingChange::Away(true));
+        assert!(player.listing.away);
+        assert_eq!(player.titanium_aa_game_master, Some(gm != 0));
+        for on in [true, false] {
+            player.apply_own_listing(ListingChange::GameMaster(on));
+            assert_eq!(player.titanium_aa_game_master, Some(on));
+            assert_eq!(player.listing.game_master, on);
+        }
+        player.titanium_aa_game_master = None;
+        player.apply_own_listing(ListingChange::GameMaster(true));
+        assert_eq!(player.titanium_aa_game_master, None);
+        assert!(player.listing.game_master);
+    }
+}
+
+#[test]
 fn titanium_profile_type_is_received_separately_from_belt_tail_skills_and_available_slots() {
     let mut profile = vec![0; 19592];
     let mut spawn = vec![0; 385];

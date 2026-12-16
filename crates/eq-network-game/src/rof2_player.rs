@@ -938,6 +938,8 @@ pub fn player(profile_body: &[u8], spawn_body: &[u8], revolution: f32) -> Result
         }),
         titanium_environment: None,
         titanium_profile_type: None,
+        titanium_profile_expansions: None,
+        titanium_aa_game_master: None,
         spawn_id,
         race: profile.race,
         class: Some(u32::from(profile.class)).filter(|value| (1..=16).contains(value)),

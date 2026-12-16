@@ -107,6 +107,14 @@ pub struct PlayerState {
     /// Raw active Titanium profile type, when received. No account role or
     /// server privilege is inferred from it; other generations stay absent.
     pub titanium_profile_type: Option<u32>,
+    /// Expansion mask in the admitted Titanium character profile. Zero is
+    /// a received mask. Other generations leave this absent. Keep it separate
+    /// from the world login mask and transaction capabilities.
+    pub titanium_profile_expansions: Option<crate::rules::Expansions>,
+    /// Titanium's GM flag for showing the alternate advancement window.
+    /// Starts with the character profile and follows the player's own GM
+    /// updates. This display flag grants no permissions.
+    pub titanium_aa_game_master: Option<bool>,
     /// The active spawn, scoped to this zone connection.
     pub spawn_id: u16,
     /// Numeric race identifier.
@@ -188,6 +196,17 @@ pub struct PlayerState {
 pub const LANGUAGE_SKILLS: u32 = 100;
 
 impl PlayerState {
+    /// Applies a listing change for this character. Level handling stays
+    /// with the caller because a spawn level can differ from a profile level.
+    pub fn apply_own_listing(&mut self, change: crate::listing::ListingChange) {
+        if let (Some(flag), crate::listing::ListingChange::GameMaster(on)) =
+            (&mut self.titanium_aa_game_master, change)
+        {
+            *flag = on;
+        }
+        self.listing.apply(change);
+    }
+
     /// Updates only an existing skill or language slot, a language's
     /// numbered from [`LANGUAGE_SKILLS`]; unknown IDs never grow profile
     /// storage, and a language's value beyond a byte changes nothing.
@@ -1807,6 +1826,9 @@ pub fn titanium_player(profile: &[u8], spawn: &[u8], revolution: f32) -> Result<
         name: String::from_utf8_lossy(until_nul(between(profile, 12940, 13004)?)).into_owned(),
         titanium_environment: Some(crate::hazards::titanium_environment(profile)?),
         titanium_profile_type: Some(word(profile, 12852)?),
+        // These offsets include the profile's four-byte checksum.
+        titanium_profile_expansions: Some(crate::rules::Expansions(word(profile, 13240)?)),
+        titanium_aa_game_master: Some(byte(profile, 13054)? != 0),
         base_attributes: Some(BaseAttributes {
             strength: i32::try_from(word(profile, 2236)?)?,
             stamina: i32::try_from(word(profile, 2240)?)?,

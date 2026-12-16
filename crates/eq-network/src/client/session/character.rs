@@ -258,7 +258,7 @@ impl Feature for Character {
             }
             WorldEvent::Listing { spawn_id, change } if *spawn_id == player.spawn_id => {
                 // Guild requests read this record, independently of the spawn table.
-                player.listing.apply(*change);
+                player.apply_own_listing(*change);
             }
             WorldEvent::Level { current, .. } if !self.eqmac || *current > player.level => {
                 player.level = *current;

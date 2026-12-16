@@ -572,6 +572,8 @@ fn decoded_profile(data: &[u8], character: &str) -> Result<PlayerState> {
         name: String::from_utf8_lossy(cstr(between(data, 6, 70)?)).into_owned(),
         titanium_environment: None,
         titanium_profile_type: None,
+        titanium_profile_expansions: None,
+        titanium_aa_game_master: None,
         base_attributes: Some(BaseAttributes {
             strength: i32::from(signed_half(data, 164)?),
             stamina: i32::from(signed_half(data, 166)?),

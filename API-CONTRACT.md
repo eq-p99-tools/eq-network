@@ -1,5 +1,21 @@
 # API and integration contracts
 
+## Titanium alternate advancement window
+
+`PlayerState::titanium_profile_expansions` carries the character profile's
+expansion mask for the current admission. A received zero is `Some(Expansions(0))`.
+`PlayerState::titanium_aa_game_master` starts with the profile GM flag, which
+can differ from the spawn listing. Hosts maintaining a local copy should use
+`PlayerState::apply_own_listing` for the player's listing updates and handle
+levels as before. Other generations supply `None` for both fields.
+
+Discard both values when the admission ends. Keep the login mask separate
+and continue checking the session's capabilities for requests. Neither
+display input gives the player any new permission.
+
+**Breaking change.** Hosts constructing a complete `PlayerState` literal
+must include both fields. Use `None` for unavailable values.
+
 ## Stamped command groups and admitted answers
 
 A feature's commands are moving out of `GameCommand`'s flat list into a group

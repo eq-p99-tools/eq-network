@@ -1,0 +1,2 @@
+- Expose the Titanium character's expansion mask and GM display flag for the alternate advancement window.
+  - **Breaking** — Complete `PlayerState` literals must supply `titanium_profile_expansions` and `titanium_aa_game_master`.
