@@ -1321,3 +1321,6 @@ mod tracking_zone_tests;
 #[cfg(test)]
 #[path = "zone/camp_close_tests.rs"]
 mod camp_close_tests;
+
+#[cfg(test)]
+mod book_posture_tests;
