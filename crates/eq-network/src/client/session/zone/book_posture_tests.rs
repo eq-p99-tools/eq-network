@@ -31,23 +31,25 @@ fn fixture(posture: Option<PostureState>) -> (Features, World) {
         world.posture.observed(posture);
     }
     let mut profile = vec![0; 19592];
+    // Memorization needs a known spell. Scribing needs a different, unlearned one.
     profile[2312..2316].copy_from_slice(&73_u32.to_le_bytes());
+    let book = SpellBook::titanium_profile(&profile).unwrap();
     features
         .admit(
-            &Message::Event(WorldEvent::SpellBook(
-                SpellBook::titanium_profile(&profile).unwrap(),
-            )),
+            &Message::Event(WorldEvent::SpellBook(book.clone())),
             &mut world,
             Instant::now(),
         )
         .unwrap();
     let mut scroll = testing::item(30);
-    scroll.scroll_spell = Some(73);
+    scroll.scroll_spell = Some(74);
     let mut inventory = eq_network_game::inventory::Inventory::default();
     inventory.apply(eq_network_game::inventory::InventoryUpdate::Snapshot(vec![
         scroll,
     ]));
     *world.inventory = inventory.into();
+    book.check_scribe(&world.inventory, world.inventory.revision(), 2, 74)
+        .expect("a valid, unlearned cursor scroll and an empty book slot");
     (features, world)
 }
 
@@ -106,7 +108,7 @@ fn action(scribe: bool, world: &World) -> ClientCommand {
         SpellbookCommand::Scribe {
             revision: world.inventory.revision(),
             slot: 2,
-            spell_id: 73,
+            spell_id: 74,
         }
     } else {
         SpellbookCommand::Memorize {
@@ -173,7 +175,7 @@ fn check(
             testing::run(|out| features.tick(out.now + Duration::from_secs(6), &mut world, out));
         later.result.unwrap();
         let expected = if scribe {
-            vec![spells::titanium_scribe(2, 73)]
+            vec![spells::titanium_scribe(2, 74)]
         } else if no_sit == Some(true) {
             vec![]
         } else {
