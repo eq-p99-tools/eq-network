@@ -32,6 +32,15 @@ pub(super) fn key(command: &ClientCommand) -> Option<Admitted<CastProducerKey>> 
         ),
         ClientCommand::Casting(Stamped {
             stamp,
+            command: CastCommand::Spell { request_id, .. },
+        }) => (
+            stamp,
+            CastProducerKey::Gem {
+                request_id: *request_id,
+            },
+        ),
+        ClientCommand::Casting(Stamped {
+            stamp,
             command: CastCommand::Discipline { request_id, .. },
         }) => (
             stamp,

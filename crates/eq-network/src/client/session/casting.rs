@@ -880,6 +880,15 @@ impl Casting {
         // host's (6.542).
         if self.singing(world).is_some() {
             self.stop_song(world, out)?;
+            // The press stopped a song instead of starting another cast.
+            // Publish any singing change before retiring this press alone.
+            self.report_singing(world, out)?;
+            producer::settle(
+                *session_id,
+                producer::key(command).map(|key| key.event),
+                CastProducerOutcome::NoCastWait,
+                out.log,
+            )?;
             return out.log.diagnostic(SONG_STOPPED.into());
         }
         // The program refuses a cast while the player lies, and neither
@@ -894,6 +903,7 @@ impl Casting {
                         string_id: Some(string_id),
                     },
                 })))?;
+            producer::refused(command, LYING, out.log)?;
             return out.log.diagnostic("Refused a cast: the player lies".into());
         }
         let ready = world.visible(*target_id)
@@ -912,7 +922,13 @@ impl Casting {
                         awaiting_start: true,
                         installed_class_spell: None,
                     });
-                    return self.submitted(*spell_id, Source::Gem(*gem), None, world, out);
+                    return self.submitted(
+                        *spell_id,
+                        Source::Gem(*gem),
+                        producer::key(command).map(|key| key.event),
+                        world,
+                        out,
+                    );
                 }
                 Err(refused) => (
                     refused.reason().to_owned(),
@@ -931,6 +947,7 @@ impl Casting {
         if let Some(event) = rejected(command, &refusal.0) {
             out.log.send(ClientEvent::World(event))?;
         }
+        producer::refused(command, &refusal.0, out.log)?;
         out.log.diagnostic(refusal.1)
     }
 

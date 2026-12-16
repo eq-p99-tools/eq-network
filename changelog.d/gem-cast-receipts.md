@@ -1,0 +1,1 @@
+- Add a required local request ID to spell gem commands and report when each press stops waiting for a cast answer.
