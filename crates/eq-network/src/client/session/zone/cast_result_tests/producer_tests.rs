@@ -593,6 +593,25 @@ fn producer_death_and_new_admission_never_resurrect_old_custody() {
 #[test]
 fn producer_belt_reuses_its_id_and_only_its_refresh_slot_settles() {
     let mut stream = CastStream::new(ServerProtocol::EqEmu, 5);
+    // The stock provider deliberately withholds belt use. Exercise the
+    // opted-in casting owner here, as in the belt-use tests.
+    assert!(!stream
+        .features
+        .capabilities()
+        .contains(&Capability::UsingPotionBelt));
+    stream.features.provided = vec![Box::new(
+        crate::client::session::casting::Casting::with_titanium_combat(
+            true,
+            Duration::from_secs(4300),
+        )
+        .with_cast_stop()
+        .with_melody()
+        .with_belt_use(),
+    )];
+    assert!(stream
+        .features
+        .capabilities()
+        .contains(&Capability::UsingPotionBelt));
     let _item = stream.click();
     *stream.world.belt = Some(Box::new([
         Some(eq_network_game::bandolier::BeltItem {
@@ -615,6 +634,18 @@ fn producer_belt_reuses_its_id_and_only_its_refresh_slot_settles() {
     let sent = submit(&mut stream, command);
     sent.result.unwrap();
     assert_eq!(sent.sent.len(), 1);
+    assert_eq!(sent.sent[0].opcode, eq_network_game::inventory::CAST_OPCODE);
+    let expected = [
+        u32::from(spells::BELT_CAST_SLOT),
+        u32::from(REQUESTED),
+        22,
+        u32::from(OWN),
+        0,
+    ];
+    assert_eq!(
+        sent.sent[0].body.as_slice(),
+        expected.map(u32::to_le_bytes).as_flattened()
+    );
     no_settlement(&sent.events);
     let refresh = |slot| {
         Message::Event(WorldEvent::Spell(SpellUpdate::BarRefresh {
