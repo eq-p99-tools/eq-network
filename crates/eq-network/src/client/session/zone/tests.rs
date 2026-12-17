@@ -35,7 +35,7 @@ use eq_network_game::purchases::PurchaseCommand;
 use eq_network_game::reports::ReportCommand;
 use eq_network_game::settings::SettingCommand;
 use eq_network_game::socials::SocialCommand;
-use eq_network_game::spells::CastCommand;
+use eq_network_game::spells::{CastCommand, CastProducerKey, CastProducerOutcome};
 use eq_network_game::targets::TargetCommand;
 use eq_network_game::tasks::TaskCommand;
 use eq_network_game::tradeskills::ContainerCommand;
@@ -2880,14 +2880,14 @@ fn an_unconfirmed_cast_precedes_the_same_spell_retry_and_its_begin() {
     let mut player = testing::player(7);
     player.memorized_spells[0] = Some(202);
     world.player.admit(player);
-    let cast = || {
+    let cast = |request_id| {
         ClientCommand::Casting(
             Stamp {
                 session_id: 5,
                 created: Instant::now(),
             }
             .on(CastCommand::Spell {
-                request_id: 1,
+                request_id,
                 gem: 0,
                 spell_id: 202,
                 target_id: 7,
@@ -2900,15 +2900,15 @@ fn an_unconfirmed_cast_precedes_the_same_spell_retry_and_its_begin() {
         duration_ms: 3000,
     });
     let outcome = testing::run(|out| -> Result<()> {
-        apply_commands_now(&[cast()], &mut features, &mut world, out, true)?;
+        apply_commands_now(&[cast(1)], &mut features, &mut world, out, true)?;
         assert_eq!(
-            features.refusal(&cast(), &world, Instant::now()),
+            features.refusal(&cast(3), &world, Instant::now()),
             Some("Wait for the current cast to finish or interrupt it")
         );
         let timeout = Instant::now() + Duration::from_secs(5);
         features.tick(timeout, &mut world, out)?;
         features.tick(timeout, &mut world, out)?;
-        apply_commands_now(&[cast()], &mut features, &mut world, out, true)?;
+        apply_commands_now(&[cast(2)], &mut features, &mut world, out, true)?;
         hear(
             vec![Message::Event(began.clone())],
             &mut features,
@@ -2917,7 +2917,7 @@ fn an_unconfirmed_cast_precedes_the_same_spell_retry_and_its_begin() {
             true,
         )?;
         assert_eq!(
-            features.refusal(&cast(), &world, Instant::now()),
+            features.refusal(&cast(3), &world, Instant::now()),
             Some("Wait for the current cast to finish or interrupt it")
         );
         Ok(())
@@ -2929,10 +2929,16 @@ fn an_unconfirmed_cast_precedes_the_same_spell_retry_and_its_begin() {
         [
             ClientEvent::World(WorldEvent::CastAnswer(Admitted { session_id: 5, event: CastAnswer::Pending { gem: Some(0), spell_id: Some(202) } })),
             ClientEvent::World(WorldEvent::CastAnswer(Admitted { session_id: 5, event: CastAnswer::RequestUnconfirmed { spell_id: 202 } })),
+            ClientEvent::World(WorldEvent::CastAnswer(Admitted { session_id: 5, event: CastAnswer::ProducerSettled {
+                producer: CastProducerKey::Gem { request_id: 1 }, outcome: CastProducerOutcome::Unconfirmed,
+            } })),
             ClientEvent::Diagnostic(reason),
             ClientEvent::World(WorldEvent::CastAnswer(Admitted { session_id: 5, event: CastAnswer::Pending { gem: Some(0), spell_id: Some(202) } })),
             ClientEvent::World(WorldEvent::CastAnswer(Admitted { session_id: 5, event: CastAnswer::Pending { gem: None, spell_id: None } })),
-            ClientEvent::World(update)
+            ClientEvent::World(update),
+            ClientEvent::World(WorldEvent::CastAnswer(Admitted { session_id: 5, event: CastAnswer::ProducerSettled {
+                producer: CastProducerKey::Gem { request_id: 2 }, outcome: CastProducerOutcome::StatePublished,
+            } }))
         ] if reason == "Cast acknowledgement timed out; a manual retry is available"
             && update == &began
     ));
@@ -2959,14 +2965,14 @@ fn a_late_begin_keeps_its_request_and_gem_through_the_zone_stream() {
     let mut player = testing::player(7);
     player.memorized_spells[2] = Some(202);
     world.player.admit(player);
-    let cast = || {
+    let cast = |request_id| {
         ClientCommand::Casting(
             Stamp {
                 session_id: 5,
                 created: Instant::now(),
             }
             .on(CastCommand::Spell {
-                request_id: 1,
+                request_id,
                 gem: 2,
                 spell_id: 202,
                 target_id: 7,
@@ -2988,9 +2994,9 @@ fn a_late_begin_keeps_its_request_and_gem_through_the_zone_stream() {
         })
     };
     let outcome = testing::run(|out| -> Result<()> {
-        apply_commands_now(&[cast()], &mut features, &mut world, out, true)?;
+        apply_commands_now(&[cast(1)], &mut features, &mut world, out, true)?;
         features.tick(Instant::now() + Duration::from_secs(5), &mut world, out)?;
-        assert_eq!(features.refusal(&cast(), &world, Instant::now()), None);
+        assert_eq!(features.refusal(&cast(3), &world, Instant::now()), None);
 
         for event in [began(8), refresh(1)] {
             hear(
@@ -3000,7 +3006,7 @@ fn a_late_begin_keeps_its_request_and_gem_through_the_zone_stream() {
                 out,
                 true,
             )?;
-            assert_eq!(features.refusal(&cast(), &world, Instant::now()), None);
+            assert_eq!(features.refusal(&cast(3), &world, Instant::now()), None);
         }
         for event in [began(7), began(7), refresh(1)] {
             hear(
@@ -3011,7 +3017,7 @@ fn a_late_begin_keeps_its_request_and_gem_through_the_zone_stream() {
                 true,
             )?;
             assert_eq!(
-                features.refusal(&cast(), &world, Instant::now()),
+                features.refusal(&cast(3), &world, Instant::now()),
                 Some("Wait for the current cast to finish or interrupt it")
             );
         }
@@ -3022,8 +3028,8 @@ fn a_late_begin_keeps_its_request_and_gem_through_the_zone_stream() {
             out,
             true,
         )?;
-        assert_eq!(features.refusal(&cast(), &world, Instant::now()), None);
-        apply_commands_now(&[cast()], &mut features, &mut world, out, true)?;
+        assert_eq!(features.refusal(&cast(3), &world, Instant::now()), None);
+        apply_commands_now(&[cast(2)], &mut features, &mut world, out, true)?;
         Ok(())
     });
     outcome.result.unwrap();
@@ -3050,6 +3056,15 @@ fn a_late_begin_keeps_its_request_and_gem_through_the_zone_stream() {
             WorldEvent::CastAnswer(Admitted {
                 session_id: 5,
                 event: CastAnswer::RequestUnconfirmed { spell_id: 202 }
+            }),
+            // The original wait expired before either caster's start.
+            // A late own start still gets its alias but no second receipt.
+            WorldEvent::CastAnswer(Admitted {
+                session_id: 5,
+                event: CastAnswer::ProducerSettled {
+                    producer: CastProducerKey::Gem { request_id: 1 },
+                    outcome: CastProducerOutcome::Unconfirmed,
+                },
             }),
             began(8),
             refresh(1),

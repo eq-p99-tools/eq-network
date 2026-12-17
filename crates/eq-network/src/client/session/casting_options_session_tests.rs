@@ -10,7 +10,9 @@ use eq_network_game::{
     inventory::InventoryCommand,
     items::ItemCommand,
     loot::LootCommand,
-    spells::{CastCommand, CastingOptions, SpellUpdate},
+    spells::{
+        CastAnswer, CastCommand, CastProducerKey, CastProducerOutcome, CastingOptions, SpellUpdate,
+    },
 };
 
 fn options(session_id: u64, act_while_casting: bool) -> ClientCommand {
@@ -70,18 +72,37 @@ fn begin(features: &mut Features, world: &mut World) {
     let output = testing::run(|out| apply_commands_now(&[cast], features, world, out, true));
     output.result.unwrap();
     assert_eq!(output.sent.len(), 1);
+    // Observe queues the receipt. Finish the real receive turn before
+    // asking about options so no cast event spills into the next request.
+    let began = WorldEvent::Spell(SpellUpdate::Began {
+        caster_id: 7,
+        spell_id: 202,
+        duration_ms: 3000,
+    });
     let output = testing::run(|out| {
-        features.observe(
-            &Message::Event(WorldEvent::Spell(SpellUpdate::Began {
-                caster_id: 7,
-                spell_id: 202,
-                duration_ms: 3000,
-            })),
+        hear(
+            vec![Message::Event(began.clone())],
+            features,
             world,
             out,
+            true,
         )
     });
-    output.result.unwrap();
+    assert!(output.result.unwrap().is_none());
+    let receipt = WorldEvent::CastAnswer(eq_network_game::stamp::Admitted {
+        session_id: 1,
+        event: CastAnswer::ProducerSettled {
+            producer: CastProducerKey::Gem { request_id: 1 },
+            outcome: CastProducerOutcome::StatePublished,
+        },
+    });
+    assert!(
+        matches!(output.events.as_slice(),
+        [.., ClientEvent::World(update), ClientEvent::World(answer)]
+        if update == &began && answer == &receipt),
+        "{:?}",
+        output.events
+    );
     assert_eq!(
         output.sent,
         [] as [eq_network_game::command::EncodedCommand; 0]

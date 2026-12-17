@@ -5,6 +5,7 @@ use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 use eq_network_game::{spells::CastCommand, stamp::Stamp};
 
 struct Bard {
+    last_press: u64,
     casting: Casting,
     world: World,
 }
@@ -19,6 +20,7 @@ impl Bard {
         player.memorized_spells[1] = Some(203);
         world.player.admit(player);
         Self {
+            last_press: 0,
             casting: Casting::with_song_stop(),
             world,
         }
@@ -29,13 +31,14 @@ impl Bard {
     }
 
     fn cast(&mut self, gem: u8, spell_id: u32) {
+        self.last_press += 1;
         let command = ClientCommand::Casting(
             Stamp {
                 session_id: self.world.session_id(),
                 created: Instant::now(),
             }
             .on(CastCommand::Spell {
-                request_id: 1,
+                request_id: self.last_press,
                 gem,
                 spell_id,
                 target_id: 7,
@@ -73,6 +76,34 @@ impl Bard {
         output.result.unwrap();
         assert_eq!(output.sent, []);
         output.events
+    }
+
+    fn expect_unconfirmed_press(&mut self, deadline: Instant) {
+        let answer = |event| {
+            WorldEvent::CastAnswer(Admitted {
+                session_id: 5,
+                event,
+            })
+        };
+        let expected = [
+            answer(CastAnswer::SongStopUnconfirmed {
+                spell_id: Some(202),
+            }),
+            answer(CastAnswer::ProducerSettled {
+                producer: CastProducerKey::Gem {
+                    request_id: self.last_press,
+                },
+                outcome: CastProducerOutcome::Unconfirmed,
+            }),
+        ];
+        let events = self.tick(deadline);
+        assert!(
+            matches!(events.as_slice(),
+            [ClientEvent::World(stop), ClientEvent::World(receipt)]
+            if stop == &expected[0] && receipt == &expected[1]),
+            "{events:?}"
+        );
+        assert!(self.tick(deadline).is_empty());
     }
 
     fn hear(&mut self, mut message: Message) -> (Message, Vec<ClientEvent>) {
@@ -147,16 +178,7 @@ fn stop_before_begin_preserves_order_and_withholds_an_abandoned_late_start() {
 
     bard.cast(0, 202);
     let deadline = bard.stop();
-    assert!(matches!(
-        bard.tick(deadline).as_slice(),
-        [ClientEvent::World(WorldEvent::CastAnswer(Admitted {
-            event: CastAnswer::SongStopUnconfirmed {
-                spell_id: Some(202),
-                ..
-            },
-            ..
-        }))]
-    ));
+    bard.expect_unconfirmed_press(deadline);
     assert!(matches!(bard.hear(began(8, 202)).0, Message::Event(_)));
     assert!(matches!(bard.hear(began(7, 202)).0, Message::Withheld));
     assert!(!bard.casting.guard.active());
@@ -171,7 +193,7 @@ fn a_late_stopped_start_cannot_take_over_a_different_spell_retry() {
         let mut bard = Bard::new();
         bard.cast(0, 202);
         let deadline = bard.stop();
-        assert_eq!(bard.tick(deadline).len(), 1);
+        bard.expect_unconfirmed_press(deadline);
         bard.cast(1, 203);
 
         if new_start_first {
@@ -201,7 +223,7 @@ fn a_same_spell_retry_accepts_the_next_matching_start() {
     let mut bard = Bard::new();
     bard.cast(0, 202);
     let deadline = bard.stop();
-    assert_eq!(bard.tick(deadline).len(), 1);
+    bard.expect_unconfirmed_press(deadline);
 
     bard.cast(0, 202);
     assert!(matches!(bard.hear(began(7, 202)).0, Message::Event(_)));
