@@ -758,15 +758,14 @@ impl Belongings {
     ) -> Result<()> {
         let planned: Result<_, Refused> = (|| {
             Refused::unless(
-                world.local_eqemu()
-                    && world.ready()
+                world.ready()
                     && !world.lifecycle.blocks_motion()
                     && session_id == world.session_id()
                     && world.own_spawn == Some(request.own_id)
                     && world
                         .player_at()
                         .is_some_and(|(actor, _)| actor == request.own_id),
-                "That cursor drop needs a current local EQEmu admission and actor",
+                "That cursor drop needs a current admission and actor",
             )?;
             Refused::unless(
                 world.coins.carried_coin_count().is_some(),

@@ -1,0 +1,1 @@
+- Offer verified cursor drops on Project 1999 with the same inventory checks as local Titanium EQEmu.

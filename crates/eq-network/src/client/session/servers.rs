@@ -1184,6 +1184,9 @@ impl ServerType for Project1999 {
             self.inventory_move_rules()?,
             Quotes::WithRate,
             Allowances {
+                // Titanium has no negotiated drop flag. Offer the ordinary
+                // cursor action here with the same checks as local EQEmu.
+                ground_drop: true,
                 splitting: true,
                 banker_change: true,
                 ..Allowances::STANDARD

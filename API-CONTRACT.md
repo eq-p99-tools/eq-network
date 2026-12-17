@@ -1689,33 +1689,32 @@ events, with existing uncertainty, correction and snapshot rules unchanged.
 
 ## Ordinary cursor drops
 
-`Capability::GroundDropping` offers `InventoryCommand::Drop` on local-only
-Titanium EQEmu. Public servers await separate validation of item serialization,
-eligibility and cursor updates. Pass the own spawn, inventory revision and
+`Capability::GroundDropping` offers `InventoryCommand::Drop` on Project 1999
+and local-only Titanium EQEmu. The provider offers this action because
+Titanium has no negotiated drop flag. Check the admission's capability
+before offering the control. Public EQEmu and Mac providers do not offer it. Pass the own spawn, inventory revision and
 exact received cursor item in `InventoryDrop`, under the current admission's
 stamp, after explicit user consent. Submission requires current
 carried item and coin evidence sufficient to bound the load.
 `Inventory::plan_ground_drop` requires a positively identified ordinary
-droppable instance and an unqueued cursor. A predicted move settled by silence
-leaves the drop unavailable until the server identifies the new cursor.
-Stock EQEmu's ordinary move to cursor saves the slot without a matching item
-packet, so a later received update or snapshot is needed.
+droppable instance and an unqueued cursor. After a move settles, the owner must still
+know the cursor instance. A missing serial, an unknown drop flag or an
+unsettled move prevents submission.
 [EQEmu move and persistence](https://github.com/EQEmu/EQEmu/blob/4aceae18b94ffaafc08e2b17bc41cd72c77f795d/zone/inventory.cpp#L2210-L2230)
 
 Titanium sends an empty `OP_GroundSpawn`. The server chooses the cursor item
-and position. A successful `InventoryAction` with
-`InventoryUpdate::GroundDropPending` reports local submission and fences
-cursor custody. Apply it once at the matching admission and inventory
-revision. A fresh received inventory snapshot releases the fence. Stock
-Titanium EQEmu can send the object without sending cursor removal. A bare
-cursor removal or quantity update identifies the slot only, and may refer to
-another item after a silent drop. Preserve the last view and mark inventory
-stale on such an update. Re-enter the world for a fresh inventory baseline.
+and position. Apply `InventoryUpdate::GroundDropProjected` once at the
+matching admission and revision. It removes the submitted instance locally
+and retains its possible mass. A different verified item can be dropped
+through the same checks. A transport failure can leave delivery uncertain.
+`GroundDropUncertain` retains the removal and withdraws inventory readiness.
+Never retry automatically. A bare slot mutation can refer to another item
+after a silent drop. An ambiguous update makes inventory stale until fresh
+evidence arrives.
 
-During the hold, a received limbo item may already be the server's current
-cursor. Both drop submission and bound calculations require known purse and
-cursor coin balances. The worker receives the cursor balance with the bank
-balance and forwards them in `CoinsElsewhere`. Bank coins add no carried
+Both drop submission and bound calculations require known purse and cursor
+coin balances. The worker receives the cursor balance with the bank balance
+and forwards them in `CoinsElsewhere`. Bank coins add no carried
 weight. On a complete, otherwise unambiguous inventory,
 `Inventory::carried_weight_tenths` takes the heaviest of the displayed and
 queued cursor groups, plus the ordinary non-cursor load. It counts one
@@ -1729,9 +1728,9 @@ including a temporary resync token. It retains the heaviest candidate seen.
 An unreadable inventory update or a carried-slot change that can increase
 weight invalidates this proof. A host with unknown load can report only a
 landing cost established independently of load. A landing whose cost
-depends on an unknown load during the hold is not reported. That is more
-lenient than the official client, and the local-only EQEmu drop fence keeps
-it off public servers.
+depends on an unknown load during the hold is not reported. This limitation applies on both providers.
+Attended checks on Project 1999 should verify serialized cursor identity,
+inventory updates and retained weight independently of the ground spawn.
 [EQEmu cursor buffer](https://github.com/EQEmu/EQEmu/blob/4aceae18b94ffaafc08e2b17bc41cd72c77f795d/zone/inventory.cpp#L916-L957)
 [EQEmu weight calculation](https://github.com/EQEmu/EQEmu/blob/4aceae18b94ffaafc08e2b17bc41cd72c77f795d/zone/client_mods.cpp#L720-L784)
 
