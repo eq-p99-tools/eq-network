@@ -1690,15 +1690,17 @@ events, with existing uncertainty, correction and snapshot rules unchanged.
 ## Ordinary cursor drops
 
 `Capability::GroundDropping` offers `InventoryCommand::Drop` on Project 1999
-and local-only Titanium EQEmu. The provider offers this action because
-Titanium has no negotiated drop flag. Check the admission's capability
-before offering the control. Public EQEmu and Mac providers do not offer it. Pass the own spawn, inventory revision and
-exact received cursor item in `InventoryDrop`, under the current admission's
-stamp, after explicit user consent. Submission requires current
+and local-only Titanium EQEmu. The session uses provider policy because
+it has no negotiated drop flag. Check the admission's capability before
+offering the control. Remote EQEmu and Mac providers do not offer it.
+
+After explicit user consent, pass the own spawn, inventory revision and
+exact received cursor item in `InventoryDrop` under the current admission's
+stamp. Submission requires current
 carried item and coin evidence sufficient to bound the load.
 `Inventory::plan_ground_drop` requires a positively identified ordinary
-droppable instance and an unqueued cursor. After a move settles, the owner must still
-know the cursor instance. A missing serial, an unknown drop flag or an
+droppable instance and an unqueued cursor. After a move settles, the
+owner must still know the cursor instance. A missing serial, an unknown drop flag or an
 unsettled move prevents submission.
 [EQEmu move and persistence](https://github.com/EQEmu/EQEmu/blob/4aceae18b94ffaafc08e2b17bc41cd72c77f795d/zone/inventory.cpp#L2210-L2230)
 

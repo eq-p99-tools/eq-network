@@ -1287,7 +1287,7 @@ fn p99_ground_drop_requires_a_verified_instance_and_known_coins() {
         .into();
         let output = submit(protocol, &mut features, &mut world, &drop);
         assert!(output.result.unwrap());
-        assert!(output.unreliable.is_empty());
+        assert_eq!(output.unreliable, []);
         if serial.is_some() {
             assert_eq!(output.sent, [titanium_ground_drop()]);
             assert!(world.inventory.ground_drop_projected());
@@ -1295,7 +1295,7 @@ fn p99_ground_drop_requires_a_verified_instance_and_known_coins() {
             let repeated = submit(protocol, &mut features, &mut world, &drop);
             assert!(repeated.result.unwrap() && repeated.sent.is_empty());
         } else {
-            assert!(output.sent.is_empty());
+            assert_eq!(output.sent, []);
             assert_eq!(&**world.inventory, &before);
         }
     }
