@@ -1254,12 +1254,59 @@ fn ordinary_drop_projects_once_and_allows_another_item_without_readmission() {
 }
 
 #[test]
+fn p99_ground_drop_requires_a_verified_instance_and_known_coins() {
+    use eq_network_game::{
+        inventory::{titanium_ground_drop, InventoryDrop},
+        money::Wallet,
+    };
+
+    let protocol = ServerProtocol::Project1999;
+    for serial in [None, NonZeroU32::new(17)] {
+        let mut cursor = stack(30, 1);
+        cursor.rules.ground_drop_serial = serial;
+        let (mut features, mut world) = setup(protocol, vec![cursor.clone()]);
+        assert!(features
+            .capabilities()
+            .contains(&Capability::GroundDropping));
+        let drop = ClientCommand::Inventory(Stamp::now(world.session_id()).on(
+            InventoryCommand::Drop(Box::new(InventoryDrop {
+                own_id: 7,
+                revision: world.inventory.revision(),
+                item: cursor,
+            })),
+        ));
+        let before = world.inventory.clone();
+        let unknown = submit(protocol, &mut features, &mut world, &drop);
+        assert!(unknown.result.unwrap() && unknown.sent.is_empty());
+        assert_eq!(&**world.inventory, &before);
+        *world.coins = Wallet {
+            purse: Some(Coins::default()),
+            bank: Some(Coins::default()),
+            ..Wallet::default()
+        }
+        .into();
+        let output = submit(protocol, &mut features, &mut world, &drop);
+        assert!(output.result.unwrap());
+        assert!(output.unreliable.is_empty());
+        if serial.is_some() {
+            assert_eq!(output.sent, [titanium_ground_drop()]);
+            assert!(world.inventory.ground_drop_projected());
+            assert!(!world.inventory.items().contains_key(&InventorySlot::CURSOR));
+            let repeated = submit(protocol, &mut features, &mut world, &drop);
+            assert!(repeated.result.unwrap() && repeated.sent.is_empty());
+        } else {
+            assert!(output.sent.is_empty());
+            assert_eq!(&**world.inventory, &before);
+        }
+    }
+}
+
+#[test]
 fn direct_drop_command_is_refused_on_unoffered_providers() {
     use eq_network_game::inventory::InventoryDrop;
 
     for protocol in [
         ServerProtocol::EqEmu,
-        ServerProtocol::Project1999,
         ServerProtocol::Quarm,
         ServerProtocol::Takp,
     ] {

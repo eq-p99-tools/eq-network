@@ -3483,7 +3483,7 @@ fn a_titanium_zone_reports_everything_its_features_offer() {
     }
     assert!(p99.contains(&Capability::Falling));
     assert!(p99.contains(&Capability::Jumping));
-    assert!(!p99.contains(&Capability::GroundDropping));
+    assert!(p99.contains(&Capability::GroundDropping));
     let eqemu = features(crate::client::ServerProtocol::EqEmu).capabilities();
     assert!(!eqemu.contains(&Capability::GroundDropping));
     assert!(eqemu.contains(&Capability::Falling));
