@@ -684,3 +684,38 @@ fn entering_names_the_character_in_its_72_byte_field() {
     assert_eq!(cstr(&body[..64]), b"Tester");
     assert_eq!(log.character, "Tester");
 }
+
+#[test]
+fn titanium_message_of_the_day_is_chat_and_only_the_handoff_names_a_zone_endpoint() {
+    let mut body = [b'x'; 307];
+    body[306] = 0;
+    let event = chat::parse(0x024d, &body, false).unwrap().unwrap();
+    assert!(matches!(event.channel_name, chat::ChannelName::Motd));
+    assert_eq!(
+        WorldOpcode::from(event.opcode),
+        WorldOpcode::Unknown(0x024d)
+    );
+    assert_eq!(WorldOpcode::from(0x61b6), WorldOpcode::ZoneHandoff);
+}
+
+#[test]
+fn unread_world_messages_report_each_opcode_and_length_without_logging_the_body() {
+    let events = heard(|log| {
+        let wire = servers::server_type(crate::client::ServerProtocol::Project1999).wire();
+        for _ in 0..2 {
+            unheard(wire, 0xffff, b"PRIVATE", log).unwrap();
+        }
+    });
+    let lines: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            ClientEvent::Diagnostic(line) => Some(line.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(lines.as_slice(), &["World gap: unread 0xffff (7 bytes)"; 2]);
+    assert!(events
+        .iter()
+        .any(|event| matches!(event, ClientEvent::Gap(gap)
+        if gap.stage == crate::client::GapStage::World && gap.opcode == 0xffff)));
+}
