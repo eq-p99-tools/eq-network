@@ -1,0 +1,1 @@
+- The connection log now identifies each unhandled world message by opcode and length without printing its contents.

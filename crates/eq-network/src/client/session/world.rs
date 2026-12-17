@@ -320,7 +320,11 @@ fn unheard(
     log: &mut Events<'_>,
 ) -> Result<()> {
     let (name, gap) = super::coverage::world_gap(wire, opcode, body.len());
-    log.gap(opcode, name, body, gap)
+    log.gap(opcode, name, body, gap)?;
+    log.diagnostic(format!(
+        "World gap: unread 0x{opcode:04x} ({} bytes)",
+        body.len()
+    ))
 }
 
 /// Tells the host what the world says of itself, as `EQEmu`'s and P99's
