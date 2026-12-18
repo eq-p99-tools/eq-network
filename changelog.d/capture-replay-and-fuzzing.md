@@ -9,3 +9,7 @@
   and world packets, `EQMac` zone packets, transport datagrams, and the login
   stage's parsing. New, behind the transport's `replay` feature:
   `modern::Session::replay` and `Session::replay_datagram`.
+- Refuse a login server list of 20 or 21 bytes instead of panicking
+  (`eq_network_login::parse_server_list`): it passed the length check but
+  held no whole server count after its opcode. Found by the `login` fuzz
+  target; the login proxy reads lists through the same function.

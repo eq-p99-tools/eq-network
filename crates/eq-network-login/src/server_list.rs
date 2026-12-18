@@ -27,7 +27,8 @@ pub struct ServerEntry {
 #[must_use]
 /// Parse a server-list response and retain its opaque 16-byte header.
 pub fn parse_server_list(app_payload: &[u8]) -> Option<(Vec<ServerEntry>, [u8; 16])> {
-    if app_payload.len() < 20 {
+    // The opcode, the 16-byte header and the four-byte count.
+    if app_payload.len() < 22 {
         return None;
     }
     let data = &app_payload[2..];
@@ -111,6 +112,16 @@ pub fn build_server_list_response(servers: &[ServerEntry], header_bytes: &[u8; 1
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_list_cut_inside_its_count_is_refused() {
+        // Found by the `login` fuzz target: 20 and 21 bytes passed the
+        // length check but held no whole count after the opcode.
+        for length in 0..22 {
+            assert_eq!(parse_server_list(&vec![1; length]), None, "{length} bytes");
+        }
+        assert!(parse_server_list(&[0; 22]).is_some());
+    }
 
     #[test]
     fn synthetic_server_list_round_trips() {
