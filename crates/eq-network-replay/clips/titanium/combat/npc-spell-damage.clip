@@ -1,0 +1,19 @@
+# An eq-network replay clip: see crates/eq-network-replay/README.md.
+label: combat/npc-spell-damage
+about: An NPC casts a damage spell on another NPC: cast begins, the spell lands, the damage.
+generation: titanium
+stage: zone
+source: P99 capture 2, zone session 2
+---
+0.000 S 3990 df07db00a00f0000
+0.000 S 3a2b df07ef01f0000036fc0135f1
+0.766 S 3bcf 1700000017000000f507
+1.032 S 14cb 040600c8e41f2e07a0e06d0180fd01207ffe00e0e4bb
+2.141 S 3bcf 1700000017000000f507
+2.578 S 3bcf 1700000017000000f507
+3.329 S 14cb 040600d8e41f5b06a0e06d0180fd01207ffe00e0e4bb
+3.438 S 14cb f60700e01300e2fe07e02d00000000c0c4fe00e0e4bb
+3.891 S 3a2b e00738fff70040c3000038f2
+3.891 S 3a2b e00738fff70040c3000038f2
+4.017 S 497c fd05df0726000a00000000000000619b494300000000e700000000db000000
+4.017 S 5c78 fd05df07e7db000000000000000000619b494300000000

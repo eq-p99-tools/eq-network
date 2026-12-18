@@ -1,0 +1,26 @@
+# What eq-network reads from combat/npc-spell-damage (titanium zone). Regenerate with
+# `BLESS=1 cargo test -p eq-network-replay` and review the diff.
+[0] 0.000 S 0x3990, 8 bytes
+  Event(Spell(Began { caster_id: 2015, spell_id: 219, duration_ms: 4000 }))
+[1] 0.000 S 0x3a2b, 12 bytes
+  Event(Position { spawn_id: 2015, position: Position { x: -485.0, y: 61.875, z: 3.75, heading: 77.25 }, velocity: [0.0, 0.0, 0.0], forward: 0.0, turn: 0.0 })
+[2] 0.766 S 0x3bcf, 10 bytes
+  Event(HitPoints { spawn_id: 2037, current: 23, maximum: 23, items: LeftOut })
+[3] 1.032 S 0x14cb, 22 bytes
+  Event(Position { spawn_id: 1540, position: Position { x: -217.75, y: 229.75, z: 45.625, heading: 254.25 }, velocity: [0.3125, -25.0, 0.0], forward: 0.5, turn: 0.0 })
+[4] 2.141 S 0x3bcf, 10 bytes
+  Event(HitPoints { spawn_id: 2037, current: 23, maximum: 23, items: LeftOut })
+[5] 2.578 S 0x3bcf, 10 bytes
+  Event(HitPoints { spawn_id: 2037, current: 23, maximum: 23, items: LeftOut })
+[6] 3.329 S 0x14cb, 22 bytes
+  Event(Position { spawn_id: 1540, position: Position { x: -217.25, y: 203.375, z: 45.625, heading: 254.25 }, velocity: [0.3125, -25.0, 0.0], forward: 0.5, turn: 0.0 })
+[7] 3.438 S 0x14cb, 22 bytes
+  Event(Position { spawn_id: 2038, position: Position { x: 159.0, y: -35.75, z: 5.625, heading: 393.5 }, velocity: [0.0, 0.0, 0.0], forward: 0.0, turn: 0.0 })
+[8] 3.891 S 0x3a2b, 12 bytes
+  Event(Position { spawn_id: 2016, position: Position { x: 97.625, y: -25.0, z: 3.75, heading: 142.0 }, velocity: [0.0, 0.0, 0.0], forward: 0.0, turn: 0.0 })
+[9] 3.891 S 0x3a2b, 12 bytes
+  Event(Position { spawn_id: 2016, position: Position { x: 97.625, y: -25.0, z: 3.75, heading: 142.0 }, velocity: [0.0, 0.0, 0.0], forward: 0.0, turn: 0.0 })
+[10] 4.017 S 0x497c, 31 bytes
+  Event(SpellEffect(SpellEffect { target_id: 1533, caster_id: 2015, caster_level: 38, instrument_modifier: 10, spell_id: 219, spell_level: 0, effect_flag: 0, push: None }))
+[11] 4.017 S 0x5c78, 23 bytes
+  Event(Damage(Damage { target_id: 1533, source_id: 2015, kind: 231, spell_id: Some(219), outcome: Landed, push: None }))

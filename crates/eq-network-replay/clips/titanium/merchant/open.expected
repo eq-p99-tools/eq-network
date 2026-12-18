@@ -1,0 +1,5 @@
+# What eq-network reads from merchant/open (titanium zone). Regenerate with
+# `BLESS=1 cargo test -p eq-network-replay` and review the diff.
+[0] 0.000 C 0x45f9, 16 bytes (sent, not read)
+[1] 0.222 S 0x45f9, 16 bytes
+  Event(Merchant(Opened { merchant_id: 1513, accepted: true, rate: 1.0454183 }))

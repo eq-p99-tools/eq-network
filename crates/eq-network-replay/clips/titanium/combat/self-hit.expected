@@ -1,0 +1,8 @@
+# What eq-network reads from combat/self-hit (titanium zone). Regenerate with
+# `BLESS=1 cargo test -p eq-network-replay` and review the diff.
+[0] 0.000 S 0x3bcf, 10 bytes
+  Event(HitPoints { spawn_id: 450, current: -2, maximum: 31, items: LeftOut })
+[1] 0.000 S 0x5c78, 23 bytes
+  Event(Damage(Damage { target_id: 450, source_id: 450, kind: 4, spell_id: None, outcome: Hit(33), push: Some(Push { force: 0.1, heading: 0.0, pitch: 0.0 }) }))
+[2] 0.000 S 0x5c78, 23 bytes
+  Event(Damage(Damage { target_id: 450, source_id: 450, kind: 4, spell_id: None, outcome: Hit(33), push: Some(Push { force: 0.1, heading: 0.0, pitch: 0.0 }) }))

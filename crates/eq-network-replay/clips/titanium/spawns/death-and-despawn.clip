@@ -1,0 +1,9 @@
+# An eq-network replay clip: see crates/eq-network-replay/README.md.
+label: spawns/death-and-despawn
+about: An NPC dies and a despawn follows in the same moment.
+generation: titanium
+stage: zone
+source: P99 capture 2, zone session 2
+---
+0.000 S 6160 e0070000f60700000000000001000000ca1a0000e70000000701000000000000
+0.015 S 55bc 00000000

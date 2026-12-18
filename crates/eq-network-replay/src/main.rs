@@ -18,6 +18,9 @@ eq-clip cut <capture> <session> --from <n> --to <n> --label <area/what>
         [--generation titanium] [--stage zone|world] [--out <file.clip>]
     Cuts packets n..=n into a scrubbed clip (default under clips/), writes
     what the decoders read from it beside it, and prints what the scrub did.
+eq-clip rescrub <file.clip>...
+    Applies the scrub's rules that need no names (addresses, item serials,
+    save checksums) to kept clips again, and rewrites their .expected.
 eq-clip show <file.clip>
     What the decoders read from a clip.
 eq-clip seeds <out-folder>
@@ -44,6 +47,7 @@ fn main() -> Result<()> {
             Ok(())
         }
         "seeds" => seeds(&options),
+        "rescrub" => rescrub(&options),
         _ => {
             println!("{USAGE}");
             bail!("unknown command `{command}`")
@@ -257,12 +261,35 @@ fn cut(options: &Options) -> Result<()> {
         println!("  {name} -> {fake}");
     }
     println!(
-        "{} player chat texts and {} addresses replaced.",
-        report.texts, report.addresses
+        "{} player chat texts and {} addresses replaced, {} item serials and {} save checksums zeroed.",
+        report.texts, report.addresses, report.serials, report.checksums
     );
     println!("Check these words left in the bodies before keeping the clip:");
     for word in &report.words {
         println!("  {word}");
+    }
+    Ok(())
+}
+
+fn rescrub(options: &Options) -> Result<()> {
+    ensure!(
+        !options.positional.is_empty(),
+        "name the clips to rescrub\n{USAGE}"
+    );
+    for path in &options.positional {
+        let path = PathBuf::from(path);
+        let mut clip = Clip::parse(&std::fs::read_to_string(&path)?)?;
+        let mut report = scrub::Report::default();
+        scrub::scrub_fields(&mut clip, &mut report);
+        std::fs::write(&path, clip.to_text())?;
+        std::fs::write(path.with_extension("expected"), decode::replay(&clip))?;
+        println!(
+            "{}: {} addresses, {} item serials, {} save checksums.",
+            path.display(),
+            report.addresses,
+            report.serials,
+            report.checksums
+        );
     }
     Ok(())
 }

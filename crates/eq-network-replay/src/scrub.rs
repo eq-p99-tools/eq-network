@@ -5,7 +5,7 @@
 
 use crate::capture::{Direction, Stage};
 use crate::clip::Clip;
-use eq_network_game::{characters, chat, world, GameDialect};
+use eq_network_game::{characters, chat, world, zoning, GameDialect};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What the scrub changed and what it leaves for a person to check.
@@ -17,6 +17,10 @@ pub struct Report {
     pub texts: usize,
     /// How many dotted network addresses were replaced.
     pub addresses: usize,
+    /// How many item instance serial numbers were zeroed.
+    pub serials: usize,
+    /// How many of the client's save checksums were zeroed.
+    pub checksums: usize,
     /// Words of four or more letters, starting with a capital, still in the
     /// clip's bodies: NPC and zone names, mostly, but a person reads them
     /// before the clip is kept.
@@ -83,13 +87,41 @@ pub fn scrub(clip: &mut Clip, names: &[String]) -> Report {
                 replace_all(&mut packet.body, from.as_bytes(), to.as_bytes());
             }
         }
-        report.addresses += scrub_addresses(&mut packet.body);
     }
+    scrub_fields(clip, &mut report);
     for packet in &clip.packets {
         report.words.extend(words(&packet.body));
     }
     report.texts = texts.len().min(report.texts);
     report
+}
+
+/// The scrub's rules that need no names: network addresses, item serial
+/// numbers and the client's save checksums. Running them again on a kept
+/// clip changes nothing they already changed, so `eq-clip rescrub` applies
+/// a new rule to old clips.
+pub fn scrub_fields(clip: &mut Clip, report: &mut Report) {
+    for packet in &mut clip.packets {
+        report.addresses += scrub_addresses(&mut packet.body);
+        if clip.generation == GameDialect::Titanium {
+            report.serials += scrub_item_serials(&mut packet.body);
+            if packet.direction == Direction::Client
+                && matches!(
+                    packet.opcode,
+                    zoning::SAVE_ON_ZONE_OPCODE | zoning::EVENT_SAVE_OPCODE
+                )
+            {
+                // The checksum over the save's body (`zoning::save_checksum`):
+                // nothing reads it back, and it hashes leftover memory.
+                if let Some(checksum) = packet.body.get_mut(..4) {
+                    if checksum.iter().any(|b| *b != 0) {
+                        checksum.fill(0);
+                        report.checksums += 1;
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// The names in one server packet: players into `players`, the rest into
@@ -222,6 +254,60 @@ fn scrub_addresses(body: &mut [u8]) -> usize {
     count
 }
 
+/// Zeroes the instance serial number of every Titanium item record: the
+/// seventh `|` field of a record (`count|0|slot|price|merchant slot|scaled|
+/// serial|...`), which a server gives one item it holds, whoever holds it.
+/// A record starts where its text starts or after the `"` that opens a
+/// contained item's.
+fn scrub_item_serials(body: &mut [u8]) -> usize {
+    let mut count = 0;
+    for start in 0..body.len() {
+        let opens = start == 0
+            || body
+                .get(start - 1)
+                .is_some_and(|b| *b == b'"' || !(b.is_ascii_graphic() || *b == b' '));
+        if !opens {
+            continue;
+        }
+        let mut at = start;
+        let mut fields = 0;
+        while fields < 6 {
+            let digits = field_length(body, at);
+            if digits == 0 || body.get(at + digits) != Some(&b'|') {
+                break;
+            }
+            at += digits + 1;
+            fields += 1;
+        }
+        let serial = field_length(body, at);
+        if fields == 6 && serial > 0 && body.get(at + serial) == Some(&b'|') {
+            if let Some(digits) = body.get_mut(at..at + serial) {
+                if digits.iter().any(|d| *d != b'0') {
+                    digits.fill(b'0');
+                    count += 1;
+                }
+            }
+        }
+    }
+    count
+}
+
+/// The length of a signed decimal number at `at`, or 0.
+fn field_length(body: &[u8], at: usize) -> usize {
+    let sign = usize::from(body.get(at) == Some(&b'-'));
+    let digits = body
+        .get(at + sign..)
+        .unwrap_or_default()
+        .iter()
+        .take_while(|b| b.is_ascii_digit())
+        .count();
+    if digits == 0 {
+        0
+    } else {
+        sign + digits
+    }
+}
+
 /// The length of a dotted IPv4 address at the start of `bytes`, or 0.
 fn dotted_length(bytes: &[u8]) -> usize {
     let mut at = 0;
@@ -278,6 +364,16 @@ mod tests {
         assert_eq!(scrub_addresses(&mut body), 2);
         assert!(body.starts_with(b"\x01127.0.0.1\x00\x00\x00\x00\x00\x00x00000000\x00"));
         assert!(body.ends_with(b" 1.2.3 v1.2.3.4.5"));
+    }
+
+    #[test]
+    fn item_serials_become_zeros() {
+        let mut body =
+            b"\x67\0\0\x000|0|9|0|1|0|424242|0|0|\"1|0|3|0|0|0|77|2|x\"|5|-1|2|3|4|5|6|7|".to_vec();
+        let size = body.len();
+        assert_eq!(scrub_item_serials(&mut body), 2);
+        assert_eq!(body.len(), size);
+        assert!(body.ends_with(b"0|0|9|0|1|0|000000|0|0|\"1|0|3|0|0|0|00|2|x\"|5|-1|2|3|4|5|6|7|"));
     }
 
     #[test]

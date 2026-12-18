@@ -1,0 +1,10 @@
+# An eq-network replay clip: see crates/eq-network-replay/README.md.
+label: combat/self-hit
+about: A GM damage command on oneself: the hit point update and the two damage messages the server sends in one datagram.
+generation: titanium
+stage: zone
+source: EQEmu capture 1, zone session 0
+---
+0.000 S 3bcf feffffff1f000000c201
+0.000 S 5c78 c201c20104ffff21000000cdcccc3d0000000000000000
+0.000 S 5c78 c201c20104ffff21000000cdcccc3d0000000000000000

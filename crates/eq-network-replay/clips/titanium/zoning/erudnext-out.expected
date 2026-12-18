@@ -1,0 +1,21 @@
+# What eq-network reads from zoning/erudnext-out (titanium zone). Regenerate with
+# `BLESS=1 cargo test -p eq-network-replay` and review the diff.
+[0] 0.000 C 0x5dd8, 88 bytes (sent, not read)
+[1] 0.328 S 0x14cb, 22 bytes
+  Event(Position { spawn_id: 1955, position: Position { x: -260.375, y: -1048.75, z: 51.625, heading: 363.25 }, velocity: [-25.0, -6.5625, 0.0], forward: 0.5, turn: 0.0 })
+[2] 0.328 S 0x711e, 0 bytes
+  (nothing read)
+[3] 0.359 S 0x5dd8, 88 bytes
+  ZoneAnswer(ZoneAnswer { character: "Eaaaaaaa", zone_id: 23, instance_id: 0, position: Some((0.0, 0.0, 0.0)), success: 1 })
+[4] 0.359 C 0x1540, 192 bytes (sent, not read)
+[5] 0.361 C 0x55bc, 4 bytes (sent, not read)
+[6] 0.390 S 0x3a2b, 12 bytes
+  Event(Position { spawn_id: 1079, position: Position { x: -677.875, y: -3.125, z: -22.875, heading: 92.25 }, velocity: [0.0, 0.0, 0.0], forward: 0.0, turn: 0.0 })
+[7] 0.484 S 0x3a2b, 12 bytes
+  Event(Position { spawn_id: 1079, position: Position { x: -677.875, y: -3.125, z: -22.875, heading: 92.25 }, velocity: [0.0, 0.0, 0.0], forward: 0.0, turn: 0.0 })
+[8] 0.593 S 0x3cdc, 0 bytes
+  LoggedOut
+[9] 0.593 S 0x55bc, 4 bytes
+  Event(Despawn(2675))
+[10] 0.593 S 0x3cdc, 0 bytes
+  LoggedOut

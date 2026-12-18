@@ -1,0 +1,9 @@
+# An eq-network replay clip: see crates/eq-network-replay/README.md.
+label: merchant/open
+about: Asking a merchant to trade and the merchant accepting, with its price rate.
+generation: titanium
+stage: zone
+source: P99 capture 2, zone session 2
+---
+0.000 C 45f9 e9050000f5070000010000000000803f
+0.222 S 45f9 e9050000000000000100000044d0853f

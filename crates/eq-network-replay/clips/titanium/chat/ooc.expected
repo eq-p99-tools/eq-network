@@ -1,0 +1,4 @@
+# What eq-network reads from chat/ooc (titanium zone). Regenerate with
+# `BLESS=1 cargo test -p eq-network-replay` and review the diff.
+[0] 0.000 S 0x1004, 155 bytes
+  chat ChatEvent { kind: "chat", opcode: 4100, payload_hex: None, channel_name: Ooc, message: Some(Message { message: None, message_hex: None, text: "lorem ", item_links: [] }), channel: Some(5), sender: Some("Baaaaaa"), target: None, string_id: None, arguments: None, message_type: None, speak_mode: None, journal_mode: None, language: Some(0), language_skill: Some(100), target_spawn_id: None, source_spawn_id: None }

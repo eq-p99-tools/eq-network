@@ -1,0 +1,36 @@
+# What eq-network reads from give/npc-give (titanium zone). Regenerate with
+# `BLESS=1 cargo test -p eq-network-replay` and review the diff.
+[0] 0.000 C 0x372f, 8 bytes (sent, not read)
+[1] 0.005 S 0x3bcf, 10 bytes
+  Event(HitPoints { spawn_id: 2037, current: 23, maximum: 23, items: LeftOut })
+[2] 0.239 S 0x4048, 8 bytes
+  Event(Exchange(Opened { with: 1548 }))
+[3] 0.290 C 0x420f, 12 bytes (sent, not read)
+[4] 0.535 S 0x3bcf, 10 bytes
+  Event(HitPoints { spawn_id: 2037, current: 23, maximum: 23, items: LeftOut })
+[5] 0.770 S 0x14cb, 22 bytes
+  Event(Position { spawn_id: 1545, position: Position { x: -213.875, y: -88.875, z: -10.25, heading: 55.5 }, velocity: [16.25, 20.0, 0.0], forward: 0.5, turn: 0.0 })
+[6] 0.820 C 0x14cb, 36 bytes (sent, not read)
+[7] 1.646 S 0x14cb, 22 bytes
+  Event(Position { spawn_id: 1545, position: Position { x: -207.375, y: -81.0, z: -10.25, heading: 63.75 }, velocity: [17.1875, 17.5, 0.0], forward: 0.5, turn: 0.0 })
+[8] 1.771 S 0x14cb, 22 bytes
+  Event(Position { spawn_id: 1540, position: Position { x: -174.0, y: 13.375, z: 31.75, heading: 254.25 }, velocity: [0.3125, -24.375, 0.0], forward: 0.5, turn: 0.0 })
+[9] 1.821 C 0x14cb, 36 bytes (sent, not read)
+[10] 1.833 S 0x14cb, 22 bytes
+  Event(Position { spawn_id: 2022, position: Position { x: -625.5, y: -25.0, z: -10.25, heading: 379.75 }, velocity: [-25.3125, -1.25, 0.0], forward: 0.5, turn: 0.0 })
+[11] 2.333 S 0x14cb, 22 bytes
+  Event(Position { spawn_id: 1540, position: Position { x: -174.0, y: 8.5, z: 31.75, heading: 256.0 }, velocity: [0.0, -25.0, 0.0], forward: 0.5, turn: 0.0 })
+[12] 2.333 S 0x3bcf, 10 bytes
+  Event(HitPoints { spawn_id: 2037, current: 23, maximum: 23, items: LeftOut })
+[13] 2.740 S 0x14cb, 22 bytes
+  Event(Position { spawn_id: 1545, position: Position { x: -199.5, y: -73.125, z: -10.25, heading: 64.5 }, velocity: [17.1875, 16.875, 0.0], forward: 0.5, turn: 0.0 })
+[14] 2.789 C 0x0065, 8 bytes (sent, not read)
+[15] 2.839 C 0x14cb, 36 bytes (sent, not read)
+[16] 2.849 S 0x14cb, 22 bytes
+  Event(Position { spawn_id: 2038, position: Position { x: 159.0, y: -35.75, z: 5.625, heading: 393.5 }, velocity: [0.0, 0.0, 0.0], forward: 0.0, turn: 0.0 })
+[17] 3.005 S 0x3397, 442 bytes
+  Event(Inventory(Set([InventoryItem { activation: ItemActivation { maximum_charges: 0, effect: None, recast_timestamp: 0 }, scroll_spell: None, book: Some(Book { file: "FELCleGM01", kind: 0 }), rules: ItemPlacement { titanium_item_class: Some(2), titanium_link_hash: Some(2931180495), titanium_light: Some(0), ground_drop_serial: None, eqmac: None, stack_size: 20, size: 0, bag_size: 0, bag_type: 0, bag_weight_reduction: 0, item_type: 0, potion_belt: false, deity_mask: 0 }, slot: InventorySlot(25), details: ItemDetails { base_held_model: Some(63), equipment: Some(EquipmentRules { required_level: 0, recommended_level: 0, worn: None }), bonuses: Some(ItemBonuses { strength: 0, stamina: 0, fire_resistance: Some(0), cold_resistance: Some(0), agility: 0, dexterity: 0, charisma: 0, intelligence: 0, wisdom: 0, hit_points: 0, mana: 0, endurance: 0 }), id: 18780, name: "A tattered note", lore: "Clerics of Tunare Summons", weight_tenths: 0, slots: 0, classes: 0, races: 0, flags: ["NO DROP"], stats: [], price: Some(1), icon: Some(504) }, stack_count: None, charges: 0, bag_slots: 0, augments: [None, None, None, None, None] }])))
+[18] 3.005 S 0x267c, 16 bytes
+  Event(Coins(Coins { platinum: 0, gold: 0, silver: 0, copper: 0 }))
+[19] 3.021 S 0x2dc1, 8 bytes
+  Event(Exchange(Cancelled { by: 0 }))

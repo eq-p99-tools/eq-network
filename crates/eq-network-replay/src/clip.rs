@@ -7,7 +7,7 @@
 //! about: Running out of Felwithe through its zone line.
 //! generation: titanium
 //! stage: zone
-//! source: p99-2026-12-17 session 4, 21:30:05-21:30:12Z
+//! source: P99 capture 3, zone session 3
 //! ---
 //! 0.000 S 0920 0a0b0c
 //! 0.120 C 0d0e -

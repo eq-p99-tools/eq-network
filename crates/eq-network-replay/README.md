@@ -31,8 +31,12 @@ cargo run -p eq-network-replay --bin eq-clip -- packets capture.pcapng 3
 cargo run -p eq-network-replay --bin eq-clip -- cut capture.pcapng 3 \
     --from 812 --to 840 --label zoning/felwithe-out \
     --about "Running out of Felwithe through its zone line." \
-    --source "P99 run 2026-12-17, zone session 3"
+    --source "P99 capture 3, zone session 3"
 ```
+
+`--source` names the capture by a plain number and the session, as in
+`P99 capture 2, zone session 2`: no date, clock time, file name or path. Keep
+the list of which number is which capture beside the captures, not here.
 
 `list` numbers the capture's SOE sessions and says whether each is a login,
 world or zone server's. `packets` shows one line per application packet of a
@@ -57,6 +61,14 @@ here too.
   size and the decoders read the same layout.
 - What players say: a player's chat text becomes same-length filler.
 - Network addresses: a dotted address becomes `127.0.0.1`, padded.
+- Item serial numbers: the seventh `|` field of every Titanium item record,
+  the server's number for that one item, becomes zeros of the same length.
+- The client's save checksum: the first four bytes of a Titanium save
+  (`0x1540`, `0x736b`) become zero.
+
+`eq-clip rescrub <file.clip>...` applies the rules that need no names
+(addresses, item serials, save checksums) to kept clips again, so a new rule
+reaches old clips.
 
 `cut` prints the names it replaced and every capitalized word still in the
 bodies. Read that list before committing the clip: NPC and zone names are
@@ -71,7 +83,7 @@ label: zoning/felwithe-out
 about: Running out of Felwithe through its zone line.
 generation: titanium
 stage: zone
-source: P99 run 2026-12-17, zone session 3
+source: P99 capture 3, zone session 3
 ---
 0.000 S 0920 0a0b0c
 0.120 C 0d0e -

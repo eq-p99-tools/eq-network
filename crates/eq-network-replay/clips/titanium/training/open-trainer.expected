@@ -1,0 +1,7 @@
+# What eq-network reads from training/open-trainer (titanium zone). Regenerate with
+# `BLESS=1 cargo test -p eq-network-replay` and review the diff.
+[0] 0.000 C 0x238f, 448 bytes (sent, not read)
+[1] 0.219 S 0x238f, 448 bytes
+  TrainingReply(TrainingReply { trainee: 2037, accepted: true, language_flags: [201, 201, 201, 201, 201, 201, 201, 201, 201, 201, 201, 201, 201, 201, 201, 201, 201, 201, 201, 201, 201, 201, 201, 201, 0, 0, 0, 0, 0, 0, 118, 117], offer: TrainingOffer { trainer: 1548, caps: [175, 0, 175, 0, 235, 235, 0, 0, 0, 210, 0, 0, 0, 200, 235, 200, 0, 0, 235, 75, 0, 0, 0, 0, 235, 0, 0, 0, 80, 0, 0, 252, 0, 200, 0, 0, 0, 0, 0, 0, 200, 0, 0, 200, 200, 200, 200, 200, 0, 0, 200, 275, 0, 0, 0, 10, 0, 0, 0, 0, 300, 300, 0, 300, 300, 300, 255, 10, 300, 300, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2268332032], language_caps: [], price_scale: None } })
+[2] 0.219 S 0x5a48, 54 bytes
+  chat ChatEvent { kind: "chat", opcode: 23112, payload_hex: None, channel_name: System, message: None, channel: None, sender: None, target: None, string_id: Some(554), arguments: Some([Message { message: None, message_hex: None, text: "Yeolarn Bronzeleaf", item_links: [] }, Message { message: None, message_hex: None, text: "1206", item_links: [] }, Message { message: None, message_hex: None, text: "Baaaaaaaaaa", item_links: [] }]), message_type: Some(10), speak_mode: None, journal_mode: None, language: None, language_skill: None, target_spawn_id: None, source_spawn_id: None }

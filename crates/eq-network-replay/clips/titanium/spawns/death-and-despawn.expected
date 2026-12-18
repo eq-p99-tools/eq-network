@@ -1,0 +1,6 @@
+# What eq-network reads from spawns/death-and-despawn (titanium zone). Regenerate with
+# `BLESS=1 cargo test -p eq-network-replay` and review the diff.
+[0] 0.000 S 0x6160, 32 bytes
+  Event(Death(Death { spawn_id: 2016, killer_id: 2038, corpse_id: 0, bind_zone_id: 231, corpse_name: None }))
+[1] 0.015 S 0x55bc, 4 bytes
+  Event(Despawn(0))
