@@ -1,0 +1,36 @@
+#!/bin/sh
+# Runs contrib/check.ps1 (rustfmt, strict Clippy on every target, rustdoc)
+# before a push, so a lint never waits for review to be found.
+# Install once per clone:  git config core.hooksPath .githooks
+# Skip once:               git push --no-verify
+
+root=$(git rev-parse --show-toplevel) || exit 1
+head=$(git rev-parse HEAD) || exit 1
+zero=0000000000000000000000000000000000000000
+
+# The check builds the working tree, so what is pushed must be HEAD or below
+# it, and the tracked files must be committed.
+pushing=no
+while read -r local_ref local_sha remote_ref remote_sha; do
+    [ "$local_sha" = "$zero" ] && continue
+    pushing=yes
+    if ! git merge-base --is-ancestor "$local_sha" "$head"; then
+        echo "pre-push: $local_ref is not HEAD or below it, so checking this"
+        echo "working tree would not check it. Check it out and push again."
+        exit 1
+    fi
+done
+[ "$pushing" = yes ] || exit 0
+
+if ! git diff --quiet HEAD --; then
+    echo "pre-push: the working tree has uncommitted changes, so the check would"
+    echo "not match the commits being pushed. Commit or stash them and push again."
+    exit 1
+fi
+
+if command -v pwsh >/dev/null 2>&1; then
+    ps=pwsh
+else
+    ps=powershell.exe
+fi
+"$ps" -NoProfile -ExecutionPolicy Bypass -File "$root/contrib/check.ps1" </dev/null

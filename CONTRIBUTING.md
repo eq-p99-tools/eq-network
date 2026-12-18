@@ -27,6 +27,17 @@ $env:RUSTDOCFLAGS = '-D warnings'
 cargo +1.99.0 doc --workspace --all-features --no-deps
 ```
 
+`contrib/check.ps1` runs the same rustfmt, Clippy and rustdoc commands and
+stops at the first failure; add `-Test` for the tests. Its last line names the
+HEAD and index tree it checked. Run it before handing off a change, and install
+its pre-push hook once per clone so that a push runs it first
+(`git push --no-verify` skips it once):
+
+```powershell
+git config core.hooksPath .githooks
+pwsh -NoProfile -File contrib/check.ps1
+```
+
 The manual [CI workflow](.github/workflows/ci.yml) runs Clippy, tests and
 rustdoc on one selected platform. Windows and Rust 1.99.0 are the defaults.
 Select Linux explicitly for a Linux check.
