@@ -1,0 +1,91 @@
+# eq-network-replay
+
+Short, labeled clips cut from packet captures, kept in the repository, and
+replayed through eq-network's decoders by `cargo test`.
+
+A capture of a play session is large and full of names. A clip is the few
+packets that show one thing, such as a zone change, a bandage or a loot,
+labeled for what it shows, so a test (or a person) can go straight to it:
+
+```text
+clips/titanium/zoning/felwithe-out.clip       the packets
+clips/titanium/zoning/felwithe-out.expected   what the decoders read from them
+```
+
+The replay test (`tests/replay.rs`) reads every clip again and fails when
+what the decoders read changes. When the change is intended, rewrite the
+`.expected` files and review their diff:
+
+```console
+BLESS=1 cargo test -p eq-network-replay
+```
+
+## Cutting a clip
+
+Captures stay where they were made: they are never committed (the
+repository ignores `*.pcap` and `*.pcapng`). The `eq-clip` tool reads one.
+
+```console
+cargo run -p eq-network-replay --bin eq-clip -- list capture.pcapng
+cargo run -p eq-network-replay --bin eq-clip -- packets capture.pcapng 3
+cargo run -p eq-network-replay --bin eq-clip -- cut capture.pcapng 3 \
+    --from 812 --to 840 --label zoning/felwithe-out \
+    --about "Running out of Felwithe through its zone line." \
+    --source "P99 run 2026-12-17, zone session 3"
+```
+
+`list` numbers the capture's SOE sessions and says whether each is a login,
+world or zone server's. `packets` shows one line per application packet of a
+session with what it reads as, to find the packets worth keeping. `cut`
+writes those packets as a clip under `clips/<generation>/<label>.clip`, and
+what the decoders read from them beside it.
+
+Every datagram goes through `eq_network_transport::modern::Session`, the
+transport the client runs live (behind its `replay` feature): CRCs,
+compression, combined datagrams, ordering and fragments are undone exactly as
+they are in play, and a datagram the live session would refuse is refused
+here too.
+
+## What a clip never holds
+
+- Login sessions: they carry account names and credentials. `cut` refuses
+  them.
+- The world packet that carries the account's login key (`0x4dd0`).
+- Names. Every player in the clip's spawns, the character list and chat
+  senders, and each `--name` given, becomes a made-up name of the same
+  length (`Aaaaaa`, `Baaaaa`, ...), in every packet, so each field keeps its
+  size and the decoders read the same layout.
+- What players say: a player's chat text becomes same-length filler.
+- Network addresses: a dotted address becomes `127.0.0.1`, padded.
+
+`cut` prints the names it replaced and every capitalized word still in the
+bodies. Read that list before committing the clip: NPC and zone names are
+fine to keep, a guild name or anything personal is not (add it with
+`--name`).
+
+## Clip format
+
+```text
+# comments start with a hash
+label: zoning/felwithe-out
+about: Running out of Felwithe through its zone line.
+generation: titanium
+stage: zone
+source: P99 run 2026-12-17, zone session 3
+---
+0.000 S 0920 0a0b0c
+0.120 C 0d0e -
+```
+
+Each packet line gives the seconds since the clip's first packet, the
+direction (`S` from the server, `C` from the client), the opcode in hex and
+the body in hex (`-` when empty). Only server packets are decoded; the
+client's are kept as context.
+
+## Fuzzing
+
+The clips seed the decoder fuzz targets in `fuzz/` (see its README):
+
+```console
+cargo run -p eq-network-replay --bin eq-clip -- seeds fuzz/corpus/titanium_zone
+```

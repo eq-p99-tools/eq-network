@@ -1,0 +1,21 @@
+//! One server packet, read as the EqMac zone session reads it: the
+//! first two bytes are the opcode (little-endian), the rest the body.
+//! Seeds: `cargo run -p eq-network-replay --bin eq-clip -- seeds fuzz/corpus/eqmac_zone`.
+#![no_main]
+
+use eq_network_game::GameDialect;
+use eq_network_replay::{capture::Stage, decode};
+use libfuzzer_sys::fuzz_target;
+
+fuzz_target!(|data: &[u8]| {
+    let Some((opcode, body)) = data.split_first_chunk::<2>() else {
+        return;
+    };
+    let read = decode::server_packet(
+        GameDialect::EqMac,
+        Stage::Zone,
+        u16::from_le_bytes(*opcode),
+        body,
+    );
+    std::hint::black_box(read);
+});

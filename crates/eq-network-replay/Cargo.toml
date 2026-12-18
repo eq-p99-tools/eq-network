@@ -1,0 +1,25 @@
+[package]
+name = "eq-network-replay"
+description = "Labeled clips cut from packet captures, replayed through the eq-network decoders"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+eq-network-game = { path = "../eq-network-game", version = "0.1.2" }
+eq-network-transport = { path = "../eq-network-transport", version = "0.1.2", features = ["replay"] }
+hex.workspace = true
+
+[dev-dependencies]
+miniz_oxide.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "eq-clip"
+path = "src/main.rs"

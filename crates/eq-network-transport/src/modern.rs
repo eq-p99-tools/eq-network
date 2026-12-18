@@ -247,56 +247,107 @@ impl Session {
             if n < 17 || buffer[..2] != [0, 2] || be32(&buffer[2..6]) != id {
                 continue;
             }
-            let crc_bytes = buffer[10] as usize;
-            ensure!(crc_bytes <= 4, "unsupported CRC size");
-            ensure!(
-                buffer[11] <= 1 && buffer[12] == 0,
-                "unsupported UDP encoding negotiation"
-            );
-            let max_datagram = be32(&buffer[13..17]) as usize;
-            ensure!(
-                (64..=65507).contains(&max_datagram),
-                "invalid negotiated datagram size"
-            );
+            let session = Self::negotiated(socket, id, &buffer[..n], 1 + u64::from(echo_response))?;
             if echo_response {
-                socket.send(&buffer[..n])?;
+                session.socket.send(&buffer[..n])?;
             }
-            return Ok(Self {
-                socket,
-                id,
-                crc_seed: be32(&buffer[6..10]),
-                crc_bytes,
-                compression: buffer[11] == 1,
-                max_datagram,
-                opcodes: OpcodeWidth::Two,
-                next_send: 0,
-                next_receive: 0,
-                ack_pending: false,
-                last_ack: Instant::now(),
-                reorder: HashMap::new(),
-                pending: VecDeque::new(),
-                fragment: None,
-                applications: VecDeque::new(),
-                last_receive: Instant::now(),
-                started: Instant::now(),
-                next_stats: Instant::now() + Duration::from_secs(10),
-                stats_request: None,
-                rtt: 0,
-                rtt_min: 0,
-                rtt_max: 0,
-                rtt_sum: 0,
-                rtt_count: 0,
-                reliable_sum: 0,
-                reliable_count: 0,
-                sent_count: Cell::new(1 + u64::from(echo_response)),
-                received_count: 1,
-                skipped_empty_applications: 0,
-                closed: false,
-                termination: None,
-                receive_buffer: buffer,
-                inbox: None,
-            });
+            return Ok(session);
         }
+    }
+
+    /// The session a server's negotiation response sets up on `socket`:
+    /// its CRC seed and size, its compression and its largest datagram.
+    fn negotiated(socket: UdpSocket, id: u32, response: &[u8], sent: u64) -> Result<Self> {
+        ensure!(
+            response.len() >= 17 && response[..2] == [0, 2],
+            "invalid session response"
+        );
+        let crc_bytes = response[10] as usize;
+        ensure!(crc_bytes <= 4, "unsupported CRC size");
+        ensure!(
+            response[11] <= 1 && response[12] == 0,
+            "unsupported UDP encoding negotiation"
+        );
+        let max_datagram = be32(&response[13..17]) as usize;
+        ensure!(
+            (64..=65507).contains(&max_datagram),
+            "invalid negotiated datagram size"
+        );
+        Ok(Self {
+            socket,
+            id,
+            crc_seed: be32(&response[6..10]),
+            crc_bytes,
+            compression: response[11] == 1,
+            max_datagram,
+            opcodes: OpcodeWidth::Two,
+            next_send: 0,
+            next_receive: 0,
+            ack_pending: false,
+            last_ack: Instant::now(),
+            reorder: HashMap::new(),
+            pending: VecDeque::new(),
+            fragment: None,
+            applications: VecDeque::new(),
+            last_receive: Instant::now(),
+            started: Instant::now(),
+            next_stats: Instant::now() + Duration::from_secs(10),
+            stats_request: None,
+            rtt: 0,
+            rtt_min: 0,
+            rtt_max: 0,
+            rtt_sum: 0,
+            rtt_count: 0,
+            reliable_sum: 0,
+            reliable_count: 0,
+            sent_count: Cell::new(sent),
+            received_count: 1,
+            skipped_empty_applications: 0,
+            closed: false,
+            termination: None,
+            receive_buffer: vec![0; 65536],
+            inbox: None,
+        })
+    }
+
+    /// A session that reads recorded datagrams instead of a server's, set
+    /// up from the recorded negotiation response: [`Self::replay_datagram`]
+    /// then handles each recorded datagram exactly as a live session handles
+    /// one from its socket. What the session sends in answer, such as
+    /// acknowledgements, goes to its own loopback socket and is dropped.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when no loopback socket is available or the response
+    /// is not one a live session accepts.
+    #[cfg(feature = "replay")]
+    pub fn replay(response: &[u8]) -> Result<Self> {
+        let socket = UdpSocket::bind("127.0.0.1:0")?;
+        socket.connect(socket.local_addr()?)?;
+        socket.set_nonblocking(true)?;
+        let id = response.get(2..6).map_or(0, be32);
+        Self::negotiated(socket, id, response, 0)
+    }
+
+    /// Handles one recorded datagram as [`Self::receive`] handles one from
+    /// the socket, and returns every application packet it completes, in
+    /// order.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error where a live session's receive would fail: a
+    /// malformed datagram, or the peer's termination once nothing completed
+    /// before it is left.
+    #[cfg(feature = "replay")]
+    pub fn replay_datagram(&mut self, datagram: &[u8]) -> Result<Vec<Application>> {
+        let accepted = self.accept(datagram);
+        // What the session answered went to its own socket: read it back
+        // and drop it, so the socket never fills.
+        let mut answer = [0; 1024];
+        while self.socket.recv(&mut answer).is_ok() {}
+        let mut applications: Vec<Application> = accepted?.into_iter().collect();
+        applications.extend(self.applications.drain(..));
+        Ok(applications)
     }
 
     fn datagram(&self, opcode: u16, body: &[u8]) -> Vec<u8> {

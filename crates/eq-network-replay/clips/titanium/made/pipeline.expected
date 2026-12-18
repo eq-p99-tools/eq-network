@@ -1,0 +1,11 @@
+# What eq-network reads from made/pipeline (titanium zone). Regenerate with
+# `BLESS=1 cargo test -p eq-network-replay` and review the diff.
+[0] 0.000 S 0x1004, 180 bytes
+  chat ChatEvent { kind: "chat", opcode: 4100, payload_hex: None, channel_name: Ooc, message: Some(Message { message: None, message_hex: None, text: "lorem ipsum dolor sit amet lore", item_links: [] }), channel: Some(5), sender: Some("Aaaaaaaa"), target: None, string_id: None, arguments: None, message_type: None, speak_mode: None, journal_mode: None, language: Some(0), language_skill: Some(0), target_spawn_id: None, source_spawn_id: None }
+[1] 0.001 S 0x4444, 9 bytes
+  (nothing read)
+[2] 0.001 S 0x0920, 4 bytes
+  Unreadable { part: World, error: "truncated zone header" }
+[3] 0.002 C 0x4dd0, 8 bytes (sent, not read)
+[4] 0.007 S 0x5555, 1500 bytes
+  (nothing read)

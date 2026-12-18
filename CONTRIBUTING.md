@@ -12,8 +12,11 @@ over unlabelled tuples, booleans, or raw opcodes. Mark public data types
 `#[non_exhaustive]` when compatible variants or fields may be added. Preserve
 unknown wire values when doing so helps diagnostics or forward compatibility.
 
-Tests must use synthetic packet data. Never commit packet captures, live logs,
-account names, passwords, tokens, or environment files.
+Tests must use synthetic packet data, with one exception: the replay clips
+under `crates/eq-network-replay/clips/`, a few packets each, cut from a
+capture with its `eq-clip` tool, which scrubs names, chat and addresses (see
+that crate's README). Never commit whole packet captures, live logs, login
+sessions, account names, passwords, tokens, or environment files.
 
 The automatic [PR checks](.github/workflows/lint.yml) verify formatting and
 dependency policy on Windows. To run the full checks locally on Windows with

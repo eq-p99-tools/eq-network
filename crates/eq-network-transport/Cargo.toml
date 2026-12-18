@@ -20,5 +20,10 @@ rand.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 
+[features]
+# Reading recorded datagrams through a session (`Session::replay`), for
+# capture replay tests and fuzzing.
+replay = []
+
 [lints]
 workspace = true

@@ -1,0 +1,59 @@
+[package]
+name = "eq-network-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "cargo-fuzz targets for eq-network's packet decoders: see fuzz/README.md"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+eq-network-game = { path = "../crates/eq-network-game" }
+eq-network-login = { path = "../crates/eq-network-login" }
+eq-network-replay = { path = "../crates/eq-network-replay" }
+eq-network-transport = { path = "../crates/eq-network-transport", features = ["replay"] }
+
+# Not a member of the repository's workspace: it builds only with nightly
+# and cargo-fuzz.
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "titanium_zone"
+path = "fuzz_targets/titanium_zone.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "titanium_world"
+path = "fuzz_targets/titanium_world.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "eqmac_zone"
+path = "fuzz_targets/eqmac_zone.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "transport"
+path = "fuzz_targets/transport.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "login"
+path = "fuzz_targets/login.rs"
+test = false
+doc = false
+bench = false
