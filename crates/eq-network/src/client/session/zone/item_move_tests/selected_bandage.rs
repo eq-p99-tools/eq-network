@@ -143,6 +143,15 @@ fn p99_other_bandage_requires_current_explicit_player_target_and_native_reach() 
                 x: 15.0,
                 ..Position::default()
             },
+            false,
+        ),
+        (
+            Some(46),
+            Position {
+                y: 14.9,
+                z: 100.0,
+                ..Position::default()
+            },
             true,
         ),
         (
@@ -159,7 +168,7 @@ fn p99_other_bandage_requires_current_explicit_player_target_and_native_reach() 
                 z: 15.01,
                 ..Position::default()
             },
-            false,
+            true,
         ),
         (
             Some(46),
@@ -180,7 +189,11 @@ fn p99_other_bandage_requires_current_explicit_player_target_and_native_reach() 
         let command = bind(&world, now);
         let outcome = press(&mut features, &mut world, command, now);
         assert!(outcome.result.unwrap().is_none());
-        assert_eq!(!outcome.sent.is_empty(), accepted);
+        assert_eq!(
+            !outcome.sent.is_empty(),
+            accepted,
+            "{target:?} at {position:?}"
+        );
         assert_eq!(world.target.state(), selected);
         assert_eq!(world.inventory.bandage_stock_pending(), accepted);
         if accepted {
@@ -190,6 +203,15 @@ fn p99_other_bandage_requires_current_explicit_player_target_and_native_reach() 
             );
         } else {
             assert_eq!(world.posture.current(), Some(PostureState::Standing));
+            if target == Some(46) {
+                assert!(outcome.events.iter().any(|event| matches!(
+                    event,
+                    ClientEvent::World(WorldEvent::AbilityAnswer(Admitted {
+                        event: AbilityAnswer::Refused { string_id: Some(420), arguments, .. },
+                        ..
+                    })) if arguments == &["Spawn 46"]
+                )));
+            }
         }
     }
 }
