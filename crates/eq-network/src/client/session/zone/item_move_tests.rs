@@ -2605,7 +2605,7 @@ fn manual_drinking_refuses_a_drink_inside_a_moved_bag_or_removed_from_a_pack() {
         let before = world.inventory.items().clone();
         let outcome = submit(protocol, &mut features, &mut world, &drink);
         assert!(outcome.result.unwrap());
-        assert!(outcome.sent.is_empty());
+        assert_eq!(outcome.sent, []);
         assert!(outcome.events.iter().any(|event| matches!(
             event,
             ClientEvent::World(WorldEvent::FoodAnswer(Admitted {
