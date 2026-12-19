@@ -692,10 +692,10 @@ pub enum Request {
     },
 }
 
-/// Both wires use the session's meal policy.
+/// Both wires enforce the session's manual meal rule.
 fn meal_slot(slot: InventorySlot, by_hand: bool) -> Result<InventorySlot> {
     anyhow::ensure!(
-        food::allows_meal_slot(slot, by_hand),
+        !by_hand || food::allows_meal_slot(slot),
         "Cannot consume from this slot"
     );
     Ok(slot)

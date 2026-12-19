@@ -28,14 +28,24 @@ pub(super) struct Meals {
     hungry: u32,
 }
 
-/// The first eligible meal in general inventory order. A bag's contents
-/// become available only after the player moves them out.
+/// The first food or drink the player carries that the choice takes, as the
+/// official client looks for it: each general slot in turn, then what the
+/// bag in it holds.
 fn first(inventory: &Inventory, meal: Meal, auto_eat: AutoEat) -> Option<InventorySlot> {
-    inventory.items().iter().find_map(|(&slot, item)| {
-        (food::allows_meal_slot(slot, false)
-            && Meal::of_item_type(item.rules.item_type) == Some(meal)
-            && auto_eat.takes(&item.details))
-        .then_some(slot)
+    let items = inventory.items();
+    let is_meal = |slot: &InventorySlot| {
+        items.get(slot).is_some_and(|item| {
+            Meal::of_item_type(item.rules.item_type) == Some(meal) && auto_eat.takes(&item.details)
+        })
+    };
+    (22..=29).map(InventorySlot).find_map(|slot| {
+        if is_meal(&slot) {
+            return Some(slot);
+        }
+        let bag = items.get(&slot)?.bag_slots;
+        (0..bag)
+            .filter_map(|index| slot.child(index))
+            .find(|child| is_meal(child))
     })
 }
 
@@ -133,7 +143,7 @@ impl Meals {
         if !world.inventory.received() || world.inventory.stale() {
             return Ok(Some(("Wait for a current inventory snapshot", None)));
         }
-        if !food::allows_meal_slot(slot, true) {
+        if !food::allows_meal_slot(slot) {
             return Ok(Some(("You cannot eat or drink that", None)));
         }
         // On ordered moves that settle by silence, the player can use the

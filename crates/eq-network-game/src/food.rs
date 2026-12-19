@@ -79,7 +79,8 @@ pub enum AutoEat {
     /// ([`ItemDetails::has_modifiers`]).
     #[default]
     Plain,
-    /// The first food or drink in a general inventory slot, including modified items.
+    /// The first food or drink carried, whatever it does, as the official
+    /// client eats.
     Anything,
 }
 
@@ -94,7 +95,7 @@ impl AutoEat {
 /// Why a hungry or thirsty player went without.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub enum Shortage {
-    /// No general inventory slot holds the required food or drink.
+    /// They carry nothing to eat or drink.
     Nothing,
     /// They carry only food or drink with modifiers, which is theirs to eat
     /// or drink by hand ([`AutoEat::Plain`]).
@@ -196,12 +197,11 @@ pub fn eqmac_profile(profile: &[u8]) -> Result<Nourishment> {
     })
 }
 
-/// Whether the session can take a meal from this slot. Automatic meals
-/// search the eight general slots. A manual request keeps the client's
-/// top-level slot range. Neither path reaches inside a container.
+/// A meal requested by hand must be in a top-level inventory slot.
+/// Automatic hunger and thirst use their own search, including carried bags.
 #[must_use]
-pub const fn allows_meal_slot(slot: InventorySlot, by_hand: bool) -> bool {
-    slot.is_pack() || (by_hand && matches!(slot.0, 0..=31))
+pub const fn allows_meal_slot(slot: InventorySlot) -> bool {
+    matches!(slot.0, 0..=31)
 }
 
 /// The player eats or drinks the item in a slot (`Consume_Struct`): on the

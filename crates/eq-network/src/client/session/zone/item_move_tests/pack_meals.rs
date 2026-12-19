@@ -1,5 +1,5 @@
 use super::*;
-use eq_network_game::food::{FoodAnswer, FoodCommand, Nourishment, Shortage};
+use eq_network_game::food::{FoodAnswer, FoodCommand, Meal, Nourishment};
 
 const PROTOCOLS: [ServerProtocol; 4] = [
     ServerProtocol::Project1999,
@@ -47,18 +47,24 @@ fn manual_meals_refuse_both_ends_of_a_bag_without_submission_or_deduction() {
 }
 
 #[test]
-fn automatic_meals_ignore_bag_contents_for_both_choices_and_find_later_pack_slots() {
+fn automatic_meals_search_each_bag_before_later_general_slots() {
+    use eq_network_game::food::{consume, eqmac_consume};
+
     for protocol in PROTOCOLS {
         for choice in [AutoEat::Plain, AutoEat::Anything] {
-            let (mut features, mut world) = setup(protocol, bag_meals());
+            let mut items = bag_meals();
+            for (slot, kind) in [(252, 15), (28, 14), (29, 15)] {
+                let mut item = stack(slot, 2);
+                item.rules.item_type = kind;
+                items.push(item);
+            }
+            let (mut features, mut world) = setup(protocol, items);
             let pick = ClientCommand::Food(
                 Stamp::now(world.session_id()).on(FoodCommand::AutoEat { auto_eat: choice }),
             );
             assert!(submit(protocol, &mut features, &mut world, &pick)
                 .result
                 .unwrap());
-            let before = world.inventory.items().clone();
-            let revision = world.inventory.revision();
             let report = Message::Event(WorldEvent::Nourishment(Nourishment {
                 food: 100,
                 water: 100,
@@ -67,36 +73,21 @@ fn automatic_meals_ignore_bag_contents_for_both_choices_and_find_later_pack_slot
             let wire = servers::server_type(protocol).wire();
             let outcome = testing::run_on(wire, |out| features.observe(&report, &mut world, out));
             outcome.result.unwrap();
-            assert!(outcome.sent.is_empty(), "{protocol:?} {choice:?}");
-            assert!(outcome.events.iter().any(|event| matches!(
-                event,
-                ClientEvent::World(WorldEvent::NothingToEat {
-                    food: Some(Shortage::Nothing),
-                    water: Some(Shortage::Nothing),
-                })
-            )));
-            assert_eq!(world.inventory.items(), &before);
-            assert_eq!(world.inventory.revision(), revision);
-            let mut ration = stack(28, 2);
-            ration.rules.item_type = 14;
-            let mut water = stack(29, 2);
-            water.rules.item_type = 15;
-            observe(
-                protocol,
-                &mut features,
-                &mut world,
-                InventoryUpdate::Set(vec![ration, water]),
+            let packet = |slot, meal| match protocol {
+                ServerProtocol::Quarm | ServerProtocol::Takp => {
+                    eqmac_consume(InventorySlot(slot), meal, false).unwrap()
+                }
+                _ => consume(InventorySlot(slot), meal, false),
+            };
+            assert_eq!(
+                outcome.sent,
+                [packet(260, Meal::Food), packet(251, Meal::Drink)],
+                "{protocol:?} {choice:?}"
             );
-            let outcome = testing::run_on(wire, |out| features.observe(&report, &mut world, out));
-            outcome.result.unwrap();
-            assert_eq!(outcome.sent.len(), 2, "{protocol:?} {choice:?}");
-            for (slot, item) in &before {
-                assert_eq!(world.inventory.items().get(slot), Some(item));
-            }
-            for slot in [28, 29] {
+            for (slot, count) in [(251, 1), (252, 2), (260, 1), (28, 2), (29, 2)] {
                 assert_eq!(
                     world.inventory.items()[&InventorySlot(slot)].stack_count,
-                    Some(1)
+                    Some(count)
                 );
             }
         }

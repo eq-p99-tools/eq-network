@@ -521,32 +521,40 @@ fn each_generation_reports_the_worlds_damage_in_its_own_packet() {
 }
 
 #[test]
-fn meal_requests_exclude_bag_contents_on_both_wires() {
+fn only_automatic_meals_can_use_a_carried_bag_slot_on_both_wires() {
     for meal in [food::Meal::Food, food::Meal::Drink] {
-        for by_hand in [false, true] {
-            let request = |slot| Request::Consume {
-                slot: InventorySlot(slot),
-                meal,
-                by_hand,
-            };
-            for slot in [-1, 32, 251, 330, 331, 340, 2031, 2531, 3031, 4000] {
-                assert!(titanium(&request(slot), PLAYER).is_err());
-                assert!(eqmac(&request(slot), PLAYER).is_err());
-            }
-            for slot in [21, 30] {
-                assert_eq!(titanium(&request(slot), PLAYER).is_ok(), by_hand);
-                assert_eq!(eqmac(&request(slot), PLAYER).is_ok(), by_hand);
-            }
-            for slot in [22, 29] {
-                assert_eq!(
-                    titanium(&request(slot), PLAYER).unwrap(),
-                    food::consume(InventorySlot(slot), meal, by_hand)
-                );
-                assert_eq!(
-                    eqmac(&request(slot), PLAYER).unwrap(),
-                    food::eqmac_consume(InventorySlot(slot), meal, by_hand).unwrap()
-                );
-            }
+        let request = |slot, by_hand| Request::Consume {
+            slot: InventorySlot(slot),
+            meal,
+            by_hand,
+        };
+        for slot in [-1, 32, 251, 330, 331, 340, 2031, 2531, 3031, 4000] {
+            assert!(titanium(&request(slot, true), PLAYER).is_err());
+            assert!(eqmac(&request(slot, true), PLAYER).is_err());
+        }
+        for slot in [0, 31] {
+            assert!(titanium(&request(slot, true), PLAYER).is_ok());
+            assert!(eqmac(&request(slot, true), PLAYER).is_err());
+        }
+        for slot in [1, 21, 22, 29, 30] {
+            assert_eq!(
+                titanium(&request(slot, true), PLAYER).unwrap(),
+                food::consume(InventorySlot(slot), meal, true)
+            );
+            assert_eq!(
+                eqmac(&request(slot, true), PLAYER).unwrap(),
+                food::eqmac_consume(InventorySlot(slot), meal, true).unwrap()
+            );
+        }
+        for slot in [22, 29, 251, 260, 330] {
+            assert_eq!(
+                titanium(&request(slot, false), PLAYER).unwrap(),
+                food::consume(InventorySlot(slot), meal, false)
+            );
+            assert_eq!(
+                eqmac(&request(slot, false), PLAYER).unwrap(),
+                food::eqmac_consume(InventorySlot(slot), meal, false).unwrap()
+            );
         }
     }
 }
