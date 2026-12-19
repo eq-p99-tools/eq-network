@@ -3429,12 +3429,13 @@ fn manual_meal_submissions(events: &[ClientEvent]) -> Vec<(u64, serde_json::Valu
 #[test]
 fn manual_meal_submission_captures_the_sent_item_before_deduction() {
     use eq_network_game::food::{consume, Meal};
-    for (slot, meal, label) in [
-        (InventorySlot(22), Meal::Food, "Apple"),
-        (InventorySlot(23).child(0).unwrap(), Meal::Drink, "Water"),
+    for (slot, meal, kind, label) in [
+        (InventorySlot(22), Meal::Food, 14, "Apple"),
+        (InventorySlot(29), Meal::Drink, 15, "Water"),
     ] {
         let (mut belongings, mut world) = fed(4000, 4000);
-        let mut named = world.inventory.items()[&slot].clone();
+        let mut named = item(slot.0);
+        named.rules.item_type = kind;
         named.details.name = label.into();
         world.inventory.0.apply(InventoryUpdate::Set(vec![named]));
         let command = ClientCommand::Food(Stamp::now(5).on(FoodCommand::Consume { slot }));
