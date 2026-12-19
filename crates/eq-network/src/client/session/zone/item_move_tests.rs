@@ -2329,6 +2329,7 @@ fn standing_titanium_bandage_refuses_real_motion_until_terminal_reply() {
     }
 }
 
+mod pack_meals;
 mod selected_bandage;
 
 fn drink_move_fixture(protocol: ServerProtocol) -> (Features, World) {
@@ -2580,7 +2581,7 @@ fn a_sent_carried_move_releases_manual_use_without_an_inventory_acknowledgement(
 }
 
 #[test]
-fn manual_drinking_follows_a_moved_bag_but_cannot_use_a_removed_drink() {
+fn manual_drinking_refuses_a_drink_inside_a_moved_bag_or_removed_from_a_pack() {
     let protocol = ServerProtocol::Project1999;
     for bag in [false, true] {
         let (mut features, mut world) = drink_move_fixture(protocol);
@@ -2601,17 +2602,18 @@ fn manual_drinking_follows_a_moved_bag_but_cannot_use_a_removed_drink() {
             23
         };
         let drink = manual_consume(&world, slot);
+        let before = world.inventory.items().clone();
         let outcome = submit(protocol, &mut features, &mut world, &drink);
         assert!(outcome.result.unwrap());
-        if bag {
-            use eq_network_game::food::{consume, Meal};
-            assert_eq!(
-                outcome.sent,
-                [consume(InventorySlot(slot), Meal::Drink, true)]
-            );
-        } else {
-            assert_eq!(outcome.sent, []);
-        }
+        assert!(outcome.sent.is_empty());
+        assert!(outcome.events.iter().any(|event| matches!(
+            event,
+            ClientEvent::World(WorldEvent::FoodAnswer(Admitted {
+                session_id: 5,
+                event: eq_network_game::food::FoodAnswer::Refused { .. },
+            }))
+        )));
+        assert_eq!(world.inventory.items(), &before);
     }
 }
 

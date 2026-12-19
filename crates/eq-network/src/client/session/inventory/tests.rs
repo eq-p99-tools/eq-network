@@ -375,8 +375,7 @@ pub(super) fn admitted() -> (Belongings, World) {
     (belongings, world)
 }
 
-/// Admitted player 7, carrying a ration (22), a bag (23) holding a
-/// drink, and the profile's word on how fed and watered they are.
+/// Admitted player 7, carrying a ration (22), a bag (23), a drink (29), and the profile's word on how fed and watered they are.
 fn fed(food: u32, water: u32) -> (Belongings, World) {
     use eq_network_game::food::Nourishment;
     let mut belongings = Belongings::new(eq_network_game::food::AutoEat::default());
@@ -388,11 +387,10 @@ fn fed(food: u32, water: u32) -> (Belongings, World) {
     };
     let mut bag = item(23);
     bag.bag_slots = 4;
-    let drink = InventorySlot(23).child(0).unwrap().0;
     let snapshot = Message::Event(WorldEvent::Inventory(InventoryUpdate::Snapshot(vec![
         typed(22, 14),
         bag,
-        typed(drink, 15),
+        typed(29, 15),
         typed(24, 11),
     ])));
     belongings
@@ -1009,8 +1007,8 @@ fn a_hungry_or_thirsty_player_eats_and_drinks_what_they_carry() {
     // Fed and watered: nothing happens.
     let outcome = testing::run(|out| belongings.observe(&hungry(3001, 6000), &mut world, out));
     assert!(outcome.sent.is_empty(), "sent {:?}", outcome.sent);
-    // Both low: the ration, then the drink in the bag, each one taken.
-    let drink = InventorySlot(23).child(0).unwrap();
+    // Both low: the ration, then the drink in the last pack slot, each one taken.
+    let drink = InventorySlot(29);
     let outcome = testing::run(|out| belongings.observe(&hungry(3000, 2000), &mut world, out));
     outcome.result.unwrap();
     assert_eq!(
@@ -1125,7 +1123,7 @@ fn a_bite_by_hand_counts_and_a_full_player_is_told_so() {
     assert_eq!(refusals(&outcome.events), ["You are too full to eat more"]);
     let outcome = testing::run(|out| belongings.handle(&eat(24), &mut world, out));
     assert_eq!(refusals(&outcome.events), ["You cannot eat or drink that"]);
-    let drink = InventorySlot(23).child(0).unwrap();
+    let drink = InventorySlot(29);
     let outcome = testing::run(|out| belongings.handle(&eat(drink.0), &mut world, out));
     outcome.result.unwrap();
     assert_eq!(outcome.sent, [consume(drink, Meal::Drink, true)]);
@@ -3422,7 +3420,7 @@ fn manual_meal_submission_captures_the_sent_item_before_deduction() {
     use eq_network_game::food::{consume, Meal};
     for (slot, meal, label) in [
         (InventorySlot(22), Meal::Food, "Apple"),
-        (InventorySlot(23).child(0).unwrap(), Meal::Drink, "Water"),
+        (InventorySlot(29), Meal::Drink, "Water"),
     ] {
         let (mut belongings, mut world) = fed(4000, 4000);
         let mut named = world.inventory.items()[&slot].clone();

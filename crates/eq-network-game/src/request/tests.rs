@@ -519,3 +519,30 @@ fn each_generation_reports_the_worlds_damage_in_its_own_packet() {
     assert!(titanium(&fall, unspawned).is_err());
     assert!(eqmac(&fall, unspawned).is_err());
 }
+
+#[test]
+fn meal_requests_use_only_general_inventory_slots_on_both_wires() {
+    for meal in [food::Meal::Food, food::Meal::Drink] {
+        for by_hand in [false, true] {
+            let request = |slot| Request::Consume {
+                slot: InventorySlot(slot),
+                meal,
+                by_hand,
+            };
+            for slot in [21, 30, 251, 330, 331, 2031, 4000] {
+                assert!(titanium(&request(slot), PLAYER).is_err());
+                assert!(eqmac(&request(slot), PLAYER).is_err());
+            }
+            for slot in [22, 29] {
+                assert_eq!(
+                    titanium(&request(slot), PLAYER).unwrap(),
+                    food::consume(InventorySlot(slot), meal, by_hand)
+                );
+                assert_eq!(
+                    eqmac(&request(slot), PLAYER).unwrap(),
+                    food::eqmac_consume(InventorySlot(slot), meal, by_hand).unwrap()
+                );
+            }
+        }
+    }
+}
