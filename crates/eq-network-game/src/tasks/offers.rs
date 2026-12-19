@@ -22,8 +22,9 @@
 //! `Handle_OP_TaskHistoryRequest` 4 (the index in the last finished list),
 //! and `Handle_OP_TaskTimers` reads no body. `EQEmu`'s Titanium header
 //! still carries an older 8-byte accept, which its handler would refuse.
-//! What the official program sends for each is unread (read R49-38): the
-//! empty `/tasktimers` body and sending nothing to decline are inferred.
+//! Titanium sends a 12-byte acceptance with task zero to decline.
+//! The session omits that packet because `EQEmu` ignores task zero.
+//! The empty `/tasktimers` body remains inferred.
 
 use super::{
     Cursor, TaskKind, TaskSlot, DESCRIPTION_LONGEST, OPEN_LONGEST, STEPS, TARGET_LONGEST,

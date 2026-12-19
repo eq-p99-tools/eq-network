@@ -3275,10 +3275,13 @@ The same sessions read an NPC's offer and a finished task's steps
 (checklist 6.555, from `EQEmu`'s source and not yet checked live), each
 heard only after the admission, its words in the event alone:
 
-- `tasks::TaskAnswer::Offered { offers }`: `TaskOffers` from `OP_TaskSelectWindow`,
+- `tasks::TaskAnswer::Offered { generation, offers }`: `TaskOffers` from `OP_TaskSelectWindow`,
   1 to 40 `OfferedTask`s from the giver's spawn, with the steps the window
   shows. It replaces any earlier offer, which stands until the player takes
-  one or declines, the next offer, or the zone's end.
+  one or declines, the next offer, or the zone's end. Each admitted offer
+  gets a new generation, even if its contents match the previous offer.
+  Copy that generation into the answer when queuing it. An answer for a
+  replaced offer is refused and leaves the current offer intact.
 - `tasks::TaskAnswer::History { history }`: a finished task's done steps, as
   asked for.
 
@@ -3287,15 +3290,15 @@ stock `EQEmu` session until its live row passes, because a wrong
 acceptance can bring down a zone other players share. Each refusal is
 `tasks::TaskAnswer::Refused { reason }`, and nothing is sent:
 
-- `TaskCommand::Accept { task_id }` sends `OP_AcceptNewTask` (12 bytes:
+- `TaskCommand::Accept { generation, task_id }` sends `OP_AcceptNewTask` (12 bytes:
   the kind as offered, the task and the giver) only for a task in the
   current offer, not already held, while the giver is an NPC spawn the
   session holds. `EQEmu`'s `CanAcceptNewTask` dereferences the giver
   without a null check, so a giver gone from the zone is refused here; one
   that leaves between this check and the server's read can't be guarded.
   One send ends the offer, as `EQEmu` clears its own.
-- `TaskCommand::DeclineAll` ends the offer and sends nothing, since
-  `EQEmu` ignores an acceptance of task 0 (inferred until read R49-38).
+- `TaskCommand::DeclineAll { generation }` ends the matching offer locally.
+  `EQEmu` ignores the task-zero response Titanium sends to decline.
 - `TaskCommand::Cancel { at }` sends `OP_CancelTask` (8 bytes) only for
   a slot that exists and holds an entry, once until the server's removal or
   the zone's end. `EQEmu`'s `RemoveTask` doesn't check the slot, so a quest
@@ -3492,7 +3495,7 @@ apply the documented roster/profile/unknown-bank invalidation with it.
 `RaidCommand::FindPc { name, spawn_id }` is an explicit EQEmu Titanium request
 for the selected canonical current Raid member. The session requires current
 admission, an unchanged received roster and effective rank28, known enabled
-expansion eligibility, 18–72 unique received members, and an exact unique
+expansion eligibility, 18ï¿½72 unique received members, and an exact unique
 current living same-zone player entity. Unlike Assist/Mark, Find PC does not
 require the caller to be the Raid leader. Unknown facts stay blocked. Owned
 purchased ranks cannot supply the effective bank. `RaidUpdate::FindPcRank`
