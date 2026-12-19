@@ -1,0 +1,1 @@
+- On Titanium, you can eat or drink by hand immediately after moving the item or its bag. Automatic meals still wait for inventory settlement.

@@ -1048,13 +1048,14 @@ fn an_equip_invalidates_a_liquid_sample_at_the_same_position() {
     assert!(world.inventory.items().contains_key(&worn));
     assert!(world.inventory.equipment_stats_uncertain());
     assert_eq!(world.player_at(), Some((7, position)));
-    assert!(output.events.windows(3).any(|events| matches!(
+    assert!(output.events.windows(4).any(|events| matches!(
         events,
         [
             ClientEvent::World(WorldEvent::InventoryAnswer(Admitted { session_id: 5, event: InventoryAnswer::Action { update: Some(InventoryUpdate::Prediction(_)), error: None, .. } })),
             ClientEvent::World(WorldEvent::HazardAnswer(Admitted { session_id: 5, event: HazardAnswer::LiquidRevision { revision: 2 } })),
+            ClientEvent::Diagnostic(sent),
             ClientEvent::Diagnostic(line),
-        ] if line.contains("The liquid observation is no longer current")
+        ] if sent.starts_with("Item move sent from=30 to=17 ") && line.contains("The liquid observation is no longer current")
     )));
 }
 
@@ -1787,8 +1788,18 @@ fn projected_commands_enqueue_before_feedback_and_send_in_order() {
             let outcome = submit(protocol, &mut features, &mut world, request);
             outcome.result.unwrap();
             assert_eq!(outcome.sent.len(), 1, "{protocol:?}: {:?}", outcome.events);
+            let events = if protocol == ServerProtocol::EqEmu {
+                let Some((ClientEvent::Diagnostic(line), events)) = outcome.events.split_last()
+                else {
+                    panic!("missing move diagnostic");
+                };
+                assert!(line.starts_with("Item move sent "));
+                events
+            } else {
+                outcome.events.as_slice()
+            };
             assert!(matches!(
-                outcome.events[..],
+                events,
                 [ClientEvent::World(WorldEvent::InventoryAnswer(Admitted {
                     event: InventoryAnswer::Action {
                         sequence: Some(_),
@@ -2529,6 +2540,77 @@ fn drink_after_a_move_still_requires_current_admission_and_inventory() {
                     ..
                 }))
             )));
+        }
+    }
+}
+
+#[test]
+fn a_sent_carried_move_releases_manual_use_without_an_inventory_acknowledgement() {
+    use eq_network_game::food::{consume, Meal};
+    let protocol = ServerProtocol::Project1999;
+    let (mut features, mut world) = drink_move_fixture(protocol);
+    let revision = world.inventory.revision();
+    let movement = command(&world, 251, 23, MoveQuantity::Whole);
+    let outcome = submit(protocol, &mut features, &mut world, &movement);
+    assert!(outcome.result.unwrap());
+    assert!(matches!(outcome.events.as_slice(), [
+        ClientEvent::World(WorldEvent::InventoryAnswer(_)),
+        ClientEvent::Diagnostic(line)
+    ] if *line == format!("Item move sent from=251 to=23 revision={revision} quantity=Whole")));
+    let replay = submit(protocol, &mut features, &mut world, &movement);
+    assert!(replay.result.unwrap());
+    assert_eq!(replay.sent, []);
+    assert!(!replay.events.iter().any(
+        |event| matches!(event, ClientEvent::Diagnostic(line) if line.starts_with("Item move sent"))
+    ));
+    observe(
+        protocol,
+        &mut features,
+        &mut world,
+        InventoryUpdate::Set(vec![testing::item(26)]),
+    );
+    assert!(!world.inventory.custody_known(InventorySlot(23)));
+    let drink = manual_consume(&world, 23);
+    let outcome = submit(protocol, &mut features, &mut world, &drink);
+    assert!(outcome.result.unwrap());
+    assert_eq!(
+        outcome.sent,
+        [consume(InventorySlot(23), Meal::Drink, true)]
+    );
+}
+
+#[test]
+fn manual_drinking_follows_a_moved_bag_but_cannot_use_a_removed_drink() {
+    let protocol = ServerProtocol::Project1999;
+    for bag in [false, true] {
+        let (mut features, mut world) = drink_move_fixture(protocol);
+        let slot = if bag {
+            send_drink_move(protocol, &mut features, &mut world, 22, 23);
+            let child = InventorySlot(23).child(0).unwrap();
+            assert_eq!(world.inventory.items()[&child].rules.item_type, 15);
+            child.0
+        } else {
+            send_drink_move(protocol, &mut features, &mut world, 251, 23);
+            observe(
+                protocol,
+                &mut features,
+                &mut world,
+                InventoryUpdate::Remove(InventorySlot(23)),
+            );
+            assert!(!world.inventory.items().contains_key(&InventorySlot(23)));
+            23
+        };
+        let drink = manual_consume(&world, slot);
+        let outcome = submit(protocol, &mut features, &mut world, &drink);
+        assert!(outcome.result.unwrap());
+        if bag {
+            use eq_network_game::food::{consume, Meal};
+            assert_eq!(
+                outcome.sent,
+                [consume(InventorySlot(slot), Meal::Drink, true)]
+            );
+        } else {
+            assert_eq!(outcome.sent, []);
         }
     }
 }

@@ -49,7 +49,7 @@ fn first(inventory: &Inventory, meal: Meal, auto_eat: AutoEat) -> Option<Invento
     })
 }
 
-/// A move of the item or its containing bag has no consumption authority.
+/// Automatic meals and timed poison still wait for the item and its bag.
 pub(super) fn known_slot(inventory: &Inventory, slot: InventorySlot) -> bool {
     !inventory.prediction_origins().any(|(changed, _)| {
         changed == slot || slot.parent().is_some_and(|(parent, _)| parent == changed)
@@ -136,13 +136,16 @@ impl Meals {
     pub(super) fn by_hand(
         &mut self,
         slot: InventorySlot,
+        rules: super::MoveRules,
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<Option<(&'static str, Option<u32>)>> {
         if !world.inventory.received() || world.inventory.stale() {
             return Ok(Some(("Wait for a current inventory snapshot", None)));
         }
-        if !known_slot(&world.inventory, slot) {
+        // On ordered moves that settle by silence, the player can use the
+        // projected slot immediately. This leaves inventory custody unchanged.
+        if !rules.settles_by_silence() && !known_slot(&world.inventory, slot) {
             return Ok(Some(("Wait for that item's moves to be confirmed", None)));
         }
         let Some((meal, name)) = world.inventory.items().get(&slot).and_then(|item| {

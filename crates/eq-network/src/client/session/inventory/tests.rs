@@ -1914,14 +1914,19 @@ fn meals_withhold_stale_moved_food_and_merchant_inventory() {
     let outcome = testing::run(|out| owner.nourished(report, true, &mut world, out));
     outcome.result.unwrap();
     assert_eq!(outcome.sent, []);
-    let mut refused = None;
-    testing::run(|out| {
-        refused = owner.by_hand(InventorySlot(25), &mut world, out)?;
-        Ok::<(), anyhow::Error>(())
-    })
-    .result
-    .unwrap();
-    assert!(refused.is_some());
+    for rules in [MoveRules::Takp, MoveRules::Quarm] {
+        let mut refused = None;
+        let outcome = testing::run(|out| {
+            refused = owner.by_hand(InventorySlot(25), rules, &mut world, out)?;
+            Ok::<(), anyhow::Error>(())
+        });
+        outcome.result.unwrap();
+        assert_eq!(outcome.sent, no_sends());
+        assert_eq!(
+            refused,
+            Some(("Wait for that item's moves to be confirmed", None))
+        );
+    }
     let (_, mut world) = fed(1000, 6000);
     let outcome = testing::run(|out| owner.nourished(report, false, &mut world, out));
     outcome.result.unwrap();
@@ -1994,7 +1999,7 @@ fn a_move_is_predicted_when_sent_and_settles_when_the_server_lets_it_stand() {
     assert_eq!(outcome.sent.len(), 1);
     assert_eq!(outcome.sent[0].opcode, MOVE_OPCODE);
     assert!(matches!(
-        outcome.events[..],
+        &outcome.events[..],
         [ClientEvent::World(WorldEvent::InventoryAnswer(Admitted {
             event: InventoryAnswer::Action {
                 update: Some(InventoryUpdate::Prediction(_)),
@@ -2002,7 +2007,7 @@ fn a_move_is_predicted_when_sent_and_settles_when_the_server_lets_it_stand() {
                 ..
             },
             ..
-        }))]
+        })), ClientEvent::Diagnostic(line)] if line.starts_with("Item move sent from=22 to=30 ")
     ));
     assert!(world.inventory.predicted());
     let later = Instant::now() + REFUSAL_WINDOW;
@@ -2012,6 +2017,11 @@ fn a_move_is_predicted_when_sent_and_settles_when_the_server_lets_it_stand() {
         inventory_events(&outcome.events),
         [&InventoryUpdate::Settled]
     );
+    assert!(outcome
+        .events
+        .iter()
+        .any(|event| matches!(event, ClientEvent::Diagnostic(line)
+        if line == "Local inventory settlement after the refusal window slots=[22, 30]")));
     assert!(!world.inventory.predicted());
 }
 
@@ -3508,4 +3518,36 @@ fn manual_meal_feedback_requires_current_inventory_and_a_supported_send() {
         [] as [(u64, serde_json::Value); 0]
     );
     assert_eq!(world.inventory.items(), &before);
+}
+
+#[test]
+fn a_submitted_carried_move_releases_a_manual_bite_but_not_an_automatic_one() {
+    use eq_network_game::food::{consume, Meal, Nourishment};
+    let (mut belongings, mut world) = fed(1000, 6000);
+    let request =
+        ClientCommand::Inventory(Stamp::now(5).on(InventoryCommand::Move(InventoryMove {
+            sequence: None,
+            revision: world.inventory.revision(),
+            from: InventorySlot(22),
+            to: InventorySlot(25),
+            quantity: MoveQuantity::Whole,
+        })));
+    let moved = testing::run(|out| belongings.handle(&request, &mut world, out));
+    moved.result.unwrap();
+    assert_eq!(moved.sent.len(), 1);
+    assert!(world.inventory.predicted());
+    let report = Nourishment {
+        fatigue: None,
+        food: 1000,
+        water: 6000,
+    };
+    let automatic = testing::run(|out| belongings.meals.nourished(report, true, &mut world, out));
+    automatic.result.unwrap();
+    assert_eq!(automatic.sent, no_sends());
+    let command = ClientCommand::Food(Stamp::now(5).on(FoodCommand::Consume {
+        slot: InventorySlot(25),
+    }));
+    let manual = testing::run(|out| belongings.handle(&command, &mut world, out));
+    manual.result.unwrap();
+    assert_eq!(manual.sent, [consume(InventorySlot(25), Meal::Food, true)]);
 }

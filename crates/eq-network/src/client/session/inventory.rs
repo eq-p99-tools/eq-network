@@ -699,6 +699,7 @@ impl Belongings {
             }
             Err(refused) => (None, Some(refused.reason().to_owned())),
         };
+        let submitted = update.is_some();
         out.log
             .send(ClientEvent::World(WorldEvent::InventoryAnswer(Admitted {
                 session_id: stamp.session_id,
@@ -708,7 +709,14 @@ impl Belongings {
                     update,
                     error,
                 },
-            })))
+            })))?;
+        if submitted && self.rules.settles_by_silence() {
+            out.log.diagnostic(format!(
+                "Item move sent from={} to={} revision={} quantity={:?}",
+                request.from.0, request.to.0, request.revision, request.quantity
+            ))?;
+        }
+        Ok(())
     }
 
     /// Destruction is owned here, once. Transport failure ends admission and
@@ -1472,7 +1480,7 @@ impl Feature for Belongings {
             ClientCommand::Food(Stamped {
                 stamp: Stamp { session_id, .. },
                 command: FoodCommand::Consume { slot, .. },
-            }) => match self.meals.by_hand(*slot, world, out)? {
+            }) => match self.meals.by_hand(*slot, self.rules, world, out)? {
                 Some((reason, string_id)) => {
                     Ok(out
                         .log
@@ -1512,7 +1520,21 @@ impl Feature for Belongings {
     fn tick(&mut self, now: Instant, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
         if self.rules.settles_by_silence() {
             if let Some(update) = self.settlement.due(&world.inventory, now) {
+                let mut slots: Vec<_> = world
+                    .inventory
+                    .prediction_origins()
+                    .map(|(slot, _)| slot.0)
+                    .collect();
                 change(update, world, out)?;
+                slots.retain(|id| {
+                    !world
+                        .inventory
+                        .prediction_origins()
+                        .any(|(slot, _)| slot.0 == *id)
+                });
+                out.log.diagnostic(format!(
+                    "Local inventory settlement after the refusal window slots={slots:?}"
+                ))?;
             }
         }
         if self.trades.expire(now) {
