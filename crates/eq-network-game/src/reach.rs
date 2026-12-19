@@ -88,14 +88,13 @@ pub const TITANIUM: Reaches = Reaches {
     // Unread (checklist 6.312): no reach of the client's own.
     merchants: None,
     containers: None,
-    // Refused when greater than 15 (0x640e28; s8a T8), with string 12418;
-    // the distance routine's dimension is unread, so height counts.
+    // The session currently counts height and includes the boundary.
     bandage: Reach {
         distance: 15.0,
         flat: false,
         inclusive: true,
     },
-    too_far_to_bandage: 12418,
+    too_far_to_bandage: crate::bind_wound::strings::TOO_FAR,
     // Begging and Pick Pockets take 0x439d16(you, target, 0), which calls
     // 0x439c41 with 0 for its last argument: the flat (x, y) distance of
     // the two origins, height ignored, at most 15 ([0x640e28]; read R49-31
@@ -134,13 +133,13 @@ pub const EQMAC: Reaches = Reaches {
         flat: false,
         inclusive: true,
     }),
-    // A 2-D distance under 15 (0x5e44d4), with string 420.
+    // A 2-D distance under 15 (0x5e44d4).
     bandage: Reach {
         distance: 15.0,
         flat: true,
         inclusive: false,
     },
-    too_far_to_bandage: 420,
+    too_far_to_bandage: crate::bind_wound::strings::TOO_FAR,
     // Unread for the Mac-era program: the bandage's reach, as before
     // (checklist 6.631).
     beg_pick: Reach {
