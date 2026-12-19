@@ -428,7 +428,7 @@ fn kind(command: &ClientCommand) -> usize {
             ..
         }) => 129,
         ClientCommand::Task(Stamped {
-            command: TaskCommand::DeclineAll,
+            command: TaskCommand::DeclineAll { .. },
             ..
         }) => 130,
         ClientCommand::Task(Stamped {
@@ -1542,9 +1542,12 @@ pub(super) fn zone_commands() -> Vec<ClientCommand> {
                 session_id,
                 created,
             }
-            .on(TaskCommand::Accept { task_id: 9 }),
+            .on(TaskCommand::Accept {
+                generation: 1,
+                task_id: 9,
+            }),
         ),
-        ClientCommand::Task(Stamp::now(session_id).on(TaskCommand::DeclineAll)),
+        ClientCommand::Task(Stamp::now(session_id).on(TaskCommand::DeclineAll { generation: 1 })),
         ClientCommand::Task(
             Stamp {
                 session_id,

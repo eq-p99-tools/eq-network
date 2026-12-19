@@ -23,10 +23,14 @@ fn message(opcode: u16, body: &[u8]) -> Message {
 
 /// `SendTaskSelector`'s offer of `tasks` from spawn 77.
 fn offer(tasks: &[u32]) -> Message {
+    from_giver(77, tasks)
+}
+
+fn from_giver(giver: u32, tasks: &[u32]) -> Message {
     let mut record = Record::default()
         .word(u32::try_from(tasks.len()).unwrap())
         .word(2)
-        .word(77);
+        .word(giver);
     for task_id in tasks {
         record = record
             .word(*task_id)
@@ -78,13 +82,16 @@ fn completed(count: u32) -> Message {
     message(tasks::COMPLETED_OPCODE, &record.0)
 }
 
-fn accept(task_id: u32) -> ClientCommand {
+fn accept(generation: u64, task_id: u32) -> ClientCommand {
     ClientCommand::Task(
         Stamp {
             session_id: 5,
             created: Instant::now(),
         }
-        .on(TaskCommand::Accept { task_id }),
+        .on(TaskCommand::Accept {
+            generation,
+            task_id,
+        }),
     )
 }
 
@@ -156,19 +163,27 @@ fn sent_nothing(outcome: &(Vec<(u16, Vec<u8>)>, Option<String>)) -> bool {
 fn an_accept_goes_only_for_an_offered_task_while_its_npc_giver_is_held() {
     let mut journal = Journal::with_requests();
     let mut world = World::new(5);
-    assert!(sent_nothing(&run(&mut journal, &mut world, &accept(1000))));
+    assert!(sent_nothing(&run(
+        &mut journal,
+        &mut world,
+        &accept(1, 1000)
+    )));
 
     let events = hear(&mut journal, &mut world, &offer(&[1000, 1001]));
     assert!(matches!(
         &events[..],
-        [ClientEvent::World(WorldEvent::TaskAnswer(Admitted { session_id: 5, event: TaskAnswer::Offered { offers } }))]
+        [ClientEvent::World(WorldEvent::TaskAnswer(Admitted { session_id: 5, event: TaskAnswer::Offered { generation: 1, offers } }))]
             if offers.giver == 77 && offers.tasks.len() == 2
     ));
     // Not offered, and task 0, are refused; the offer stands.
-    assert!(sent_nothing(&run(&mut journal, &mut world, &accept(999))));
-    assert!(sent_nothing(&run(&mut journal, &mut world, &accept(0))));
+    assert!(sent_nothing(&run(
+        &mut journal,
+        &mut world,
+        &accept(1, 999)
+    )));
+    assert!(sent_nothing(&run(&mut journal, &mut world, &accept(1, 0))));
     // The giver isn't a spawn the session holds: refused, and the offer goes.
-    let gone = run(&mut journal, &mut world, &accept(1000));
+    let gone = run(&mut journal, &mut world, &accept(1, 1000));
     assert!(sent_nothing(&gone), "{gone:?}");
     assert!(journal.requests.as_ref().unwrap().offer.is_none());
 
@@ -177,18 +192,81 @@ fn an_accept_goes_only_for_an_offered_task_while_its_npc_giver_is_held() {
     world
         .spawns
         .insert(testing::spawn(77, SpawnKind::NpcCorpse));
-    assert!(sent_nothing(&run(&mut journal, &mut world, &accept(1000))));
+    assert!(sent_nothing(&run(
+        &mut journal,
+        &mut world,
+        &accept(2, 1000)
+    )));
 
     hear(&mut journal, &mut world, &offer(&[1000, 1001]));
     world.spawns.insert(testing::spawn(77, SpawnKind::Npc));
-    let (sent, refusal) = run(&mut journal, &mut world, &accept(1001));
+    let (sent, refusal) = run(&mut journal, &mut world, &accept(3, 1001));
     assert_eq!(refusal, None);
     assert_eq!(
         sent,
         [(0x207f, vec![2, 0, 0, 0, 0xe9, 0x03, 0, 0, 77, 0, 0, 0])]
     );
     // One send drops the offer, as EQEmu clears its own.
-    assert!(sent_nothing(&run(&mut journal, &mut world, &accept(1000))));
+    assert!(sent_nothing(&run(
+        &mut journal,
+        &mut world,
+        &accept(3, 1000)
+    )));
+}
+
+fn hear_generation(journal: &mut Journal, world: &mut World, giver: u32) -> u64 {
+    let events = hear(journal, world, &from_giver(giver, &[1000]));
+    let [ClientEvent::World(WorldEvent::TaskAnswer(Admitted {
+        session_id: 5,
+        event: TaskAnswer::Offered { generation, offers },
+    }))] = events.as_slice()
+    else {
+        panic!("expected one admitted task offer");
+    };
+    assert_eq!(offers.giver, giver);
+    *generation
+}
+
+#[test]
+fn a_queued_accept_cannot_take_a_replacement_even_for_the_same_task() {
+    for giver in [77_u8, 78] {
+        let mut journal = Journal::with_requests();
+        let mut world = World::new(5);
+        world.spawns.insert(testing::spawn(77, SpawnKind::Npc));
+        world
+            .spawns
+            .insert(testing::spawn(giver.into(), SpawnKind::Npc));
+        let first = hear_generation(&mut journal, &mut world, 77);
+        let queued = accept(first, 1000);
+        let next = hear_generation(&mut journal, &mut world, giver.into());
+        assert!(next > first);
+        assert!(sent_nothing(&run(&mut journal, &mut world, &queued)));
+        let current = accept(next, 1000);
+        assert_eq!(
+            run(&mut journal, &mut world, &current),
+            (
+                vec![(0x207f, vec![2, 0, 0, 0, 0xe8, 0x03, 0, 0, giver, 0, 0, 0])],
+                None
+            )
+        );
+        assert!(sent_nothing(&run(&mut journal, &mut world, &current)));
+    }
+}
+
+#[test]
+fn a_queued_decline_cannot_dismiss_an_identical_reoffer() {
+    let mut journal = Journal::with_requests();
+    let mut world = World::new(5);
+    let decline =
+        |generation| ClientCommand::Task(Stamp::now(5).on(TaskCommand::DeclineAll { generation }));
+    let first = hear_generation(&mut journal, &mut world, 77);
+    let queued = decline(first);
+    let next = hear_generation(&mut journal, &mut world, 77);
+    assert!(next > first);
+    assert!(sent_nothing(&run(&mut journal, &mut world, &queued)));
+    let current = decline(next);
+    assert_eq!(run(&mut journal, &mut world, &current), (vec![], None));
+    assert!(sent_nothing(&run(&mut journal, &mut world, &current)));
 }
 
 #[test]
@@ -198,7 +276,11 @@ fn a_task_already_held_is_not_accepted_again() {
     world.spawns.insert(testing::spawn(77, SpawnKind::Npc));
     hear(&mut journal, &mut world, &described(3, 1000));
     hear(&mut journal, &mut world, &offer(&[1000]));
-    assert!(sent_nothing(&run(&mut journal, &mut world, &accept(1000))));
+    assert!(sent_nothing(&run(
+        &mut journal,
+        &mut world,
+        &accept(1, 1000)
+    )));
     assert!(journal.requests.as_ref().unwrap().offer.is_some());
 }
 
@@ -233,12 +315,16 @@ fn an_offer_before_the_admission_is_refused_and_not_kept() {
 fn a_decline_sends_nothing_and_ends_the_offer() {
     let mut journal = Journal::with_requests();
     let mut world = World::new(5);
-    let decline = ClientCommand::Task(Stamp::now(5).on(TaskCommand::DeclineAll));
+    let decline = ClientCommand::Task(Stamp::now(5).on(TaskCommand::DeclineAll { generation: 1 }));
     assert!(sent_nothing(&run(&mut journal, &mut world, &decline)));
     hear(&mut journal, &mut world, &offer(&[1000]));
     assert_eq!(run(&mut journal, &mut world, &decline), (vec![], None));
     world.spawns.insert(testing::spawn(77, SpawnKind::Npc));
-    assert!(sent_nothing(&run(&mut journal, &mut world, &accept(1000))));
+    assert!(sent_nothing(&run(
+        &mut journal,
+        &mut world,
+        &accept(1, 1000)
+    )));
 }
 
 #[test]
@@ -336,8 +422,8 @@ fn a_journal_without_requests_owns_none_and_still_tells_offers() {
     let mut world = World::new(5);
     assert_eq!(journal.capabilities(), vec![]);
     for command in [
-        accept(1),
-        ClientCommand::Task(Stamp::now(5).on(TaskCommand::DeclineAll)),
+        accept(1, 1),
+        ClientCommand::Task(Stamp::now(5).on(TaskCommand::DeclineAll { generation: 1 })),
         cancel(QUEST_3),
         history(0),
         timers(),
@@ -348,7 +434,7 @@ fn a_journal_without_requests_owns_none_and_still_tells_offers() {
     assert!(matches!(
         &events[..],
         [ClientEvent::World(WorldEvent::TaskAnswer(Admitted {
-            event: TaskAnswer::Offered { .. },
+            event: TaskAnswer::Offered { generation: 1, .. },
             ..
         }))]
     ));

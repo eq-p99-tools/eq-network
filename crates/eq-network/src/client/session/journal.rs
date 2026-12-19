@@ -72,6 +72,8 @@ pub(super) struct Journal {
     refused: Vec<Refused>,
     /// How many refusals before the admission came past the bound.
     dropped: usize,
+    /// Increases for every admitted offer, including identical replacements.
+    offer_generation: u64,
     /// The player's requests, where the session offers them.
     requests: Option<requests::Requests>,
 }
@@ -97,12 +99,18 @@ impl Journal {
             News::Offered(_) if !admitted => Err("a task offer before the admission"),
             News::History(_) if !admitted => Err("a task history before the admission"),
             News::Offered(offers) => {
+                let generation = self
+                    .offer_generation
+                    .checked_add(1)
+                    .ok_or("task offer generation exhausted")?;
+                self.offer_generation = generation;
                 if let Some(requests) = &mut self.requests {
-                    requests.offer = Some(offers.clone());
+                    requests.offer = Some((generation, offers.clone()));
                 }
                 Ok(WorldEvent::TaskAnswer(Admitted {
                     session_id,
                     event: TaskAnswer::Offered {
+                        generation,
                         offers: offers.clone(),
                     },
                 }))

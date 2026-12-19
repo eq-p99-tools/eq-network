@@ -53,7 +53,7 @@ pub(super) const PACE: Duration = Duration::from_secs(1);
 #[derive(Debug, Default)]
 pub(super) struct Requests {
     /// The last offer heard in this admission, until it is answered.
-    pub(super) offer: Option<TaskOffers>,
+    pub(super) offer: Option<(u64, TaskOffers)>,
     /// The slots a cancel was sent for, until the server's removal.
     pub(super) cancelling: HashSet<TaskSlot>,
     history_sent: Option<Instant>,
@@ -84,7 +84,7 @@ impl Requests {
         };
         match stamped.command {
             TaskCommand::Accept { task_id, .. } => self.accept(task_id, entries, world, out),
-            TaskCommand::DeclineAll => {
+            TaskCommand::DeclineAll { .. } => {
                 if self.offer.take().is_none() {
                     return Err(Refused::because("No task is offered.").into());
                 }
@@ -134,7 +134,7 @@ impl Requests {
         world: &World,
         out: &mut Out<'_, '_>,
     ) -> Handled {
-        let Some(offer) = &self.offer else {
+        let Some((_, offer)) = &self.offer else {
             return Err(Refused::because("No task is offered.").into());
         };
         if task_id == 0 || !offer.tasks.iter().any(|task| task.task_id == task_id) {

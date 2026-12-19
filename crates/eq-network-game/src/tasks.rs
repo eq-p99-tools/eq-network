@@ -583,11 +583,16 @@ pub enum TaskCommand {
     /// giver must still be in the zone. A host may send it from a click, a
     /// social, a hotbutton or a script.
     Accept {
+        /// The generation returned with the offer in this admission.
+        generation: u64,
         /// The offered task.
         task_id: u32,
     },
     /// Close the last offer without taking a task.
-    DeclineAll,
+    DeclineAll {
+        /// The generation returned with the offer in this admission.
+        generation: u64,
+    },
     /// Cancel a journal entry, losing its progress
     /// ([`offers`]). A host asks the player first when it
     /// comes from a click; a script's own step asks nothing.
@@ -615,7 +620,7 @@ impl TaskCommand {
             | Self::Cancel { .. }
             | Self::AskHistory { .. }
             | Self::ListTimers => true,
-            Self::DeclineAll => false,
+            Self::DeclineAll { .. } => false,
         }
     }
 
@@ -624,7 +629,7 @@ impl TaskCommand {
     pub const fn name(&self) -> &'static str {
         match self {
             Self::Accept { .. } => "AcceptTask",
-            Self::DeclineAll => "DeclineTasks",
+            Self::DeclineAll { .. } => "DeclineTasks",
             Self::Cancel { .. } => "CancelTask",
             Self::AskHistory { .. } => "AskTaskHistory",
             Self::ListTimers => "ListTaskTimers",
@@ -671,6 +676,8 @@ pub enum TaskAnswer {
     /// offer stands until the player takes one or declines, the next offer,
     /// or the zone's end.
     Offered {
+        /// Identifies this offer within the admission, even on an identical reoffer.
+        generation: u64,
         /// The offer, as sent.
         offers: offers::TaskOffers,
     },
