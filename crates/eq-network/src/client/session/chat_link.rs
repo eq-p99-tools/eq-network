@@ -74,7 +74,7 @@ fn connect(
     stop: &AtomicBool,
 ) -> Result<Box<dyn Transport + Send>, LinkLoss> {
     let server = login.server();
-    let address = crate::client::endpoint(&server.host, server.port, local_only)
+    let address = crate::client::endpoint(&server.host, server.port, local_only, None)
         .map_err(|_| LinkLoss::Address)?;
     crate::transport::Session::connect_cancellable(address, false, stop)
         .map(|session| Box::new(session.with_one_byte_opcodes()) as Box<dyn Transport + Send>)

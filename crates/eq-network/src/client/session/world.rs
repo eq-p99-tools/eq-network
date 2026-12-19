@@ -525,7 +525,7 @@ fn titanium_owned(
     let credentials = context.credentials;
     let stop = context.stop;
     let mut session = Session::connect_cancellable(
-        crate::client::endpoint(ip, 9000, config.local_only)?,
+        crate::client::endpoint(ip, 9000, config.local_only, Some(log))?,
         true,
         stop.flag(),
     )?;

@@ -116,12 +116,35 @@ fn local_only_includes_shared_space_but_stops_at_both_edges() {
 
 #[test]
 fn local_only_sessions_refuse_public_servers() {
-    assert!(endpoint("127.0.0.1", 5998, true).is_ok());
-    assert!(endpoint("172.19.88.182", 5998, true).is_ok());
-    assert!(endpoint("192.168.1.20", 9000, true).is_ok());
-    let public = endpoint("8.8.8.8", 5998, true).unwrap_err().to_string();
+    assert!(endpoint("127.0.0.1", 5998, true, None).is_ok());
+    assert!(endpoint("172.19.88.182", 5998, true, None).is_ok());
+    assert!(endpoint("192.168.1.20", 9000, true, None).is_ok());
+    let public = endpoint("8.8.8.8", 5998, true, None)
+        .unwrap_err()
+        .to_string();
     assert!(public.contains("local-only"), "{public}");
-    assert!(endpoint("8.8.8.8", 5998, false).is_ok());
+    assert!(endpoint("8.8.8.8", 5998, false, None).is_ok());
+}
+
+#[test]
+fn local_only_logs_the_rejected_endpoint_once_and_says_nothing_on_success() {
+    let config = ClientConfig::new("ACCOUNT", "PASSWORD", "Test Server", "Tester");
+    let mut diagnostics = Vec::new();
+    let mut handler = |event| {
+        if let ClientEvent::Diagnostic(message) = event {
+            diagnostics.push(message);
+        }
+        Ok(())
+    };
+    let mut log = Events::new(&config, &mut handler);
+    assert!(endpoint("100.64.0.1", 9000, true, Some(&mut log)).is_ok());
+    assert!(endpoint("8.8.8.8", 9000, false, Some(&mut log)).is_ok());
+    let error = endpoint("8.8.8.8", 9000, true, Some(&mut log)).unwrap_err();
+    assert_eq!(
+        diagnostics,
+        ["local-only session refused the non-local server 8.8.8.8:9000"]
+    );
+    assert_eq!(error.to_string(), diagnostics[0]);
 }
 
 #[test]

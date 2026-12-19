@@ -79,7 +79,7 @@ pub(in crate::client::session) fn world(
     let config = &context.config;
     world_at(
         context,
-        crate::client::endpoint(ip, 9000, config.local_only)?,
+        crate::client::endpoint(ip, 9000, config.local_only, Some(log))?,
         flags,
         log,
     )

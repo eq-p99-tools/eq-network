@@ -414,7 +414,7 @@ pub(super) fn run(
     let config = &context.config;
     let server = servers::server_type(config.protocol);
     let mut session = server.wire().connect_zone(
-        crate::client::endpoint(host, port, config.local_only)?,
+        crate::client::endpoint(host, port, config.local_only, Some(log))?,
         context.stop.flag(),
     )?;
     run_connected(

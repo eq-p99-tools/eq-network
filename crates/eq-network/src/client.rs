@@ -262,8 +262,8 @@ pub struct ClientConfig {
     pub channels: Option<HashSet<ChannelName>>,
     /// Delay before starting a fresh session after a recoverable failure.
     pub reconnect_delay: Duration,
-    /// Refuse login, world and zone servers outside this machine and its private
-    /// network, so test tooling can never reach a public server.
+    /// Limit login, world and zone connections to loopback, private, link-local
+    /// or shared IPv4 space. The address alone does not authenticate the peer.
     pub local_only: bool,
     /// What the session eats and drinks on its own for a hungry or thirsty
     /// player; by default nothing with modifiers.
@@ -1435,25 +1435,39 @@ fn motion_refused(
     })
 }
 
-/// Resolves a server to the IPv4 address both client generations use, refusing
-/// one outside this machine and its private network when `local_only` is set.
-fn endpoint(host: &str, port: u16, local_only: bool) -> Result<std::net::SocketAddr> {
+/// Resolve once and check the address the transport will actually use.
+/// Login, world and zone report refusals. The separate chat link keeps
+/// its offered address private and reports only its existing link loss.
+fn endpoint(
+    host: &str,
+    port: u16,
+    local_only: bool,
+    log: Option<&mut Events<'_>>,
+) -> Result<std::net::SocketAddr> {
     use std::net::ToSocketAddrs;
     let address = (host, port)
         .to_socket_addrs()?
         .find(std::net::SocketAddr::is_ipv4)
         .context("no IPv4 address for server")?;
-    ensure!(
-        !local_only || is_local(address.ip()),
-        "local-only session refused the non-local server {address}"
-    );
+    if local_only && !is_local(address.ip()) {
+        let reason = format!("local-only session refused the non-local server {address}");
+        if let Some(log) = log {
+            log.diagnostic(reason.clone())?;
+        }
+        anyhow::bail!(reason);
+    }
     Ok(address)
 }
 
-/// Loopback, private (RFC 1918) and link-local addresses.
+/// Include shared IPv4 space (RFC 6598) used by overlays such as Tailscale.
 fn is_local(ip: std::net::IpAddr) -> bool {
     match ip {
-        std::net::IpAddr::V4(ip) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
+        std::net::IpAddr::V4(ip) => {
+            ip.is_loopback()
+                || ip.is_private()
+                || ip.is_link_local()
+                || matches!(ip.octets(), [100, 64..=127, _, _])
+        }
         std::net::IpAddr::V6(ip) => ip.is_loopback(),
     }
 }

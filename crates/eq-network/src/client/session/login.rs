@@ -174,7 +174,7 @@ fn exchange(
 ) -> Result<(Credentials, String)> {
     let opcodes = LoginOpcodes::of(wire.dialect())?;
     let mut session = Session::connect_cancellable(
-        crate::client::endpoint(&config.host, config.port, config.local_only)?,
+        crate::client::endpoint(&config.host, config.port, config.local_only, Some(log))?,
         false,
         stop.flag(),
     )?;

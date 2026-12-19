@@ -49,7 +49,7 @@ pub(in crate::client::session) fn login(
     log: &mut Events<'_>,
 ) -> Result<(Credentials, String)> {
     let mut session = OldSession::connect_cancellable(
-        crate::client::endpoint(&config.host, config.port, config.local_only)?,
+        crate::client::endpoint(&config.host, config.port, config.local_only, Some(log))?,
         stop.flag(),
     )?;
     session.send(LOGIN_SESSION_READY, &[])?;
