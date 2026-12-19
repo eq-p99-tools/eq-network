@@ -332,7 +332,7 @@ fn bandaging_needs_a_bandage_and_another_player_close_by() {
         Ability::BindWound,
         now,
     );
-    assert!(outcome.sent.is_empty());
+    assert!(outcome.sent.is_empty(), "sent {:?}", outcome.sent);
     // Titanium's bandage line takes the selected player's name.
     assert_eq!(
         official(&outcome.events),
