@@ -79,8 +79,7 @@ pub enum AutoEat {
     /// ([`ItemDetails::has_modifiers`]).
     #[default]
     Plain,
-    /// The first food or drink carried, whatever it does, as the official
-    /// client eats.
+    /// The first food or drink in a general inventory slot, including modified items.
     Anything,
 }
 
@@ -95,7 +94,7 @@ impl AutoEat {
 /// Why a hungry or thirsty player went without.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub enum Shortage {
-    /// They carry nothing to eat or drink.
+    /// No general inventory slot holds the required food or drink.
     Nothing,
     /// They carry only food or drink with modifiers, which is theirs to eat
     /// or drink by hand ([`AutoEat::Plain`]).
@@ -197,6 +196,14 @@ pub fn eqmac_profile(profile: &[u8]) -> Result<Nourishment> {
     })
 }
 
+/// Whether the session can take a meal from this slot. Automatic meals
+/// search the eight general slots. A manual request keeps the client's
+/// top-level slot range. Neither path reaches inside a container.
+#[must_use]
+pub const fn allows_meal_slot(slot: InventorySlot, by_hand: bool) -> bool {
+    slot.is_pack() || (by_hand && matches!(slot.0, 0..=31))
+}
+
 /// The player eats or drinks the item in a slot (`Consume_Struct`): on the
 /// client's own, or by hand.
 #[must_use]
@@ -243,8 +250,8 @@ pub fn eqmac_consume(slot: InventorySlot, meal: Meal, by_hand: bool) -> Result<E
 /// to eat and drink automatically never does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FoodCommand {
-    /// Eat or drink the item in a slot by hand. The session eats and drinks
-    /// on its own when the player turns hungry or thirsty.
+    /// Eat or drink an item by hand from a top-level inventory slot.
+    /// Move an item out of its bag before consuming it.
     Consume {
         /// The item's slot.
         slot: crate::inventory::InventorySlot,
