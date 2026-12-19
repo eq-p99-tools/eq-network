@@ -503,6 +503,26 @@ impl Session {
         self.inbox.as_ref()
     }
 
+    fn service_reliability(&mut self, now: Instant) -> Result<()> {
+        for pending in &mut self.pending {
+            if now.duration_since(pending.sent) >= RELIABLE_RETRY_INTERVAL {
+                ensure!(
+                    pending.attempts < MAX_RELIABLE_ATTEMPTS,
+                    "server did not acknowledge a reliable packet"
+                );
+                self.socket.send(&pending.packet)?;
+                self.sent_count.set(self.sent_count.get() + 1);
+                pending.sent = now;
+                pending.attempts += 1;
+            }
+        }
+        ensure!(
+            now.duration_since(self.last_receive) < Duration::from_secs(60),
+            "server stopped responding"
+        );
+        Ok(())
+    }
+
     /// One turn of the session: what is due is sent, then at most one
     /// datagram is handled. With a deadline the wait for it ends there or
     /// at a wake; without one it ends at the socket's read timeout.
@@ -519,22 +539,7 @@ impl Session {
         if let Some(application) = self.applications.pop_front() {
             return Ok(Some(application));
         }
-        for pending in &mut self.pending {
-            if pending.sent.elapsed() >= RELIABLE_RETRY_INTERVAL {
-                ensure!(
-                    pending.attempts < MAX_RELIABLE_ATTEMPTS,
-                    "server did not acknowledge a reliable packet"
-                );
-                self.socket.send(&pending.packet)?;
-                self.sent_count.set(self.sent_count.get() + 1);
-                pending.sent = Instant::now();
-                pending.attempts += 1;
-            }
-        }
-        ensure!(
-            self.last_receive.elapsed() < Duration::from_secs(60),
-            "server stopped responding"
-        );
+        self.service_reliability(Instant::now())?;
         if Instant::now() >= self.next_stats {
             let token =
                 u16::try_from(self.started.elapsed().as_millis() % (u128::from(u16::MAX) + 1))?;
@@ -1226,3 +1231,5 @@ mod ping_tests;
 
 #[cfg(test)]
 mod receive_clock_tests;
+#[cfg(test)]
+mod timeout_tests;
