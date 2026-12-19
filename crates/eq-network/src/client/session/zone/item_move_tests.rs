@@ -2532,3 +2532,33 @@ fn drink_after_a_move_still_requires_current_admission_and_inventory() {
         }
     }
 }
+
+#[test]
+fn both_manual_drinks_can_follow_the_cursor_move_before_any_other_food_or_update() {
+    use eq_network_game::food::{consume, FoodAnswer, Meal};
+
+    let protocol = ServerProtocol::Project1999;
+    let (mut features, mut world) = drink_move_fixture(protocol);
+    send_drink_move(protocol, &mut features, &mut world, 251, 30);
+    send_drink_move(protocol, &mut features, &mut world, 30, 23);
+    let mut attempts = Vec::new();
+    for _ in 0..2 {
+        let drink = manual_consume(&world, 23);
+        let outcome = submit(protocol, &mut features, &mut world, &drink);
+        assert!(outcome.result.unwrap());
+        let refusal = outcome.events.iter().find_map(|event| match event {
+            ClientEvent::World(WorldEvent::FoodAnswer(Admitted {
+                session_id: 5,
+                event: FoodAnswer::Refused { reason, .. },
+            })) => Some(reason.clone()),
+            _ => None,
+        });
+        attempts.push((outcome.sent, refusal));
+    }
+    let sip = || (vec![consume(InventorySlot(23), Meal::Drink, true)], None);
+    assert_eq!(attempts, [sip(), sip()]);
+    assert_eq!(
+        world.inventory.items()[&InventorySlot(24)].stack_count,
+        Some(2)
+    );
+}
