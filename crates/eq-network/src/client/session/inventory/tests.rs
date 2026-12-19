@@ -1128,7 +1128,7 @@ fn a_bite_by_hand_counts_and_a_full_player_is_told_so() {
     let bagged = InventorySlot(23).child(0).unwrap();
     let outcome = testing::run(|out| belongings.handle(&eat(bagged.0), &mut world, out));
     outcome.result.unwrap();
-    assert!(outcome.sent.is_empty());
+    assert_eq!(outcome.sent, []);
     assert_eq!(refusals(&outcome.events), ["You cannot eat or drink that"]);
     assert!(world.inventory.items().contains_key(&bagged));
     let drink = InventorySlot(29);
