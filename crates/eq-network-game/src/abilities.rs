@@ -69,6 +69,9 @@ const INVISIBILITY: u16 = 3;
 /// Barbarian, Troll and Ogre.
 const SLAMMERS: [u32; 3] = [2, 9, 10];
 
+/// Wood Elf, Dark Elf and Halfling (Titanium 0x4184f4, race switch at 0x418524).
+const HIDERS: [u32; 3] = [4, 6, 11];
+
 /// A skill the player uses on demand.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
 pub enum Ability {
@@ -223,8 +226,8 @@ impl Ability {
     }
 
     /// Whether a character with these skill values (by skill number) and
-    /// this race has it: a skill above zero, as servers require, or the
-    /// slam a Barbarian, Troll or Ogre bashes with. Anyone can fish, as a
+    /// this race has it. A racial slam or Hide can be available before
+    /// the first skill increase. Anyone can fish, as a
     /// tradeskill is used from nothing, and anyone can bandage; the server
     /// checks the pole and bait, and the session the bandage.
     #[must_use]
@@ -233,6 +236,7 @@ impl Ability {
         matches!(self, Self::Fishing | Self::BindWound)
             || skills.get(skill).is_some_and(|value| *value > 0)
             || (self == Self::Bash && SLAMMERS.contains(&race))
+            || (self == Self::Hide && HIDERS.contains(&race) && skills.get(skill) == Some(&0))
     }
 
     /// The ability for a skill, if the skill is one.
@@ -1127,5 +1131,18 @@ mod tests {
         assert_eq!(answer(BEGGING_OPCODE, 20, 5, 0, b""), None);
         assert!(titanium_answer(BEGGING_OPCODE, &[0; 19]).is_err());
         assert!(titanium_answer(PICK_POCKET_OPCODE, &[0; 28]).is_err());
+    }
+
+    #[test]
+    fn racial_hide_uses_a_received_zero_without_granting_other_skills() {
+        let mut skills = [0; 100];
+        for race in [4, 6, 11] {
+            assert!(Ability::Hide.known(&skills, race));
+            assert!(!Ability::Hide.known(&skills[..29], race));
+            assert!(!Ability::Sneak.known(&skills, race));
+        }
+        assert!(!Ability::Hide.known(&skills, 1));
+        skills[29] = 1;
+        assert!(Ability::Hide.known(&skills, 1));
     }
 }

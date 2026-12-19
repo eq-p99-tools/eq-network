@@ -264,6 +264,10 @@ impl Admission for TitaniumAdmission {
                     .context("spawn ID exceeds Titanium position field")?;
                 world.body.own(id);
                 *world.own_spawn.write(&OWNER) = Some(id);
+                // The own record uses the same kind byte as titanium_spawns.
+                if packet.body[83] == 0 {
+                    world.spawns.own_player(id);
+                }
                 self.spawn = Some(packet.body.clone());
             }
             DESCRIPTION_OPCODE => {

@@ -114,6 +114,8 @@ impl Listing {
                             ..
                         })
                     ) {
+                        // Titanium refuses /anonymous during roleplay with 13235
+                        // at 0x472546..0x472573, before the toggle at 0x472578.
                         if self.project1999
                             && matches!(
                                 anonymity,

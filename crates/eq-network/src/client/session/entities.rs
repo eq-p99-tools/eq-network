@@ -37,9 +37,20 @@ const MOST_SPAWNS: usize = 65_535;
 /// The zone's spawns, by spawn ID. Other features read it; only the entities
 /// feature changes it.
 #[derive(Debug, Default)]
-pub(super) struct Spawns(BTreeMap<u16, SpawnState>);
+pub(super) struct Spawns(BTreeMap<u16, SpawnState>, Option<u16>);
+
+impl super::feature::Owned<Spawns, Owner> {
+    // The validated Titanium entry record is separate from the public spawn list.
+    pub(super) fn own_player(&mut self, id: u16) {
+        self.write(&OWNER).1 = Some(id);
+    }
+}
 
 impl Spawns {
+    pub(super) fn is_own_player(&self, id: u16) -> bool {
+        self.1 == Some(id)
+    }
+
     pub(super) fn get(&self, id: u16) -> Option<&SpawnState> {
         self.0.get(&id)
     }
@@ -67,7 +78,14 @@ impl Spawns {
     }
 
     /// Converts a seen spawn other than our own to a corpse and clears its pet owner.
+    fn forget_own_player(&mut self, id: u32) {
+        if self.1.map(u32::from) == Some(id) {
+            self.1 = None;
+        }
+    }
+
     fn mark_corpse(&mut self, spawn_id: u32, own_spawn: Option<u16>) {
+        self.forget_own_player(spawn_id);
         if let Some(spawn) = u16::try_from(spawn_id)
             .ok()
             .filter(|id| Some(*id) != own_spawn)
@@ -83,10 +101,12 @@ impl Spawns {
         match event {
             WorldEvent::Spawns(spawns) => {
                 for spawn in spawns {
+                    self.forget_own_player(u32::from(spawn.spawn_id));
                     self.0.insert(spawn.spawn_id, spawn.clone());
                 }
             }
             WorldEvent::Despawn(id) => {
+                self.forget_own_player(u32::from(*id));
                 self.0.remove(id);
             }
             WorldEvent::Death(death) => self.mark_corpse(death.spawn_id, own_spawn),

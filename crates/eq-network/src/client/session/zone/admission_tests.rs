@@ -25,6 +25,7 @@ use std::{
 };
 
 mod aa_readiness_tests;
+mod racial_hide_tests;
 
 struct Script {
     incoming: VecDeque<Application>,

@@ -766,3 +766,101 @@ fn standing_bandage_kneel_is_independent_of_other_posture_departures() {
         }
     }
 }
+
+fn received_zero_hider() -> World {
+    let mut world = warrior();
+    let player = world.player.corrected().unwrap();
+    player.name = "Tester".into();
+    player.class = Some(9);
+    player.race = 11;
+    player.titanium_profile_type = Some(0);
+    player.skills = Some(vec![0; 100]);
+    *world.admitted = Some(Instant::now());
+    world.spawns.own_player(7);
+    world
+}
+
+#[test]
+fn zero_hide_does_not_bypass_the_existing_server_provider() {
+    let mut world = received_zero_hider();
+    let outcome = try_ability(
+        &mut Abilities::new(&[]),
+        &mut world,
+        Ability::Hide,
+        Instant::now(),
+    );
+    outcome.result.unwrap();
+    assert_eq!(
+        outcome.sent,
+        [] as [eq_network_game::command::EncodedCommand; 0]
+    );
+    assert_eq!(refused(&outcome.events), ["Not available on this server"]);
+    let outcome = try_ability(
+        &mut Abilities::default(),
+        &mut world,
+        Ability::Hide,
+        Instant::now(),
+    );
+    outcome.result.unwrap();
+    assert_eq!(outcome.sent.len(), 1);
+    assert_eq!(outcome.sent[0].opcode, 0x4312);
+}
+
+struct FailedHide(usize);
+
+impl super::super::feature::Sink for FailedHide {
+    fn send(&mut self, packet: &eq_network_game::command::EncodedCommand) -> Result<()> {
+        assert_eq!(packet.opcode, 0x4312);
+        self.0 += 1;
+        anyhow::bail!("synthetic Hide transport failure")
+    }
+
+    fn send_unreliable(&mut self, packet: &eq_network_game::command::EncodedCommand) -> Result<()> {
+        self.send(packet)
+    }
+
+    fn last_received_seconds(&self) -> u64 {
+        0
+    }
+}
+
+#[test]
+fn zero_hide_failed_wire_submission_never_publishes_used_or_starts_recovery() {
+    let mut world = received_zero_hider();
+    let mut abilities = Abilities::default();
+    let mut failure = FailedHide(0);
+    let before = world.player.as_ref().unwrap().clone();
+    let outcome = testing::run(|out| {
+        let mut failed = Out {
+            sink: &mut failure,
+            log: &mut *out.log,
+            wire: out.wire,
+            sender: out.sender,
+            now: out.now,
+        };
+        abilities.carry_out(
+            &ClientCommand::Skill(Stamp::now(5).on(SkillCommand::Use {
+                ability: Ability::Hide,
+                target: None,
+                in_liquid: false,
+            })),
+            &mut world,
+            &mut failed,
+        )
+    });
+    assert!(outcome.result.is_err());
+    assert_eq!(failure.0, 1);
+    assert_eq!(
+        outcome.sent,
+        [] as [eq_network_game::command::EncodedCommand; 0]
+    );
+    assert!(!outcome.events.iter().any(|event| matches!(
+        event,
+        ClientEvent::World(WorldEvent::AbilityAnswer(Admitted {
+            event: AbilityAnswer::Used { .. },
+            ..
+        }))
+    )));
+    assert_eq!(abilities.ready, BTreeMap::new());
+    assert_eq!(world.player.as_ref(), Some(&before));
+}

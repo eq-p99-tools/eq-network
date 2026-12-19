@@ -469,6 +469,8 @@ fn observe_receive_clock(
 }
 
 // The linear handshake keeps packet ordering and state transitions together.
+// Retire before close so other threads see Unavailable during network teardown.
+// The wrapper also retires on exits that bypass an explicit close.
 #[allow(clippy::too_many_lines)]
 fn run_connected_owner(
     context: &CharacterSession<'_>,
