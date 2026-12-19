@@ -30,7 +30,8 @@ pub(super) struct Meals {
 
 /// The first food or drink the player carries that the choice takes, as the
 /// official client looks for it: each general slot in turn, then what the
-/// bag in it holds.
+/// bag in it holds. Automatic meals search only the bag's real cells,
+/// even when inventory moves can reach extra cells beyond its size.
 fn first(inventory: &Inventory, meal: Meal, auto_eat: AutoEat) -> Option<InventorySlot> {
     let items = inventory.items();
     let is_meal = |slot: &InventorySlot| {
@@ -143,7 +144,7 @@ impl Meals {
         if !world.inventory.received() || world.inventory.stale() {
             return Ok(Some(("Wait for a current inventory snapshot", None)));
         }
-        if !food::allows_meal_slot(slot) {
+        if !matches!(slot.0, 0..=31) {
             return Ok(Some(("You cannot eat or drink that", None)));
         }
         // On ordered moves that settle by silence, the player can use the

@@ -197,13 +197,6 @@ pub fn eqmac_profile(profile: &[u8]) -> Result<Nourishment> {
     })
 }
 
-/// A meal requested by hand must be in a top-level inventory slot.
-/// Automatic hunger and thirst use their own search, including carried bags.
-#[must_use]
-pub const fn allows_meal_slot(slot: InventorySlot) -> bool {
-    matches!(slot.0, 0..=31)
-}
-
 /// The player eats or drinks the item in a slot (`Consume_Struct`): on the
 /// client's own, or by hand.
 #[must_use]

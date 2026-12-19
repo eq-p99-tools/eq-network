@@ -692,15 +692,6 @@ pub enum Request {
     },
 }
 
-/// Both wires enforce the session's manual meal rule.
-fn meal_slot(slot: InventorySlot, by_hand: bool) -> Result<InventorySlot> {
-    anyhow::ensure!(
-        !by_hand || food::allows_meal_slot(slot),
-        "Cannot consume from this slot"
-    );
-    Ok(slot)
-}
-
 /// The Titanium client's packet for a request from this sender.
 ///
 /// # Errors
@@ -998,7 +989,7 @@ pub fn titanium(request: &Request, sender: Sender<'_>) -> Result<EncodedCommand>
             slot,
             meal,
             by_hand,
-        } => food::consume(meal_slot(*slot, *by_hand)?, *meal, *by_hand),
+        } => food::consume(*slot, *meal, *by_hand),
         Request::ApplyPoison { slot } => crate::poisons::titanium_request(*slot)?,
         Request::Position(sample) => sample.packet()?,
         Request::Jump => movement::titanium_jump(),
@@ -1126,7 +1117,7 @@ pub fn eqmac(request: &Request, sender: Sender<'_>) -> Result<EncodedCommand> {
             slot,
             meal,
             by_hand,
-        } => food::eqmac_consume(meal_slot(*slot, *by_hand)?, *meal, *by_hand),
+        } => food::eqmac_consume(*slot, *meal, *by_hand),
         Request::ApplyPoison { slot } => crate::poisons::eqmac_request(*slot),
         Request::Depart => Ok(crate::quarm::depart(sender.spawn())),
         Request::CastItem {

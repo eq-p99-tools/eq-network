@@ -93,3 +93,45 @@ fn automatic_meals_search_each_bag_before_later_general_slots() {
         }
     }
 }
+
+#[test]
+fn automatic_meals_stop_at_the_last_real_bag_cell() {
+    use eq_network_game::food::{consume, Shortage};
+
+    let protocol = ServerProtocol::Project1999;
+    let wire = servers::server_type(protocol).wire();
+    for slot in [254, 255, 260] {
+        let mut bag = testing::item(22);
+        bag.bag_slots = 4;
+        let mut ration = stack(slot, 2);
+        ration.rules.item_type = 14;
+        let (mut features, mut world) = setup(protocol, vec![bag, ration]);
+        let slot = InventorySlot(slot);
+        assert_eq!(world.inventory.items()[&slot].stack_count, Some(2));
+        let report = Message::Event(WorldEvent::Nourishment(Nourishment {
+            food: 100,
+            water: 6000,
+            fatigue: None,
+        }));
+        let outcome = testing::run_on(wire, |out| features.observe(&report, &mut world, out));
+        outcome.result.unwrap();
+        if slot == InventorySlot(254) {
+            assert_eq!(outcome.sent, [consume(slot, Meal::Food, false)]);
+            assert_eq!(world.inventory.items()[&slot].stack_count, Some(1));
+        } else {
+            assert!(outcome.sent.is_empty(), "{slot:?} {:?}", outcome.sent);
+            assert_eq!(world.inventory.items()[&slot].stack_count, Some(2));
+            assert!(
+                outcome.events.iter().any(|event| matches!(
+                    event,
+                    ClientEvent::World(WorldEvent::NothingToEat {
+                        food: Some(Shortage::Nothing),
+                        water: None
+                    })
+                )),
+                "{slot:?} {:?}",
+                outcome.events
+            );
+        }
+    }
+}
