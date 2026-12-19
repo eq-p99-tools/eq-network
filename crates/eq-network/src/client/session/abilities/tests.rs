@@ -332,12 +332,11 @@ fn bandaging_needs_a_bandage_and_another_player_close_by() {
         Ability::BindWound,
         now,
     );
+    assert!(outcome.sent.is_empty());
+    // Titanium's bandage line takes the selected player's name.
     assert_eq!(
         official(&outcome.events),
-        [(
-            Some(eq_network_game::reach::TITANIUM.too_far_to_bandage),
-            vec!["Spawn 47".to_owned()]
-        )]
+        [(Some(420), vec!["Spawn 47".to_owned()])]
     );
     *world.target = Target::from(46);
     let outcome = try_ability(
