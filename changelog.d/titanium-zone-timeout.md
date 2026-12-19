@@ -1,0 +1,1 @@
+- Keep a quiet Titanium zone connected for up to three minutes, with the same limit on an outstanding reliable packet measured from its first send.

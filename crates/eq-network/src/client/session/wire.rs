@@ -351,9 +351,8 @@ impl Wire for Titanium {
     /// Titanium zones speak the modern transport, answering session
     /// requests.
     fn connect_zone(&self, address: SocketAddr, stop: &AtomicBool) -> Result<Box<dyn Transport>> {
-        Ok(Box::new(crate::transport::Session::connect_cancellable(
-            address, true, stop,
-        )?))
+        let session = crate::transport::Session::connect_cancellable(address, true, stop)?;
+        Ok(Box::new(session.with_titanium_zone_timeouts()))
     }
 
     fn admit(

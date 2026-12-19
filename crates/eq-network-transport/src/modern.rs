@@ -24,6 +24,32 @@ const READ_TIMEOUT: Duration = Duration::from_millis(50);
 const RELIABLE_RETRY_INTERVAL: Duration = Duration::from_secs(1);
 const MAX_RELIABLE_ATTEMPTS: u8 = 15;
 
+// Titanium gives an established zone connection and each outstanding
+// reliable packet the same lifetime, measured from different events.
+const TITANIUM_ZONE_LIMIT: Duration = Duration::from_secs(180);
+
+#[derive(Clone, Copy)]
+enum Timeouts {
+    Standard,
+    TitaniumZone,
+}
+
+impl Timeouts {
+    fn retry_allowed(self, pending: &Pending, now: Instant) -> bool {
+        match self {
+            Self::Standard => pending.attempts < MAX_RELIABLE_ATTEMPTS,
+            Self::TitaniumZone => now.duration_since(pending.first_sent) <= TITANIUM_ZONE_LIMIT,
+        }
+    }
+
+    const fn silence_limit(self) -> Duration {
+        match self {
+            Self::Standard => Duration::from_secs(60),
+            Self::TitaniumZone => TITANIUM_ZONE_LIMIT,
+        }
+    }
+}
+
 /// A session's round trip times in milliseconds, as Titanium's `/netstats`
 /// shows them under "Ping Times". The first five come from the session
 /// statistics exchange (control 7 answered by 8) the session runs every 30
@@ -59,6 +85,7 @@ pub struct Application {
 struct Pending {
     sequence: u16,
     packet: Vec<u8>,
+    first_sent: Instant,
     sent: Instant,
     attempts: u8,
 }
@@ -89,6 +116,7 @@ pub struct Session {
     compression: bool,
     max_datagram: usize,
     opcodes: OpcodeWidth,
+    timeouts: Timeouts,
     next_send: u16,
     next_receive: u16,
     ack_pending: bool,
@@ -119,6 +147,15 @@ pub struct Session {
 }
 
 impl Session {
+    /// Use Titanium zone deadlines after UDP negotiation. Receive silence
+    /// and a missing acknowledgment each have their own three-minute clock.
+    /// Resending does not extend the lifetime of a packet.
+    #[must_use]
+    pub const fn with_titanium_zone_timeouts(mut self) -> Self {
+        self.timeouts = Timeouts::TitaniumZone;
+        self
+    }
+
     /// Return the local UDP address selected for this session.
     ///
     /// # Errors
@@ -288,6 +325,7 @@ impl Session {
             compression: response[11] == 1,
             max_datagram,
             opcodes: OpcodeWidth::Two,
+            timeouts: Timeouts::Standard,
             next_send: 0,
             next_receive: 0,
             ack_pending: false,
@@ -453,10 +491,12 @@ impl Session {
         let packet = self.datagram(opcode, &framed);
         self.socket.send(&packet)?;
         self.sent_count.set(self.sent_count.get() + 1);
+        let sent = Instant::now();
         self.pending.push_back(Pending {
             sequence,
             packet,
-            sent: Instant::now(),
+            first_sent: sent,
+            sent,
             attempts: 1,
         });
         self.next_send = sequence.wrapping_add(1);
@@ -507,7 +547,7 @@ impl Session {
         for pending in &mut self.pending {
             if now.duration_since(pending.sent) >= RELIABLE_RETRY_INTERVAL {
                 ensure!(
-                    pending.attempts < MAX_RELIABLE_ATTEMPTS,
+                    self.timeouts.retry_allowed(pending, now),
                     "server did not acknowledge a reliable packet"
                 );
                 self.socket.send(&pending.packet)?;
@@ -517,7 +557,7 @@ impl Session {
             }
         }
         ensure!(
-            now.duration_since(self.last_receive) < Duration::from_secs(60),
+            now.duration_since(self.last_receive) < self.timeouts.silence_limit(),
             "server stopped responding"
         );
         Ok(())
@@ -950,6 +990,7 @@ mod tests {
                 compression: true,
                 max_datagram: 512,
                 opcodes: OpcodeWidth::Two,
+                timeouts: Timeouts::Standard,
                 next_send: 0,
                 next_receive: 0,
                 ack_pending: false,

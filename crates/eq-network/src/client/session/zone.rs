@@ -540,11 +540,10 @@ fn run_connected_owner(
             return Ok(ZoneExit::Stopped);
         }
         if progress.elapsed() >= Duration::from_secs(30) {
+            // Silence is reported as an age until the transport expires.
+            // Only a real transition or an incomplete admission means zoning.
             log.status(
-                if (world.ready() || recording_only)
-                    && world.lifecycle.pending().is_none()
-                    && session.last_received_seconds() < 60
-                {
+                if (world.ready() || recording_only) && world.lifecycle.pending().is_none() {
                     ConnectionState::Connected
                 } else {
                     ConnectionState::Zoning

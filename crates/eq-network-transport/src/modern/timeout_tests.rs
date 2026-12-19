@@ -6,7 +6,8 @@ use super::{
 use std::{net::UdpSocket, time::Duration};
 
 fn titanium_zone() -> (Session, UdpSocket) {
-    session()
+    let (link, peer) = session();
+    (link.with_titanium_zone_timeouts(), peer)
 }
 
 #[test]
