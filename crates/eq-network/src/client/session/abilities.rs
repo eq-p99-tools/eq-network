@@ -216,8 +216,7 @@ fn bandage_receiver(
             Vec::new(),
         ));
     };
-    // The program's own reach (Titanium s8a T8, TAKP T8), 15 units,
-    // inside the server's 20 ([`bind_wound::REACH`]).
+    // The client checks horizontal reach. The server judges completion.
     if !reaches.bandage.admits(position, target.position) {
         let name = target.name.clone();
         return Err(Refusal::official(

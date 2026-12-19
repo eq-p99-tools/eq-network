@@ -88,11 +88,11 @@ pub const TITANIUM: Reaches = Reaches {
     // Unread (checklist 6.312): no reach of the client's own.
     merchants: None,
     containers: None,
-    // The session currently counts height and includes the boundary.
+    // Bind Wound checks horizontal distance strictly under 15.
     bandage: Reach {
         distance: 15.0,
-        flat: false,
-        inclusive: true,
+        flat: true,
+        inclusive: false,
     },
     too_far_to_bandage: crate::bind_wound::strings::TOO_FAR,
     // Begging and Pick Pockets take 0x439d16(you, target, 0), which calls
