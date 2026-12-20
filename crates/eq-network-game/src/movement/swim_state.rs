@@ -493,7 +493,12 @@ impl Owner {
             Some(handle) => Some(if let Some(known) = &self.scene {
                 ensure!(
                     known.scene() == handle && known.origin() == origin,
-                    "changed swim scene or origin"
+                    "changed swim scene or origin (diag: scene_same={} known={:?} bits={:?} origin={:?} bits={:?})",
+                    known.scene() == handle,
+                    known.origin(),
+                    known.origin().map(f32::to_bits),
+                    origin,
+                    origin.map(f32::to_bits)
                 );
                 known.clone()
             } else {

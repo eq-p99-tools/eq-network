@@ -1686,6 +1686,13 @@ impl MotionSession {
         if velocity.scene.is_some() {
             error = error.hypot(request.position.z - self.position.z - expected[2]);
         }
+        if velocity.scene.is_some() && error != 0.0 {
+            eprintln!(
+                "EQ32G4 replay differs by {error}: request={:?} start={:?} expected={expected:?} controls={controls:?}",
+                [request.position.x, request.position.y, request.position.z],
+                [self.position.x, self.position.y, self.position.z],
+            );
+        }
         if velocity.scene.is_some() {
             ensure!(
                 error <= 0.01,
