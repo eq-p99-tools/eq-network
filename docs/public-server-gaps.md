@@ -1,7 +1,8 @@
 # P99 and Quarm: remaining client gaps
 
-The policy inventory below was last reconciled on 2026-11-17. For capabilities
-at the revision you are integrating, consult the [server policies](../crates/eq-network/src/client/session/servers.rs).
+What each server type offers is the table in the [README](../README.md#server-types),
+which a test holds to the [server policies](../crates/eq-network/src/client/session/servers.rs).
+This page keeps what that table can't say: what is still unproven about an offered feature.
 The dated live observations apply to their recorded builds.
 
 Historical inspection date: 2026-11-02. Baselines: networking
@@ -30,40 +31,37 @@ the whole interaction works. The policy inventory is
 [`servers.rs`](../crates/eq-network/src/client/session/servers.rs); wire coverage
 is separately tracked under `client/session/coverage`.
 
-## Source and policy snapshot, 2026-11-17
+## What is still unproven
 
-This table reconciles the older inventory with the checked-in
-[`servers.rs` policy and tests](../crates/eq-network/src/client/session/servers.rs).
-**Offered** describes policy, with each operation still checking its own
-prerequisites. It does not mean that a scenario passed on the public server.
-The desktop [support guide](https://github.com/eq-p99-tools/eq-client/blob/main/SUPPORT.md)
-records frontend limits and separately dated observations; its manifest and
-lockfile select the networking revision used by that client.
+An offered feature still checks its own prerequisites on each operation, and offering it does
+not mean that a scenario passed on the public server. The desktop
+[support guide](https://github.com/eq-p99-tools/eq-client/blob/main/SUPPORT.md) records the
+client's own limits and separately dated observations.
 
-| Area | P99 policy / implementation | Quarm policy / implementation | Remaining boundary |
-| --- | --- | --- | --- |
-| Character creation, deletion and previews | Offered | Offered | Creation and deletion have typed paths and confirmation safeguards. A refreshed list does not establish permanent deletion; public scenarios and rendered appearance variants need their own evidence. |
-| Walking, turning, jump and fall | Offered | Offered through EQMac motion | Admission, collision, correction and speed checks remain. The historical Quarm movement run below covers only its named scenarios and revision. |
-| Swimming and liquid damage | Bounded Titanium swimming; drowning and lava reported as the Titanium program reports them | Swimming and liquid hazard work remain unavailable | Every Titanium session, public EQEmu and P99 included, reports drowning and lava (R25), each followed by the program's damage record, as falls are (R49-3, R49-3a). The amounts and timing follow the program's formulas (R49-3); P99 wet movement, exact tuning and the deployed server's handling of liquid reports and of the damage record (6.491) require separate validation. Boat support and scenarios also need the desktop's evidence; this policy snapshot does not validate them. |
-| Movement input refresh | Existing grants continue during ordinary belongings/buff rechecks | Same shared grant lifecycle | Fresh reports can replace speeds without clearing held input. Bounded terms can temporarily allow more speed than the original client; inventory uncertainty is not a confirmed placement. See [movement inputs](movement-input-readiness.md). |
-| Camping, posture and zone transfers | Offered | Offered | Cancellation, destination, refusal, death/bind and reconnect scenarios remain distinct. EQMac client-reported bleed-out is still withheld without complete item-HP accounting. |
-| Item/coin moves and personal banking | Offered, including cursor destruction and ordinary ground drop | Guarded item/coin moves and personal banking offered; no ground drop | Project 1999 and local-only Titanium EQEmu share the verified cursor drop checks. Received holdings remain separate from predictions, local ledgers and elapsed time. |
-| Coin splitting and banker change | Offered | Unavailable | Source-backed Titanium requests; partner balances and server outcomes need scenario evidence. |
-| Merchants, meals, trade and giving | Offered | Merchants and meals offered; exchanges unavailable | A submitted purchase or sale does not settle it. Player trade and NPC giving require separate checks. The separate P99 merchant-offer projection is offered, with attended verification pending. |
-| Casting and basic spellbook | Offered; book moving offered, deletion withheld | Casting, scribing, memorizing and forgetting offered; book edits withheld | Refusal, interruption, repeat use, item clicks and delayed replies require scenario coverage; the early Quarm admission did not test spell actions. |
-| Abilities and class tools | Includes Fishing, Forage, Pick Pockets, Begging, trap skills and Tracking; Bind Wound requires explicit self or nearby-player selection | Source-backed EQMac subset | The [EQMac exclusions](eqmac-abilities-parity.md) remain. Other-player bandaging is offered on P99 with the same actor-owned stock/result safeguards; attended verification remains pending. Class-tool eligibility and replies still govern each request. |
-| Knight abilities, disciplines, buffs and cooldowns | Implemented with documented estimates and incomplete coverage | Supported EQMac subset and received state | Wider disciplines, linked reuse, unknown denominators and ambiguous buff replacement remain distinct gaps. Unknown values do not mean zero; a local timer does not prove server reuse. |
-| Targeting, attack and considering | Offered | Offered | Local submission and refusal events are not server combat outcomes. |
-| Loot and corpse commands | Offered | Manual corpse-item looting offered; corpse commands unavailable | EQMac has no automatic loot-all. Only ordinary inventory/coin updates establish delivered holdings; corpse row retirement alone does not. See [EQMac looting](eqmac-looting.md). |
-| Doors and ground items | Offered, with Titanium type-specific motion | Ordinary guarded EQMac door use and ground pickup offered | Specialized/unknown EQMac door mechanisms remain unavailable. A sent click does not open a door, and object disappearance does not establish delivery. See [world objects](eqmac-world-objects.md). |
-| Groups | Offered | Unavailable | P99 invitation, refusal, leader/roster changes, zoning and disband need partner checks. TAKP's shared implementation does not enable Quarm groups. |
-| Friends-online lookup and guild requests | Offered | Unavailable | Protocol requests are separate from complete desktop roster/rank workflows and public partner validation. |
-| Reading and tradeskills | Reading, carried combines and ordinary forge path offered | Reading offered; tradeskills unavailable | Forge moves/combines require a matching server open. Live response ordering and inventory custody need scenario evidence. See [manual combines](p99-manual-combines.md). |
-| Training, dialogs and inspection | Offered | Unavailable | Source-backed requests retain admission, pending-operation and received-state guards; public exchanges need their own checks. |
-| Resurrection and translocate | Offered with offer-bound consent | Unavailable | TAKP translocate is a separate policy. Bind continuation without a server-directed destination remains unverified. |
-| Who, time, ordinary socials and listing | Offered | Unavailable | Assist reply ownership, observer propagation, pacing and reconnect state still need scenario evidence. |
-| Raids, helm and server ticks | Offered; attended verification pending | Unavailable | Native raid-window restrictions do not establish refusal of the existing Titanium requests. Sacrifice remains excluded. |
-| Local map, rendering and UI | Frontend features, independent of most gameplay policy | Same distinction | Weather, appearance, skins, scripts and local maps require client-specific coverage; a protocol capability count cannot certify their fidelity. |
+| Area | Remaining boundary |
+| --- | --- |
+| Character creation, deletion and previews | Creation and deletion have typed paths and confirmation safeguards. A refreshed list does not establish permanent deletion; public scenarios and rendered appearance variants need their own evidence. |
+| Walking, turning, jump and fall | Admission, collision, correction and speed checks remain. The historical Quarm movement run below covers only its named scenarios and revision. |
+| Swimming and liquid damage | Every Titanium session reports drowning and lava (R25), each followed by the program's damage record, as falls are (R49-3, R49-3a). The amounts and timing follow the program's formulas; P99 wet movement, exact tuning and the deployed server's handling of liquid reports and of the damage record (6.491) require separate validation. Swimming and liquid reports are not built for `EQMac`. Boat support and scenarios also need the desktop's evidence. |
+| Movement input refresh | Existing grants continue during ordinary belongings and buff rechecks, and fresh reports can replace speeds without clearing held input. Bounded terms can temporarily allow more speed than the original client; inventory uncertainty is not a confirmed placement. See [movement inputs](movement-input-readiness.md). |
+| Camping, posture and zone transfers | Cancellation, destination, refusal, death, bind and reconnect scenarios remain distinct. On Quarm the client-reported bleed-out is withheld without complete item hit point accounting. |
+| Item and coin moves, personal banking | P99 and local-only Titanium `EQEmu` share the verified cursor drop checks. Received holdings remain separate from predictions, local ledgers and elapsed time. |
+| Coin splitting and banker change | Partner balances and server outcomes need scenario evidence. |
+| Merchants, meals, trade and giving | A submitted purchase or sale does not settle it. Player trade and NPC giving require separate checks. The P99 merchant-offer projection awaits an attended check. |
+| Casting and spellbook | Refusal, interruption, repeat use, item clicks and delayed replies require scenario coverage; the early Quarm admission did not test spell actions. P99 refused a spellbook deletion, so it is not offered there. |
+| Abilities and class tools | The [`EQMac` exclusions](eqmac-abilities-parity.md) remain. Other-player bandaging on P99 uses the same actor-owned stock and result safeguards and awaits an attended check. Class-tool eligibility and replies still govern each request. |
+| Knight abilities, disciplines, buffs and cooldowns | Wider disciplines, linked reuse, unknown denominators and ambiguous buff replacement remain distinct gaps. Unknown values do not mean zero; a local timer does not prove server reuse. |
+| Targeting, attack and considering | Local submission and refusal events are not server combat outcomes. |
+| Loot and corpse commands | `EQMac` has no automatic loot-all. Only ordinary inventory and coin updates establish delivered holdings; corpse row retirement alone does not. See [`EQMac` looting](eqmac-looting.md). |
+| Doors and ground items | Specialized or unknown `EQMac` door mechanisms remain unavailable. A sent click does not open a door, and object disappearance does not establish delivery. See [world objects](eqmac-world-objects.md). |
+| Groups | Invitation, refusal, leader and roster changes, zoning and disband need partner checks on both public servers. |
+| Friends-online lookup and guild requests | Protocol requests are separate from complete desktop roster and rank workflows and public partner validation. |
+| Reading and tradeskills | Forge moves and combines require a matching server open. Live response ordering and inventory custody need scenario evidence. See [manual combines](p99-manual-combines.md). |
+| Training, dialogs and inspection | Requests retain admission, pending-operation and received-state guards; public exchanges need their own checks. |
+| Resurrection and translocate | Consent is bound to one offer. Bind continuation without a server-directed destination remains unverified. |
+| Who, time, ordinary socials and listing | Assist reply ownership, observer propagation, pacing and reconnect state still need scenario evidence. |
+| Raids, helm and server ticks | Attended checks on P99 are pending. Native raid-window restrictions do not establish refusal of the existing Titanium requests. |
+| Local map, rendering and UI | Frontend features, independent of most gameplay policy. Weather, appearance, skins, scripts and local maps require client-specific coverage; a protocol capability count cannot certify their fidelity. |
 
 The [P99 feature-offer checklist](p99-feature-offers.md) records the current
 named Titanium offers and each pending attended row. Untested deployment
@@ -71,7 +69,7 @@ behavior alone does not disable those offers; known era absences and the
 observed spellbook-deletion refusal remain distinct.
 
 The historical baseline below is preserved for provenance. Its disabled/missing
-labels and its "What remains" column are superseded wherever this snapshot or a
+labels and its "What remains" column are superseded wherever the README table or a
 later dated result differs. Source, synthetic tests, native suite results,
 historical runtime observations and attended P99 validation are separate kinds
 of evidence.
@@ -224,8 +222,8 @@ requires a matching server open before accepting moves or a combine for that
 forge. Live P99 response ordering and custody remain to be verified.
 [Manual combine evidence and limits](p99-manual-combines.md)
 
-The table records the early baseline and follow-up annotations. Read the current
-source/policy snapshot above for offered paths; these historical labels are not
+The table records the early baseline and follow-up annotations. Read the README
+table for offered paths; these historical labels are not
 a current backlog.
 
 State after the 2026-11-03 stack, for a reader of the table: the Quarm

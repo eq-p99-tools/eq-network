@@ -27,16 +27,21 @@ structured, with item-link data, for consumers that only talk.
 
 Each server type names the client generation's wire it speaks and provides the
 features it offers. Every session reports the `Capability` values it offers,
-so a front end can grey out the rest. A server type gains a feature only once
-it has been checked against that kind of server, and the session answers each
-server the way that server's original client does.
+so a front end can grey out the rest. The session answers each server the way
+that server's original client does.
 
 ### What each server type offers
 
-This table lists the capabilities each server type's features offer on `main`.
-[`servers.rs`](crates/eq-network/src/client/session/servers.rs) decides. P99's
-earliest listings predate the checked-first rule and still wait for their
-check on P99. A front end goes by the capabilities its own session
+This table lists every capability and what each server type's sessions list on
+`main`. A test (`session/zone/readme_tests.rs`) holds it to
+[`servers.rs`](crates/eq-network/src/client/session/servers.rs), which decides,
+so a change there edits a row here. **Yes** is offered, **Local only** is
+offered only when `ClientConfig::local_only` restricts the session to the local
+network, and **Left to the player** is listed among the player's choices.
+
+P99 offers the existing Titanium features without waiting for a check on P99;
+[P99 Titanium feature offers](docs/p99-feature-offers.md) lists the ones whose
+check there is pending. A front end goes by the capabilities its own session
 reports, from the revision of this library that its lockfile resolves. Offered
 is not the same as verified live: the
 [public-server gap report](docs/public-server-gaps.md) separates implemented,
@@ -52,34 +57,48 @@ each.
 | `Posture` | Sitting, standing and ducking | Yes | Yes | Yes | Yes |
 | `Swimming` | Swimming in the zone's water | Yes | Yes | – | – |
 | `EnvironmentalDamage` | Reporting falls, and drowning or lava where offered | Yes | Yes | Yes | Yes |
+| `Drowning` | Reporting drowning, through `EnvironmentalDamage` | Yes | Yes | – | – |
+| `LavaHeat` | Reporting lava's heat, through `EnvironmentalDamage` | Yes | Yes | – | – |
+| `ColdWater` | Reporting the cold of Velious water, through `EnvironmentalDamage` | Yes | Yes | – | – |
 | `Zoning` | Crossing zone lines and being moved between zones | Yes | Yes | Yes | Yes |
 | `Camping` | Camping to the character list | Yes | Yes | Yes | Yes |
 | `Doors` | Opening doors | Yes | Yes | Yes | Yes |
 | `GroundItems` | Picking up items from the ground | Yes | Yes | Yes | Yes |
+| `GroundDropping` | Putting an item from the cursor on the ground | Yes | Local only | – | – |
 | `BoatRiding` | Riding a boat and zoning with it | Yes | Yes | – | – |
-| `BoatControl` | Taking and releasing a boat you stand on | – | Yes | – | – |
+| `BoatControl` | Taking and releasing a boat you stand on | Yes | Yes | – | – |
 | `Map` | The in-game map, drawn from the installation's map files | Left to the player | Yes | – | – |
+| `GameplayDepartures` | Opt-in departures from the original client's movement, memorization and casting rules, listed while they are under test | Yes | Yes | Yes | Yes |
 | **Combat, abilities and spells** | | | | | |
 | `Targeting` | Choosing a target | Yes | Yes | Yes | Yes |
 | `Combat` | Considering and attacking | Yes | Yes | Yes | Yes |
 | `RangedCombat` | Firing a bow or throwing a weapon | Yes | Yes | – | – |
+| `WeaponStances` | `/sheathe` and `/aggressive` | Yes | Yes | – | – |
+| `Shielding` | A Warrior's `/shield` (source-derived) | Yes | Yes | Yes | Yes |
+| `ApplyingPoison` | A Rogue's Apply Poison (the EQMac flow is inferred from Titanium's) | Yes | Yes | Yes | Yes |
 | `Abilities` | Kick, bash, taunt, hide, sneak, forage and the like | Yes | Yes | Yes | Yes |
 | `KnightAbilities` | Lay on Hands and Harm Touch | Yes | Yes | – | – |
-| `UsingDisciplines` | Disciplines the server lists, for every melee class; on TAKP and Quarm by the server's number for the class (source-derived, not yet checked live) | Yes | Yes | Yes | Yes |
-| `DisciplineReuse` | A bare `/disc`, asking when a discipline may next be used (source-derived, not yet checked live) | – | – | Yes | Yes |
+| `UsingDisciplines` | Disciplines the server lists, for every melee class; on TAKP and Quarm by the server's number for the class (source-derived) | Yes | Yes | Yes | Yes |
+| `DisciplineReuse` | A bare `/disc`, asking when a discipline may next be used (source-derived) | – | – | Yes | Yes |
 | `Tracking` | The tracking window | Yes | Yes | – | – |
 | `Pets` | Commanding a pet (source-derived on TAKP and Quarm, not yet checked live) | Yes | Yes | Yes | Yes |
 | `Casting` | Casting memorized spells | Yes | Yes | Yes | Yes |
+| `StoppingCasts` | `/stopcast`, ending your own cast without moving | Yes | Yes | – | – |
 | `Spellbook` | Memorizing, scribing and forgetting spells | Yes | Yes | Yes | Yes |
 | `MovingSpells` | Moving a spell within the spellbook (source-derived on TAKP and Quarm, not yet checked live) | Yes | Yes | Yes | Yes |
 | `DeletingSpells` | Deleting a spell from the spellbook (source-derived on TAKP and Quarm, not yet checked live) | – | Yes | Yes | Yes |
 | `CancellingBuffs` | Cancelling a beneficial buff (source-derived on TAKP and Quarm, not yet checked live) | Yes | Yes | Yes | Yes |
 | `StoppingSongs` | Stopping a Bard song | Yes | Yes | – | – |
+| `Melody` | A Bard's `/melody`, played by the host | Yes | Yes | – | – |
+| `BardRefreshTimers` | The Titanium program's gem timers for a Bard, kept by the host | Yes | Yes | – | – |
+| `SpellScribeUtility` | Titanium's guarded `/spellscribe` (see [the note](docs/spellscribe.md)) | Yes | Yes | – | – |
+| `AlternateAdvancement` | Training and activating AAs and setting the experience split; on TAKP only the split | – | Local only | – | Local only |
+| `PointPurchases` | Adventure and leadership point purchases | – | Yes | – | – |
 | **Items and coin** | | | | | |
 | `Inventory` | Moving and using items in the inventory and the bank | Yes | Yes | Yes | Yes |
 | `Meals` | Eating and drinking | Yes | Yes | Yes | Yes |
 | `Trading` | Buying from and selling to merchants | Yes | Yes | Yes | Yes |
-| `MerchantOffers` | Showing what a merchant pays | – | Yes | – | – |
+| `MerchantOffers` | Showing what a merchant pays | Yes | Yes | – | – |
 | `Giving` | Handing items to NPCs and trading with players | Yes | Yes | Yes | Yes |
 | `Looting` | Looting corpses | Yes | Yes | Yes | Yes |
 | `Corpses` | Consenting, summoning and dragging corpses (source-derived on TAKP and Quarm, not yet checked live; /corpsedrop on Quarm only, /deny on neither) | Yes | Yes | Yes | Yes |
@@ -87,59 +106,76 @@ each.
 | `WorldContainers` | Combining in world containers such as forges (source-derived on TAKP and Quarm, not yet checked live; a close leaves the items inside there) | Yes | Yes | Yes | Yes |
 | `Reading` | Reading books and notes | Yes | Yes | Yes | Yes |
 | `BankerChange` | Changing coins at a banker | Yes | Yes | – | – |
+| `DestroyingCoins` | Destroying coins on the cursor | Yes | Yes | – | – |
 | `Splitting` | Sharing coin with the group (source-derived on TAKP and Quarm, not yet checked live) | Yes | Yes | Yes | Yes |
-| `BazaarSearching` | Searching the Bazaar's traders, read only (source-derived on TAKP and Quarm, not yet checked live) | – | – | Yes | Yes |
+| `BazaarSearching` | Searching the Bazaar's traders, read only (source-derived on TAKP and Quarm, not yet checked live) | – | Local only | Yes | Yes |
+| `BazaarBrowsing` | Browsing a trader's wares, read only | – | – | – | – |
+| `Bandoliers` | Saving and clearing bandolier sets | – | – | – | – |
+| `BandolierSwap` | Swapping to a bandolier set | – | – | – | – |
+| `PotionBelt` | Setting and clearing the potion belt's slots | – | – | – | – |
+| `UsingPotionBelt` | Using the item a potion belt slot names | – | – | – | – |
 | **People** | | | | | |
 | `Talking` | Chat channels and item links | Yes | Yes | Yes | Yes |
+| `ChatChannels` | The chat server's channels, once the world has offered a chat server | Yes | Yes | – | – |
 | `Who` | `/who` | Yes | Yes | Yes | Yes |
 | `FriendsWho` | Friends online | Yes | Yes | Yes | Yes |
 | `Grouping` | Groups | Yes | Yes | Yes | Yes |
-| `Raiding` | Raids | – | Yes | – | – |
+| `LookingForGroup` | `/lfg` | Yes | Yes | – | – |
+| `Raiding` | Raids | Yes | Yes | – | – |
+| `RaidGroupLeaders` | Taking a raid group leader's mark from a member; no server handles it | – | – | – | – |
 | `Listing` | AFK, anonymous and roleplaying | Yes | Yes | Yes | Yes |
+| `AnsweringListPolls` | Answering P99 list presence polls; off by default | Yes | – | – | – |
 | `Rolling` | `/random` (source-derived on TAKP and Quarm, not yet checked live) | Yes | Yes | Yes | Yes |
 | `Emoting` | `/emote` (source-derived on TAKP and Quarm, not yet checked live; animations Titanium only) | Yes | Yes | Yes | Yes |
+| `Yelling` | `/yell`, a call for help to players nearby (source-derived on TAKP and Quarm, not yet checked live) | Yes | Yes | Yes | Yes |
 | `Assisting` | `/assist` (source-derived on TAKP and Quarm, not yet checked live) | Yes | Yes | Yes | Yes |
-| `Petitioning` | Petitions to the server's staff (source-derived on TAKP and Quarm, not yet checked live; Quarm runs with petitions off and says so) | – | Yes | Yes | Yes |
-| `ReportingBugs` | Bug reports (source-derived on TAKP and Quarm, not yet checked live) | – | Yes | Yes | Yes |
-| `SendingFeedback` | Feedback, which only TAKP-family servers read | – | – | – | – |
+| `Petitioning` | Petitions to the server's staff (source-derived on TAKP and Quarm, not yet checked live; Quarm runs with petitions off and says so) | Yes | Yes | Yes | Yes |
+| `PetitionQueue` | `/viewpetition` and `/deletepetition` | Yes | Yes | – | – |
+| `ReportingBugs` | Bug reports (source-derived on TAKP and Quarm, not yet checked live) | Yes | Yes | Yes | Yes |
+| `SendingFeedback` | Feedback, which stock EQEmu drops unread, as it drops the original client's | Yes | Yes | – | – |
 | `PlayerInspection` | Inspecting other players | Yes | Yes | – | – |
+| `InspectAnswer` | Answering another player's inspection (source-derived on TAKP and Quarm, not yet checked live) | Yes | Yes | Yes | Yes |
 | `GuildRoster` | A guild member's side of a guild | Yes | Yes | – | – |
 | `GuildManagement` | An officer's and a leader's side of a guild | Yes | Yes | – | – |
+| `GuildWars` | `/guildwar` and `/guildpeace` | – | Yes | – | – |
+| `Surnaming` | `/surname` (source-derived) | Yes | Yes | Yes | Yes |
+| `Titling` | Choosing a title or a suffix (source-derived) | – | Yes | – | – |
 | **Server prompts and events** | | | | | |
 | `Training` | Training skills at a guildmaster (source-derived on TAKP and Quarm, not yet checked live; languages held there) | Yes | Yes | Yes | Yes |
 | `Resurrection` | Accepting or declining a resurrection (source-derived on TAKP and Quarm, not yet checked live) | Yes | Yes | Yes | Yes |
 | `Translocate` | Accepting or declining a translocate | Yes | Yes | Yes | Yes |
 | `Sacrifice` | Accepting or declining a sacrifice (source-derived on TAKP and Quarm, not yet checked live) | – | Yes | Yes | Yes |
+| `Dueling` | Challenging to a duel and answering a challenge (source-derived on TAKP and Quarm, not yet checked live) | Yes | Yes | Yes | Yes |
+| `DecliningDuels` | EQMac's `/decline` of a waiting challenge (source-derived) | – | – | Yes | Yes |
+| `CorpseAutoConsent` | Corpse consent for the whole group, raid or guild | Yes | Yes | – | – |
 | `ServerDialogs` | Answering server dialogs | Yes | Yes | – | – |
+| `Tasks` | Taking and cancelling tasks and asking for task timers (source-derived) | – | Local only | – | – |
 | `BleedingOut` | Reporting a death the server leaves to the client | – | – | – | Yes |
-| `ServerTicks` | Showing when the regeneration tick lands | – | Yes | – | – |
-| `ShowingHelm` | Showing or hiding your helm to others | – | Yes | – | – |
+| `ServerTicks` | Showing when the regeneration tick lands | Yes | Yes | – | – |
+| `ShowingHelm` | Showing or hiding your helm to others | Yes | Yes | – | – |
+| `ServerFilters` | Keeping the server filters for every zone-in | Yes | Yes | Yes | Yes |
+| `ServerFiltersAtOnce` | Sending a change of the server filters at once | Yes | Yes | – | – |
+| `Rewinding` | `/rewind` | Yes | Yes | – | – |
+| `ServerReports` | `/movelog` and `/webupdate` | Yes | Yes | – | – |
 
 Some capabilities depend on the session, not only on the server type:
 
-- `GameplayDepartures`: opt-in departures from the original client's movement
-  and memorization, offered where the server type permits them. Every server
-  type lists them today while they are under test.
-- `AnsweringListPolls`: P99 list presence replies, off by default
-  (`ClientConfig::answer_list_polls`). A runtime choice follows the character
-  across zones, and returning to character selection restores the startup
-  option. Replies wait 3 to 60 seconds and never join a list; whether the
-  deployed server accepts them is still unverified.
-- `Drowning`, `LavaHeat` and `ColdWater`: offered on every Titanium
-  session, EQEmu and P99, as the Titanium program reports them on any
-  server.
-- `GroundDropping`: offered on a stock EQEmu session only when it is
-  restricted to the local network.
-- `RaidGroupLeaders`: not offered by any server type yet.
+- `GameplayDepartures`: every server type lists them today while they are
+  under test. Each starts off.
+- `AnsweringListPolls`: off by default (`ClientConfig::answer_list_polls`). A
+  runtime choice follows the character across zones, and returning to
+  character selection restores the startup option. Replies wait 3 to 60
+  seconds and never join a list; whether the deployed server accepts them is
+  still unverified.
+- `ChatChannels`: listed only when the world offered a chat server at login.
 - `Talking`: all chat a host asks for is paced, at most 10 lines in any 5 s
   and 12 shout, auction, out-of-character, tell, channel messages and chat
   server commands but those that reach no one else in any
   60 s, on every server type. The numbers are inferred, and the pace is a
-  departure that only makes the client slower; see "Chat pacing" in
-  `API-CONTRACT.md`.
-- `SendingFeedback`, and petitions and bug reports on Quarm and TAKP: built
-  and tested, and listed by no server type until each has its own live check,
-  since a person reads every report.
+  departure that only makes the client slower; see
+  [Chat pacing](docs/api/people.md#chat-pacing).
+- `Petitioning`, `ReportingBugs` and `SendingFeedback`: a person reads every
+  report. See [petitions, bug reports and feedback](docs/api/people.md#petitions-bug-reports-and-feedback).
 
 On P99 the map is left to the player: the session runs it but lists it among
 the player's choices. The world is also told what machine the player entered
@@ -246,7 +282,9 @@ looting, pets and so on), each implementing the session's `Feature` trait: it
 records what the server says about its part, carries out the host's commands
 for it, and reports what changed. Each server type (`client/session/servers.rs`)
 names the client generation's wire it speaks and provides the features it
-offers; a new server type starts with every feature off.
+offers; a new server type starts with every feature off. See
+[ARCHITECTURE.md](ARCHITECTURE.md) for the crates, the threads and the stages
+of a session.
 
 New client actions follow one path:
 
@@ -257,7 +295,11 @@ New client actions follow one path:
 3. Carry the command out in the feature that owns that part of the game, and
    report typed `WorldEvent` changes or results. A refusal says why, and names
    the official client's string for it where it has one.
-4. Provide the feature from each server type it has been checked against.
+4. Provide the feature from each server type that has it. `Project1999` offers
+   what `EqEmu`'s Titanium path does unless P99's era lacks the feature or P99
+   is known to refuse it; a Mac-era server type offers one from a read of that
+   server's own handlers, labelled source-derived until it is checked live.
+   Edit the README's row; its test says which.
 5. Add packet fixtures or synthetic unit tests at the codec boundary, then a
    session test for the state transition.
 
@@ -319,7 +361,8 @@ this codec. This source and synthetic-test evidence is not a live creation check
   are dropped. Applications remain responsible for secure persistence.
 - Packet captures, logs, environment files, credentials, and official game
   text do not belong in the repository. Tests use synthetic values, made-up
-  string tables, and generated packet bodies.
+  string tables, and generated packet bodies. The one exception is the short
+  scrubbed replay clips that [CONTRIBUTING.md](CONTRIBUTING.md) describes.
 - Legacy DES-CBC exists only for wire compatibility and provides no modern
   confidentiality or integrity.
 

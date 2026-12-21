@@ -1410,6 +1410,9 @@ mod terminal_tests;
 mod admission_tests;
 
 #[cfg(test)]
+mod readme_tests;
+
+#[cfg(test)]
 mod setup_tests;
 
 #[cfg(test)]
