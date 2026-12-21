@@ -63,6 +63,11 @@ impl Reorder {
         Some(packet)
     }
 
+    #[cfg(any(test, feature = "replay"))]
+    pub(super) fn len(&self) -> usize {
+        self.packets.len()
+    }
+
     pub(super) fn clear(&mut self) {
         self.packets.clear();
         self.bytes = 0;
@@ -71,10 +76,6 @@ impl Reorder {
 
 #[cfg(test)]
 impl Reorder {
-    pub(super) fn len(&self) -> usize {
-        self.packets.len()
-    }
-
     pub(super) fn is_empty(&self) -> bool {
         self.packets.is_empty()
     }

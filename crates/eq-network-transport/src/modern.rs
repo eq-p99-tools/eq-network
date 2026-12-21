@@ -451,6 +451,47 @@ impl Session {
         Ok(applications)
     }
 
+    /// The datagrams one captured record holds: usually the record itself,
+    /// but a receiving computer can join datagrams that arrive together, all
+    /// of one size but for a shorter last one, before its capture sees them.
+    /// The program that owns the socket still gets them one by one. `None`
+    /// when neither the record nor any such split of it carries the
+    /// session's CRC throughout.
+    #[cfg(feature = "replay")]
+    #[must_use]
+    pub fn recorded_datagrams<'a>(&self, record: &'a [u8]) -> Option<Vec<&'a [u8]>> {
+        // An out-of-session notice and the negotiation response, which the
+        // client sends back, carry no CRC.
+        if matches!(record, [0, 0x02 | 0x1d, ..]) || self.sealed(record) {
+            return Some(vec![record]);
+        }
+        // One hash runs along the record, so that a long unreadable one is
+        // not read again for every size tried.
+        let mut hash = keyed(self.crc_seed);
+        for (end, byte) in record.iter().enumerate() {
+            let size = end + self.crc_bytes;
+            if size >= record.len() {
+                break;
+            }
+            let expected = hash.clone().finalize().to_be_bytes();
+            if end >= 2
+                && record[end..size] == expected[4 - self.crc_bytes..]
+                && record.chunks(size).all(|part| self.sealed(part))
+            {
+                return Some(record.chunks(size).collect());
+            }
+            hash.update(&[*byte]);
+        }
+        None
+    }
+
+    /// How many reliable packets wait for one before them that never came.
+    #[cfg(feature = "replay")]
+    #[must_use]
+    pub fn held_behind_a_gap(&self) -> usize {
+        self.reorder.len()
+    }
+
     fn datagram(&self, opcode: u16, body: &[u8]) -> Vec<u8> {
         let mut packet = opcode.to_be_bytes().to_vec();
         if self.compression {
@@ -694,8 +735,7 @@ impl Session {
 
     /// Whether a datagram ends in this session's CRC of the rest of it. One
     /// that does not is dropped unread.
-    #[must_use]
-    pub fn sealed(&self, datagram: &[u8]) -> bool {
+    fn sealed(&self, datagram: &[u8]) -> bool {
         let Some(end) = datagram.len().checked_sub(self.crc_bytes) else {
             return false;
         };
@@ -1040,9 +1080,14 @@ impl Drop for Session {
 fn be32(b: &[u8]) -> u32 {
     u32::from_be_bytes(b.try_into().unwrap())
 }
-fn checksum(seed: u32, packet: &[u8]) -> u32 {
+/// A session's CRC, before the packet it is of.
+fn keyed(seed: u32) -> crc32fast::Hasher {
     let mut hash = crc32fast::Hasher::new();
     hash.update(&seed.to_le_bytes());
+    hash
+}
+fn checksum(seed: u32, packet: &[u8]) -> u32 {
+    let mut hash = keyed(seed);
     hash.update(packet);
     hash.finalize()
 }
@@ -1355,6 +1400,8 @@ mod ping_tests;
 
 #[cfg(test)]
 mod receive_clock_tests;
+#[cfg(all(test, feature = "replay"))]
+mod recorded_tests;
 #[cfg(test)]
 mod reorder_tests;
 #[cfg(test)]

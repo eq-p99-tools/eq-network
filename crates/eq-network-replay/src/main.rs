@@ -121,10 +121,14 @@ impl Options {
     fn session(&self) -> Result<capture::Conversation> {
         let sessions = capture::read(&PathBuf::from(self.positional(0)?))?;
         let number: usize = self.positional(1)?.parse().context("session is a number")?;
-        sessions
+        let session = sessions
             .into_iter()
             .nth(number)
-            .with_context(|| format!("no session {number}; see `eq-clip list`"))
+            .with_context(|| format!("no session {number}; see `eq-clip list`"))?;
+        if let Some(missing) = session.missing() {
+            eprintln!("warning: session {number} is not whole: {missing}");
+        }
+        Ok(session)
     }
 }
 
@@ -158,10 +162,10 @@ fn list(options: &Options) -> Result<()> {
                 .as_deref()
                 .map(|e| format!(" (ended: {e})"))
                 .unwrap_or_default(),
-            match session.unreadable {
-                0 => String::new(),
-                records => format!(" (unreadable records: {records})"),
-            },
+            session
+                .missing()
+                .map(|m| format!(" (missing: {m})"))
+                .unwrap_or_default(),
         );
     }
     Ok(())
