@@ -1,28 +1,66 @@
 name: Publish crates
 
+# Publishing can't be undone, so it takes main, its version typed in, and the
+# full checks. A dispatch from another branch runs that branch's copy of this
+# file: only the crates-io environment's branch rule can refuse that one.
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: The workspace version to publish, as Cargo.toml has it
+        required: true
+        type: string
 
 permissions:
   contents: read
-  id-token: write
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+env:
+  RUSTUP_TOOLCHAIN: 1.99.0
 
 jobs:
+  check:
+    name: Check main and its version
+    runs-on: windows-latest
+    steps:
+      - name: Require main
+        if: github.ref != 'refs/heads/main'
+        run: throw 'Crates are published from main only.'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.99.0 --profile minimal --component rustfmt,clippy
+      - name: Require the version asked for
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          $packages = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages
+          $wrong = @($packages | Where-Object { $_.version -cne $env:VERSION } | ForEach-Object { "$($_.name) $($_.version)" })
+          if ($wrong) { throw "Asked for $env:VERSION, but main has $($wrong -join ', ')." }
+      - run: ./contrib/check.ps1 -Test -Toolchain 1.99.0
+      # Packages and builds all of them before the first is published.
+      - run: cargo publish --workspace --dry-run
+
   publish:
     name: Publish workspace
+    needs: check
     runs-on: ubuntu-latest
     environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.99.0 --profile minimal
       - name: Authenticate with crates.io
         id: auth
-        uses: rust-lang/crates-io-auth-action@v1
-      - name: Publish crates in dependency order
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      - name: Publish the crates in dependency order
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
-        run: |
-          cargo publish --package eq-network-transport
-          cargo publish --package eq-network-login
-          cargo publish --package eq-network-game
-          cargo publish --package eq-network
+        run: cargo publish --workspace

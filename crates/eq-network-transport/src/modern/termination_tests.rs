@@ -154,7 +154,7 @@ fn another_udp_endpoint_cannot_end_the_connected_session() {
 fn termination_keeps_completed_delivery_but_discards_unfinished_work_and_sends() {
     let (mut connection, _peer) = session();
     connection.send(0x1004, b"queued").unwrap();
-    connection.reorder.insert(1, (9, vec![4, 16]));
+    assert!(connection.reorder.hold(1, 9, &[4, 16]));
     connection.fragment = Some((8, vec![4, 16]));
     connection.applications.push_back(Application {
         opcode: 0x1004,
