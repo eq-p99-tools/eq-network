@@ -18,6 +18,8 @@ eq-clip cut <capture> <session> --from <n> --to <n> --label <area/what>
         [--generation titanium] [--stage zone|world] [--out <file.clip>]
     Cuts packets n..=n into a scrubbed clip (default under clips/), writes
     what the decoders read from it beside it, and prints what the scrub did.
+    Refuses a generation whose player names the scrub can't find yet (all but
+    titanium), and a cut with a name-carrying packet that doesn't read.
 eq-clip rescrub <file.clip>...
     Applies the scrub's rules that need no names (addresses, item serials,
     save checksums) to kept clips again, and rewrites their .expected.
@@ -241,7 +243,7 @@ fn cut(options: &Options) -> Result<()> {
             })
             .collect(),
     };
-    let report = scrub::scrub(&mut clip, &options.all("name"));
+    let report = scrub::scrub(&mut clip, &options.all("name"))?;
     let out = options.get("out").map_or_else(
         || {
             eq_network_replay::clips_folder()

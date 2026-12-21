@@ -244,8 +244,9 @@ fn an_auto_drink_an_auto_eat_or_coins_arriving_keep_autorun_and_a_jump_going() {
         let first = asked(&mut world).expect("inputs asked at admission");
         let wire = servers::server_type(protocol).wire();
         // The test's own clock: samples come at least 50 ms apart
-        // (eq-network-game's movement rule), so each move is served 60 ms
-        // after the step before it, with no waiting.
+        // (eq-network-game's movement rule), and jumps more than
+        // 1500 ms apart (`JumpGate::spacing`), so it is moved on with no
+        // waiting.
         let mut at = Instant::now();
         let granted = testing::run_on(wire, |out| {
             out.now = at;
@@ -293,8 +294,9 @@ fn an_auto_drink_an_auto_eat_or_coins_arriving_keep_autorun_and_a_jump_going() {
             revision = next;
             // The grant in force goes on meanwhile.
             assert_eq!(speed(&mut world), Some(full), "{protocol:?} {index}");
-            // Autorun's next step and a jump press are taken and sent.
-            at += Duration::from_millis(60);
+            // Autorun's next step and a jump press are taken and sent. The
+            // press comes once the program would jump again.
+            at += Duration::from_millis(1510);
             move_and_jump(
                 &mut features,
                 &mut world,

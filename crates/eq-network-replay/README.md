@@ -59,6 +59,10 @@ here too.
   senders, and each `--name` given, becomes a made-up name of the same
   length (`Aaaaaa`, `Baaaaa`, ...), in every packet, so each field keeps its
   size and the decoders read the same layout.
+  `cut` knows where Titanium world and zone packets carry names. It refuses
+  every other generation until the scrub learns its packets, and it refuses a
+  cut whose spawn or character list packets don't read, such as Project
+  1999's while they are still encoded.
 - What players say: a player's chat text becomes same-length filler.
 - Network addresses: a dotted address becomes `127.0.0.1`, padded.
 - Item serial numbers: the seventh `|` field of every Titanium item record,
