@@ -1334,8 +1334,9 @@ returns `RunError::PlayerAdmission` without an automatic retry.
 
 The receiver belongs to the host. Pending commands stay queued at the failed
 admission and get no per-command refusal from that attempt. Use a fresh command
-queue for a separate run. Interactive world or character selection polls may
-discard leftover gameplay commands before another admission. If a pending
+queue for a separate run. While the player chooses a world or character, any
+other command, or a choice from an earlier list, is dropped and told once as
+`ClientEvent::CommandDropped { command, reason }`. If a pending
 gameplay command reaches a ready zone, the worker rejects old admission IDs
 where the command carries one. Legacy `SendChat` carries neither an admission
 ID nor a creation time and can be sent from the later zone if it reaches that
