@@ -1,0 +1,186 @@
+//! Connections that stop for a while, or for good.
+
+use super::{
+    converse, for_both_generations, message, millis, seconds, Conditions, End, Side, Simulation,
+    TURN,
+};
+use crate::{
+    clock::held::HeldClock,
+    modern::{Session, SessionTermination},
+};
+use std::time::Duration;
+
+/// A link that carries nothing from `from` to `to`.
+fn cut(from: Duration, to: Duration) -> Conditions {
+    Conditions {
+        delay: millis(40),
+        outages: vec![from..to],
+        ..Conditions::default()
+    }
+}
+
+fn an_outage_shorter_than_the_retries_loses_nothing<E: End>() {
+    let mut simulation = Simulation::<E>::even(&cut(seconds(2), seconds(14)), 0);
+    converse(&mut simulation, seconds(16));
+    // What piled up is through within a resend of the end.
+    simulation.settle(E::RETRY + seconds(1));
+    assert!(simulation.tallies().iter().all(|tally| tally.cut > 100));
+}
+
+/// Only the answers are lost: the far side has every message at once, and
+/// takes none of the resends for a new one.
+fn messages_resent_for_lost_answers_arrive_once<E: End>() {
+    let clear = Conditions {
+        delay: millis(40),
+        ..Conditions::default()
+    };
+    let mut simulation = Simulation::<E>::new([clear, cut(Duration::ZERO, seconds(12))], 0);
+    for index in 0..20 {
+        simulation.send(0, message(0, index));
+    }
+    simulation.turns(seconds(1));
+    assert_eq!(simulation.sides[1].received, 20);
+    assert!(simulation.sides[0].session.unacknowledged() > 0);
+    simulation.turns(seconds(10));
+    assert_eq!(simulation.sides[1].received, 20);
+    simulation.settle(E::RETRY + seconds(2));
+}
+
+fn an_outage_that_never_ends_ends_both_sessions<E: End>() {
+    let mut simulation = Simulation::<E>::even(&cut(seconds(2), seconds(3600)), 0);
+    converse(&mut simulation, seconds(3));
+    let received = [0, 1].map(|side: usize| simulation.sides[side].received);
+    simulation.turns(seconds(60));
+    for (side, received) in simulation.sides.iter_mut().zip(received) {
+        let why = side.ended.as_deref().unwrap();
+        assert!(why.starts_with("server did not acknowledge a"), "{why}");
+        // What had arrived stands; nothing more is made up for the rest.
+        assert_eq!(side.received, received);
+    }
+}
+
+for_both_generations!(
+    an_outage_shorter_than_the_retries_loses_nothing,
+    messages_resent_for_lost_answers_arrive_once,
+    an_outage_that_never_ends_ends_both_sessions,
+);
+
+/// A Titanium zone waits three minutes, not fifteen seconds.
+#[test]
+fn a_titanium_zone_outlasts_an_outage_of_most_of_three_minutes() {
+    let mut simulation = Simulation::<Session>::even(&cut(seconds(2), seconds(170)), 0);
+    for side in &mut simulation.sides {
+        side.session.wait_as_a_titanium_zone();
+    }
+    for index in 0..60 {
+        simulation.send(0, message(0, index));
+        simulation.send(1, message(1, index));
+        simulation.turns(seconds(3));
+    }
+    simulation.settle(seconds(3));
+}
+
+#[test]
+fn a_titanium_zone_ends_after_three_minutes_of_outage() {
+    let mut simulation = Simulation::<Session>::even(&cut(seconds(2), seconds(3600)), 0);
+    simulation.sides[0].session.wait_as_a_titanium_zone();
+    simulation.turns(seconds(1));
+    simulation.send(0, message(0, 0));
+    simulation.turns(seconds(4));
+    // Sent during the outage, and never heard of again.
+    simulation.send(0, message(0, 1));
+    simulation.turns(seconds(170));
+    assert_eq!(simulation.sides[0].ended, None);
+    simulation.turns(seconds(15));
+    assert!(simulation.sides[0].ended.is_some());
+    assert_eq!(simulation.sides[1].received, 1);
+}
+
+/// A position is worth sending once: it is neither resent nor waited for,
+/// and the messages around it still arrive in order.
+#[test]
+fn lost_positions_are_let_go_and_hold_up_nothing() {
+    const POSITION: u16 = 0x14cb;
+    let conditions = Conditions {
+        delay: millis(40),
+        loss_percent: 30,
+        ..Conditions::default()
+    };
+    let clock = HeldClock::hold();
+    let [mut near, mut far] = [1, 2].map(|seed| Side::<Session>::new(conditions.clone(), seed));
+    let (mut now, mut positions, mut chat) = (Duration::ZERO, Vec::new(), Vec::new());
+    for turn in 0..3000u32 {
+        if turn < 1000 && turn % 10 == 0 {
+            let number = (turn / 10).to_le_bytes();
+            near.session.send_unreliable(POSITION, &number).unwrap();
+            near.session.send(0x1004, &number).unwrap();
+        }
+        near.dispatch(now);
+        while let Some(datagram) = near.out.arrived(now) {
+            for application in far.receive(Some(&datagram)) {
+                let number = u32::from_le_bytes(application.body.try_into().unwrap());
+                if application.opcode == POSITION {
+                    positions.push(number);
+                } else {
+                    chat.push(number);
+                }
+            }
+        }
+        far.receive(None);
+        far.dispatch(now);
+        while let Some(datagram) = far.out.arrived(now) {
+            near.receive(Some(&datagram));
+        }
+        near.receive(None);
+        clock.advance(TURN);
+        now += TURN;
+    }
+    assert_eq!(chat, (0..100).collect::<Vec<_>>());
+    assert!((40..95).contains(&positions.len()), "{}", positions.len());
+    assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
+    assert_eq!(near.session.unacknowledged(), 0);
+}
+
+/// A quiet connection carries only the session statistics each side asks for
+/// twice a minute. With both asking, one exchange can go missing.
+#[test]
+fn a_quiet_connection_lives_through_a_lost_statistics_exchange() {
+    let mut simulation = Simulation::<Session>::even(&cut(seconds(35), seconds(45)), 0);
+    // The far side asks at other times than the near side does.
+    simulation.sides[1].session.ask_later(seconds(15));
+    simulation.turns(seconds(300));
+    assert!(simulation.sides.iter().all(|side| side.ended.is_none()));
+    assert_eq!(simulation.tallies()[0].cut, 1);
+}
+
+/// A goodbye is said once. Where it is lost, the other side finds out by
+/// itself, and where it arrives twice, the first one counts.
+#[test]
+fn a_lost_goodbye_is_noticed_and_a_doubled_one_counts_once() {
+    let mut lost = Simulation::<Session>::even(&cut(seconds(1), seconds(2)), 0);
+    lost.turns(millis(1500));
+    lost.sides[0].session.close().unwrap();
+    lost.turns(seconds(55));
+    assert_eq!(lost.sides[1].ended, None);
+    lost.turns(seconds(6));
+    assert_eq!(
+        lost.sides[1].ended.as_deref(),
+        Some("server stopped responding")
+    );
+    drop(lost);
+
+    let doubled = Conditions {
+        duplicate_percent: 100,
+        ..Conditions::default()
+    };
+    let mut heard = Simulation::<Session>::even(&doubled, 0);
+    heard.send(0, message(0, 0));
+    heard.sides[0].session.close().unwrap();
+    heard.turns(seconds(1));
+    let side = &heard.sides[1];
+    assert_eq!(side.received, 1);
+    assert_eq!(
+        side.session.termination(),
+        Some(SessionTermination::PeerDisconnected { reason: None })
+    );
+}
