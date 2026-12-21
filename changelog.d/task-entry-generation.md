@@ -1,0 +1,2 @@
+- Bind a task's cancel to the journal entry the player was shown, so a delayed cancel can't end the next task in the same slot.
+  - **Breaking:** `TaskAnswer::Described` carries the entry's `generation`, and `TaskCommand::Cancel` takes it with the slot.

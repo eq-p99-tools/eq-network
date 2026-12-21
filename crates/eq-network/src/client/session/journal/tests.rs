@@ -157,7 +157,7 @@ fn the_journal_sent_before_admission_is_told_at_admission_task_first() {
     assert_eq!(events.len(), 2 * 20 + 1);
     assert!(matches!(
         events[0],
-        WorldEvent::TaskAnswer(Admitted { session_id: 5, event: TaskAnswer::Described { description } }) if description.task_id == 99
+        WorldEvent::TaskAnswer(Admitted { session_id: 5, event: TaskAnswer::Described { description, .. } }) if description.task_id == 99
     ));
     assert!(matches!(
         events[1],

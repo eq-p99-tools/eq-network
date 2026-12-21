@@ -20,6 +20,10 @@
 //!   cancel lowers the count again. The session checks the slot itself,
 //!   needs an entry there, and sends one cancel for a slot until the
 //!   server's removal or the zone's end.
+//! - The packet names a slot alone, and the server cancels whatever task is
+//!   there. The session sends one only while the slot still holds the entry
+//!   the host asked about, by its generation, so a request queued before the
+//!   slot changed hands can't cost the player another task's progress.
 //!
 //! A host may take or cancel a task from a click, a social, a hotbutton or
 //! a script, since a script may do whatever the player can; the checks
@@ -90,12 +94,17 @@ impl Requests {
             TaskCommand::DeclineAll { generation } => {
                 self.answer(generation, None, entries, world, out)
             }
-            TaskCommand::Cancel { at, .. } => {
+            TaskCommand::Cancel { generation, at } => {
                 if at.slot >= at.kind.slots() {
                     return Err(Refused::because("That journal slot doesn't exist.").into());
                 }
-                if !entries.contains_key(&at) {
+                let Some(entry) = entries.get(&at) else {
                     return Err(Refused::because("That journal slot is empty.").into());
+                };
+                if entry.generation != generation {
+                    return Err(
+                        Refused::because("That journal slot holds another task now.").into(),
+                    );
                 }
                 if self.cancelling.contains(&at) {
                     return Err(Refused::because("That task is already being cancelled.").into());

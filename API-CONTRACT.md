@@ -3238,12 +3238,15 @@ not yet checked live). P99, TAKP, Quarm and RoF2 keep none; there is no
 capability and nothing is sent. The host hears, each with the admission's
 `session_id`:
 
-- `tasks::TaskAnswer::Described { description }`: an entry's `TaskDescription`
+- `tasks::TaskAnswer::Described { generation, description }`: an entry's `TaskDescription`
   in its `TaskSlot` (the one `TaskKind::Task` slot 0, or a `TaskKind::Quest`
   slot 0 to 18), with its title, the server's open-journal flag, duration,
   duration code and start time as sent (the session does no clock
   arithmetic), description and `Rewards`. A description of another task in
-  a slot forgets that slot's earlier steps.
+  a slot forgets that slot's earlier steps. The generation names the entry
+  within the admission: it stays while the server describes the same entry
+  again, and is new once the slot was emptied or holds another task, even
+  when the same task is taken again.
 - `tasks::TaskAnswer::StepUpdated { activity }`: one step, `Step::Hidden` or
   `Step::Shown(Objective)` with its goal and count, for an entry the
   session holds. `EQEmu` sends a description before its steps every time,
@@ -3299,9 +3302,12 @@ acceptance can bring down a zone other players share. Each refusal is
   One send ends the offer, as `EQEmu` clears its own.
 - `TaskCommand::DeclineAll { generation }` ends the matching offer locally.
   `EQEmu` ignores the task-zero response Titanium sends to decline.
-- `TaskCommand::Cancel { at }` sends `OP_CancelTask` (8 bytes) only for
-  a slot that exists and holds an entry, once until the server's removal or
-  the zone's end. `EQEmu`'s `RemoveTask` doesn't check the slot, so a quest
+- `TaskCommand::Cancel { generation, at }` sends `OP_CancelTask` (8 bytes)
+  only for a slot that exists and still holds the entry of that generation,
+  once until the server's removal or the zone's end. Copy the generation
+  from the `Described` the player was shown: the packet names a slot alone,
+  so a request for an entry since replaced is refused here. `EQEmu`'s
+  `RemoveTask` doesn't check the slot, so a quest
   slot past 18 or a second cancel would corrupt its count of quests.
 - `TaskCommand::AskHistory { index }` sends `OP_TaskHistoryRequest`
   for an index in the last finished list. `TaskCommand::ListTimers`

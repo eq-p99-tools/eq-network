@@ -597,7 +597,9 @@ pub enum TaskCommand {
     /// ([`offers`]). A host asks the player first when it
     /// comes from a click; a script's own step asks nothing.
     Cancel {
-        /// The entry.
+        /// The generation returned with the entry in this admission.
+        generation: u64,
+        /// The entry's slot.
         at: TaskSlot,
     },
     /// Ask for the done steps of the finished task at this index of the
@@ -646,6 +648,10 @@ pub enum TaskAnswer {
     /// (gap list section 5, recording checklist 6.546). Its steps follow
     /// as [`Self::StepUpdated`].
     Described {
+        /// Identifies this entry within the admission: the same each time
+        /// the server describes it again, and new once its slot was emptied
+        /// or holds another task, even the same task taken again.
+        generation: u64,
         /// The entry.
         description: TaskDescription,
     },

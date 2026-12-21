@@ -95,13 +95,13 @@ fn accept(generation: u64, task_id: u32) -> ClientCommand {
     )
 }
 
-fn cancel(at: TaskSlot) -> ClientCommand {
+fn cancel(generation: u64, at: TaskSlot) -> ClientCommand {
     ClientCommand::Task(
         Stamp {
             session_id: 5,
             created: Instant::now(),
         }
-        .on(TaskCommand::Cancel { at }),
+        .on(TaskCommand::Cancel { generation, at }),
     )
 }
 
@@ -334,7 +334,7 @@ fn a_cancel_needs_a_held_entry_and_goes_once_until_the_removal() {
     assert!(sent_nothing(&run(
         &mut journal,
         &mut world,
-        &cancel(QUEST_3)
+        &cancel(1, QUEST_3)
     )));
     for at in [
         TaskSlot {
@@ -346,33 +346,107 @@ fn a_cancel_needs_a_held_entry_and_goes_once_until_the_removal() {
             slot: 1,
         },
     ] {
-        assert!(sent_nothing(&run(&mut journal, &mut world, &cancel(at))));
+        assert!(sent_nothing(&run(&mut journal, &mut world, &cancel(1, at))));
     }
     hear(&mut journal, &mut world, &described(3, 1000));
     assert_eq!(
-        run(&mut journal, &mut world, &cancel(QUEST_3)),
+        run(&mut journal, &mut world, &cancel(1, QUEST_3)),
         (vec![(0x3ba8, vec![3, 0, 0, 0, 2, 0, 0, 0])], None)
     );
     // A second waits for the server's removal.
     assert!(sent_nothing(&run(
         &mut journal,
         &mut world,
-        &cancel(QUEST_3)
+        &cancel(1, QUEST_3)
     )));
     hear(&mut journal, &mut world, &removed(3));
     assert!(sent_nothing(&run(
         &mut journal,
         &mut world,
-        &cancel(QUEST_3)
+        &cancel(1, QUEST_3)
     )));
     hear(&mut journal, &mut world, &described(3, 1001));
-    assert_eq!(run(&mut journal, &mut world, &cancel(QUEST_3)).0.len(), 1);
+    assert_eq!(
+        run(&mut journal, &mut world, &cancel(2, QUEST_3)).0.len(),
+        1
+    );
 
     // A new zone holds no cancel and no offer, and still takes requests.
     hear(&mut journal, &mut world, &offer(&[1000]));
     journal.connection_ended(&mut world);
     let requests = journal.requests.as_ref().unwrap();
     assert!(requests.cancelling.is_empty() && requests.offer.is_none());
+}
+
+/// The generation the journal tells for the entry it describes.
+fn entry_generation(journal: &mut Journal, world: &mut World, slot: u32, task_id: u32) -> u64 {
+    let events = hear(journal, world, &described(slot, task_id));
+    let [ClientEvent::World(WorldEvent::TaskAnswer(Admitted {
+        session_id: 5,
+        event: TaskAnswer::Described { generation, .. },
+    }))] = events.as_slice()
+    else {
+        panic!("expected one admitted description");
+    };
+    *generation
+}
+
+#[test]
+fn a_queued_cancel_cannot_reach_the_slot_s_next_entry_even_of_the_same_task() {
+    for next_task in [1000, 1001] {
+        let mut journal = Journal::with_requests();
+        let mut world = World::new(5);
+        let first = entry_generation(&mut journal, &mut world, 3, 1000);
+        let queued = cancel(first, QUEST_3);
+        hear(&mut journal, &mut world, &removed(3));
+        let next = entry_generation(&mut journal, &mut world, 3, next_task);
+        assert!(next > first);
+        assert!(sent_nothing(&run(&mut journal, &mut world, &queued)));
+        // The refusal leaves the entry there open to its own cancel.
+        assert_eq!(
+            run(&mut journal, &mut world, &cancel(next, QUEST_3)),
+            (vec![(0x3ba8, vec![3, 0, 0, 0, 2, 0, 0, 0])], None)
+        );
+    }
+}
+
+#[test]
+fn an_entry_described_again_keeps_its_generation_and_another_task_does_not() {
+    let mut journal = Journal::with_requests();
+    let mut world = World::new(5);
+    let first = entry_generation(&mut journal, &mut world, 3, 1000);
+    // The server describes an entry again after each of its steps.
+    assert_eq!(entry_generation(&mut journal, &mut world, 3, 1000), first);
+    let other_slot = entry_generation(&mut journal, &mut world, 4, 1002);
+    assert!(other_slot > first);
+    // Another task without a removal between is another entry too.
+    let replaced = entry_generation(&mut journal, &mut world, 3, 1001);
+    assert!(replaced > other_slot);
+    assert!(sent_nothing(&run(
+        &mut journal,
+        &mut world,
+        &cancel(first, QUEST_3)
+    )));
+}
+
+#[test]
+fn an_entry_told_at_the_admission_can_be_cancelled_by_its_generation() {
+    let mut journal = Journal::with_requests();
+    let mut world = World::new(5);
+    journal
+        .admit(&described(3, 1000), &mut world, Instant::now())
+        .unwrap();
+    let told = testing::run(|out| journal.admitted(&mut world, out));
+    told.result.unwrap();
+    let [ClientEvent::World(WorldEvent::TaskAnswer(Admitted {
+        event: TaskAnswer::Described { generation, .. },
+        ..
+    }))] = told.events.as_slice()
+    else {
+        panic!("expected one description at the admission");
+    };
+    let sent = run(&mut journal, &mut world, &cancel(*generation, QUEST_3)).0;
+    assert_eq!(sent, [(0x3ba8, vec![3, 0, 0, 0, 2, 0, 0, 0])]);
 }
 
 #[test]
@@ -424,7 +498,7 @@ fn a_journal_without_requests_owns_none_and_still_tells_offers() {
     for command in [
         accept(1, 1),
         ClientCommand::Task(Stamp::now(5).on(TaskCommand::DeclineAll { generation: 1 })),
-        cancel(QUEST_3),
+        cancel(1, QUEST_3),
         history(0),
         timers(),
     ] {

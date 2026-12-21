@@ -1554,6 +1554,7 @@ pub(super) fn zone_commands() -> Vec<ClientCommand> {
                 created,
             }
             .on(TaskCommand::Cancel {
+                generation: 1,
                 at: eq_network_game::tasks::TaskSlot {
                     kind: eq_network_game::tasks::TaskKind::Quest,
                     slot: 0,

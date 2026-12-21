@@ -50,6 +50,8 @@ const MAX_REFUSED: usize = 64;
 /// An entry the journal holds: its description and the steps heard since.
 #[derive(Clone, Debug)]
 struct Entry {
+    /// Which of the admission's entries this is, whatever its slot.
+    generation: u64,
     description: TaskDescription,
     steps: BTreeMap<u32, TaskActivity>,
 }
@@ -74,6 +76,9 @@ pub(super) struct Journal {
     dropped: usize,
     /// Increases for every admitted offer, including identical replacements.
     offer_generation: u64,
+    /// Increases for every entry that takes a slot, so that a slot's next
+    /// entry is never mistaken for its last.
+    entry_generation: u64,
     /// The player's requests, where the session offers them.
     requests: Option<requests::Requests>,
 }
@@ -122,17 +127,11 @@ impl Journal {
                 },
             })),
             News::Described(description) => {
-                let entry = self.entries.entry(description.at).or_insert_with(|| Entry {
-                    description: description.clone(),
-                    steps: BTreeMap::new(),
-                });
-                if entry.description.task_id != description.task_id {
-                    entry.steps.clear();
-                }
-                entry.description = description.clone();
+                let generation = self.describe(description)?;
                 Ok(WorldEvent::TaskAnswer(Admitted {
                     session_id,
                     event: TaskAnswer::Described {
+                        generation,
                         description: description.clone(),
                     },
                 }))
@@ -181,6 +180,37 @@ impl Journal {
                 }))
             }
         }
+    }
+
+    /// Holds a described entry, and returns its generation: a new one where
+    /// its slot was empty or held another task, the entry's own where the
+    /// same task is only described again.
+    fn describe(
+        &mut self,
+        description: &TaskDescription,
+    ) -> std::result::Result<u64, &'static str> {
+        if let Some(entry) = self
+            .entries
+            .get_mut(&description.at)
+            .filter(|entry| entry.description.task_id == description.task_id)
+        {
+            entry.description = description.clone();
+            return Ok(entry.generation);
+        }
+        let generation = self
+            .entry_generation
+            .checked_add(1)
+            .ok_or("task entry generation exhausted")?;
+        self.entry_generation = generation;
+        self.entries.insert(
+            description.at,
+            Entry {
+                generation,
+                description: description.clone(),
+                steps: BTreeMap::new(),
+            },
+        );
+        Ok(generation)
     }
 
     /// The message's opcode and name, for a refusal's gap.
@@ -277,6 +307,7 @@ impl Feature for Journal {
                 .send(ClientEvent::World(WorldEvent::TaskAnswer(Admitted {
                     session_id: world.session_id(),
                     event: TaskAnswer::Described {
+                        generation: entry.generation,
                         description: entry.description.clone(),
                     },
                 })))?;
