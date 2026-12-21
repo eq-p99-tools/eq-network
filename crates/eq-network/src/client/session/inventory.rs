@@ -197,23 +197,6 @@ fn eqmac_practice_paid(cost: u64, world: &mut World, out: &mut Out<'_, '_>) -> R
     }
 }
 
-/// A paid training request or unresolved outcome leaves potentially spent coins
-/// unavailable until the server supplies a fresh balance. Free practices do not.
-fn training_cost_uncertain(message: &Message) -> bool {
-    matches!(
-        message,
-        Message::Event(WorldEvent::Training(TrainingUpdate::Practice(
-            eq_network_game::training::PracticeUpdate::Requested {
-                estimated_cost: 1..,
-                ..
-            } | eq_network_game::training::PracticeUpdate::OutcomeUnknown {
-                estimated_cost: 1..,
-                ..
-            },
-        )))
-    )
-}
-
 /// A closed or silent merchant window does not establish a transaction result.
 fn merchant_unanswered(world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
     purse_uncertain(world, out)?;
@@ -1633,9 +1616,6 @@ impl Belongings {
         }
         if let Message::Event(WorldEvent::PoisonAnswered(answer)) = message {
             self.poisons.answered(*answer, out)?;
-        }
-        if training_cost_uncertain(message) {
-            purse_uncertain(world, out)?;
         }
         let known_coins = match message {
             _ if let Some(cost) = eqmac_practice_cost(self.rules, message) => {

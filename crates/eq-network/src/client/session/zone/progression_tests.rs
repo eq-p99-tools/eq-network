@@ -536,8 +536,7 @@ fn stage_eqemu_language_practice(from: u8) -> (Visit, eq_network_game::world::Co
 }
 
 #[test]
-fn eqemu_unknown_language_outcomes_withdraw_only_potentially_spent_balances() {
-    use eq_network_game::training::{PracticeUpdate, TrainingSubject};
+fn eqemu_late_language_rise_pays_once_from_a_balance_that_stayed_known() {
     for from in [0, 20] {
         for replaced in [false, true] {
             let (mut visit, coins) = stage_eqemu_language_practice(from);
@@ -555,69 +554,32 @@ fn eqemu_unknown_language_outcomes_withdraw_only_potentially_spent_balances() {
                 })
             };
             outcome.result.unwrap();
-            assert!(outcome.events.iter().any(|event| matches!(event,
-                ClientEvent::World(WorldEvent::Training(TrainingUpdate::Practice(
-                    PracticeUpdate::OutcomeUnknown { skill: 105, estimated_cost }
-                ))) if *estimated_cost == if from == 0 { 0 } else { 10 })));
-            assert_eq!(
-                visit.world.coins.purse,
-                if from == 0 { Some(coins) } else { None }
-            );
-            assert_eq!(
-                outcome
-                    .events
-                    .iter()
-                    .filter(|event| matches!(
-                        event,
-                        ClientEvent::World(WorldEvent::CoinAnswer(Admitted {
-                            event: CoinAnswer::PurseUncertain,
-                            ..
-                        }))
-                    ))
-                    .count(),
-                usize::from(from != 0)
-            );
-            let received = visit.packet(
-                0x6a93,
-                &[105u32.to_le_bytes(), u32::from(from + 1).to_le_bytes()].concat(),
-            );
+            assert!(!outcome.events.iter().any(|event| matches!(
+                event,
+                ClientEvent::World(WorldEvent::CoinAnswer(Admitted {
+                    event: CoinAnswer::PurseUncertain,
+                    ..
+                }))
+            )));
+            assert_eq!(visit.world.coins.purse, Some(coins));
+            let rise = [105u32.to_le_bytes(), u32::from(from + 1).to_le_bytes()].concat();
+            let received = visit.packet(0x6a93, &rise);
             received.result.unwrap();
-            assert_eq!(
-                visit
-                    .world
-                    .player
-                    .as_ref()
-                    .unwrap()
-                    .languages
-                    .as_ref()
-                    .unwrap()[5],
-                from + 1
-            );
+            let languages = visit.world.player.as_ref().unwrap().languages.as_ref();
+            assert_eq!(languages.unwrap()[5], from + 1);
             assert!(received.events.iter().any(|event| matches!(
                 event,
-                ClientEvent::World(WorldEvent::Skill { skill_id: 105, .. })
+                ClientEvent::World(WorldEvent::Training(TrainingUpdate::Trained {
+                    skill: 105,
+                    ..
+                }))
             )));
-            assert!(!received.events.iter().any(|event| matches!(
-                event,
-                ClientEvent::World(
-                    WorldEvent::Training(TrainingUpdate::Trained { .. })
-                        | WorldEvent::PracticePoints(_)
-                        | WorldEvent::Coins(_)
-                )
-            )));
-            assert_eq!(
-                visit.world.coins.purse,
-                if from == 0 { Some(coins) } else { None }
-            );
-            assert_eq!(
-                visit
-                    .command(language_training_command(TrainingRequest::PracticeAt {
-                        trainer: 42,
-                        subject: TrainingSubject::Language(5)
-                    }))
-                    .sent,
-                []
-            );
+            let cost = if from == 0 { 0 } else { 10 };
+            let left = |visit: &Visit| visit.world.coins.purse.unwrap().total_copper();
+            assert_eq!(left(&visit), coins.total_copper() - cost);
+            // The same news again is only news.
+            visit.packet(0x6a93, &rise).result.unwrap();
+            assert_eq!(left(&visit), coins.total_copper() - cost);
         }
     }
 }

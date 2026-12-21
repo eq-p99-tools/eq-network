@@ -348,8 +348,8 @@ pub enum TrainingUpdate {
         /// What the practice cost, in copper.
         cost: u64,
     },
-    /// A Titanium practice and the limits of what can be inferred from its updates.
-    Practice(PracticeUpdate),
+    /// The practice points can no longer be told from what the server said.
+    PointsUncertain,
     /// Training ended.
     Ended,
 }
@@ -362,41 +362,6 @@ pub enum PracticePoints {
     Unknown,
     /// Balance from the profile or a supported native/local projection.
     Balance(u32),
-}
-
-/// Progress and uncertainty of a Titanium practice. A regular skill update does not
-/// contain a practice receipt, a point balance or a price.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-pub enum PracticeUpdate {
-    /// One request was sent, making the current point balance unknown.
-    Requested {
-        /// The requested skill.
-        skill: u32,
-        /// The client-side price estimate in copper.
-        estimated_cost: u64,
-    },
-    /// The requested skill rose during observation. This carries no spend receipt.
-    SkillRaised {
-        /// The requested skill.
-        skill: u32,
-        /// Its received new value.
-        value: u32,
-    },
-    /// Observation ended without a confirmed practice outcome.
-    Unanswered {
-        /// The requested skill.
-        skill: u32,
-    },
-    /// An `EQEmu` language operation was retired without a received outcome.
-    /// The estimate only identifies potentially spent coins; it is not a receipt.
-    OutcomeUnknown {
-        /// The received-update ID of the requested language.
-        skill: u32,
-        /// The request's estimated cost in copper.
-        estimated_cost: u64,
-    },
-    /// The profile point count can no longer be projected.
-    PointsUncertain,
 }
 
 /// A Titanium training reply before admission and policy checks.
