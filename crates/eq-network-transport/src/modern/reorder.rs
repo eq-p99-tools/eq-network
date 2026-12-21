@@ -13,6 +13,8 @@ pub(super) struct Reorder {
     /// The bytes of every body held.
     bytes: usize,
     budget: usize,
+    /// Whether a packet did not fit yet: only the first is worth a warning.
+    refused: bool,
 }
 
 impl Reorder {
@@ -25,6 +27,7 @@ impl Reorder {
             packets: HashMap::new(),
             bytes: 0,
             budget: (usize::from(WINDOW) * max_datagram).min(MAX_APPLICATION),
+            refused: false,
         }
     }
 
@@ -35,6 +38,17 @@ impl Reorder {
             return true;
         }
         if body.len() > self.budget - self.bytes {
+            let level = if self.refused {
+                log::Level::Debug
+            } else {
+                log::Level::Warn
+            };
+            self.refused = true;
+            log::log!(
+                level,
+                "No room to hold packet {sequence} behind a missing one: {} bytes are held",
+                self.bytes
+            );
             return false;
         }
         self.bytes += body.len();
