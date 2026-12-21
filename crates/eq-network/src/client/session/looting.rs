@@ -269,6 +269,14 @@ enum Listing {
 }
 
 impl Feature for Looting {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("loot_empty_cursor", self.require_empty_cursor.to_string()),
+            ("loot_item_pace", format!("{:?}", self.item_pace)),
+        ]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         use crate::world::Capability;
         vec![Capability::Looting]

@@ -95,6 +95,14 @@ impl Combat {
 }
 
 impl Feature for Combat {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![(
+            "ranged_rank",
+            format!("{:?}", self.shots.as_ref().map(ranged::Shots::rank_rule)),
+        )]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         use crate::world::Capability;
         let mut capabilities = vec![Capability::Combat];

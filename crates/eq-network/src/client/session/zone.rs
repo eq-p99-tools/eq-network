@@ -321,14 +321,7 @@ impl Features {
     ) -> Result<()> {
         use eq_network_transport::modern::SessionTermination;
         let closed = Some(SessionTermination::PeerDisconnected { reason: None });
-        let expected_close = match protocol {
-            crate::client::ServerProtocol::Project1999 => true,
-            crate::client::ServerProtocol::EqEmu
-            | crate::client::ServerProtocol::Quarm
-            | crate::client::ServerProtocol::Takp
-            | crate::client::ServerProtocol::EqEmuRof2 => false,
-        };
-        if expected_close
+        if expects_close(protocol)
             && error.downcast_ref::<SessionTermination>().copied() == closed
             && out.sink.termination() == closed
         {
@@ -1334,6 +1327,17 @@ fn abort_commands<'a>(
         }
     }
     error
+}
+
+/// Whether the server ends a camp by closing the connection without a reason.
+pub(super) const fn expects_close(protocol: crate::client::ServerProtocol) -> bool {
+    match protocol {
+        crate::client::ServerProtocol::Project1999 => true,
+        crate::client::ServerProtocol::EqEmu
+        | crate::client::ServerProtocol::Quarm
+        | crate::client::ServerProtocol::Takp
+        | crate::client::ServerProtocol::EqEmuRof2 => false,
+    }
 }
 
 /// Tells the host the zone admitted the player, as the features shape them,

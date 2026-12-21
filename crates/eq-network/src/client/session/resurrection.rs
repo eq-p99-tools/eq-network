@@ -97,6 +97,26 @@ impl Resurrection {
 }
 
 impl Feature for Resurrection {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![
+            (
+                "resurrection_question",
+                if self.p99 { "Addressed" } else { "Any" }.into(),
+            ),
+            (
+                "resurrection_yes",
+                if self.follows_completion {
+                    "ClientFollows"
+                } else {
+                    "ServerMoves"
+                }
+                .into(),
+            ),
+            ("resurrection_wait", format!("{:?}", self.timeout)),
+        ]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         vec![crate::world::Capability::Resurrection]
     }

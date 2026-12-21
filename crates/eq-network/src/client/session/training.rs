@@ -628,6 +628,21 @@ impl Training {
 }
 
 impl Feature for Training {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![(
+            "skill_training",
+            if self.p99 {
+                "AtPress"
+            } else if self.eqmac {
+                "OnSkillUpMac"
+            } else {
+                "OnSkillUp"
+            }
+            .into(),
+        )]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         vec![crate::world::Capability::Training]
     }

@@ -2594,3 +2594,6 @@ pub(super) fn server_type(protocol: ServerProtocol) -> &'static dyn ServerType {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod rule_table_tests;

@@ -166,6 +166,41 @@ impl Socials {
 }
 
 impl Feature for Socials {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![
+            (
+                "assist_answer",
+                if self.project1999 {
+                    "Guarded"
+                } else if self.eqmac {
+                    "OneAtATime"
+                } else {
+                    "Applied"
+                }
+                .into(),
+            ),
+            (
+                "roll_ends",
+                if self.bounded_rolls() {
+                    "UpTo32000"
+                } else {
+                    "Open"
+                }
+                .into(),
+            ),
+            (
+                "emote_text",
+                if self.project1999 {
+                    "Escaped"
+                } else {
+                    "AsTyped"
+                }
+                .into(),
+            ),
+        ]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         use crate::world::Capability;
         if self.eqmac {
@@ -472,6 +507,18 @@ impl Surnames {
 }
 
 impl Feature for Surnames {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![(
+            "surname_limits",
+            if self.eqmac {
+                format!("SurnameLimits {{ level: {EQMAC_SURNAME_LEVEL}, longest: {EQMAC_SURNAME_LONGEST} }}")
+            } else {
+                "None".into()
+            },
+        )]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         vec![crate::world::Capability::Surnaming]
     }

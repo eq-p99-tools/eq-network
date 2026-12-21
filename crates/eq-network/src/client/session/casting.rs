@@ -1212,6 +1212,20 @@ fn belt_item_slot(request: &BeltUse, world: &World) -> Result<InventorySlot, &'s
 }
 
 impl Feature for Casting {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![
+            (
+                "knight_reuse",
+                format!("{:?}", self.knights.as_ref().map(knights::Reuse::estimate)),
+            ),
+            (
+                "luclin_port_begins",
+                self.guard.luclin_port_begins.to_string(),
+            ),
+        ]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         use crate::world::Capability;
         let mut offered = vec![Capability::Casting];

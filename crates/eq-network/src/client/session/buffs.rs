@@ -244,6 +244,21 @@ impl Buffs {
 }
 
 impl Feature for Buffs {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![(
+            "buff_cancel",
+            if self.p99 {
+                "FadeThenClear"
+            } else if self.eqmac {
+                "MacRecord"
+            } else {
+                "OneRecord"
+            }
+            .into(),
+        )]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         vec![crate::world::Capability::CancellingBuffs]
     }

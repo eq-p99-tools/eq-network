@@ -13,6 +13,7 @@ use std::time::Instant;
 mod tests;
 
 /// How the server profile admits a skill to the ranged action.
+#[derive(Clone, Copy, Debug)]
 pub(super) enum SkillAdmission {
     /// Stock `EQEmu` checks the class and level cap, which the profile does
     /// not carry. Its raw rank can be zero for an eligible first use.
@@ -35,6 +36,12 @@ impl Shots {
             last_sent: None,
             skill_admission,
         }
+    }
+
+    /// The rank rule, for the rule table.
+    #[cfg(test)]
+    pub(super) const fn rank_rule(&self) -> SkillAdmission {
+        self.skill_admission
     }
 
     pub(super) fn reset(&mut self) {

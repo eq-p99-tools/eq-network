@@ -235,6 +235,14 @@ impl Groups {
 }
 
 impl Feature for Groups {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![(
+            "group_requests",
+            if self.native { "Native" } else { "Stock" }.into(),
+        )]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         vec![crate::world::Capability::Grouping]
     }

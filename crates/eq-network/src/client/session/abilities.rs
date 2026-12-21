@@ -620,6 +620,19 @@ impl Abilities {
 }
 
 impl Feature for Abilities {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![(
+            "bandage_stock",
+            if self.bandages.follows_stock {
+                "Followed"
+            } else {
+                "Unwatched"
+            }
+            .into(),
+        )]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         vec![crate::world::Capability::Abilities]
     }

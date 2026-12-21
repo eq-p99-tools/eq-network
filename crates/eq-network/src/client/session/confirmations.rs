@@ -195,6 +195,11 @@ impl Sacrifice {
 }
 
 impl Feature for Sacrifice {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![("sacrifice_wait", format!("{:?}", self.timeout))]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         vec![crate::world::Capability::Sacrifice]
     }
@@ -360,6 +365,26 @@ impl Translocate {
 }
 
 impl Feature for Translocate {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![
+            (
+                "translocate_question",
+                if self.p99 { "Addressed" } else { "Any" }.into(),
+            ),
+            (
+                "translocate_yes",
+                if self.p99 {
+                    "ClientFollows"
+                } else {
+                    "ServerMoves"
+                }
+                .into(),
+            ),
+            ("translocate_wait", format!("{:?}", self.timeout)),
+        ]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         vec![crate::world::Capability::Translocate]
     }

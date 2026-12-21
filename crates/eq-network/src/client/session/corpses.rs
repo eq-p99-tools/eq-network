@@ -119,6 +119,32 @@ fn request(command: &CorpseCommand, world: &World, official: bool) -> Result<Req
 }
 
 impl Feature for Corpses {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![
+            (
+                "corpse_consent",
+                if self.eqmac.is_some() {
+                    "Toggles"
+                } else {
+                    "GivenAndTaken"
+                }
+                .into(),
+            ),
+            (
+                "corpse_drop",
+                self.eqmac
+                    .as_ref()
+                    .is_none_or(|rules| rules.drop)
+                    .to_string(),
+            ),
+            (
+                "corpse_summon_pace",
+                format!("{:?}", self.eqmac.as_ref().map(|_| EQMAC_SUMMON_FLOOR)),
+            ),
+        ]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         let mut caps = vec![crate::world::Capability::Corpses];
         if self.auto_consent.is_some() {

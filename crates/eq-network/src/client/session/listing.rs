@@ -162,6 +162,19 @@ impl Listing {
 }
 
 impl Feature for Listing {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![(
+            "anonymity_change",
+            if self.project1999 {
+                "WhenReported"
+            } else {
+                "AtOnce"
+            }
+            .into(),
+        )]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         vec![crate::world::Capability::Listing]
     }

@@ -815,6 +815,22 @@ fn detach_items(world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
 }
 
 impl Feature for Tradeskills {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("station_items", format!("{:?}", self.scope)),
+            (
+                "combine_clear",
+                if self.eqmac {
+                    "BeforeReset"
+                } else {
+                    "AfterReset"
+                }
+                .into(),
+            ),
+        ]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         use crate::world::Capability;
         vec![Capability::Tradeskills, Capability::WorldContainers]

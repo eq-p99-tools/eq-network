@@ -428,6 +428,20 @@ fn relocate(position: Position, world: &mut World, now: Instant) -> Result<()> {
 }
 
 impl Feature for Transfers {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![
+            (
+                "same_zone_bind_reply",
+                format!("{:?}", self.same_zone_bind_reply),
+            ),
+            (
+                "bind_offer_means_death",
+                self.same_zone_bind_reply.is_some().to_string(),
+            ),
+        ]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         use crate::world::Capability;
         vec![Capability::Zoning]

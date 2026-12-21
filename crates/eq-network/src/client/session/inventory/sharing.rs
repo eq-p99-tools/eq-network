@@ -119,6 +119,16 @@ impl Sharing {
         }
     }
 
+    /// How the server answers a split, for the rule table.
+    #[cfg(test)]
+    pub(super) const fn split_rule(&self) -> &'static str {
+        if self.eqmac {
+            "Answered"
+        } else {
+            "Silent"
+        }
+    }
+
     /// Whether a banker's change holds the coins.
     pub(super) const fn changing(&self) -> bool {
         self.change.is_some()

@@ -22,6 +22,7 @@ pub(super) struct Owner(());
 const OWNER: Owner = Owner(());
 
 /// The set of pet orders a server provider exposes.
+#[derive(Debug)]
 pub(super) enum PetOrderSet {
     Classic,
     Expanded,
@@ -87,6 +88,11 @@ impl Pets {
 }
 
 impl Feature for Pets {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![("pet_orders", format!("{:?}", self.orders))]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         vec![crate::world::Capability::Pets]
     }

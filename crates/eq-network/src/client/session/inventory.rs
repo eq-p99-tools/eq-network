@@ -1339,6 +1339,14 @@ pub(super) fn merchant_view(message: &mut Message) {
 }
 
 impl Feature for Belongings {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("inventory_moves", format!("{:?}", Some(self.rules))),
+            ("coin_split", self.sharing.split_rule().into()),
+        ]
+    }
+
     /// A bandolier swap's moves are predicted by its own feature, and
     /// `EQEmu` confirms them no more than an ordinary move's: they settle
     /// by the same silence (6.566). A swap goes only with no prediction

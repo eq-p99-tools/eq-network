@@ -850,6 +850,13 @@ pub(super) trait Feature {
         self.observe(message, world, out)
     }
 
+    /// The server's rules this feature keeps for itself, by name, for the
+    /// table of every server's rules (`servers/rule_table_tests.rs`).
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        Vec::new()
+    }
+
     /// What this feature lets the player do, for the session's report.
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         Vec::new()
