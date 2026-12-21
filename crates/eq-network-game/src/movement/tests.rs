@@ -497,3 +497,35 @@ fn idle_time_cannot_be_spent_on_a_teleport() {
         )
         .is_err());
 }
+
+#[test]
+fn the_named_limits_are_the_ones_the_guard_applies() {
+    use crate::movement::{MAX_SAMPLE_INTERVAL, MIN_SAMPLE_INTERVAL, SAMPLE_FRESHNESS};
+    let start = Instant::now();
+    let nanosecond = Duration::from_nanos(1);
+    let fresh = || {
+        let mut guard = MovementGuard::new(7, Position::default(), start);
+        guard.set_speed(Some(30.0), start);
+        guard
+    };
+    let soonest = start + MIN_SAMPLE_INTERVAL;
+    assert!(fresh()
+        .accept(forward(0.1, soonest).as_ref(), soonest)
+        .is_ok());
+    let sooner = start + Duration::from_millis(49);
+    assert!(fresh()
+        .accept(forward(0.1, sooner).as_ref(), sooner)
+        .is_err());
+    // A second's gap is budgeted as the longest sample.
+    let late = start + Duration::from_secs(1);
+    let most = 30.0 * MAX_SAMPLE_INTERVAL.as_secs_f32();
+    assert!(fresh().accept(forward(most, late).as_ref(), late).is_ok());
+    assert!(fresh()
+        .accept(forward(most + 0.1, late).as_ref(), late)
+        .is_err());
+    let taken = late + SAMPLE_FRESHNESS;
+    assert!(fresh().accept(forward(0.1, late).as_ref(), taken).is_ok());
+    assert!(fresh()
+        .accept(forward(0.1, late).as_ref(), taken + nanosecond)
+        .is_err());
+}
