@@ -875,6 +875,49 @@ fn item_cast_uses_current_effect_and_titanium_item_slot_without_consuming_invent
 }
 
 #[test]
+fn a_signed_recast_type_keeps_the_click_and_the_rest_of_the_snapshot() {
+    let packet = |recast: &str| {
+        let item = wire(13, 56066, 0, false, 0, &[]);
+        let parts: Vec<_> = item.split('"').collect();
+        let mut fields: Vec<_> = parts[1].split('|').collect();
+        fields[55] = "-1";
+        fields[60] = "1000";
+        fields[119] = "30";
+        fields[120] = recast;
+        fields[134] = "7651";
+        fields[135] = "1";
+        format!(
+            "{}\"{}\"{}{}",
+            parts[0],
+            fields.join("|"),
+            parts[2],
+            wire(22, 42, 0, false, 0, &[])
+        )
+    };
+    for (text, group) in [
+        ("-1", u32::MAX),
+        ("4294967295", u32::MAX),
+        ("-2147483648", 1 << 31),
+        ("0", 0),
+    ] {
+        let mut inventory = Inventory::default();
+        inventory.apply(decode(0x5394, packet(text).as_bytes()).unwrap().unwrap());
+        assert_eq!(inventory.items()[&InventorySlot(22)].details.id, 42);
+        let item = &inventory.items()[&InventorySlot(13)];
+        assert_eq!(item.activation.maximum_charges, -1);
+        let effect = item.activation.effect.as_ref().unwrap();
+        assert_eq!(effect.spell_id, 7651);
+        assert_eq!(effect.kind, ClickKind::Click);
+        assert_eq!(effect.cast_time_ms, 1000);
+        assert_eq!(effect.recast_delay_seconds, 30);
+        assert_eq!(effect.recast_type, group);
+    }
+    for malformed in ["-2147483649", "4294967296", "invalid", ""] {
+        assert!(decode(0x5394, packet(malformed).as_bytes()).is_err());
+    }
+}
+
+#[test]
 fn click_effect_metadata_survives_inventory_updates_and_nested_slot_resolution() {
     let mut inventory = Inventory::default();
     let child = wire(0, 401, 0, false, 1, &[]);
