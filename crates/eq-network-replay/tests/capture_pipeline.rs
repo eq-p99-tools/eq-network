@@ -187,7 +187,7 @@ fn a_cut_clip_loses_names_words_and_addresses() {
             .collect(),
     };
     let sizes: Vec<_> = clip.packets.iter().map(|p| p.body.len()).collect();
-    let report = scrub::scrub(&mut clip, &[]);
+    let report = scrub::scrub(&mut clip, &[]).unwrap();
     assert_eq!(
         report.names.get("Examplar").map(String::as_str),
         Some("Aaaaaaaa")
