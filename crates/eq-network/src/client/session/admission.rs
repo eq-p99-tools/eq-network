@@ -86,6 +86,15 @@ pub(in crate::client) trait Admission {
     fn kept(&self) -> bool {
         false
     }
+
+    /// Whether the handshake used the packet [`Admission::read`] took last:
+    /// false for one it does not read, and for one it reads only at another
+    /// step or has already.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the zone's gap records are its first reader")
+    )]
+    fn took(&self) -> bool;
 }
 
 /// A completed handshake with the zone. The snapshot can fail independently
@@ -95,7 +104,9 @@ pub(in crate::client) struct HandshakeComplete {
     pub(super) zone: Zone,
 }
 
-/// How far Titanium's handshake has come.
+/// How far Titanium's handshake has come. Each step takes only its own
+/// messages: a repeat, or one that comes early or late, is left alone, so
+/// the client answers each of the zone's messages once.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Stage {
     /// The entry was sent; the profile, the player's spawn and the weather
@@ -133,19 +144,11 @@ pub(super) struct TitaniumAdmission {
     profile: Option<Vec<u8>>,
     spawn: Option<Vec<u8>>,
     weather: bool,
-    requested: bool,
     zone: Option<Zone>,
-    /// How the zone's experience reports were answered.
-    reports: Reports,
-}
-
-/// The zone's two experience reports after its description: the client
-/// answers the first, and the second finishes the handshake.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Reports {
-    Awaited,
-    Answered,
-    Complete,
+    /// The step under way.
+    stage: Stage,
+    /// Whether the packet read last was used.
+    took: bool,
 }
 
 impl TitaniumAdmission {
@@ -175,21 +178,10 @@ impl TitaniumAdmission {
             profile: None,
             spawn: None,
             weather: false,
-            requested: false,
             zone: None,
-            reports: Reports::Awaited,
+            stage: Stage::Entering,
+            took: false,
         })
-    }
-
-    /// How far the handshake has come.
-    pub(super) const fn progress(&self) -> Stage {
-        match self.reports {
-            Reports::Complete => Stage::Complete,
-            Reports::Answered => Stage::Answered,
-            Reports::Awaited if self.zone.is_some() => Stage::Described,
-            Reports::Awaited if self.requested => Stage::Requested,
-            Reports::Awaited => Stage::Entering,
-        }
     }
 
     /// The player's profile: where the server saved them, and their zone.
@@ -225,7 +217,7 @@ impl TitaniumAdmission {
 
 impl Admission for TitaniumAdmission {
     fn stage(&self) -> &'static str {
-        match self.progress() {
+        match self.stage {
             Stage::Entering => "Entering",
             Stage::Requested => "Requested",
             Stage::Described => "Described",
@@ -243,14 +235,12 @@ impl Admission for TitaniumAdmission {
         world: &mut World,
         handshake: &mut Handshake<'_, '_>,
     ) -> Result<Option<HandshakeComplete>> {
-        if self.reports == Reports::Complete {
-            return Ok(None);
-        }
+        self.took = true;
         let mut completed = None;
-        match packet.opcode {
-            PROFILE_OPCODE => self.profile(&packet.body, world)?,
-            WEATHER_OPCODE => self.weather = true,
-            SPAWN_OPCODE if self.spawn.is_none() => {
+        match (self.stage, packet.opcode) {
+            (Stage::Entering, PROFILE_OPCODE) => self.profile(&packet.body, world)?,
+            (Stage::Entering, WEATHER_OPCODE) => self.weather = true,
+            (Stage::Entering, SPAWN_OPCODE) if self.spawn.is_none() => {
                 if let Some(shield) = handshake.shield.as_mut() {
                     shield.player_spawn(&mut packet.body, handshake.key)?;
                 }
@@ -270,7 +260,7 @@ impl Admission for TitaniumAdmission {
                 }
                 self.spawn = Some(packet.body.clone());
             }
-            DESCRIPTION_OPCODE => {
+            (Stage::Requested, DESCRIPTION_OPCODE) => {
                 ensure!(packet.body.len() >= 96, "truncated zone description");
                 let name = String::from_utf8_lossy(cstr(&packet.body[64..96])).into_owned();
                 handshake.log.name_zone(&name);
@@ -290,17 +280,18 @@ impl Admission for TitaniumAdmission {
                 handshake.session.send(0x5e3a, &0u32.to_le_bytes())?;
                 handshake.session.send(0x7752, &0u32.to_le_bytes())?;
                 handshake.session.send(0x0322, &[])?;
+                self.stage = Stage::Described;
             }
-            EXPERIENCE_OPCODE if self.zone.is_some() && self.reports == Reports::Awaited => {
+            (Stage::Described, EXPERIENCE_OPCODE) => {
                 handshake.session.send(EXPERIENCE_OPCODE, &[])?;
-                self.reports = Reports::Answered;
+                self.stage = Stage::Answered;
             }
-            EXPERIENCE_OPCODE if self.zone.is_some() => {
+            (Stage::Answered, EXPERIENCE_OPCODE) => {
                 let filters = filters::encode(GameDialect::Titanium, handshake.filters)?;
                 handshake.session.send(filters.opcode, &filters.body)?;
                 handshake.session.send(0x5e20, &[])?;
                 handshake.session.send(0x0c11, &1u32.to_le_bytes())?;
-                self.reports = Reports::Complete;
+                self.stage = Stage::Complete;
                 let player = crate::world::titanium_player(
                     self.profile.as_deref().unwrap_or_default(),
                     self.spawn.as_deref().unwrap_or_default(),
@@ -311,10 +302,18 @@ impl Admission for TitaniumAdmission {
                     .take()
                     .map(|zone| HandshakeComplete { player, zone });
             }
-            REJECTED_OPCODE => bail!("server rejected zone validation"),
-            _ => (),
+            // A refusal ends the admission at any step of it.
+            (
+                Stage::Entering | Stage::Requested | Stage::Described | Stage::Answered,
+                REJECTED_OPCODE,
+            ) => bail!("server rejected zone validation"),
+            _ => self.took = false,
         }
-        if self.profile.is_some() && self.spawn.is_some() && self.weather && !self.requested {
+        if self.stage == Stage::Entering
+            && self.profile.is_some()
+            && self.spawn.is_some()
+            && self.weather
+        {
             if let Some(shield) = handshake.shield.as_ref() {
                 // Latched before the send: a failed send ends the admission,
                 // and the history stays closed either way.
@@ -325,12 +324,16 @@ impl Admission for TitaniumAdmission {
             handshake.session.send(0x7ac5, &[])?;
             handshake.session.send(0x367d, &[])?;
             handshake.session.send(0x5966, &[])?;
-            self.requested = true;
+            self.stage = Stage::Requested;
             handshake
                 .log
                 .send(ClientEvent::Progress(ConnectionStage::EnteringWorld))?;
         }
         Ok(completed)
+    }
+
+    fn took(&self) -> bool {
+        self.took
     }
 }
 
@@ -399,28 +402,28 @@ mod tests {
         assert!(read(&mut admission, &mut world, WEATHER_OPCODE, Vec::new()).is_none());
         assert!(read(&mut admission, &mut world, SPAWN_OPCODE, spawn).is_none());
         assert_eq!(world.own_spawn, Some(9));
-        assert_eq!(admission.progress(), Stage::Entering);
+        assert_eq!(admission.stage, Stage::Entering);
         read(
             &mut admission,
             &mut world,
             PROFILE_OPCODE,
             vec![0; PROFILE_LENGTH],
         );
-        assert_eq!(admission.progress(), Stage::Requested);
+        assert_eq!(admission.stage, Stage::Requested);
         // A report before the description is not one of the two.
         read(&mut admission, &mut world, EXPERIENCE_OPCODE, Vec::new());
-        assert_eq!(admission.progress(), Stage::Requested);
+        assert_eq!(admission.stage, Stage::Requested);
         read(&mut admission, &mut world, DESCRIPTION_OPCODE, description);
-        assert_eq!(admission.progress(), Stage::Described);
+        assert_eq!(admission.stage, Stage::Described);
         read(&mut admission, &mut world, EXPERIENCE_OPCODE, Vec::new());
-        assert_eq!(admission.progress(), Stage::Answered);
+        assert_eq!(admission.stage, Stage::Answered);
         assert!(world.admitted.is_none());
         let HandshakeComplete { player, zone } =
             read(&mut admission, &mut world, EXPERIENCE_OPCODE, Vec::new()).unwrap();
         assert_eq!(player.unwrap().spawn_id, 9);
         assert_eq!(zone.name, "qeytoqrg");
         assert_eq!(zone.description.unwrap().long_name, "Test Hills");
-        assert_eq!(admission.progress(), Stage::Complete);
+        assert_eq!(admission.stage, Stage::Complete);
         assert!(!world.ready());
         // Once complete, the handshake takes nothing more.
         assert!(read(&mut admission, &mut world, EXPERIENCE_OPCODE, Vec::new()).is_none());
@@ -428,6 +431,88 @@ mod tests {
         // Without a protection there is no validation exchange.
         assert!(!*world.validated);
         // Titanium's answers, in the order the client sends them.
+        assert_eq!(
+            wire.0,
+            [
+                0x7752,
+                SPAWN_OPCODE,
+                0x7ac5,
+                0x367d,
+                0x5966,
+                0x067a,
+                0x5e3a,
+                0x7752,
+                0x0322,
+                EXPERIENCE_OPCODE,
+                0x6563,
+                0x5e20,
+                0x0c11,
+            ]
+        );
+    }
+
+    /// The client answers each of the zone's messages once, at its own step:
+    /// a repeat, or one that comes early or late, sends nothing and moves
+    /// nothing, and the handshake still completes.
+    #[test]
+    fn a_repeated_early_or_late_message_is_left_alone() {
+        let config = ClientConfig::new("ACCOUNT", "PASSWORD", "Test Server", "Tester");
+        let mut handler = |_| Ok(());
+        let mut log = Events::new(&config, &mut handler);
+        let mut wire = Wire::default();
+        let mut world = World::new(5);
+        let mut shield = None;
+        let mut checksums = [];
+        let mut handshake = Handshake {
+            session: &mut wire,
+            shield: &mut shield,
+            key: &[],
+            checksums: &mut checksums,
+            log: &mut log,
+            filters: &eq_network_game::filters::ServerFilters::default(),
+        };
+        let mut admission = TitaniumAdmission::start("Tester", 512.0, &mut handshake).unwrap();
+        let mut spawn = vec![0; 385];
+        spawn[7..13].copy_from_slice(b"Tester");
+        spawn[340..344].copy_from_slice(&9u32.to_le_bytes());
+        let profile = vec![0; PROFILE_LENGTH];
+        let mut description = vec![0; 700];
+        description[64..72].copy_from_slice(b"qeytoqrg");
+        let mut completed = 0;
+        for (opcode, body, took) in [
+            // Before the client asked for the zone.
+            (DESCRIPTION_OPCODE, description.clone(), false),
+            (EXPERIENCE_OPCODE, Vec::new(), false),
+            (EXPERIENCE_OPCODE, Vec::new(), false),
+            (PROFILE_OPCODE, profile.clone(), true),
+            (SPAWN_OPCODE, spawn.clone(), true),
+            (SPAWN_OPCODE, spawn.clone(), false),
+            (WEATHER_OPCODE, Vec::new(), true),
+            // After it asked.
+            (PROFILE_OPCODE, profile.clone(), false),
+            (WEATHER_OPCODE, Vec::new(), false),
+            (EXPERIENCE_OPCODE, Vec::new(), false),
+            (DESCRIPTION_OPCODE, description.clone(), true),
+            (DESCRIPTION_OPCODE, description.clone(), false),
+            (EXPERIENCE_OPCODE, Vec::new(), true),
+            (DESCRIPTION_OPCODE, description, false),
+            (EXPERIENCE_OPCODE, Vec::new(), true),
+            // Once complete.
+            (EXPERIENCE_OPCODE, Vec::new(), false),
+            (PROFILE_OPCODE, profile, false),
+            (SPAWN_OPCODE, spawn, false),
+            (0x1234, Vec::new(), false),
+        ] {
+            let done = admission
+                .read(&mut packet(opcode, body), &mut world, &mut handshake)
+                .unwrap();
+            assert_eq!(admission.took(), took, "0x{opcode:04x}");
+            if let Some(done) = done {
+                assert_eq!(done.player.unwrap().spawn_id, 9);
+                completed += 1;
+            }
+        }
+        assert_eq!(completed, 1);
         assert_eq!(
             wire.0,
             [
