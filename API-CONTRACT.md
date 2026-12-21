@@ -178,7 +178,9 @@ one. This contract names an answer by its enum, such as
 `spells::CastAnswer::Pending`. Not every one answers a request: some are what
 the session read from the server for that admission, such as the task journal
 and a zone's line table. The envelope says only which admission they belong
-to. `RaidRefused(Admitted<raid::RaidRefusal>)` is the one group without the
+to. `RaidRefused(Admitted<raid::RaidRefusal>)`,
+`FindGeometry(Admitted<raid::find_pc::Geometry>)` and
+`ProfileTypeInvalidated(Admitted<u32>)` ride the same envelope without the
 `Answer` name.
 
 Three events keep an admission field of their own. `Entered` is the admission
@@ -294,9 +296,9 @@ capability, and a zone session that does not offer it refuses them with
 "Gameplay departures are not offered on this server" through the command's
 ordinary refusal event, before any owner sees them. A host greys the controls
 out there like any other unoffered command. Every checked server type offers
-the departures while they are under test; a departure is faster or more
-permissive than the official client, and the accessor is the one place to
-withhold it per server type.
+the departures while the owner tests them (2026-11-06); a departure on a
+public server is faster or more permissive than the official client, and the
+accessor is the one place to withhold it per server type.
 
 One departure is not opt-in and not gated:
 [chat pacing](docs/api/people.md#chat-pacing), inferred, which only ever makes
