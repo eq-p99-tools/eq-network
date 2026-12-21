@@ -520,8 +520,8 @@ fn each_server_type_creates_characters_in_its_generation_or_not_at_all() {
 }
 
 #[test]
-fn p99_plays_on_its_own_worlds_and_the_test_world_while_the_rest_play_on_any() {
-    let p99 = server_type(ServerProtocol::Project1999);
+fn p99_plays_on_its_own_worlds_and_the_rest_on_any_but_those() {
+    let p99 = ServerProtocol::Project1999.server();
     for world in [
         "Project 1999: Green (Velious, PvE)",
         "Project 1999: Blue (Velious, PvE)",
@@ -530,7 +530,7 @@ fn p99_plays_on_its_own_worlds_and_the_test_world_while_the_rest_play_on_any() {
         "An Interesting Hole",
         "an interesting hole II",
     ] {
-        assert!(p99.rules().worlds.value.shows(world), "{world}");
+        assert!(p99.shows(world), "{world}");
     }
     for world in [
         "Example EQEmu Server",
@@ -539,20 +539,18 @@ fn p99_plays_on_its_own_worlds_and_the_test_world_while_the_rest_play_on_any() {
         "A Hole",
         "",
     ] {
-        assert!(!p99.rules().worlds.value.shows(world), "{world}");
+        assert!(!p99.shows(world), "{world}");
     }
     for protocol in [
         ServerProtocol::EqEmu,
         ServerProtocol::Quarm,
         ServerProtocol::Takp,
     ] {
-        let server = server_type(protocol);
-        for world in ["Example EQEmu Server", "Project 1999: Green", ""] {
-            assert!(
-                server.rules().worlds.value.shows(world),
-                "{protocol:?} {world}"
-            );
+        let server = protocol.server();
+        for world in ["Example EQEmu Server", ""] {
+            assert!(server.shows(world), "{protocol:?} {world}");
         }
+        assert!(!server.shows("Project 1999: Green"), "{protocol:?}");
     }
 }
 

@@ -34,8 +34,16 @@ fn the_placeholder_answers_nothing() {
 
 #[test]
 fn a_shared_login_server_shows_only_the_servers_own_worlds() {
-    let worlds = Server::Project1999.rules().worlds.value;
-    assert!(worlds.shows("Project 1999 Blue"));
-    assert!(!worlds.shows("Another world"));
-    assert!(Server::EqEmu.rules().worlds.value.shows("Another world"));
+    assert!(Server::Project1999.shows("Project 1999 Blue"));
+    assert!(!Server::Project1999.shows("Another world"));
+    for other in [Server::EqEmu, Server::Takp, Server::Quarm] {
+        assert!(other.shows("Another world"));
+        // Its rules would be the wrong ones there.
+        assert!(!other.shows("Project 1999 Blue"));
+    }
+    assert_eq!(
+        Server::owning("Project 1999 Blue"),
+        Some(Server::Project1999)
+    );
+    assert_eq!(Server::owning("Another world"), None);
 }

@@ -13,3 +13,5 @@
     `Client::server_rules()`.
   - **Breaking:** `ProviderPolicy` is no longer re-exported from
     `eq_network::client`; it is `eq_network_game::spell_tables::ProviderPolicy`.
+  - A P99 world is no longer offered, and is refused when it is configured,
+    while another server is chosen: it would be played under the wrong rules.

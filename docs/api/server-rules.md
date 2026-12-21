@@ -94,7 +94,7 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 
 | Rule | Rests on | Evidence |
 | --- | --- | --- |
-| `worlds` | owner's decision | the player picks any world the login server lists |
+| `worlds` | owner's decision | the player picks any world listed that is not named as another server's |
 | `creation` | client program | the Titanium program's own choices, Frogloks and Berserkers among them |
 | `deletion` | client program | the Titanium program's request with the character's name |
 | `start_choice` | server source | the world expects the choice before the new character enters |
@@ -117,7 +117,7 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 
 | Rule | Rests on | Evidence |
 | --- | --- | --- |
-| `worlds` | owner's decision | the player picks any world the login server lists |
+| `worlds` | owner's decision | the player picks any world listed that is not named as another server's |
 | `creation` | client program | the EQMac program's own choices, through Luclin |
 | `deletion` | client program | the EQMac program's request with the character's name |
 | `start_choice` | client program | the EQMac program's creation request already names the start zone |
@@ -140,7 +140,7 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 
 | Rule | Rests on | Evidence |
 | --- | --- | --- |
-| `worlds` | owner's decision | the player picks any world the login server lists |
+| `worlds` | owner's decision | the player picks any world listed that is not named as another server's |
 | `creation` | client program | the EQMac program's own choices, through Luclin |
 | `deletion` | client program | the EQMac program's request with the character's name |
 | `start_choice` | client program | the EQMac program's creation request already names the start zone |

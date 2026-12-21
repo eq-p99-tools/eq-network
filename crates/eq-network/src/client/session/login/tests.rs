@@ -165,6 +165,53 @@ fn a_configured_world_is_found_among_the_kept_worlds_only() {
 }
 
 #[test]
+fn a_p99_world_is_never_played_under_another_servers_rules() {
+    use crate::client::ServerProtocol;
+    for protocol in [
+        ServerProtocol::EqEmu,
+        ServerProtocol::Takp,
+        ServerProtocol::Quarm,
+    ] {
+        // Named in the configuration: refused, saying what to do.
+        let mut config =
+            ClientConfig::for_protocol(protocol, "ACCOUNT", "PASSWORD", "an interesting hole", "");
+        let mut handler = |_| Ok(());
+        let mut log = Events::new(&config, &mut handler);
+        let error = WorldChoice::default()
+            .list(shared_list(), &config, &mut log)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("log in with Project 1999"), "{error}");
+        // Left out of a shared list, and told.
+        config.server.clear();
+        let mut events = Vec::new();
+        let mut handler = |event| {
+            events.push(event);
+            Ok(())
+        };
+        let mut log = Events::new(&config, &mut handler);
+        let mut choice = WorldChoice::default();
+        choice.list(shared_list(), &config, &mut log).unwrap();
+        drop(log);
+        assert_eq!(choice.listed.unwrap(), [0, 2]);
+        let told = events
+            .iter()
+            .filter(
+                |event| matches!(event, ClientEvent::Diagnostic(text) if text.contains("left out")),
+            )
+            .count();
+        assert_eq!(told, 3);
+        // A login server with nothing else to play on ends the login.
+        let mut handler = |_| Ok(());
+        let mut log = Events::new(&config, &mut handler);
+        let only = vec![(0, world("Project 1999: Green (Velious, PvE)"))];
+        assert!(WorldChoice::default()
+            .list(only, &config, &mut log)
+            .is_err());
+    }
+}
+
+#[test]
 fn login_complete_is_sequence_6_and_nothing_else() {
     assert_eq!(login_complete(), [6, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 }

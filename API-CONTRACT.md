@@ -44,7 +44,9 @@ What differs from one server to another is one value,
 `eq_network_game::server_rules::ServerRules`, with a file for each server. The
 host picks the server with `ClientConfig::protocol`, and that choice alone
 decides the rules: nothing is guessed from the client generation or from what
-a server sends. `Client::server_rules()` answers before connecting, and
+a server sends. A world named as another server's own (P99's are known by
+name) is refused, or left out of the list with a diagnostic, because it would
+be played under the wrong rules. `Client::server_rules()` answers before connecting, and
 `WorldEvent::Entered` names the `Server` again when the character enters the
 world, so a front end can act on `entered.server.rules()` without keeping the
 choice itself.

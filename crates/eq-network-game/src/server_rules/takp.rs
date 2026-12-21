@@ -10,7 +10,7 @@ pub(super) const RULES: ServerRules = ServerRules {
     server: Server::Takp,
     worlds: decided(
         Worlds::Every,
-        "the player picks any world the login server lists",
+        "the player picks any world listed that is not named as another server's",
     ),
     creation: program(
         Some(crate::creation::Rules::EqMac),

@@ -65,6 +65,38 @@ impl Server {
         }
     }
 
+    /// Whether the player is shown this world while playing on this server.
+    /// A world another server names as its own never is: it would be played
+    /// under the wrong rules.
+    #[must_use]
+    pub fn shows(self, world: &str) -> bool {
+        self.rules().worlds.value.shows(world)
+            && Self::owning(world).is_none_or(|owner| owner == self)
+    }
+
+    /// The server program a world is known to run, by its name.
+    #[must_use]
+    pub fn owning(world: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|server| match server.rules().worlds.value {
+                Worlds::Every => false,
+                named @ Worlds::StartingWith(_) => named.shows(world),
+            })
+    }
+
+    /// The server's name, for a message to the player.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Project1999 => "Project 1999",
+            Self::EqEmu => "EQEmu",
+            Self::Takp => "TAKP",
+            Self::Quarm => "Project Quarm",
+            Self::EqEmuRof2 => "EQEmu with the RoF2 client",
+        }
+    }
+
     /// The client generation the server is played with.
     #[must_use]
     pub const fn dialect(self) -> GameDialect {
@@ -223,7 +255,8 @@ server_rules! {
     /// Which worlds of the login server's list the player is shown
     ///
     /// A login server shared with other servers lists worlds the player
-    /// can't play on with this one.
+    /// can't play on with this one. A world named as one server's own is
+    /// never shown for another ([`Server::shows`]).
     worlds: Worlds,
     /// Which characters can be created
     ///
@@ -294,7 +327,7 @@ server_rules! {
 /// The worlds of a login server's list that belong to a server.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Worlds {
-    /// Every world listed.
+    /// Every world listed that isn't named as another server's.
     Every,
     /// Those whose lowercased name starts with one of these.
     StartingWith(&'static [&'static str]),
