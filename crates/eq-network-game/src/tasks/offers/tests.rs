@@ -221,6 +221,9 @@ fn the_requests_are_the_sizes_eqemus_handlers_read() {
         titanium_accept(TaskKind::Task, 5, 1).unwrap().body[..4],
         [0, 0, 0, 0]
     );
+    let decline = titanium_decline(TaskKind::Quest, 77);
+    assert_eq!(decline.opcode, ACCEPT_OPCODE);
+    assert_eq!(decline.body, [2, 0, 0, 0, 0, 0, 0, 0, 77, 0, 0, 0]);
     assert!(titanium_accept(TaskKind::Quest, 0, 77).is_err());
     assert!(titanium_accept(TaskKind::Quest, 5, 0).is_err());
 

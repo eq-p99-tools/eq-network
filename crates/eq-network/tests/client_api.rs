@@ -221,9 +221,11 @@ fn a_transient_login_error_retries_only_when_requested_and_retry_wait_is_cancell
             let (address, _id) = negotiate(&socket);
             // A malformed application reply is still a retryable protocol error,
             // unlike an explicit transport termination from the peer.
-            socket
-                .send_to(&application_packet(0, 0x17, &[]), address)
-                .unwrap();
+            for (sequence, opcode) in [(0, 0x16), (1, 0x17)] {
+                socket
+                    .send_to(&application_packet(sequence, opcode, &[]), address)
+                    .unwrap();
+            }
         });
         let cancel = CancellationToken::default();
         let mut states = Vec::new();
@@ -960,11 +962,13 @@ fn a_command_sent_during_the_reconnect_wait_is_dropped_and_told_once() {
     });
     let (address, _id) = negotiate(&socket);
     // A malformed application reply is a retryable protocol error.
-    socket
-        .send_to(&application_packet(0, 0x17, &[]), address)
-        .unwrap();
+    for (sequence, opcode) in [(0, 0x16), (1, 0x17)] {
+        socket
+            .send_to(&application_packet(sequence, opcode, &[]), address)
+            .unwrap();
+    }
     // The failed session closes before the wait.
-    let (_closed, _) = receive(&socket);
+    while !receive(&socket).0.starts_with(&[0, 5]) {}
     let (_fresh_address, _fresh_id) = negotiate(&socket);
     cancel.cancel();
     let completed = result.recv_timeout(Duration::from_secs(3));

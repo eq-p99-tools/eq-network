@@ -857,9 +857,11 @@ pub enum ClientEvent {
         /// How many in a row may follow ([`RunOptions::reconnect_attempts`]).
         attempts: u32,
     },
-    /// A command the host queued before a fresh login, dropped unread so
-    /// that nothing asked for in the ended session acts in the next one.
-    /// It names the command's kind and why, never its contents.
+    /// A command the host queued that the session took and will not carry
+    /// out: queued before a fresh login, so that nothing asked for in the
+    /// ended session acts in the next one, or while the player was choosing
+    /// a world or character and no choice from the list shown. It names the
+    /// command's kind and why, never its contents.
     CommandDropped {
         /// The command's kind ([`ClientCommand::name`]).
         command: &'static str,
@@ -1021,8 +1023,10 @@ impl Client {
     /// Connect and process commands from a nonblocking host-owned queue.
     /// Before the zone admits the player, the queue answers the lists the
     /// session sends: the login server's worlds, when no world is
-    /// configured, and the world's characters, when no character is. Other
-    /// commands are consumed only after zone admission. Before each fresh
+    /// configured, and the world's characters, when no character is. While
+    /// such a list waits for its choice, any other command is dropped and
+    /// told as [`ClientEvent::CommandDropped`]; otherwise commands wait for
+    /// zone admission. Before each fresh
     /// login of a reconnect, every command still queued is dropped unread
     /// and told as [`ClientEvent::CommandDropped`]; a command sent once that
     /// login says `ConnectionState::Connecting` is read by it. A failed
@@ -1161,11 +1165,10 @@ fn drop_queued(commands: Option<&Receiver<ClientCommand>>, events: &mut Events<'
         return Ok(());
     };
     while let Ok(command) = commands.try_recv() {
-        events.send(ClientEvent::CommandDropped {
-            command: command.name(),
-            reason: "The connection was lost before it was sent; ask again once back in."
-                .to_owned(),
-        })?;
+        events.drop_command(
+            &command,
+            "The connection was lost before it was sent; ask again once back in.",
+        )?;
     }
     Ok(())
 }
@@ -1372,6 +1375,17 @@ impl<'a> Events<'a> {
             self.send(ClientEvent::Gap(Box::new(gap)))?;
         }
         Ok(())
+    }
+
+    /// Tells the host of a command taken from its queue that nothing will
+    /// carry out: by its kind alone ([`ClientEvent::CommandDropped`]), after
+    /// the result a move's caller waits for.
+    fn drop_command(&mut self, command: &ClientCommand, reason: &str) -> Result<()> {
+        self.refuse_move(command, reason)?;
+        self.send(ClientEvent::CommandDropped {
+            command: command.name(),
+            reason: reason.to_owned(),
+        })
     }
 
     /// Completes a move discarded outside normal zone action routing.
