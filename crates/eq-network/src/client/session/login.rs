@@ -8,7 +8,7 @@ use super::{
     coverage::{Stage, Unheard},
     cstr, le32,
     servers::server_type,
-    wire::{Rof2, Titanium, Wire},
+    wire::{Titanium, Wire},
 };
 use crate::{
     client::{
@@ -66,7 +66,7 @@ enum LoginOpcode {
 
 /// What `RoF2`'s login reads, and the expansion list it skips, for the
 /// coverage table's test.
-#[cfg(test)]
+#[cfg(all(test, feature = "rof2"))]
 pub(super) const fn rof2_reads() -> ([u16; 4], Option<u16>) {
     let opcodes = LoginOpcodes::ROF2;
     (
@@ -153,13 +153,14 @@ pub(super) fn titanium(
 
 /// The `RoF2` client's login: Titanium's, with its login server's opcodes
 /// ([`LoginOpcodes::ROF2`]).
+#[cfg(feature = "rof2")]
 pub(super) fn rof2(
     config: &ClientConfig,
     stop: &CancellationToken,
     commands: Option<&Receiver<ClientCommand>>,
     log: &mut Events<'_>,
 ) -> Result<(Credentials, String)> {
-    exchange(&Rof2, config, stop, commands, log)
+    exchange(&super::wire::Rof2, config, stop, commands, log)
 }
 
 /// How far the login has come, up to the server list, which [`WorldChoice`]

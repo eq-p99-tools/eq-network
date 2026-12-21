@@ -10,9 +10,8 @@
 //! uses the extended-target pool update for its target windows, is not
 //! read (6.538).
 use crate::read::{byte, half, word};
-use crate::world::WorldEvent;
+use crate::world::{Pool, WorldEvent};
 use anyhow::{ensure, Result};
-use serde::Serialize;
 
 /// `OP_ManaUpdate` (`utils/patches/patch_RoF2.conf`; inferred, 6.538).
 pub const MANA_OPCODE: u16 = 0x3791;
@@ -23,15 +22,6 @@ pub const MANA_PERCENT_OPCODE: u16 = 0x2404;
 /// `OP_MobEnduranceUpdate` (`utils/patches/patch_RoF2.conf`; inferred,
 /// 6.538).
 pub const ENDURANCE_PERCENT_OPCODE: u16 = 0x1c81;
-
-/// Which of a spawn's pools a message gives.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-pub enum Pool {
-    /// Mana.
-    Mana,
-    /// Endurance.
-    Endurance,
-}
 
 /// What one of this module's messages says; None for another opcode.
 ///

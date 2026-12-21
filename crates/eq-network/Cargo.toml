@@ -11,6 +11,11 @@ readme = "README.md"
 keywords = ["everquest", "client", "chat", "networking"]
 categories = ["network-programming"]
 
+[features]
+# The unfinished RoF2 client (docs/adding-a-generation.md). A configuration
+# for it is refused with or without this.
+rof2 = ["eq-network-game/rof2"]
+
 [dependencies]
 anyhow.workspace = true
 jiff.workspace = true
