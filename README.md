@@ -336,6 +336,11 @@ short-lived crates.io OIDC credentials. It publishes main only, asks for the
 version to publish, and runs the full checks and a dry run of all four crates
 first. Restrict the repository's `crates-io` environment to main as well: a
 dispatch from another branch runs that branch's copy of the workflow.
+
+A version can't be published twice, so the workflow refuses one that any of the
+crates already has. If a run stops with only some of them published, raise the
+workspace version on main and run it again for all four.
+
 [`eq-client`](https://github.com/eq-p99-tools/eq-client) pins this repository
 by Git revision instead, so changes reach it without a release.
 
