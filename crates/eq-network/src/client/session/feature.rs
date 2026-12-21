@@ -502,6 +502,7 @@ impl World {
 
     /// The shared state of a production zone and its connection policy.
     pub(super) fn for_zone(session_id: u64, config: &ClientConfig) -> Self {
+        let rules = config.protocol.rules();
         Self {
             local_eqemu: config.may_risk_the_server()
                 && match config.protocol {
@@ -528,19 +529,14 @@ impl World {
                     GameDialect::Titanium | GameDialect::Rof2 => false,
                 }
             }),
-            // A same-zone zone line places the player locally on the
-            // Titanium servers, as 0x48aaa6 does (read same-zone zone line,
-            // 6.640). The Mac programs and RoF2 are unread, and refuse it.
-            pad_boundaries: match config.protocol {
-                ServerProtocol::Project1999 | ServerProtocol::EqEmu => {
-                    config.installed_zone_boundaries.clone()
-                }
-                ServerProtocol::Quarm | ServerProtocol::Takp | ServerProtocol::EqEmuRof2 => None,
-            },
+            pad_boundaries: config
+                .installed_zone_boundaries
+                .clone()
+                .filter(|_| rules.same_zone_line.value),
             saves: Owned::new(super::saves::Gates {
                 // The single server-policy owner selects the existing event
                 // paths; save prerequisites and received outcomes are separate.
-                taken: super::servers::server_type(config.protocol).event_saves(),
+                taken: rules.event_saves.value,
                 merchant_open: false,
             }),
             ..Self::new(session_id)

@@ -52,8 +52,11 @@ use crate::{
     chat::{ChannelName, ChatEvent},
 };
 use anyhow::{ensure, Context, Result};
-use eq_network_game::GameDialect;
 use eq_network_game::{movement::MotionAnswer, stamp::Admitted};
+use eq_network_game::{
+    server_rules::{Server, ServerRules},
+    GameDialect,
+};
 use eq_network_transport::modern::SessionTermination;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -86,8 +89,6 @@ fn unix_seconds(at: jiff::Timestamp) -> i64 {
 
 /// Typed work submitted by the host while a character is connected.
 pub use eq_network_game::command::GameCommand as ClientCommand;
-/// The selected network policy's installed-spell provider contract.
-pub use eq_network_game::spell_tables::ProviderPolicy;
 pub use wake::{CommandSender, Wake};
 
 /// Wire protocol and client family used by a server.
@@ -129,6 +130,24 @@ impl ServerProtocol {
         }
     }
 
+    /// The server program on the other end.
+    #[must_use]
+    pub const fn server(self) -> Server {
+        match self {
+            Self::Project1999 => Server::Project1999,
+            Self::Quarm => Server::Quarm,
+            Self::EqEmu => Server::EqEmu,
+            Self::Takp => Server::Takp,
+            Self::EqEmuRof2 => Server::EqEmuRof2,
+        }
+    }
+
+    /// How that server plays.
+    #[must_use]
+    pub const fn rules(self) -> &'static ServerRules {
+        self.server().rules()
+    }
+
     /// Whether this is a stock emulator server (`EQEmu` or TAKP) rather than
     /// a public server with rules of its own, such as one run locally for
     /// testing.
@@ -143,11 +162,7 @@ impl ServerProtocol {
 
 impl From<ServerProtocol> for GameDialect {
     fn from(protocol: ServerProtocol) -> Self {
-        match protocol {
-            ServerProtocol::Project1999 | ServerProtocol::EqEmu => Self::Titanium,
-            ServerProtocol::Quarm | ServerProtocol::Takp => Self::EqMac,
-            ServerProtocol::EqEmuRof2 => Self::Rof2,
-        }
+        protocol.server().dialect()
     }
 }
 
@@ -891,35 +906,14 @@ pub struct Client {
 }
 
 impl Client {
-    /// Whether the selected server policy asks the host to estimate NPC
-    /// consider difficulty from the classic level scale. All current policies
-    /// display the received color. This setting does not change the reply.
+    /// The rules of the server this client is set up for, which a host may
+    /// need before it connects. [`WorldEvent::Entered`] names the same server
+    /// once the character is in the world.
+    ///
+    /// [`WorldEvent::Entered`]: crate::world::WorldEvent::Entered
     #[must_use]
-    pub fn consider_npcs_by_level(&self) -> bool {
-        session::consider_npcs_by_level(self.config.protocol)
-    }
-
-    /// How the selected server's chat handler grows Titanium item links
-    /// before its own buffer limit. None means no extra host-side budget.
-    #[must_use]
-    pub fn titanium_chat_link_expansion(&self) -> Option<eq_network_game::chat::LinkExpansion> {
-        session::titanium_chat_link_expansion(self.config.protocol)
-    }
-
-    /// Item placement rules used by the selected server's inventory owner.
-    /// Available before connection so host projections use the same policy.
-    /// None means the server type does not provide inventory movement.
-    #[must_use]
-    pub fn inventory_move_rules(&self) -> Option<eq_network_game::inventory::MoveRules> {
-        session::inventory_move_rules(self.config.protocol)
-    }
-
-    /// The installed-spell provider required by the same selected server
-    /// policy that emits spell-table facts. Available before connection so
-    /// hosts need no protocol-name branch or first-packet latch.
-    #[must_use]
-    pub fn spell_table_policy(&self) -> ProviderPolicy {
-        session::spell_tables::provider_policy(self.config.protocol)
+    pub const fn server_rules(&self) -> &'static ServerRules {
+        self.config.protocol.rules()
     }
 
     /// Validate settings and use the checksum inventory bundled with the crate.

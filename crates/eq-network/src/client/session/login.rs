@@ -414,7 +414,7 @@ impl<T> WorldChoice<T> {
         let server_type = server_type(config.protocol);
         let (kept, hidden): (Vec<_>, Vec<_>) = servers
             .into_iter()
-            .partition(|(_, shown)| server_type.plays_on(&shown.name));
+            .partition(|(_, shown)| server_type.rules().worlds.value.shows(&shown.name));
         let (listed, servers): (Vec<T>, Vec<ServerChoice>) = kept.into_iter().unzip();
         let listed = self.listed.insert(listed);
         let configured = config.server.as_str();

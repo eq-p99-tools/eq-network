@@ -13,11 +13,26 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// The enums whose variants every decision must name.
-const TYPES: &[&str] = &["GameDialect", "ServerProtocol"];
+/// The enums whose variants every decision must name: the client generations,
+/// the servers, and the rules that tell one server from another.
+const TYPES: &[&str] = &[
+    "GameDialect",
+    "ServerProtocol",
+    "Server",
+    "MoveRules",
+    "ItemRules",
+    "ProviderPolicy",
+];
 
 /// The files that define those enums, where `Self::` names a variant too.
-const DEFINING: &[&str] = &["eq-network-game/src/lib.rs", "eq-network/src/client.rs"];
+const DEFINING: &[&str] = &[
+    "eq-network-game/src/lib.rs",
+    "eq-network-game/src/server_rules.rs",
+    "eq-network-game/src/inventory/actions.rs",
+    "eq-network-game/src/inventory/eqmac.rs",
+    "eq-network-game/src/spell_tables.rs",
+    "eq-network/src/client.rs",
+];
 
 /// What a reported line should become.
 const ADVICE: &str = "write an exhaustive `match` naming every variant, or a named \
@@ -147,6 +162,71 @@ fn every_generation_and_server_type_decision_is_exhaustive() {
         "a new client generation or server type would pass these silently; {ADVICE}:\n{}",
         reports.join("\n")
     );
+}
+
+/// The names of servers and generations a yes/no field must not carry.
+const NAMES: &[&str] = &[
+    "p99",
+    "project1999",
+    "project_1999",
+    "eqemu",
+    "eq_emu",
+    "takp",
+    "quarm",
+    "titanium",
+    "eqmac",
+    "rof2",
+];
+
+/// Yes/no fields named after a server or a generation that are still to be
+/// moved, by file. Take a file out with its last one; add none.
+const NAMED_FIELDS: &[&str] = &[
+    "eq-network/src/client/session/buffs.rs",
+    "eq-network/src/client/session/character.rs",
+    "eq-network/src/client/session/confirmations.rs",
+    "eq-network/src/client/session/duel.rs",
+    "eq-network/src/client/session/inventory/sharing.rs",
+    "eq-network/src/client/session/listing.rs",
+    "eq-network/src/client/session/resurrection.rs",
+    "eq-network/src/client/session/socials.rs",
+    "eq-network/src/client/session/tradeskills.rs",
+    "eq-network/src/client/session/training.rs",
+];
+
+/// Whether a line declares a yes/no field or argument that is nothing but a
+/// server's or a generation's name.
+fn named_field(line: &str) -> bool {
+    let code = line.split("//").next().unwrap_or_default();
+    code.match_indices(": bool").any(|(at, _)| {
+        let name = code[..at]
+            .rsplit(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .next()
+            .unwrap_or_default();
+        NAMES.contains(&name)
+    })
+}
+
+/// A yes/no named after a server hides a decision from the check above: a new
+/// server gets "no" without anyone deciding it. It is a rule in
+/// `server_rules`, or an exhaustive `match` on the generation, instead.
+#[test]
+fn no_field_only_says_which_server_it_is() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut files = Vec::new();
+    sources(&crates.join("eq-network/src"), &mut files);
+    let mut found = Vec::new();
+    for file in files {
+        let text = fs::read_to_string(&file).unwrap();
+        if text.lines().any(named_field) {
+            let relative = file.strip_prefix(&crates).unwrap();
+            found.push(relative.display().to_string().replace('\\', "/"));
+        }
+    }
+    found.sort();
+    assert_eq!(found, NAMED_FIELDS);
+    assert!(named_field("    p99: bool,"));
+    assert!(named_field("fn new(eqmac: bool) -> Self {"));
+    assert!(!named_field("    stock_uncertain: bool,"));
 }
 
 /// Every `.rs` file under a directory, test files included.

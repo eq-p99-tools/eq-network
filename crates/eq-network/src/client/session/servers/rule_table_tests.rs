@@ -3,8 +3,7 @@
 //! leave the table as it is.
 
 use super::*;
-use crate::client::ClientConfig;
-use std::{collections::BTreeMap, fmt::Write as _, path::Path, sync::Arc};
+use std::{collections::BTreeMap, fmt::Write as _, path::Path};
 
 /// The servers a player can log in to, as the table names them. `EqEmuRof2`
 /// offers nothing yet, so it keeps no rules.
@@ -74,7 +73,10 @@ const RULES: &[(&str, &str)] = &[
         "chat_link_growth",
         "How much the server grows an item link in chat",
     ),
-    ("eqmac_item_records", "What says an EQMac item stacks"),
+    (
+        "eqmac_item_records",
+        "What says an item in the Mac client\'s packets stacks",
+    ),
     (
         "inventory_moves",
         "Where items may go, and what silence after a move means",
@@ -143,72 +145,14 @@ const RULES: &[(&str, &str)] = &[
     ("pet_orders", "Which pet orders are taken"),
 ];
 
-#[derive(Debug)]
-struct NoBoundaries;
-
-impl crate::client::InstalledZoneBoundaries for NoBoundaries {
-    fn entered(
-        &self,
-        _zone: &str,
-        _from: eq_network_game::world::Position,
-        _to: eq_network_game::world::Position,
-    ) -> Option<eq_network_game::zoning::ZoneLineDestination> {
-        None
-    }
-}
-
 fn rules(protocol: ServerProtocol) -> BTreeMap<&'static str, String> {
     let server = server_type(protocol);
-    let shown = |value: &dyn std::fmt::Debug| format!("{value:?}");
-    let mut config = ClientConfig::for_protocol(protocol, "Tester", "synthetic", "", "Tester");
-    config.installed_zone_boundaries = Some(Arc::new(NoBoundaries));
-    let world = super::super::feature::World::for_zone(1, &config);
-    let mut rules = BTreeMap::from([
-        (
-            "worlds",
-            if server.plays_on("Another world") {
-                "Every".to_owned()
-            } else {
-                format!("StartingWith({P99_WORLD_PREFIXES:?})")
-            },
-        ),
-        ("creation", shown(&server.creation().map(Creation::rules))),
-        ("deletion", shown(&server.deletion())),
-        ("start_choice", shown(&server.start_choice())),
-        ("character_preview", shown(&server.character_preview())),
-        ("saved_heading_turn", shown(&server.profile_turn())),
-        ("system_info", shown(&server.sends_system_info())),
-        ("list_polls", shown(&server.answers_list_polls())),
-        (
-            "spell_tables",
-            shown(&super::super::spell_tables::provider_policy(protocol)),
-        ),
-        (
-            "gameplay_departures",
-            shown(&server.offers_gameplay_departures()),
-        ),
-        ("event_saves", shown(&server.event_saves())),
-        (
-            "peer_close",
-            if super::super::zone::expects_close(protocol) {
-                "CampDone"
-            } else {
-                "Failure"
-            }
-            .into(),
-        ),
-        ("same_zone_line", shown(&world.pad_boundaries().is_some())),
-        ("spell_landing_flag", shown(&server.spell_landing_flag())),
-        (
-            "considers_by_level",
-            shown(&server.consider_npcs_by_level()),
-        ),
-        (
-            "chat_link_growth",
-            shown(&server.titanium_chat_link_expansion()),
-        ),
-        ("eqmac_item_records", shown(&server.item_rules())),
-    ]);
+    let mut rules: BTreeMap<_, _> = server
+        .rules()
+        .listed()
+        .into_iter()
+        .map(|rule| (rule.name, rule.value))
+        .collect();
     let player = eq_network_game::food::AutoEat::default();
     for provided in server.features(&Setup::new("Tester", player)) {
         for (name, value) in provided.feature.kept_rules() {
@@ -264,22 +208,53 @@ fn table() -> String {
     table
 }
 
-#[test]
-fn the_printed_rules_are_the_servers_own() {
+/// What each server's rules rest on, a table for each server.
+fn evidence() -> String {
+    let mut page = String::new();
+    for (protocol, name) in SERVERS {
+        let _ = write!(
+            page,
+            "\n### {name}\n\n| Rule | Rests on | Evidence |\n| --- | --- | --- |\n"
+        );
+        for rule in protocol.rules().listed() {
+            let _ = writeln!(
+                page,
+                "| `{}` | {} | {} |",
+                rule.name,
+                rule.basis.kind(),
+                rule.basis.evidence()
+            );
+        }
+    }
+    page.push('\n');
+    page
+}
+
+/// Compares the part of the page between two marks with what the code says,
+/// or writes it there when asked to.
+fn hold(mark: &str, printed: &str) {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/api/server-rules.md");
     let page = std::fs::read_to_string(&path)
         .unwrap()
         .replace("\r\n", "\n");
-    let (before, rest) = page.split_once("<!-- rules -->\n").unwrap();
-    let (written, after) = rest.split_once("<!-- end of rules -->").unwrap();
-    let table = table();
+    let (start, end) = (
+        format!("<!-- {mark} -->\n"),
+        format!("<!-- end of {mark} -->"),
+    );
+    let (before, rest) = page.split_once(&start).unwrap();
+    let (written, after) = rest.split_once(&end).unwrap();
     if std::env::var_os("EQ_WRITE_DOCS").is_some() {
-        let page = format!("{before}<!-- rules -->\n{table}<!-- end of rules -->{after}");
-        std::fs::write(&path, page).unwrap();
+        std::fs::write(&path, format!("{before}{start}{printed}{end}{after}")).unwrap();
         return;
     }
     assert_eq!(
-        written, table,
+        written, printed,
         "run this test once with EQ_WRITE_DOCS=1 if the change is meant"
     );
+}
+
+#[test]
+fn the_printed_rules_are_the_servers_own() {
+    hold("rules", &table());
+    hold("evidence", &evidence());
 }

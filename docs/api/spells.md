@@ -266,8 +266,8 @@ ready reaches the host as chat with string 393 and the server's color.
 
 ## Typed spell-provider policy and attempt identity
 
-`Client::spell_table_policy()` returns `ProviderPolicy` before connecting,
-resolved through the same selected server policy that owns table emission.
+`spell_tables` in the [server's rules](../../API-CONTRACT.md#server-rules) is the
+`ProviderPolicy` the session itself sends tables by.
 Hosts bind this value when creating their producer; no protocol-name branch
 or first-table ordering assumption is needed. Other policies retain installed
 definitions without inheriting a replay overlay.

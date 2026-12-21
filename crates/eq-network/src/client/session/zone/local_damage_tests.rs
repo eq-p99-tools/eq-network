@@ -26,7 +26,7 @@ fn fixture() -> (World, Features) {
             )),
         ],
         choices: Vec::new(),
-        spell_landing_flag: None,
+        server: eq_network_game::server_rules::Server::EqEmu,
         answers_list_polls: false,
         dialect: eq_network_game::GameDialect::Titanium,
         server_filters_at_once: false,
@@ -43,7 +43,7 @@ fn enter(world: &World, features: &Features, out: &mut Out<'_, '_>) -> Result<()
         zone: "example".into(),
         player: Box::new(world.player.as_ref().unwrap().clone()),
         far_clip: None,
-        spell_landing_flag: None,
+        server: eq_network_game::server_rules::Server::EqEmu,
         zone_id: 0,
     }))
 }

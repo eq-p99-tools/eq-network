@@ -25,7 +25,7 @@ the code and fails when the two differ.
 | `spell_landing_flag` | The effect flag that says a spell landed | `4` | `4` | `0` | `0` |
 | `considers_by_level` | Whether an NPC's consider color is worked out from its level | no | no | no | no |
 | `chat_link_growth` | How much the server grows an item link in chat | none | `LinkExpansion { per_link: 11, limit: 4095 }` | none | none |
-| `eqmac_item_records` | What says an EQMac item stacks | `Takp` | `Takp` | `Takp` | `Quarm` |
+| `eqmac_item_records` | What says an item in the Mac client's packets stacks | `Takp` | `Takp` | `Takp` | `Quarm` |
 | `inventory_moves` | Where items may go, and what silence after a move means | `EqEmu` | `EqEmu` | `Takp` | `Quarm` |
 | `coin_split` | Whether a split of coins is answered | `Silent` | `Silent` | `Answered` | `Answered` |
 | `loot_empty_cursor` | Whether looting needs an empty cursor | no | no | yes | yes |
@@ -57,3 +57,106 @@ the code and fails when the two differ.
 | `group_requests` | How group requests are sent | `Native` | `Stock` | `Stock` | `Stock` |
 | `pet_orders` | Which pet orders are taken | `Classic` | `Expanded` | `EqMac` | `EqMac` |
 <!-- end of rules -->
+
+## What each rule rests on
+
+A rule rests on the server's own source, on the client program that decides it, on something watched
+on that server, or on the project owner's decision. "Assumed" marks a rule taken from another server
+or guessed and not checked on this one. "Not used" marks one nothing asks for there. The rules live in
+`eq-network-game/src/server_rules/`, a file for each server.
+
+<!-- evidence -->
+
+### P99
+
+| Rule | Rests on | Evidence |
+| --- | --- | --- |
+| `worlds` | owner's decision | the login server lists other servers' worlds too, which this client can't play on |
+| `creation` | assumed | the classic era's races and classes, in the Titanium program's packets |
+| `deletion` | client program | the Titanium program's request with the character's name |
+| `start_choice` | assumed | as on EQEmu |
+| `character_preview` | watched there | recorded lists agree with the profiles and spawns that followed, worn looks and tints too |
+| `saved_heading_turn` | watched there | a recorded profile agrees with the position that followed only on this scale |
+| `system_info` | watched there | the original client sends the report once a week |
+| `list_polls` | owner's decision | only once the player turns it on; whether the server takes the reply is not checked |
+| `spell_tables` | watched there | recorded registrations and replays; the order of a replay's two numbers is inferred |
+| `gameplay_departures` | owner's decision | offered on every server while they are being tested |
+| `event_saves` | assumed | as on EQEmu; the Titanium program sends them |
+| `peer_close` | watched there | a finished camp ends in a close with no reason |
+| `same_zone_line` | client program | the Titanium program moves the player itself (0x48aaa6) |
+| `spell_landing_flag` | assumed | as on EQEmu |
+| `considers_by_level` | assumed | as on EQEmu: the reply carries the color |
+| `chat_link_growth` | not used | how its chat handler treats a link is not known, so nothing is held back |
+| `eqmac_item_records` | not used | only EQMac items are read by it |
+| `inventory_moves` | assumed | as on EQEmu |
+
+### EQEmu
+
+| Rule | Rests on | Evidence |
+| --- | --- | --- |
+| `worlds` | owner's decision | the player picks any world the login server lists |
+| `creation` | client program | the Titanium program's own choices, Frogloks and Berserkers among them |
+| `deletion` | client program | the Titanium program's request with the character's name |
+| `start_choice` | server source | the world expects the choice before the new character enters |
+| `character_preview` | server source | world/worlddb.cpp GetCharSelectInfo fills the worn looks |
+| `saved_heading_turn` | server source | the saved profile keeps the 512-unit heading |
+| `system_info` | not used | the Titanium program can send it, but it was never watched leaving for a stock server |
+| `list_polls` | not used | only P99 is known to send list notices |
+| `spell_tables` | server source | a stock server sends no spell definitions |
+| `gameplay_departures` | owner's decision | offered on every server while they are being tested |
+| `event_saves` | server source | zone/client_packet.cpp saves on any OP_Save |
+| `peer_close` | server source | the server answers a logout, and that reply ends the camp |
+| `same_zone_line` | client program | the Titanium program moves the player itself (0x48aaa6) |
+| `spell_landing_flag` | server source | Mob::SpellOnTarget sends 4 for each target it lands on |
+| `considers_by_level` | server source | the reply carries the color |
+| `chat_link_growth` | server source | TitaniumToServerSayLink grows each link, and ChannelMessageReceived has a 4,096-byte buffer |
+| `eqmac_item_records` | not used | only EQMac items are read by it |
+| `inventory_moves` | server source | Client::SwapItem |
+
+### TAKP
+
+| Rule | Rests on | Evidence |
+| --- | --- | --- |
+| `worlds` | owner's decision | the player picks any world the login server lists |
+| `creation` | client program | the EQMac program's own choices, through Luclin |
+| `deletion` | client program | the EQMac program's request with the character's name |
+| `start_choice` | client program | the EQMac program's creation request already names the start zone |
+| `character_preview` | server source | world/worlddb.cpp GetCharSelectInfo fills look, level and zone |
+| `saved_heading_turn` | not used | the EQMac admission does not scale the profile's heading |
+| `system_info` | not used | never seen from the EQMac program |
+| `list_polls` | not used | only P99 is known to send list notices |
+| `spell_tables` | server source | the server sends no spell definitions |
+| `gameplay_departures` | owner's decision | offered on every server while they are being tested |
+| `event_saves` | not used | whether the EQMac program saves on events is not read |
+| `peer_close` | server source | the server answers a logout, and that reply ends the camp |
+| `same_zone_line` | not used | what the EQMac program does there is not read, so it is refused |
+| `spell_landing_flag` | server source | zone/spells.cpp sends 0 to everyone near as a spell lands, before its last checks |
+| `considers_by_level` | server source | the reply carries the color |
+| `chat_link_growth` | not used | how its chat handler treats a link is not read |
+| `eqmac_item_records` | server source | the item's type and charges say whether it stacks |
+| `inventory_moves` | server source | ItemInstance::IsSlotAllowed, and Client::SwapItemResync disconnects after a refused move |
+
+### Quarm
+
+| Rule | Rests on | Evidence |
+| --- | --- | --- |
+| `worlds` | owner's decision | the player picks any world the login server lists |
+| `creation` | client program | the EQMac program's own choices, through Luclin |
+| `deletion` | client program | the EQMac program's request with the character's name |
+| `start_choice` | client program | the EQMac program's creation request already names the start zone |
+| `character_preview` | server source | GetCharSelectInfo fills look, level and zone |
+| `saved_heading_turn` | not used | the EQMac admission does not scale the profile's heading |
+| `system_info` | not used | never seen from the EQMac program |
+| `list_polls` | not used | only P99 is known to send list notices |
+| `spell_tables` | server source | the server sends no spell definitions |
+| `gameplay_departures` | owner's decision | offered on every server while they are being tested |
+| `event_saves` | not used | whether the EQMac program saves on events is not read |
+| `peer_close` | server source | the server answers a logout, and that reply ends the camp |
+| `same_zone_line` | not used | what the EQMac program does there is not read, so it is refused |
+| `spell_landing_flag` | assumed | as on TAKP, whose server this one comes from |
+| `considers_by_level` | server source | the reply carries the color |
+| `chat_link_growth` | not used | how its chat handler treats a link is not read |
+| `eqmac_item_records` | server source | byte 276 of the item says whether it stacks |
+| `inventory_moves` | server source | its own SwapItem checks |
+
+<!-- end of evidence -->

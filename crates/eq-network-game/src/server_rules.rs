@@ -1,0 +1,327 @@
+//! What differs between the servers a player can log in to.
+//!
+//! That is, beyond the packets their client generation speaks: one [`ServerRules`] value for
+//! each server program, in a file of its own.
+//!
+//! Every rule says what it rests on ([`Basis`]), so a rule one server only
+//! borrows from another is marked as such. A session is given its server's
+//! value once, from the server the host chose, and hands it to the host with
+//! [`WorldEvent::Entered`](crate::world::WorldEvent::Entered); code that acts
+//! on a rule asks the value and never which server it is.
+//!
+//! To add a rule, give it a line in [`ServerRules`] and answer it for every
+//! server. To add a server, name it in [`Server`] and answer every rule in a
+//! new file beside the others: it doesn't build until all are answered.
+
+use crate::{
+    chat::LinkExpansion,
+    inventory::{ItemRules, MoveRules},
+    spell_tables::ProviderPolicy,
+    GameDialect,
+};
+use serde::Serialize;
+
+mod eqemu;
+mod eqemu_rof2;
+mod project1999;
+mod quarm;
+mod takp;
+
+/// A server program, by the rules it plays under.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Server {
+    /// Project 1999.
+    Project1999,
+    /// A stock `EQEmu` server played with the Titanium client.
+    EqEmu,
+    /// A stock TAKP (`EQMacEmu`) server.
+    Takp,
+    /// Project Quarm.
+    Quarm,
+    /// A stock `EQEmu` server played with the `RoF2` client, a placeholder.
+    EqEmuRof2,
+}
+
+impl Server {
+    /// Every server program.
+    pub const ALL: [Self; 5] = [
+        Self::Project1999,
+        Self::EqEmu,
+        Self::Takp,
+        Self::Quarm,
+        Self::EqEmuRof2,
+    ];
+
+    /// The server's rules.
+    #[must_use]
+    pub const fn rules(self) -> &'static ServerRules {
+        match self {
+            Self::Project1999 => &project1999::RULES,
+            Self::EqEmu => &eqemu::RULES,
+            Self::Takp => &takp::RULES,
+            Self::Quarm => &quarm::RULES,
+            Self::EqEmuRof2 => &eqemu_rof2::RULES,
+        }
+    }
+
+    /// The client generation the server is played with.
+    #[must_use]
+    pub const fn dialect(self) -> GameDialect {
+        match self {
+            Self::Project1999 | Self::EqEmu => GameDialect::Titanium,
+            Self::Takp | Self::Quarm => GameDialect::EqMac,
+            Self::EqEmuRof2 => GameDialect::Rof2,
+        }
+    }
+}
+
+/// What a rule rests on, with the evidence in a few words.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Basis {
+    /// The server's own source.
+    ServerSource(&'static str),
+    /// The client program played with the server, which decides it.
+    ClientProgram(&'static str),
+    /// Traffic or play watched on this server.
+    Watched(&'static str),
+    /// The project owner's choice.
+    OwnerDecision(&'static str),
+    /// Another server's answer or a guess, not checked on this one.
+    Assumed(&'static str),
+    /// Nothing asks for it on this server.
+    Unused(&'static str),
+}
+
+impl Basis {
+    /// The kind of evidence, in words for a reader.
+    #[must_use]
+    pub const fn kind(self) -> &'static str {
+        match self {
+            Self::ServerSource(_) => "server source",
+            Self::ClientProgram(_) => "client program",
+            Self::Watched(_) => "watched there",
+            Self::OwnerDecision(_) => "owner's decision",
+            Self::Assumed(_) => "assumed",
+            Self::Unused(_) => "not used",
+        }
+    }
+
+    /// The evidence.
+    #[must_use]
+    pub const fn evidence(self) -> &'static str {
+        match self {
+            Self::ServerSource(text)
+            | Self::ClientProgram(text)
+            | Self::Watched(text)
+            | Self::OwnerDecision(text)
+            | Self::Assumed(text)
+            | Self::Unused(text) => text,
+        }
+    }
+}
+
+/// One rule as a server has it, and what that rests on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rule<T> {
+    /// The server's answer.
+    pub value: T,
+    /// Why it is believed.
+    pub basis: Basis,
+}
+
+/// A rule answered by the server's own source.
+const fn source<T>(value: T, evidence: &'static str) -> Rule<T> {
+    Rule {
+        value,
+        basis: Basis::ServerSource(evidence),
+    }
+}
+
+/// A rule the client program decides.
+const fn program<T>(value: T, evidence: &'static str) -> Rule<T> {
+    Rule {
+        value,
+        basis: Basis::ClientProgram(evidence),
+    }
+}
+
+/// A rule watched on the server itself.
+const fn watched<T>(value: T, evidence: &'static str) -> Rule<T> {
+    Rule {
+        value,
+        basis: Basis::Watched(evidence),
+    }
+}
+
+/// A rule the project's owner chose.
+const fn decided<T>(value: T, evidence: &'static str) -> Rule<T> {
+    Rule {
+        value,
+        basis: Basis::OwnerDecision(evidence),
+    }
+}
+
+/// A rule nobody has checked on this server.
+const fn assumed<T>(value: T, evidence: &'static str) -> Rule<T> {
+    Rule {
+        value,
+        basis: Basis::Assumed(evidence),
+    }
+}
+
+/// A rule nothing asks for on this server.
+const fn unused<T>(value: T, evidence: &'static str) -> Rule<T> {
+    Rule {
+        value,
+        basis: Basis::Unused(evidence),
+    }
+}
+
+/// One rule of a server, printed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Listed {
+    /// The rule's name in [`ServerRules`].
+    pub name: &'static str,
+    /// What the rule answers.
+    pub question: &'static str,
+    /// The answer, as `Debug` prints it.
+    pub value: String,
+    /// What the answer rests on.
+    pub basis: Basis,
+}
+
+/// Declares the rules, so that none can be left out of the printed list. The
+/// first line of each is the question it answers; the rest is for the reader
+/// of the code.
+macro_rules! server_rules {
+    ($(#[doc = $question:literal] $(#[doc = $note:literal])* $name:ident: $answer:ty,)+) => {
+        /// How one server program plays, one answer to each question.
+        #[derive(Clone, Debug, PartialEq)]
+        pub struct ServerRules {
+            /// The server whose rules these are.
+            pub server: Server,
+            $(#[doc = $question] $(#[doc = $note])* pub $name: Rule<$answer>,)+
+        }
+
+        impl ServerRules {
+            /// Every rule in the order it is declared, printed.
+            #[must_use]
+            pub fn listed(&self) -> Vec<Listed> {
+                vec![$(Listed {
+                    name: stringify!($name),
+                    question: $question.trim_ascii(),
+                    value: format!("{:?}", self.$name.value),
+                    basis: self.$name.basis,
+                }),+]
+            }
+        }
+    };
+}
+
+server_rules! {
+    /// Which worlds of the login server's list the player is shown
+    ///
+    /// A login server shared with other servers lists worlds the player
+    /// can't play on with this one.
+    worlds: Worlds,
+    /// Which characters can be created
+    ///
+    /// None where the session creates none.
+    creation: Option<crate::creation::Rules>,
+    /// How a character is deleted
+    ///
+    /// A request only: whether it worked shows in the next list.
+    deletion: Option<crate::deletion::Rules>,
+    /// Whether the start zone is chosen right after creation
+    ///
+    /// The world then waits for the choice before the character enters.
+    start_choice: bool,
+    /// Whether the character list carries each character's look
+    ///
+    /// On `EQMac` its level and zone too. A front end draws a character at
+    /// selection only where it does.
+    character_preview: bool,
+    /// A full turn in a saved profile's headings
+    saved_heading_turn: f32,
+    /// Whether the client reports the player's machine
+    ///
+    /// The original client's weekly report ([`crate::sysinfo`]), sent once
+    /// after entering the world. It is identity traffic, so it goes only
+    /// where the original client was watched sending it.
+    system_info: bool,
+    /// Whether a list notice may be answered
+    ///
+    /// The reply is the player's own option as well.
+    list_polls: bool,
+    /// Where spell definitions come from
+    spell_tables: ProviderPolicy,
+    /// Whether options the original client lacks are offered
+    ///
+    /// Movement, memorization and casting faster or more permissive than the
+    /// original client's
+    /// ([`Capability::GameplayDepartures`](crate::world::Capability::GameplayDepartures)).
+    /// Public servers need another look before a release.
+    gameplay_departures: bool,
+    /// Whether the client asks for a save after certain events
+    event_saves: bool,
+    /// What a close without a reason means
+    peer_close: PeerClose,
+    /// Whether a zone line inside the zone moves the player locally
+    same_zone_line: bool,
+    /// The effect flag that says a spell landed
+    ///
+    /// On the server's spell action, so that a front end can draw it.
+    spell_landing_flag: Option<u8>,
+    /// Whether an NPC's consider color is worked out from its level
+    ///
+    /// In place of the color the reply carries.
+    considers_by_level: bool,
+    /// How much the server grows an item link in chat
+    ///
+    /// Before its own limit on a message. None holds nothing back.
+    chat_link_growth: Option<LinkExpansion>,
+    /// What says an item in the Mac client's packets stacks
+    ///
+    /// It decides how an item is read, not what may be done with it.
+    eqmac_item_records: ItemRules,
+    /// Where items may go, and what silence after a move means
+    ///
+    /// The session checks moves by it and a front end plans them by it.
+    inventory_moves: Option<MoveRules>,
+}
+
+/// The worlds of a login server's list that belong to a server.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Worlds {
+    /// Every world listed.
+    Every,
+    /// Those whose lowercased name starts with one of these.
+    StartingWith(&'static [&'static str]),
+}
+
+impl Worlds {
+    /// Whether the world of this name is the server's.
+    #[must_use]
+    pub fn shows(self, name: &str) -> bool {
+        match self {
+            Self::Every => true,
+            Self::StartingWith(starts) => {
+                let name = name.to_lowercase();
+                starts.iter().any(|start| name.starts_with(start))
+            }
+        }
+    }
+}
+
+/// What it means that the server closed the connection without a reason.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PeerClose {
+    /// The camp the player finished is done; any other time, a failure.
+    CampDone,
+    /// The connection failed.
+    Failure,
+}
+
+#[cfg(test)]
+mod tests;

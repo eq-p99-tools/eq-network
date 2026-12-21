@@ -1,0 +1,43 @@
+//! Stock `EQEmu`, played with the Titanium client. File names are the
+//! server's own.
+
+use super::{decided, program, source, unused, PeerClose, Server, ServerRules, Worlds};
+use crate::{
+    chat::LinkExpansion,
+    inventory::{ItemRules, MoveRules},
+    spell_tables::ProviderPolicy,
+};
+
+pub(super) const RULES: ServerRules = ServerRules {
+    server: Server::EqEmu,
+    worlds: decided(Worlds::Every, "the player picks any world the login server lists"),
+    creation: program(
+        Some(crate::creation::Rules::Titanium),
+        "the Titanium program's own choices, Frogloks and Berserkers among them",
+    ),
+    deletion: program(
+        Some(crate::deletion::Rules::Titanium),
+        "the Titanium program's request with the character's name",
+    ),
+    start_choice: source(true, "the world expects the choice before the new character enters"),
+    character_preview: source(true, "world/worlddb.cpp GetCharSelectInfo fills the worn looks"),
+    saved_heading_turn: source(512.0, "the saved profile keeps the 512-unit heading"),
+    system_info: unused(
+        false,
+        "the Titanium program can send it, but it was never watched leaving for a stock server",
+    ),
+    list_polls: unused(false, "only P99 is known to send list notices"),
+    spell_tables: source(ProviderPolicy::Installed, "a stock server sends no spell definitions"),
+    gameplay_departures: decided(true, "offered on every server while they are being tested"),
+    event_saves: source(true, "zone/client_packet.cpp saves on any OP_Save"),
+    peer_close: source(PeerClose::Failure, "the server answers a logout, and that reply ends the camp"),
+    same_zone_line: program(true, "the Titanium program moves the player itself (0x48aaa6)"),
+    spell_landing_flag: source(Some(4), "Mob::SpellOnTarget sends 4 for each target it lands on"),
+    considers_by_level: source(false, "the reply carries the color"),
+    chat_link_growth: source(
+        Some(LinkExpansion::EQEMU_TITANIUM),
+        "TitaniumToServerSayLink grows each link, and ChannelMessageReceived has a 4,096-byte buffer",
+    ),
+    eqmac_item_records: unused(ItemRules::Takp, "only EQMac items are read by it"),
+    inventory_moves: source(Some(MoveRules::EqEmu), "Client::SwapItem"),
+};

@@ -30,7 +30,7 @@ fn fixture(bard: bool) -> (Features, World) {
             Duration::from_secs(60),
         ))],
         choices: vec![],
-        spell_landing_flag: None,
+        server: eq_network_game::server_rules::Server::EqEmu,
         answers_list_polls: false,
         dialect: eq_network_game::GameDialect::Titanium,
         server_filters_at_once: false,

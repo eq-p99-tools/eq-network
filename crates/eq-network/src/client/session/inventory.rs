@@ -220,7 +220,7 @@ fn tell_purse_uncertain(world: &World, out: &mut Out<'_, '_>) -> Result<()> {
 fn eqmac_practice_cost(rules: MoveRules, message: &Message) -> Option<u64> {
     match message {
         Message::Event(WorldEvent::Training(TrainingUpdate::Trained { cost, .. }))
-            if *cost > 0 && matches!(rules, MoveRules::Takp | MoveRules::Quarm) =>
+            if *cost > 0 && rules.practice_paid_silently() =>
         {
             Some(*cost)
         }
@@ -942,7 +942,7 @@ impl Belongings {
         if let Err(refused) = self.trades.check(command) {
             return merchant_refused(world, refused.reason(), out);
         }
-        if self.rules == MoveRules::Quarm {
+        if self.rules.established_items_only() {
             if let Some(reason) = self.quarm_trade_refusal(command, world) {
                 return merchant_refused(world, reason, out);
             }
@@ -951,7 +951,7 @@ impl Belongings {
             ClientCommand::Merchant(Stamped {
                 command: MerchantCommand::Buy { .. },
                 ..
-            }) if self.rules == MoveRules::EqEmu
+            }) if self.rules.purchase_on_cursor()
                 && (!world.inventory.received()
                     || world.inventory.stale()
                     || world.inventory.items().contains_key(&InventorySlot::CURSOR)
@@ -965,7 +965,7 @@ impl Belongings {
             ClientCommand::Merchant(Stamped {
                 command: MerchantCommand::Buy { slot, quantity, .. },
                 ..
-            }) if self.rules == MoveRules::EqEmu
+            }) if self.rules.purchase_on_cursor()
                 && !self.merchant.titanium_quantity_known(*slot, *quantity) =>
             {
                 Some("That purchase quantity is not available")
@@ -1341,10 +1341,7 @@ pub(super) fn merchant_view(message: &mut Message) {
 impl Feature for Belongings {
     #[cfg(test)]
     fn kept_rules(&self) -> Vec<(&'static str, String)> {
-        vec![
-            ("inventory_moves", format!("{:?}", Some(self.rules))),
-            ("coin_split", self.sharing.split_rule().into()),
-        ]
+        vec![("coin_split", self.sharing.split_rule().into())]
     }
 
     /// A bandolier swap's moves are predicted by its own feature, and
@@ -1495,7 +1492,7 @@ impl Feature for Belongings {
             ClientCommand::Inventory(Stamped {
                 command: InventoryCommand::Destroy(_),
                 ..
-            }) => self.allows.items && self.rules == MoveRules::EqEmu,
+            }) => self.allows.items && self.rules.supports_cursor_destruction(),
             ClientCommand::Inventory(Stamped {
                 command: InventoryCommand::Drop(_),
                 ..
