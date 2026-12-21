@@ -1668,6 +1668,67 @@ fn pending_drop_grants_only_with_a_current_carried_weight_bound() {
     assert!(!world.inventory.ground_drop_projected());
 }
 
+/// The session holds the belongings, so a report lighter than they are is
+/// raised to their weight with no drop pending too; a heavier one stands, and
+/// a report's own reason for being a bound is kept.
+#[test]
+fn a_report_lighter_than_the_belongings_is_raised_to_their_weight() {
+    use eq_network_game::{
+        inventory::{Inventory, InventorySlot, InventoryUpdate},
+        movement::SpeedInputUnavailable,
+    };
+
+    let mut pack = testing::item(InventorySlot(22).0);
+    pack.details.weight_tenths = 1_500;
+    let mut inventory = Inventory::default();
+    inventory.apply(InventoryUpdate::Snapshot(vec![pack]));
+    let (mut world, mut motion) = motion_with_known_inventory(inventory);
+    let of = |weight| SpeedInputs {
+        eqmac_fatigue: None,
+        rate: 0,
+        weight,
+        capacity: 100,
+    };
+    let mut reported = |report_id, state| {
+        let report = ClientCommand::Motion(Stamp::now(5).on(MotionCommand::SpeedInputs {
+            revision: motion.revision,
+            report_id,
+            state,
+        }));
+        testing::run(|out| motion.handle(&report, &mut world, out))
+            .result
+            .unwrap();
+        let granted = world.body.motion.as_ref().unwrap().calibration();
+        (
+            motion.inputs.unwrap().weight,
+            motion.unproven,
+            granted.unwrap().units_per_second,
+        )
+    };
+    let (weight, unproven, loaded) = reported(1, SpeedInputState::Ready(of(150)));
+    assert_eq!((weight, unproven), (150, None));
+    let (weight, unproven, claimed_light) = reported(2, SpeedInputState::Ready(of(0)));
+    assert_eq!(
+        (weight, unproven),
+        (150, Some(SpeedInputUnavailable::Inventory))
+    );
+    assert!((claimed_light - loaded).abs() < 0.001);
+    let (weight, unproven, _) = reported(
+        3,
+        SpeedInputState::Bounded {
+            inputs: of(0),
+            missing: SpeedInputUnavailable::Effects,
+        },
+    );
+    assert_eq!(
+        (weight, unproven),
+        (150, Some(SpeedInputUnavailable::Effects))
+    );
+    let (weight, unproven, heavier) = reported(4, SpeedInputState::Ready(of(180)));
+    assert_eq!((weight, unproven), (180, None));
+    assert!(heavier < loaded);
+}
+
 /// While a ground drop is pending and no weight bound can be worked out,
 /// a report over a grant in force is still taken as a bound: a lighter
 /// weight changes nothing, and a root in it withdraws.
