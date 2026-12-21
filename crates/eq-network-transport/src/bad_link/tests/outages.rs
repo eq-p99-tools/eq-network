@@ -65,6 +65,40 @@ for_both_generations!(
     an_outage_that_never_ends_ends_both_sessions,
 );
 
+/// A crowded zone's arrival all behind one lost packet: the profile, 800
+/// spawns, and small packets among them. All of it is held, so nothing but
+/// the lost packet is sent twice.
+#[test]
+fn a_zone_arrival_waits_whole_behind_one_lost_packet() {
+    let mut simulation = Simulation::<Session>::even(&cut(Duration::ZERO, TURN), 0);
+    let body = |length: usize, index: usize| -> Vec<u8> {
+        (0..length)
+            .map(|at| (at * at + index * 7).to_le_bytes()[0])
+            .collect()
+    };
+    simulation.send(1, (0x0920, body(96, 0)));
+    simulation.turn();
+    simulation.send(1, (0x75df, body(19_592, 1)));
+    // The lost packet and the profile's parts, and then one a message.
+    let parts = simulation.sides[1].session.unacknowledged() - 2;
+    for index in 0..800 {
+        simulation.send(1, (0x7213, body(385, index)));
+        if index % 10 == 0 {
+            simulation.send(1, (0x7c32, body(8, index)));
+        }
+        if index % 20 == 19 {
+            simulation.turn();
+        }
+    }
+    let packets = u64::try_from(simulation.sides[1].sent.len() + parts).unwrap();
+    simulation.turns(millis(400));
+    assert_eq!(simulation.sides[0].received, 0);
+    assert_eq!(simulation.sides[1].session.unacknowledged(), 1);
+    simulation.settle(Session::RETRY);
+    let sent = simulation.tallies()[1].offered;
+    assert_eq!(sent, packets + 1, "{packets} packets");
+}
+
 /// A Titanium zone waits three minutes, not fifteen seconds.
 #[test]
 fn a_titanium_zone_outlasts_an_outage_of_most_of_three_minutes() {
