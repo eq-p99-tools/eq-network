@@ -137,7 +137,7 @@ impl SwimSceneMotion {
         seconds: f32,
     ) -> Result<(Self, SwimSceneFrame)> {
         ensure!(
-            seconds.is_finite() && seconds > 1e-5 && seconds <= 0.15,
+            seconds.is_finite() && seconds > 1e-5 && seconds <= super::FRAME_CAP.as_secs_f32(),
             "unobserved or excessive swim frame time"
         );
         ensure!(

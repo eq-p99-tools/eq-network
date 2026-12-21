@@ -52,6 +52,21 @@ use crate::{
 use anyhow::{ensure, Result};
 use std::time::{Duration, Instant};
 
+/// The most time one accepted sample may cover: the guard budgets a longer gap
+/// as this much. A frontend sends its next sample no later than this.
+pub const MAX_SAMPLE_INTERVAL: Duration = Duration::from_millis(250);
+
+/// The least time between two accepted samples. The guard refuses a sample
+/// made sooner after the last one; a ground frame waits instead.
+pub const MIN_SAMPLE_INTERVAL: Duration = Duration::from_millis(50);
+
+/// How old a sample may be when the session takes it.
+pub const SAMPLE_FRESHNESS: Duration = Duration::from_millis(250);
+
+/// The longest frame the Titanium program integrates motion over (6.670); a
+/// longer one is a stall, not travel.
+pub const FRAME_CAP: Duration = Duration::from_millis(150);
+
 /// Maximum grounded stair adjustment per sample, in world units, where the
 /// session has no climb of the player's own ([`MovementGuard::set_climb`]),
 /// and the most a grounded sample may descend. This accommodates two-unit
@@ -1363,7 +1378,7 @@ impl MovementGuard {
     }
 
     /// The seconds a request stamped `created` covers since the last
-    /// accepted one, on the host's stamps, at most 0.25.
+    /// accepted one, on the host's stamps, at most [`MAX_SAMPLE_INTERVAL`].
     /// The farthest momentum can carry a swimmer behind a stroke's ending
     /// heading over `elapsed` seconds from the guard's last sample, beyond
     /// the stroke's own backing rate (0x4bfe0f, read R33 section 2).
@@ -1428,7 +1443,7 @@ impl MovementGuard {
         created
             .saturating_duration_since(self.sampled)
             .as_secs_f32()
-            .min(0.25)
+            .min(MAX_SAMPLE_INTERVAL.as_secs_f32())
     }
 
     /// Shared unchanged admission/freshness prefix; waiting is never acceptance.
@@ -1440,7 +1455,7 @@ impl MovementGuard {
         ensure!(
             stamp.created >= self.input_epoch
                 && stamp.created <= now
-                && now.duration_since(stamp.created) <= Duration::from_millis(250),
+                && now.duration_since(stamp.created) <= SAMPLE_FRESHNESS,
             "stale movement request"
         );
         ensure!(
@@ -1452,7 +1467,7 @@ impl MovementGuard {
 
     /// The same float conversion and threshold used by ordinary requests.
     fn sample_interval_ready(&self, created: Instant) -> bool {
-        self.interval(created) >= 0.05
+        self.interval(created) >= MIN_SAMPLE_INTERVAL.as_secs_f32()
     }
 }
 

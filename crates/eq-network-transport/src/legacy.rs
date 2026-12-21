@@ -1,5 +1,6 @@
 //! Reliable UDP framing used by the 2001-era EQMac/TAKP client.
 
+use crate::clock;
 use crate::inbox::{timed_out, Arrival, Inbox, Waker};
 use crate::modern::Application;
 use anyhow::{ensure, Context, Result};
@@ -97,7 +98,12 @@ impl OldSession {
         })?;
         socket.connect(address)?;
         socket.set_read_timeout(Some(READ_TIMEOUT))?;
-        Ok(Self {
+        Ok(Self::on(socket))
+    }
+
+    /// A fresh stream on a connected socket. Nothing is sent to open it.
+    fn on(socket: UdpSocket) -> Self {
+        Self {
             socket,
             receive_buffer: vec![0; 65_536],
             inbox: None,
@@ -112,14 +118,14 @@ impl OldSession {
             received_start: None,
             last_received_arq: None,
             ack_pending: false,
-            last_ack: Instant::now(),
+            last_ack: clock::now(),
             reorder: HashMap::new(),
             pending: VecDeque::new(),
             fragments: HashMap::new(),
             applications: VecDeque::new(),
-            last_receive: Instant::now(),
+            last_receive: clock::now(),
             closed: false,
-        })
+        }
     }
 
     /// Exact monotonic time of this owner's last accepted receive processing.
@@ -132,7 +138,7 @@ impl OldSession {
     /// Return whole seconds since the last valid server datagram.
     #[must_use]
     pub fn last_received_seconds(&self) -> u64 {
-        self.last_receive.elapsed().as_secs()
+        clock::since(self.last_receive).as_secs()
     }
 
     /// Send one reliable application packet, using `EQMac`'s 510/512-byte fragments.
@@ -201,7 +207,7 @@ impl OldSession {
         self.pending.push_back(Pending {
             arq,
             wire,
-            sent: Instant::now(),
+            sent: clock::now(),
             attempts: 1,
         });
         Ok(())
@@ -219,7 +225,7 @@ impl OldSession {
         let arsp = self.ack_pending.then_some(self.last_received_arq).flatten();
         if arsp.is_some() {
             self.ack_pending = false;
-            self.last_ack = Instant::now();
+            self.last_ack = clock::now();
         }
         let mut wire = Vec::with_capacity(body.len() + 20);
         wire.push(header_a);
@@ -299,19 +305,19 @@ impl OldSession {
         }
         ensure!(!self.closed, "server closed session");
 
-        if self.ack_pending && self.last_ack.elapsed() >= Duration::from_millis(100) {
+        if self.ack_pending && clock::since(self.last_ack) >= Duration::from_millis(100) {
             self.send_ack()?;
         }
         for pending in &mut self.pending {
-            if pending.sent.elapsed() >= Duration::from_secs(3) {
+            if clock::since(pending.sent) >= Duration::from_secs(3) {
                 ensure!(pending.attempts < 10, "server did not acknowledge a packet");
                 self.socket.send(&pending.wire)?;
-                pending.sent = Instant::now();
+                pending.sent = clock::now();
                 pending.attempts += 1;
             }
         }
         ensure!(
-            self.last_receive.elapsed() < Duration::from_secs(60),
+            clock::since(self.last_receive) < Duration::from_secs(60),
             "server stopped responding"
         );
 
@@ -334,7 +340,7 @@ impl OldSession {
             }
         };
         if let Some(packet) = packet {
-            self.last_receive = Instant::now();
+            self.last_receive = clock::now();
             self.process(packet)?;
         }
         Ok(self.applications.pop_front())
@@ -353,9 +359,9 @@ impl OldSession {
         if let Some(before) = packet.resend_before {
             for pending in &mut self.pending {
                 if before.wrapping_sub(pending.arq) < 32768 {
-                    pending.sent = Instant::now()
+                    pending.sent = clock::now()
                         .checked_sub(Duration::from_secs(3))
-                        .unwrap_or_else(Instant::now);
+                        .unwrap_or_else(clock::now);
                 }
             }
         }
@@ -371,9 +377,9 @@ impl OldSession {
                     if byte & (0x80 >> bit) != 0 {
                         self.pending.retain(|pending| pending.arq != arq);
                     } else if let Some(pending) = self.pending.iter_mut().find(|p| p.arq == arq) {
-                        pending.sent = Instant::now()
+                        pending.sent = clock::now()
                             .checked_sub(Duration::from_secs(3))
-                            .unwrap_or_else(Instant::now);
+                            .unwrap_or_else(clock::now);
                     }
                 }
             }
@@ -606,6 +612,9 @@ fn take_word(wire: &[u8], position: &mut usize, end: usize) -> Result<u16> {
     *position += 2;
     Ok(value)
 }
+
+#[cfg(test)]
+mod bad_link_end;
 
 #[cfg(test)]
 mod tests {

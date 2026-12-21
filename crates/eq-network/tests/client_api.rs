@@ -6,6 +6,10 @@ use eq_network::client::{
     ConnectionStage, ConnectionState, LoginError, RunError, RunOptions, ServerProtocol,
 };
 use eq_network_game::{spells::CastCommand, stamp::Stamp};
+use eq_network_transport::{
+    bad_link::{Conditions, Relay},
+    modern::Session,
+};
 use std::{
     net::{SocketAddr, UdpSocket},
     sync::mpsc,
@@ -588,6 +592,86 @@ fn rejected_credentials_close_login_and_never_enter_the_retry_loop() {
             .unwrap();
         assert!(socket.recv_from(&mut [0; 2048]).is_err());
     }
+}
+
+/// Waits for the next packet with `opcode` from a client whose session does
+/// its own acknowledging, and returns its body.
+fn heard(session: &mut Session, opcode: u16) -> Vec<u8> {
+    let began = Instant::now();
+    loop {
+        assert!(
+            began.elapsed() < Duration::from_secs(20),
+            "never heard {opcode:#x}"
+        );
+        if let Some(packet) = session.receive().unwrap() {
+            // A login step taken twice would show up here.
+            assert_eq!(packet.opcode, opcode);
+            return packet.body;
+        }
+    }
+}
+
+#[test]
+fn a_login_whose_every_first_copy_is_lost_takes_each_step_once() {
+    let socket = peer();
+    let lossy = Conditions {
+        lose_first_copies: true,
+        ..Conditions::default()
+    };
+    let relay = Relay::start(socket.local_addr().unwrap(), lossy.clone(), lossy, 1).unwrap();
+    let mut settings = config(relay.address().port());
+    settings.server = "Example Up".into();
+    settings.protocol = ServerProtocol::EqEmu;
+    let engine = client(settings).with_installed_assets(
+        std::path::PathBuf::from("missing-unused-installation"),
+        None,
+    );
+    let server = thread::spawn(move || {
+        let mut session = Session::serve(socket, Duration::from_secs(20)).unwrap();
+        heard(&mut session, 1);
+        session.send(0x16, &[]).unwrap();
+        heard(&mut session, 2);
+        session.send(0x17, &accepted_reply()).unwrap();
+        heard(&mut session, 4);
+        let worlds = server_list(&[("Example Up", 1, 33, 0, 7)]);
+        session.send(0x18, &worlds).unwrap();
+        let play = heard(&mut session, 0x0d);
+        session.send(0x21, &play_response(true, 101)).unwrap();
+        // Longer than a resend. The client leaves as soon as it has the
+        // answer, so its last word, sent once, is lost here too.
+        let (mut after, answered) = (Vec::new(), Instant::now());
+        while answered.elapsed() < Duration::from_millis(3500) {
+            after.extend(session.receive().unwrap().map(|packet| packet.opcode));
+        }
+        (play, after)
+    });
+    let cancel = CancellationToken::default();
+    let _stop = CancelOnDrop(cancel.clone());
+    let mut stages = Vec::new();
+    engine
+        .run(&cancel, RunOptions::default(), |event| {
+            if let ClientEvent::Progress(stage) = event {
+                stages.push(stage);
+                if stage == ConnectionStage::ConnectingWorld {
+                    cancel.cancel();
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        stages,
+        [
+            ConnectionStage::ConnectingLogin,
+            ConnectionStage::Authenticating,
+            ConnectionStage::SelectingServer,
+            ConnectionStage::ConnectingWorld,
+        ]
+    );
+    let (play, after) = server.join().unwrap();
+    assert_eq!(play[10..14], 33u32.to_le_bytes());
+    assert!(after.is_empty(), "{after:x?}");
+    assert!(relay.tallies().iter().all(|tally| tally.lost >= 5));
 }
 
 /// The next packet from the client that starts with `prefix`, skipping
