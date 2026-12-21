@@ -1,10 +1,9 @@
-//! Admission-scoped AA facts for local `EQEmu` (selections, definitions,
-//! points, AA experience and reuse timers, checklist 6.547) and local TAKP
+//! Admission-scoped AA facts for `EQEmu` (selections, definitions,
+//! points, AA experience and reuse timers, checklist 6.547) and TAKP
 //! (ranks, points, AA experience and timers, 6.548); and Titanium's AA
 //! requests, training, activating and the experience split (6.556), and
-//! `EQMac`'s, of which only the split goes yet (6.562). No server type lists
-//! the requests until their own local live rows pass. Every Titanium
-//! session reads the facts, unlisted, for the air counter (6.491).
+//! `EQMac`'s, of which only the split goes yet (6.562). Every other
+//! Titanium session reads the facts, unlisted, for the air counter (6.491).
 use super::{
     feature::{Feature, Handled, Out, Refused, World},
     ClientCommand, ClientEvent,
@@ -181,9 +180,7 @@ struct Training {
 pub(super) struct AlternateAdvancement {
     staged: Vec<Update>,
     overflowed: bool,
-    /// Whether the session lists the AA requests. Only local `EQEmu` and
-    /// local TAKP sessions do, until their live rows pass (6.556, 6.562;
-    /// checklist 6.581).
+    /// Whether the session lists the AA requests (6.556, 6.562, 6.581).
     sends: bool,
     view: View,
     training: Option<Training>,
@@ -192,9 +189,7 @@ pub(super) struct AlternateAdvancement {
 }
 
 impl AlternateAdvancement {
-    /// The feature with its requests listed: offered only to local
-    /// sessions, behind the same gate as the facts (checklist 6.581).
-    /// On the Mac client only the split goes; Train and Activate stay
+    /// The feature with its requests listed (checklist 6.581). On the Mac client only the split goes; Train and Activate stay
     /// refused until the client's AA data (R49-41b).
     pub(super) fn listed() -> Self {
         Self {

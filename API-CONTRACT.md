@@ -1094,7 +1094,7 @@ timer, not a deadline. The session does no timer arithmetic and keeps no
 timers; it publishes each as received. Points, experience and timers change
 no effect, so they bring no `LiquidHazardRevision`.
 
-Since checklist 6.548 a local TAKP session publishes `EQMac`'s AA facts the
+Since checklist 6.548 a TAKP session publishes `EQMac`'s AA facts the
 same way, from TAKP's layouts, keyed by the Mac AA id the client knows:
 `OP_RespondAA` 0x1542 (227 bytes: a first byte TAKP fills with the points
 spent, inferred from its use, then 226 rank bytes, id `r + 1` at `r + 1`;
@@ -1106,15 +1106,14 @@ sent, which TAKP makes the rank times 16) as `Update::MacSelections` and its
 `OP_AAAction` 0x1442, keyed by the Mac AA id, as `Update::MacTimer`. `EQMac`
 servers send no definitions, so no Mac fact enters the environmental sums.
 Quarm shares the decoding, assumed as TAKP, but isn't offered it until its
-own attended row; remote TAKP waits for the local row. An unreadable Mac
+own attended row. An unreadable Mac
 packet withdraws as its Titanium kind does, and a timer withdraws nothing.
 
 Since checklist 6.556 the session can send Titanium's AA requests. Since
-6.581 `Capability::AlternateAdvancement` is listed under the same gate as
-the facts: only on a local stock `EQEmu` or local TAKP session, until their
-live rows (6.556, 6.562) pass. Public `EQEmu`, P99, Quarm and RoF2 never
-list it, local or not, and there the three commands are refused as not
-offered. On a local TAKP session only the split goes (below): Train and
+6.581 `Capability::AlternateAdvancement` is listed on every stock `EQEmu`
+and TAKP session, from source; their live rows (6.556, 6.562) are owed. P99,
+Quarm and RoF2 never list it, and there the three commands are refused as
+not offered. On TAKP only the split goes (below): Train and
 Activate stay refused until the client's AA data is read (R49-41b).
 `AdvancementCommand::Train { rank_id }` buys a
 rank, `AdvancementCommand::Activate { rank_id, target }` uses an owned
@@ -1174,9 +1173,9 @@ own selection does not prove. Turning the split on needs a known level of
 51 or more (`Refusal::LevelTooLow`, or `Refusal::Unknown` when the level
 isn't known): TAKP takes `on N` at any level and turns it off again below
 51 at the next experience change, so ours is 51, inferred until R49-41.
-Turning it off goes at any level. The capability waits for a local TAKP
-live row; Quarm, assumed as TAKP, waits for its own attended row, and P99
-is never offered it.
+Turning it off goes at any level. TAKP offers it from source, its live row
+owed; Quarm, assumed as TAKP, waits for its own attended row, and P99 is
+never offered it.
 
 Malformed packets withdraw their affected observation. An unreadable
 profile withdraws its points with its selections (`Update::Points(None)`),
@@ -1188,9 +1187,7 @@ malformed definition withdraws cached definitions; `OP_ClearAA` withdraws the
 whole AA view until replacement facts arrive. These withdrawals never supply
 an empty selection. The local effect-list bound is 256 records per definition;
 staging and definition retention are separately bounded at 4096. Exceeding a
-bound withholds observations. This feature sends no packets, offers no AA
-commands, and is absent from P99, Quarm, RoF2, remote EQEmu and remote TAKP
-feature sets.
+bound withholds observations.
 
 [EQEmu Titanium AA layouts](https://github.com/EQEmu/EQEmu/blob/f5ec714c8835b2afd2be1812bb9033ff70a17a64/common/patches/titanium_structs.h#L3229-L3261)
 [EQEmu AA encoders](https://github.com/EQEmu/EQEmu/blob/f5ec714c8835b2afd2be1812bb9033ff70a17a64/common/patches/titanium.cpp#L1749-L1816)
@@ -1710,9 +1707,9 @@ events, with existing uncertainty, correction and snapshot rules unchanged.
 ## Ordinary cursor drops
 
 `Capability::GroundDropping` offers `InventoryCommand::Drop` on Project 1999
-and local-only Titanium EQEmu. The session uses provider policy because
+and Titanium EQEmu. The session uses provider policy because
 it has no negotiated drop flag. Check the admission's capability before
-offering the control. Remote EQEmu and Mac providers do not offer it.
+offering the control. Mac providers do not offer it.
 
 After explicit user consent, pass the own spawn, inventory revision and
 exact received cursor item in `InventoryDrop` under the current admission's
@@ -3116,12 +3113,8 @@ message, and RoF2's bank is another layout, owed.
 Stock `EQEmu` on Titanium has a Bazaar, and TAKP and Quarm have the
 Mac-era one (below); P99's era has none, and RoF2's search is unread.
 `Capability::BazaarSearching` is built and tested from each server's
-source. TAKP and Quarm offer it from source, not live yet (6.580a stays
-open, and the first use on either is attended). Stock `EQEmu` stages the
-search only with `ClientConfig::local_only = true`, whose login, world and
-zone endpoints are constrained to this machine and its private network.
-Its local live row (6.550a) is still owed; ordinary/public sessions remain
-unlisted until that attended validation passes. No buy, browse or trader mode is
+source. All three offer it from source, not live yet (6.550a and 6.580a
+stay open, and the first use on each is attended). No buy, browse or trader mode is
 sent: a later buy must send the listed price exactly, since stock `EQEmu`
 charges the price the client sends.
 
@@ -3296,10 +3289,10 @@ heard only after the admission, its words in the event alone:
 - `tasks::TaskAnswer::History { history }`: a finished task's done steps, as
   asked for.
 
-`Capability::Tasks` covers five commands. It is offered only on a local
-stock `EQEmu` session until its live row passes, because a wrong
-acceptance can bring down a zone other players share. Each refusal is
-`tasks::TaskAnswer::Refused { reason }`, and nothing is sent:
+`Capability::Tasks` covers five commands. A wrong acceptance can crash a stock
+`EQEmu` zone, so it is offered there only with `ClientConfig::local_only`,
+where no one else's zone is at risk; a live check doesn't lift that. Each
+refusal is `tasks::TaskAnswer::Refused { reason }`, and nothing is sent:
 
 - `TaskCommand::Accept { generation, task_id }` sends `OP_AcceptNewTask` (12 bytes:
   the kind as offered, the task and the giver) only for a task in the

@@ -264,6 +264,9 @@ pub struct ClientConfig {
     pub reconnect_delay: Duration,
     /// Limit login, world and zone connections to loopback, private, link-local
     /// or shared IPv4 space. The address alone does not authenticate the peer.
+    /// A session offers the same with it or without, but for what could harm
+    /// another's server and so needs it: stock `EQEmu`'s task requests, which
+    /// can crash a zone, and the test command `TargetCommand::DepopLocalNpc`.
     pub local_only: bool,
     /// What the session eats and drinks on its own for a hungry or thirsty
     /// player; by default nothing with modifiers.

@@ -284,10 +284,10 @@ const TITANIUM_PROFILE: &[Part] = &[
     Part("tribute", Reason::Planned(Step::LaterSystems)),
 ];
 /// What the session leaves unread of `EQMac`'s AA packets (6.548): it reads
-/// them on a local TAKP session only, so on Quarm (decoded "assumed as
-/// TAKP") and remote TAKP they are still dropped until their rows.
+/// them on TAKP only, so on Quarm (decoded "assumed as TAKP") they are
+/// still dropped until its row.
 const EQMAC_AA: &[Part] = &[Part(
-    "all of it on Quarm and on a remote TAKP session",
+    "all of it on Quarm",
     Reason::Planned(Step::AlternateAdvancement),
 )];
 /// What the session leaves unread of `EQMac`'s profile.
@@ -297,7 +297,7 @@ const EQMAC_PROFILE: &[Part] = &[
         Reason::Planned(Step::EqMacWorld),
     ),
     Part(
-        "alternate advancement on Quarm and on a remote TAKP session",
+        "alternate advancement on Quarm",
         Reason::Planned(Step::AlternateAdvancement),
     ),
 ];

@@ -394,10 +394,10 @@ impl Features {
     }
 }
 
-/// The connection preferences used to construct the zone's features.
+/// What the zone's features are built with, from the host's configuration.
 fn zone_setup(config: &crate::client::ClientConfig) -> servers::Setup<'_> {
     let mut setup = servers::Setup::new(&config.character, config.auto_eat);
-    setup.local_only = config.local_only;
+    setup.zone_crash_risk = config.local_only;
     setup
 }
 
