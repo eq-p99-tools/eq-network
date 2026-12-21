@@ -3414,12 +3414,12 @@ Moves sent while an arrival is held are refused. See
 ## Server message gaps
 
 `ClientEvent::Gap(Box<Gap>)` tells of a server message the session dropped
-or could not read. A login or zone packet is judged once everything has had its
-chance to take it: whatever nothing took is a gap, and the generation's table
-only says why. `Gap` names its `stage` (login, world or zone), the
-configured `server`, its `dialect`, the short `zone` (empty at the login
-and the world, and at a zone until that zone has named itself), the `opcode`, the generation's table `name` where one lists it, and
-the `kind`:
+or could not read. A packet is judged once everything has had its chance to
+take it: whatever nothing took is a gap, and the generation's table only says
+why. `Gap` names its `stage` (login, world or zone), the configured `server`,
+its `dialect`, the short `zone` (empty at the login and the world, and at a
+zone until that zone has named itself), the `opcode`, the generation's table
+`name` where one lists it, and the `kind`:
 
 - `Unlisted`: no table row lists the opcode.
 - `Unread { reason }`: listed, and left unread for the row's reason.
