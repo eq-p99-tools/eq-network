@@ -96,7 +96,7 @@ pub struct ClickEffect {
     pub cast_time_ms: u32,
     /// Serialized reuse duration in seconds.
     pub recast_delay_seconds: u32,
-    /// Reuse group identifier; zero is preserved.
+    /// Reuse group word. Signed decimal values retain their original bits.
     pub recast_type: u32,
 }
 
@@ -129,6 +129,7 @@ impl ItemActivation {
         let effect = if matches!(id, -1 | 0 | 0xffff | 0xffff_ffff) {
             None
         } else {
+            let group = fields.get(120).context("truncated click metadata")?;
             Some(ClickEffect {
                 spell_id: u32::try_from(id).context("click spell ID out of range")?,
                 kind: ClickKind::of(u8::try_from(number(135)?)?),
@@ -136,7 +137,12 @@ impl ItemActivation {
                 effect_level: u8::try_from(number(137)?)?,
                 cast_time_ms: number(60)?,
                 recast_delay_seconds: number(119)?,
-                recast_type: number(120)?,
+                // Titanium stores the whole word, including negative groups.
+                // Preserve both decimal spellings without turning -1 into group zero.
+                recast_type: group
+                    .parse::<u32>()
+                    .or_else(|_| group.parse::<i32>().map(i32::cast_unsigned))
+                    .context("invalid click metadata")?,
             })
         };
         Ok(Self {
