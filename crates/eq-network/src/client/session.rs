@@ -69,6 +69,7 @@ mod tracking;
 mod tradeskills;
 mod training;
 mod transfers;
+mod waiting;
 mod who;
 mod wire;
 mod world;

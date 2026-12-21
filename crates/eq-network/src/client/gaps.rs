@@ -1,5 +1,6 @@
 //! What the session drops or does not understand of the servers' messages,
-//! as records a host can count and keep ([`ClientEvent::Gap`]).
+//! and what the servers never answered, as records a host can count and keep
+//! ([`ClientEvent::Gap`]).
 //!
 //! Every place the session leaves a server message unread, or cannot read
 //! one, counts it here, beside the diagnostic line it has always written.
@@ -36,7 +37,8 @@ pub const MOST_KINDS: usize = 4096;
 /// The kind the rest are counted under, past [`MOST_KINDS`].
 pub const MORE_KINDS: u32 = u32::MAX;
 
-/// A server message the session dropped or could not read.
+/// A server message the session dropped or could not read, or a request the
+/// server left unanswered.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[non_exhaustive]
 pub struct Gap {
@@ -140,6 +142,16 @@ pub enum GapKind {
         /// Why it could not be read.
         error: String,
     },
+    /// The server left a request of the session's unanswered for as long as
+    /// the session waits. The record's opcode, name and length are the
+    /// request's ([`WaitedRequest::name`]).
+    ///
+    /// [`WaitedRequest::name`]: eq_network_game::waits::WaitedRequest::name
+    Unanswered,
+    /// The answer to such a request came after that, when nothing could be
+    /// done with it any more. The record's opcode, name and length are the
+    /// request's too.
+    AnsweredTooLate,
 }
 
 impl GapKind {
@@ -153,7 +165,9 @@ impl GapKind {
             | Self::ReadElsewhere
             | Self::PartlyRead { .. }
             | Self::UnknownKind { .. }
-            | Self::Unreadable { .. } => true,
+            | Self::Unreadable { .. }
+            | Self::Unanswered
+            | Self::AnsweredTooLate => true,
         }
     }
 
@@ -169,6 +183,8 @@ impl GapKind {
             Self::PartlyRead { .. } => "partly_read".to_owned(),
             Self::UnknownKind { kind } => format!("unknown_kind:{kind}"),
             Self::Unreadable { part, .. } => format!("unreadable:{part}"),
+            Self::Unanswered => "unanswered".to_owned(),
+            Self::AnsweredTooLate => "answered_too_late".to_owned(),
         }
     }
 }
