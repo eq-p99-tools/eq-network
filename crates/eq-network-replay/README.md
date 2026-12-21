@@ -48,7 +48,9 @@ Every datagram goes through `eq_network_transport::modern::Session`, the
 transport the client runs live (behind its `replay` feature): CRCs,
 compression, combined datagrams, ordering and fragments are undone exactly as
 they are in play, and a datagram the live session would refuse is refused
-here too.
+here too. A capture can hold several datagrams that arrived together as one
+record; `eq-clip` takes those apart by their CRCs first, and `list` counts the
+records it could not read.
 
 ## What a clip never holds
 
