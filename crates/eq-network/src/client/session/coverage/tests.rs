@@ -1,6 +1,15 @@
 use super::*;
 use crate::client::{session::wire::Titanium, ClientConfig, ClientEvent};
 
+/// Has `unheard` judge one packet, which something in the session took or not.
+fn judge(unheard: &mut Unheard, opcode: u16, taken: bool, body: &[u8], log: &mut Events<'_>) {
+    log.open_packet(opcode, None, body.len());
+    if taken {
+        log.take_packet();
+    }
+    unheard.tell(&Titanium, opcode, body, log).unwrap();
+}
+
 #[test]
 fn every_listed_message_is_named_and_says_what_reads_it() {
     for (generation, table) in [
@@ -26,7 +35,7 @@ fn every_listed_message_is_named_and_says_what_reads_it() {
 }
 
 #[test]
-fn spellscribe_profile_transition_gaps_count_the_unread_body_without_a_sample() {
+fn spellscribe_profile_transition_counts_the_unread_body_once_without_a_sample() {
     use crate::client::{Gap, GapStage};
     let config = ClientConfig::new("ACCOUNT", "PASSWORD", "Test Server", "Tester");
     let mut gaps: Vec<Gap> = Vec::new();
@@ -43,11 +52,11 @@ fn spellscribe_profile_transition_gaps_count_the_unread_body_without_a_sample() 
     body[..4].copy_from_slice(&7_u32.to_le_bytes());
     let opcode = eq_network_game::spell_scribe::TITANIUM_PROFILE_TRANSITION_OPCODE;
     for _ in 0..2 {
-        unheard.tell(&Titanium, opcode, &body, &mut log).unwrap();
+        judge(&mut unheard, opcode, true, &body, &mut log);
     }
     log.end_stage().unwrap();
     drop(log);
-    assert_eq!(gaps.iter().map(|gap| gap.count).sum::<u64>(), 2);
+    assert_eq!(gaps.iter().map(|gap| gap.count).sum::<u64>(), 1);
     assert!(gaps.iter().all(|gap| gap.opcode == opcode
         && gap.sample.is_none()
         && matches!(gap.kind, GapKind::PartlyRead { .. })));
@@ -89,13 +98,18 @@ fn every_arrival_the_zone_leaves_unread_is_counted_as_a_gap_of_its_kind() {
     let mut log = Events::new(&config, &mut handler);
     log.begin_stage(GapStage::Zone).unwrap();
     let mut unheard = Unheard::new(Stage::Zone);
-    let opcodes = [planned, needless, partly, login_only, read, unlisted];
-    for _ in 0..2 {
-        for opcode in opcodes {
-            unheard
-                .tell(&Titanium, opcode, &[1, 2, 3], &mut log)
-                .unwrap();
-        }
+    // Each with whether something takes it, and the arrivals counted: every
+    // arrival leaves the same parts unread, so one record says it all.
+    let arriving = [
+        (planned, false, 2),
+        (needless, false, 2),
+        (partly, true, 1),
+        (login_only, false, 2),
+        (read, true, 0),
+        (unlisted, false, 2),
+    ];
+    for (opcode, taken, _) in arriving.iter().chain(&arriving) {
+        judge(&mut unheard, *opcode, *taken, &[1, 2, 3], &mut log);
     }
     let unreadable = Message::Unreadable {
         part: eq_network_game::message::Part::World,
@@ -132,14 +146,13 @@ fn every_arrival_the_zone_leaves_unread_is_counted_as_a_gap_of_its_kind() {
             ),
         ]
     );
-    assert!(gaps.iter().all(|gap| gap.opcode != read));
-    for opcode in [planned, needless, partly, login_only, unlisted] {
+    for (opcode, _, arrivals) in arriving {
         let counted: u64 = gaps
             .iter()
             .filter(|gap| gap.opcode == opcode)
             .map(|gap| gap.count)
             .sum();
-        assert_eq!(counted, 2, "0x{opcode:04x}");
+        assert_eq!(counted, arrivals, "0x{opcode:04x}");
     }
     assert!(gaps.iter().filter(|gap| gap.sample.is_some()).all(
         |gap| gap.sample.as_deref() == Some(if gap.opcode == 0x497c { "09" } else { "010203" })
@@ -233,7 +246,7 @@ fn the_bazaars_and_traders_gaps_keep_no_sample() {
         )
         .unwrap();
     // The search itself, read but for its needless part, is no gap.
-    unheard.tell(&Titanium, 0x1ee9, &[7; 96], &mut log).unwrap();
+    judge(&mut unheard, 0x1ee9, true, &[7; 96], &mut log);
     log.end_stage().unwrap();
     drop(log);
     let told: Vec<_> = gaps
@@ -270,11 +283,11 @@ fn eqemus_stat_record_is_a_gap_with_its_length_and_the_programs_is_read() {
         .flat_map(|word| word.to_le_bytes())
         .collect();
     for body in [vec![0; 141], program] {
-        unheard.tell(&Titanium, 0x5b7b, &body, &mut log).unwrap();
         let messages = eq_network_game::message::titanium(0x5b7b, &body);
         unheard
             .sift(&Titanium, (0x5b7b, &body), messages, &mut log)
             .unwrap();
+        judge(&mut unheard, 0x5b7b, true, &body, &mut log);
     }
     log.end_stage().unwrap();
     drop(log);
@@ -298,9 +311,10 @@ fn the_login_tells_once_of_each_message_it_leaves_unread() {
     };
     let mut log = Events::new(&config, &mut handler);
     let mut unheard = Unheard::new(Stage::Login);
-    // The login server's ready message, read there; its banner, which
-    // answers what eq-network never asks; a zone's position update; and
-    // an opcode no server is listed as sending: each arriving twice.
+    // The login server's ready message, which comes here only once the
+    // exchange is past it; its banner, which answers what eq-network never
+    // asks; a zone's position update; and an opcode no server is listed as
+    // sending: each arriving twice.
     for opcode in [
         0x5900, 0x5200, 0xf340, 0x0001, 0x5900, 0x5200, 0xf340, 0x0001,
     ] {
@@ -310,6 +324,7 @@ fn the_login_tells_once_of_each_message_it_leaves_unread() {
     assert_eq!(
         said,
         [
+            "Login sent OP_SessionReady (0x5900, 4 bytes), dropped: nothing in the session took it",
             "Login sent OP_ClientUpdate (0xf340, 4 bytes), left unread: the session reads \
                  it only after the login",
             "Login sent an unlisted message (0x0001, 4 bytes), left unread: no server is \
@@ -319,7 +334,7 @@ fn the_login_tells_once_of_each_message_it_leaves_unread() {
 }
 
 #[test]
-fn the_zone_tells_once_of_each_kind_no_server_is_known_to_send() {
+fn the_zone_tells_once_of_each_kind_nothing_reads() {
     let config = ClientConfig::new("ACCOUNT", "PASSWORD", "Test Server", "Tester");
     let mut said = Vec::new();
     let mut handler = |event| {
@@ -354,10 +369,10 @@ fn the_zone_tells_once_of_each_kind_no_server_is_known_to_send() {
     assert_eq!(
         said,
         [
-            "Zone sent OP_Action (0x497c) of kind 8, left unread: no server is known to \
-                 send that kind",
-            "Zone sent OP_Action (0x497c) of kind 30, left unread: no server is known to \
-                 send that kind",
+            "Zone sent OP_Action (0x497c) of kind 8, left unread: nothing reads that \
+                 kind",
+            "Zone sent OP_Action (0x497c) of kind 30, left unread: nothing reads that \
+                 kind",
         ]
     );
 }
@@ -419,7 +434,7 @@ fn the_zone_tells_once_of_each_message_it_leaves_unread() {
     for opcode in [
         0x14cb, 0x0097, 0x4513, 0x0001, 0x5996, 0x14cb, 0x0097, 0x4513, 0x0001, 0x5996,
     ] {
-        unheard.tell(&Titanium, opcode, &[0; 8], &mut log).unwrap();
+        judge(&mut unheard, opcode, opcode == 0x14cb, &[0; 8], &mut log);
     }
     drop(log);
     assert_eq!(

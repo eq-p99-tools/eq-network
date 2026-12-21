@@ -857,6 +857,16 @@ pub(super) trait Feature {
         Ok(())
     }
 
+    /// Whether this feature takes such a message for itself: asked where the
+    /// host does not hear it, before admission ([`Self::admit`]) and of what
+    /// is no event ([`Self::observe`]). A message no feature takes is
+    /// counted as dropped, so a feature that forgets to say leaves a record
+    /// too many, never one too few. A feature that says it takes a message
+    /// and then turns one away tells why ([`Events::dropped`]).
+    fn hears(&self, _message: &Message, _world: &World) -> bool {
+        false
+    }
+
     /// Shapes the player the admission reports with what the feature staged
     /// before it.
     fn shape(&mut self, _player: &mut PlayerState) {}

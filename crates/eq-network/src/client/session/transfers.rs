@@ -497,6 +497,17 @@ impl Feature for Transfers {
         Ok(())
     }
 
+    fn hears(&self, message: &Message, world: &World) -> bool {
+        match message {
+            Message::ZonePoints(_) | Message::Bind(_) => true,
+            Message::ZoneOffer(_)
+            | Message::ZoneAnswer(_)
+            | Message::Handoff(_)
+            | Message::LoggedOut => world.ready(),
+            _ => false,
+        }
+    }
+
     /// The zone points arrive while the zone admits the player; the server
     /// moves no one before then.
     fn admit(&mut self, message: &Message, _world: &mut World, _now: Instant) -> Result<()> {

@@ -138,7 +138,7 @@ fn a_trader_click_sign_and_shop_end_are_bazaar_events() {
 }
 
 #[test]
-fn a_bazaar_answer_is_an_event_nothing_a_kind_or_unreadable() {
+fn a_bazaar_answer_is_an_event_skipped_a_kind_or_unreadable() {
     let mut done = vec![0; 20];
     done[0] = 12;
     assert!(matches!(
@@ -149,7 +149,10 @@ fn a_bazaar_answer_is_an_event_nothing_a_kind_or_unreadable() {
     ));
     let mut costs = vec![0; 14];
     costs[0] = 29;
-    assert!(titanium(crate::bazaar::SEARCH_OPCODE, &costs).is_empty());
+    assert!(matches!(
+        titanium(crate::bazaar::SEARCH_OPCODE, &costs)[..],
+        [Message::Skipped(_)]
+    ));
     assert!(matches!(
         titanium(crate::bazaar::SEARCH_OPCODE, &[22, 0, 0, 0])[..],
         [Message::UnknownKind(22)]

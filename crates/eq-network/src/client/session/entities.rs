@@ -336,6 +336,32 @@ impl Feature for Entities {
         });
     }
 
+    fn hears(&self, message: &Message, _world: &World) -> bool {
+        // What [`Spawns::apply`] and this feature's staging take.
+        matches!(
+            message,
+            Message::Event(
+                WorldEvent::Spawns(_)
+                    | WorldEvent::Despawn(_)
+                    | WorldEvent::Death(_)
+                    | WorldEvent::Visibility { .. }
+                    | WorldEvent::Position { .. }
+                    | WorldEvent::WearChange(_)
+                    | WorldEvent::Appearance { .. }
+                    | WorldEvent::FaceChanged { .. }
+                    | WorldEvent::Listing { .. }
+                    | WorldEvent::PetOwner { .. }
+                    | WorldEvent::Charm(_)
+                    | WorldEvent::Renamed { .. }
+                    | WorldEvent::CorpseMoved { .. }
+                    | WorldEvent::BecameCorpse { .. }
+                    | WorldEvent::TitleChanged { .. }
+                    | WorldEvent::LastName { .. }
+                    | WorldEvent::Posture { .. }
+            )
+        )
+    }
+
     fn admit(&mut self, message: &Message, world: &mut World, now: Instant) -> Result<()> {
         let Message::Event(event) = message else {
             return Ok(());

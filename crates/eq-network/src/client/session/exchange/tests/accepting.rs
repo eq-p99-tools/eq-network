@@ -86,7 +86,7 @@ fn titanium_peer_flag_is_bound_to_the_open_player_trade_not_the_routing_word() {
         accepted: true,
     });
     feature.explain(&mut late, &world, Instant::now());
-    assert!(matches!(late, Message::Withheld));
+    assert!(matches!(late, Message::Dropped(_)));
 }
 
 #[test]

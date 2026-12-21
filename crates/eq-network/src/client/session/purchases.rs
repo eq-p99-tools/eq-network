@@ -194,6 +194,16 @@ impl Feature for Purchases {
         matches!(command, ClientCommand::Purchase(_))
     }
 
+    fn hears(&self, message: &Message, world: &World) -> bool {
+        use eq_network_game::purchases::Message::{Catalog, Update as Received};
+        match message {
+            Message::PointPurchases(Received(_)) => true,
+            // The list of a merchant asked for, which waits for no admission.
+            Message::PointPurchases(Catalog(_)) => world.ready(),
+            _ => false,
+        }
+    }
+
     fn admit(&mut self, message: &Message, _world: &mut World, _now: Instant) -> Result<()> {
         if let Message::PointPurchases(eq_network_game::purchases::Message::Update(update)) =
             message
@@ -229,7 +239,9 @@ impl Feature for Purchases {
             Message::PointPurchases(Catalog(offers)) => {
                 let Some((merchant, _)) = self.pending_catalog.take() else {
                     self.answering_old_catalog = false;
-                    return Ok(());
+                    return out
+                        .log
+                        .dropped("an adventure merchant's list nobody asked for");
                 };
                 self.catalog = offers
                     .as_ref()
