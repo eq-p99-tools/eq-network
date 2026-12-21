@@ -142,7 +142,7 @@ fn collect(
         (GameDialect::Titanium, Stage::Zone) => {
             // New spawn, zone spawns, and the player's own zone entry.
             if matches!(opcode, 0x2e78 | 0x1860 | 0x7213) {
-                for spawn in world::titanium_spawns(body).unwrap_or_default() {
+                for spawn in world::titanium_spawns(body).unwrap_or_default().spawns {
                     let name = spawn.name.trim_end_matches(|c: char| c.is_ascii_digit());
                     let name = name
                         .split("'s corpse")

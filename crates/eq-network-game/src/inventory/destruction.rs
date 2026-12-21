@@ -15,7 +15,7 @@ pub(super) struct DestroyRoute {
     pub item: InventoryItem,
     pub weight_uncertain_before: bool,
 }
-use anyhow::{ensure, Context, Result};
+use anyhow::{ensure, Context, Error, Result};
 
 /// Explicit intent bound to the exact current cursor and inventory revision.
 /// Its stamp's time is the fresh confirmation, not when the dialog opened.
@@ -183,6 +183,7 @@ impl Inventory {
         let reduction = match update {
             InventoryUpdate::Remove(slot)
             | InventoryUpdate::Used(slot)
+            | InventoryUpdate::Unknown(slot)
             | InventoryUpdate::Deduct { slot, .. }
             | InventoryUpdate::Consume { slot, .. } => *slot == cursor || slot.is_in_cursor_bag(),
             _ => false,
@@ -300,8 +301,8 @@ impl Inventory {
             "Inventory changed; select Destroy again"
         );
         let item = self
-            .items()
-            .get(&InventorySlot::CURSOR)
+            .usable(InventorySlot::CURSOR)
+            .map_err(Error::msg)?
             .context("The cursor is empty")?;
         ensure!(
             request.item.slot == InventorySlot::CURSOR && *item == request.item,

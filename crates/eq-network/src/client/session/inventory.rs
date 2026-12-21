@@ -447,6 +447,9 @@ fn told(update: &InventoryUpdate) -> String {
         InventoryUpdate::Deduct { slot, quantity } => {
             format!("{quantity} taken from slot {}", slot.0)
         }
+        InventoryUpdate::Unknown(slot) => {
+            format!("an unreadable amount used from slot {}", slot.0)
+        }
         InventoryUpdate::Invalidated => "the inventory needs refreshing".to_owned(),
         InventoryUpdate::Settled => "ordinary moves passed the refusal window".to_owned(),
         InventoryUpdate::TradeEmptied => "the trade slots emptied".to_owned(),
@@ -982,7 +985,11 @@ impl Belongings {
             return Some("Wait for current stock in the affected bandage slot");
         }
         let inventory = world.inventory.items();
-        let Some(item) = inventory.get(&slot).filter(|_| {
+        let item = match world.inventory.usable(slot) {
+            Ok(item) => item,
+            Err(reason) => return Some(reason),
+        };
+        let Some(item) = item.filter(|_| {
             world.inventory.received()
                 && !world.inventory.stale()
                 && (slot.is_carried() || slot.is_equipment() || slot == InventorySlot::CURSOR)
