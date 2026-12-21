@@ -128,7 +128,10 @@ fn world_owned(
                         )?;
                     }
                 }
-                _ => (),
+                Some(choice @ (Choice::Enter(..) | Choice::Create(_))) => {
+                    choice.dropped("A character is being created or deleted", log)?;
+                }
+                None => (),
             }
             if let Some(name) = chosen.take() {
                 let mut enter = [0; 64];
@@ -163,7 +166,7 @@ fn world_owned(
                 deadline = Instant::now() + Duration::from_secs(60);
             }
             // Name approved: send the creation; any refusal ends this attempt.
-            EQMAC_APPROVE_NAME_OPCODE => {
+            EQMAC_APPROVE_NAME_OPCODE if creating.is_some() => {
                 if let Some(attempt) = creating.take() {
                     creating = attempt.answered(&packet.body, &mut session, log)?;
                 }

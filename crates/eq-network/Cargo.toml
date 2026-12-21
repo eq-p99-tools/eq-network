@@ -28,6 +28,7 @@ zeroize.workspace = true
 
 [dev-dependencies]
 eq-network-game = { path = "../eq-network-game", version = "0.1.2", features = ["test-bodies"] }
+eq-network-transport = { path = "../eq-network-transport", version = "0.1.2", features = ["test-link"] }
 
 [lints]
 workspace = true

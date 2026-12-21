@@ -1,5 +1,5 @@
-use crate::combined;
 use crate::inbox::{timed_out, Arrival, Inbox, Waker};
+use crate::{clock, combined};
 use anyhow::{bail, ensure, Result};
 use std::{
     cell::Cell,
@@ -202,7 +202,7 @@ impl Session {
 
     /// Return whole seconds since the last valid server datagram.
     pub fn last_received_seconds(&self) -> u64 {
-        self.last_receive.elapsed().as_secs()
+        clock::since(self.last_receive).as_secs()
     }
 
     /// The session's round trip times so far ([`PingTimes`]).
@@ -225,7 +225,7 @@ impl Session {
     /// if it was sent only once.
     fn acknowledged(&mut self, pending: &Pending) {
         if pending.attempts == 1 {
-            let elapsed = u64::try_from(pending.sent.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let elapsed = u64::try_from(clock::since(pending.sent).as_millis()).unwrap_or(u64::MAX);
             self.reliable_sum = self.reliable_sum.saturating_add(elapsed);
             self.reliable_count += 1;
         }
@@ -329,14 +329,14 @@ impl Session {
             next_send: 0,
             next_receive: 0,
             ack_pending: false,
-            last_ack: Instant::now(),
+            last_ack: clock::now(),
             reorder: HashMap::new(),
             pending: VecDeque::new(),
             fragment: None,
             applications: VecDeque::new(),
-            last_receive: Instant::now(),
-            started: Instant::now(),
-            next_stats: Instant::now() + Duration::from_secs(10),
+            last_receive: clock::now(),
+            started: clock::now(),
+            next_stats: clock::now() + Duration::from_secs(10),
             stats_request: None,
             rtt: 0,
             rtt_min: 0,
@@ -353,6 +353,51 @@ impl Session {
             receive_buffer: vec![0; 65536],
             inbox: None,
         })
+    }
+
+    /// The server's side of a session, for a test's own server: waits on
+    /// `socket` for a client's negotiation request, answers it, and again
+    /// each time the client repeats it, and is ready once the client sends
+    /// anything else. Its datagrams carry a CRC and no compression.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when no client gets that far within `limit`, or the
+    /// socket fails.
+    #[cfg(any(test, feature = "test-link"))]
+    pub fn serve(socket: UdpSocket, limit: Duration) -> Result<Self> {
+        socket.set_read_timeout(Some(READ_TIMEOUT))?;
+        let deadline = Instant::now() + limit;
+        let mut buffer = [0; 1024];
+        let mut answered: Option<(SocketAddr, u32, Vec<u8>)> = None;
+        loop {
+            ensure!(Instant::now() < deadline, "no client negotiated a session");
+            // Only looked at: a datagram that is not a request is the
+            // session's to read.
+            let (length, client) = match socket.peek_from(&mut buffer) {
+                Ok(read) => read,
+                Err(error) if timed_out(&error) => continue,
+                Err(error) => return Err(error.into()),
+            };
+            if length == 14 && buffer[..2] == [0, 1] {
+                socket.recv_from(&mut buffer)?;
+                let mut response = vec![0, 2];
+                response.extend_from_slice(&buffer[6..10]);
+                response.extend_from_slice(&0x1122_3344_u32.to_be_bytes());
+                response.extend_from_slice(&[2, 0, 0]);
+                response.extend_from_slice(&512u32.to_be_bytes());
+                socket.send_to(&response, client)?;
+                answered = Some((client, be32(&buffer[6..10]), response));
+                continue;
+            }
+            if let Some((_, id, response)) =
+                answered.as_ref().filter(|(known, ..)| *known == client)
+            {
+                socket.connect(client)?;
+                return Self::negotiated(socket, *id, response, 1);
+            }
+            socket.recv_from(&mut buffer)?;
+        }
     }
 
     /// A session that reads recorded datagrams instead of a server's, set
@@ -491,7 +536,7 @@ impl Session {
         let packet = self.datagram(opcode, &framed);
         self.socket.send(&packet)?;
         self.sent_count.set(self.sent_count.get() + 1);
-        let sent = Instant::now();
+        let sent = clock::now();
         self.pending.push_back(Pending {
             sequence,
             packet,
@@ -571,18 +616,18 @@ impl Session {
             return self.received();
         }
         self.open()?;
-        if self.ack_pending && self.last_ack.elapsed() >= Duration::from_millis(100) {
+        if self.ack_pending && clock::since(self.last_ack) >= Duration::from_millis(100) {
             self.control(0x15, &self.next_receive.wrapping_sub(1).to_be_bytes())?;
             self.ack_pending = false;
-            self.last_ack = Instant::now();
+            self.last_ack = clock::now();
         }
         if let Some(application) = self.applications.pop_front() {
             return Ok(Some(application));
         }
-        self.service_reliability(Instant::now())?;
-        if Instant::now() >= self.next_stats {
+        self.service_reliability(clock::now())?;
+        if clock::now() >= self.next_stats {
             let token =
-                u16::try_from(self.started.elapsed().as_millis() % (u128::from(u16::MAX) + 1))?;
+                u16::try_from(clock::since(self.started).as_millis() % (u128::from(u16::MAX) + 1))?;
             let mut stats = token.to_be_bytes().to_vec();
             let ping = self.ping_times();
             for value in [ping.master, ping.average, ping.low, ping.high, ping.last] {
@@ -591,8 +636,8 @@ impl Session {
             stats.extend_from_slice(&self.sent_count.get().to_be_bytes());
             stats.extend_from_slice(&self.received_count.to_be_bytes());
             self.control(7, &stats)?;
-            self.stats_request = Some((token, Instant::now()));
-            self.next_stats = Instant::now() + Duration::from_secs(30);
+            self.stats_request = Some((token, clock::now()));
+            self.next_stats = clock::now() + Duration::from_secs(30);
         }
         if deadline.is_some() {
             self.inbox();
@@ -646,7 +691,7 @@ impl Session {
             return Ok(None);
         }
         if self.process(&packet[..end], false, 0)? && !self.closed {
-            self.last_receive = Instant::now();
+            self.last_receive = clock::now();
         }
         self.received()
     }
@@ -795,7 +840,7 @@ impl Session {
                         // Whole milliseconds, as `/netstats` shows them: a
                         // server on this computer answers in under one, so
                         // the log says the microseconds too.
-                        let elapsed = sent.elapsed();
+                        let elapsed = clock::since(sent);
                         log::debug!("Session statistics answered in {} us", elapsed.as_micros());
                         self.rtt = u32::try_from(elapsed.as_millis()).unwrap_or(u32::MAX);
                         self.rtt_min = if self.rtt_count == 0 {
@@ -813,7 +858,8 @@ impl Session {
             7 => {
                 ensure!(body.len() == 38, "invalid session statistics request");
                 let mut reply = body[..2].to_vec();
-                let elapsed = u32::try_from(self.started.elapsed().as_millis()).unwrap_or(u32::MAX);
+                let elapsed =
+                    u32::try_from(clock::since(self.started).as_millis()).unwrap_or(u32::MAX);
                 reply.extend_from_slice(&elapsed.to_be_bytes());
                 reply.extend_from_slice(&body[22..38]);
                 reply.extend_from_slice(&self.sent_count.get().to_be_bytes());
@@ -967,6 +1013,9 @@ fn checksum(seed: u32, packet: &[u8]) -> u32 {
     hash.update(packet);
     hash.finalize()
 }
+
+#[cfg(test)]
+mod bad_link_end;
 
 #[cfg(test)]
 mod tests {

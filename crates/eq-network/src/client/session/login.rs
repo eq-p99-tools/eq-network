@@ -162,6 +162,18 @@ pub(super) fn rof2(
     exchange(&Rof2, config, stop, commands, log)
 }
 
+/// How far the login has come, up to the server list, which [`WorldChoice`]
+/// keeps from there. Each message is answered in its own phase alone, so once:
+/// a repeat, or one that comes early, is told as unread.
+enum Phase {
+    /// Connected: the login server says it is ready.
+    Opening,
+    /// The credentials were sent.
+    Authenticating,
+    /// The login server took them, and the client asked for the list.
+    Authenticated(Credentials),
+}
+
 /// The login exchange the Titanium client and its successors share, read
 /// through the wire's generation's server opcodes. `wire` also names the
 /// messages it leaves unread.
@@ -180,9 +192,8 @@ fn exchange(
     )?;
     session.send(1, &session_ready())?;
     let mut deadline = Instant::now() + ANSWER_LIMIT;
-    let mut credentials = None;
+    let mut phase = Phase::Opening;
     let mut choice = WorldChoice::default();
-    let mut sent_credentials = false;
     let mut unheard = Unheard::new(Stage::Login);
     loop {
         let packet = match choice.next(&mut session, &mut deadline, stop, commands, log)? {
@@ -192,8 +203,8 @@ fn exchange(
             }
             Next::Packet(packet) => packet,
         };
-        match opcodes.read(packet.opcode) {
-            LoginOpcode::Ready if !sent_credentials => {
+        match (opcodes.read(packet.opcode), &phase) {
+            (LoginOpcode::Ready, Phase::Opening) => {
                 log.send(ClientEvent::Progress(ConnectionStage::Authenticating))?;
                 let mut body = vec![0; 10];
                 body[0] = 3;
@@ -204,24 +215,25 @@ fn exchange(
                     DesKeyIv::default(),
                 ));
                 session.send(2, &body)?;
-                sent_credentials = true;
+                phase = Phase::Authenticating;
             }
-            LoginOpcode::Accepted => {
+            (LoginOpcode::Accepted, Phase::Authenticating) => {
                 // The first `?` is a reply that could not be read, the
                 // second the account's refusal.
-                credentials = Some(read_reply(
+                let credentials = read_reply(
                     "login reply",
                     &packet,
                     login_credentials(&packet.body),
                     log,
-                )??);
+                )??;
                 log.send(ClientEvent::Progress(ConnectionStage::SelectingServer))?;
                 let mut request = vec![0; 10];
                 request[0] = 4;
                 session.send(4, &request)?;
                 log.diagnostic("Login server authenticated the account".into())?;
+                phase = Phase::Authenticated(credentials);
             }
-            LoginOpcode::ServerList if !choice.listed() => {
+            (LoginOpcode::ServerList, Phase::Authenticated(_)) if !choice.listed() => {
                 let read = (|| {
                     ensure!(packet.body.len() >= 20, "truncated server list");
                     // The list reader takes the body behind a two-byte
@@ -242,7 +254,7 @@ fn exchange(
                     play(&mut session, world)?;
                 }
             }
-            LoginOpcode::PlayResponse if choice.asking() => {
+            (LoginOpcode::PlayResponse, Phase::Authenticated(_)) if choice.asking() => {
                 ensure!(packet.body.len() >= 20, "truncated world-entry response");
                 if packet.body[10] == 0 {
                     let refusal = ServerRefusal::Message(le32(&packet.body[11..15]));
@@ -252,16 +264,25 @@ fn exchange(
                 session.send(3, &login_complete())?;
                 session.close()?;
                 let ip = choice.accepted(log)?.ip.clone();
-                let credentials = credentials.context("play response before authentication")?;
+                let Phase::Authenticated(credentials) = phase else {
+                    bail!("play response before authentication");
+                };
                 log.send(ClientEvent::Progress(ConnectionStage::ConnectingWorld))?;
                 return Ok((credentials, ip));
             }
-            LoginOpcode::Expansions => log.diagnostic(format!(
+            (LoginOpcode::Expansions, _) => log.diagnostic(format!(
                 "Login server sent its expansion list (0x{:04x}, {} bytes), which the client doesn't need",
                 packet.opcode,
                 packet.body.len()
             ))?,
-            _ => unheard.tell(wire, packet.opcode, &packet.body, log)?,
+            (LoginOpcode::Unknown(_), _) => {
+                unheard.tell(wire, packet.opcode, &packet.body, log)?;
+            }
+            _ => log.diagnostic(format!(
+                "Login server sent 0x{:04x} ({} bytes) out of turn, left unread",
+                packet.opcode,
+                packet.body.len()
+            ))?,
         }
     }
 }

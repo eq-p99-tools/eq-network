@@ -297,6 +297,80 @@ fn one_world() -> Vec<u8> {
     body
 }
 
+/// The login server says each thing twice and its answers early: the client
+/// sends its credentials, its list request and its play request once each.
+#[test]
+fn a_repeated_or_early_login_message_is_left_unread() {
+    use std::{net::UdpSocket, sync::mpsc, thread};
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    let mut config = ClientConfig::for_protocol(
+        crate::client::ServerProtocol::EqEmu,
+        "ACCOUNT",
+        "PASSWORD",
+        "Example Up",
+        "",
+    );
+    config.host = "127.0.0.1".into();
+    config.port = socket.local_addr().unwrap().port();
+    let (done, result) = mpsc::channel();
+    let client = thread::spawn(move || {
+        let mut diagnostics = Vec::new();
+        let mut handler = |event| {
+            if let ClientEvent::Diagnostic(message) = event {
+                diagnostics.push(message);
+            }
+            Ok(())
+        };
+        let mut log = Events::new(&config, &mut handler);
+        let outcome = titanium(&config, &CancellationToken::default(), None, &mut log)
+            .map(|(credentials, ip)| (credentials.account.clone(), ip));
+        drop(log);
+        done.send((outcome.map_err(|error| error.to_string()), diagnostics))
+            .unwrap();
+    });
+    let (address, _) = peer::negotiate(&socket);
+    let mut accepted = vec![0; 20];
+    accepted[10] = 1;
+    let (reply, list) = (accepted_reply(), one_world());
+    let messages: [(u16, &[u8]); 9] = [
+        // Nothing was asked for yet, and this reply can't be read.
+        (0x17, &[]),
+        (0x18, &list),
+        (0x16, &[]),
+        (0x16, &[]),
+        (0x17, &reply),
+        (0x17, &[]),
+        (0x16, &[]),
+        (0x18, &list),
+        (0x21, &accepted),
+    ];
+    for (sequence, (opcode, body)) in (0..).zip(messages) {
+        socket
+            .send_to(&peer::application(sequence, opcode, body), address)
+            .unwrap();
+    }
+    // Ready, credentials, list request, play request, complete.
+    for (sequence, opcode) in (0..).zip([1, 2, 4, 0x0d, 3]) {
+        peer::next_starting(&socket, &[0, 9, 0, sequence, opcode, 0]);
+    }
+    let (outcome, diagnostics) = result.recv_timeout(Duration::from_secs(3)).unwrap();
+    client.join().unwrap();
+    assert_eq!(
+        outcome.unwrap(),
+        ("12345".to_owned(), "127.0.0.1".to_owned())
+    );
+    for (opcode, times) in [("0x0016", 2), ("0x0017", 2), ("0x0018", 1)] {
+        let unread = diagnostics
+            .iter()
+            .filter(|line| line.contains(opcode) && line.ends_with("out of turn, left unread"))
+            .count();
+        assert_eq!(unread, times, "{opcode} in {diagnostics:?}");
+    }
+}
+
 #[test]
 fn rof2_logs_in_through_its_own_login_server_opcodes() {
     use crate::client::ServerProtocol;
