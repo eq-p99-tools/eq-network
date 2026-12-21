@@ -277,7 +277,7 @@ fn a_combine_the_server_never_answers_ends_on_every_server_and_is_not_sent_twice
         };
         assert_eq!(press(&mut tradeskills, &mut world, 0).sent.len(), 1);
         assert_eq!(press(&mut tradeskills, &mut world, 9).sent, []);
-        assert!(!tradeskills.holds(&world, now).is_empty());
+        assert_ne!(tradeskills.holds(&world, now), []);
         // The inventory is free, but the components may yet be used up.
         let refused_yet = press(&mut tradeskills, &mut world, 10);
         assert_eq!(refused_yet.sent, []);

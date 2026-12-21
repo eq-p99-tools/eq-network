@@ -274,7 +274,7 @@ fn closing_the_merchant_releases_the_hold_and_a_late_echo_still_settles() {
     let inventory = inventory();
     let mut trades = MerchantTrades::default();
     sent(&mut trades, &sell(25), &inventory, Instant::now());
-    assert_eq!(trades.closed(Instant::now(), None), true);
+    assert!(trades.closed(Instant::now(), None));
     assert!(!trades.active());
     assert_eq!(trades.observe(&echo(25), &inventory), Some(deduct(25)));
 }

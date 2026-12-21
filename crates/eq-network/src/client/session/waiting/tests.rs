@@ -136,7 +136,7 @@ fn an_answer_in_time_ends_the_wait_without_a_word() {
     );
     assert!(waiting.check(|asked| *asked == 8).is_ok());
     assert_eq!(
-        turn(&mut waiting, start + LIMIT - seconds(1), 0),
+        turn(&mut waiting, start + LIMIT.saturating_sub(seconds(1)), 0),
         (false, vec![])
     );
     assert_eq!(waiting.answered(|asked| *asked == 8), None);
@@ -183,7 +183,11 @@ fn what_could_spend_twice_may_not_go_again_until_the_first_is_given_up() {
         "No answer from the merchant yet. Try again in a moment"
     );
     assert!(waiting.check(|asked| *asked == 8).is_ok());
-    turn(&mut waiting, start + LIMIT + AGAIN - seconds(1), 0);
+    turn(
+        &mut waiting,
+        start + LIMIT + AGAIN.saturating_sub(seconds(1)),
+        0,
+    );
     assert!(again(&waiting).is_err());
     turn(&mut waiting, start + LIMIT + AGAIN, 0);
     assert!(again(&waiting).is_ok());
@@ -317,7 +321,7 @@ fn the_host_hears_how_the_requests_stand_and_gets_one_record_of_the_silence() {
     assert_eq!((states(&told), gaps(&told)), (vec![], vec![]));
     let (_, told) = events(&mut waiting, start + LIMIT, 0);
     assert_eq!(states(&told), [Unanswered]);
-    assert_eq!(gaps(&told), [unanswered.clone()]);
+    assert_eq!(gaps(&told), std::slice::from_ref(&unanswered));
     let (_, told) = events(&mut waiting, start + LIMIT + AGAIN, 0);
     assert_eq!((states(&told), gaps(&told)), (vec![Settled], vec![]));
 
@@ -360,7 +364,7 @@ fn an_answer_that_names_no_request_is_taken_only_until_that_is_given_up() {
         late: Late::AppliesUntilGivenUp,
         ..SPENDS
     };
-    for (after, taken) in [(AGAIN - seconds(1), true), (AGAIN, false)] {
+    for (after, taken) in [(AGAIN.saturating_sub(seconds(1)), true), (AGAIN, false)] {
         let mut waiting = waits(rules);
         sent(&mut waiting, 7, start);
         turn(&mut waiting, start + LIMIT, 0);

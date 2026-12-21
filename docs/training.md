@@ -54,17 +54,16 @@ source reads establishes a P99 runtime result.
 Both banks share the existing transaction model. On EQEmu, a matching
 received rise permits the existing point/purse projection; a language rise
 must be exactly one point and within the observation interval. These
-updates contain no balance or price receipt. An unanswered language timeout,
-trainer replacement or early trainer close withdraws point authority and,
-for a paid request, purse authority. A free
-request preserves known coins. A later language update remains proficiency
-news and cannot restore points or purse. Further practices need fresh admission.
-Timed-out or invalidated unanswered openings retire their trainer ID until
-next admission: replies carry no request or incarnation token, so a retry
-cannot safely distinguish the outstanding old answer. An already answered
-offer simply invalidates on replacement or death; a fresh request and reply
-can reopen that trainer in the same admission. Any unresolved language spend
-independently keeps point/purse authority unknown until fresh balances.
+updates contain no balance or price receipt. The point and the cost of an
+unanswered practice are kept back from other practices until its update comes
+or the practice is given up, 10 s after its limit. The server says a skill's
+new value whenever it trained one, so one given up without an update spent
+nothing. The same language is not practiced again meanwhile. An update after
+that is proficiency news only.
+An unanswered opening ends after its limit, and the same guildmaster can be
+asked again at once: asking changes nothing at the server, and any reply
+names the guildmaster and says what the player can train there. The limits
+are in API-CONTRACT.md, "Requests waiting for an answer".
 P99 instead uses the native press-time projection described above; a skill
 increase is never interpreted as a spend receipt.
 Validate actual point and coin spending against the next received profile;

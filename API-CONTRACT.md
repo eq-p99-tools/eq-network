@@ -242,6 +242,9 @@ Thirty-one more groups hold the rest, many of them one refusal so far:
 | `KnightAnswer(Admitted<knights::KnightAnswer>)` | `Reuse` | `KnightReuse` |
 | `DisciplineAnswer(Admitted<disciplines::DisciplineAnswer>)` | `Admission` | `DisciplineAdmission` |
 
+`RequestWait(Admitted<waits::RequestWait>)` uses the same envelope for how a
+kind of request stands; see [Requests waiting for an answer](#requests-waiting-for-an-answer).
+
 Three events keep their own admission field. `Entered` is the admission
 itself, not an answer within one, and `ServerFiltersKept` and
 `ServerFiltersRefused` carry an optional admission because the filters can be
@@ -824,9 +827,11 @@ a parent bag when any of its contents are uncertain. The older item count
 stays visible and bounds carried weight from above. An expiry reports
 `BindWoundUpdate::Unconfirmed { stock_uncertain }`. A received stock change
 can settle the inventory side without resolving the bandaging outcome.
-An expired P99 result retains ownership of its untagged reply until it
-arrives or the admission ends. The held result does not extend the
-inventory action hold.
+After an expiry another bandage waits until the untagged reply arrives or the
+request is [given up](#requests-waiting-for-an-answer), 10 s later. The stock
+shown is then the stock held, which `InventoryUpdate::BandageStockPending(false)`
+says: it also clears `Inventory::bandage_stock_uncertain`. Neither wait extends
+the inventory action hold.
 
 ## Bind Wound posture
 
@@ -834,7 +839,7 @@ A successfully submitted Titanium Bind Wound from standing sends the bandage
 request followed by its kneeling posture. The local `PostureState::Bandaging`
 refuses voluntary movement until a terminal bandage reply or the existing
 result safety timeout releases it. The timeout is not a confirmed outcome and
-does not relax stock custody or untagged-result ownership. A seated start sends
+settles neither the stock nor the untagged reply. A seated start sends
 no extra posture and stays seated on the reply. Other generations retain their
 existing posture behavior. Feign and stay-seated-on-hit options do not bypass
 this standing-player kneel.
@@ -1247,11 +1252,12 @@ outside the delayed-item completion contract.
 
 An unanswered book edit emits terminal `BookActionStatus::Unconfirmed` once
 after 30 seconds and releases the spellbook hold. A fresh edit can proceed
-if its expected reply is distinguishable from every timed-out edit in the
-admission. The worker refuses a wire-identical retry until a new admission.
-That includes a forget of the same gem even when the spell changed, because
-an empty sentinel identifies only the gem. An in-zone slot update or book
-snapshot changes the current state without retiring that reply ambiguity.
+if its expected reply is distinguishable from every timed-out edit the server
+may still answer. The worker refuses a wire-identical retry until the reply
+comes or the edit is [given up](#requests-waiting-for-an-answer), 10 seconds
+later. That includes a forget of the same gem even when the spell changed,
+because an empty sentinel identifies only the gem. An in-zone slot update or
+book snapshot changes the current state without retiring that reply ambiguity.
 Late updates still go through the ordinary state appliers and produce no
 result for the timed-out edit. A mode-2 update clears its valid gem slot
 independently of spell identity, and repeating it against an empty gem keeps
@@ -1273,9 +1279,7 @@ generation). The late hold passes updates that leave the cursor alone (a
 server sends the confirmation and the removal from one handler and answers
 later requests after both; anything else naming the cursor, a `Snapshot`,
 an `Invalidated`, or 5 s since the confirmation ends it, and the update then
-passes unchanged (recording checklist 6.526). Known
-limit of an unanswered edit: its reply identity keeps refusing a
-wire-identical retry until the next admission.
+passes unchanged (recording checklist 6.526).
 
 The server's level refusal (Titanium formatted string 12048, decoded as
 `Message::BookLevelRefused { arguments }`) is a definite answer to an
@@ -1494,7 +1498,10 @@ same flow, inferred, as its program is not read.
 - A command while a poison is waiting or in flight is ignored, as the
   program ignores it: a diagnostic, and no world event. It is ignored only
   after the sit and the 0x305d refusal, in the program's order, so a
-  standing player's click while one is in flight still sits them.
+  standing player's click while one is in flight still sits them. One left
+  unanswered for 10 s is in flight no more, and for 10 s after that another
+  is refused, as the server may yet use the first up. The program waits
+  without a limit; this one is ours.
 - Otherwise the wait starts, with `poisons::PoisoningAnswer::Started { slot,
   string_id: 0x305e }`. The request goes out once the seated wait passes
   the delay, read each tick as the program reads it (read R49-1f): effect
@@ -2036,7 +2043,8 @@ must honor the session's offered capabilities and explicit player choices.
 Resource holds cover an operation until its answer settles it. Where a server
 refuses with silence, as `EQEmu` refuses a merchant offer, the hold ends after a
 timeout, and the operation is remembered with what it acted on so that a late
-answer still settles it. A late reply must not mutate an unrelated replacement
+answer still settles it. One unit in the session does this for every feature; see
+[Requests waiting for an answer](#requests-waiting-for-an-answer). A late reply must not mutate an unrelated replacement
 slot or release a newer operation's hold. When the wire cannot distinguish
 outcomes, invalidate and reconcile rather than guess, replay, or invent a server
 request identifier.
@@ -2045,6 +2053,52 @@ Closing a window, dying, zoning and reconnecting need explicit feature reset
 semantics. A new admission invalidates old commands and proposals; a UI close
 does not by itself prove that a server transaction failed. Tests should cover
 late replies after each reset and successful recovery from authoritative state.
+
+### Requests waiting for an answer
+
+No request holds its feature for the rest of a zone stay. Each kind below waits a
+limited time, and `WorldEvent::RequestWait(Admitted<waits::RequestWait>)` tells the
+host when the state of a kind changes:
+
+- `Waiting`: one waits for its answer, and the feature holds what it holds for one.
+- `Late`: the limit passed. The hold is over, and a `GapKind::Unanswered` record says
+  so once. The request is remembered with what it asked, so an answer that still comes
+  settles that request and no other. While the server may yet carry it out, a request
+  that would spend, use up or do the same thing twice is refused with a sentence that
+  says why.
+- `Settled`: answered or given up. The same request may go again.
+
+| `WaitedRequest` | Limit | The same again after | An answer after the limit |
+| --- | --- | --- | --- |
+| `TrainingOpening` | 5 s | at once | still opens training, unless the player asked elsewhere or left |
+| `Practice` | 5 s | at once for a skill, 10 s more for a language | taken for the practice until then, then plain skill news |
+| `SpellbookEdit` | 30 s | 10 s more | changes the book; the edit stays `Unconfirmed` |
+| `MerchantTrade` | 3 s | 10 s more | counted once, whenever it comes |
+| `StationOpening` | 8 s | at once | still opens the station, unless the player asked for another or closed it |
+| `StationClosing` | 8 s | at once | belongs to the station that closed |
+| `Combine` | 10 s | 10 s more | belongs to that combine until then |
+| `Assist` | 5 s | 10 s more | dropped, with a `GapKind::AnsweredTooLate` record |
+| `Bandage` | 12 s | 10 s more | settles the bandage until then |
+| `Poison` | 10 s | 10 s more | settles the poison until then |
+| `Ask` (beg, pick pocket) | 10 s | 10 s more | settles the attempt until then |
+
+The session never sends a request again by itself. Giving one up rests on the
+server's stream being reliable and ordered: while the server is heard from, an answer
+it sent is on its way, not lost, so a long silence about one request means that the
+server dealt with it and said nothing. While nothing at all arrives for 3 s, and for
+2 s after the server is heard again, no limit passes, so an outage longer than a
+limit is not taken for a missing answer.
+
+What a late request may have taken is not spent on anything else. While a merchant
+trade is late the purse is unknown (`CoinAnswer::PurseUncertain`), and while a bandage
+is, the bandage stock (`InventoryUpdate::BandageStockUncertain`). Each is known again
+when the server states it or answers, or when the request is given up; a purse known
+again is told as `WorldEvent::Coins`. The point and the cost of a practice under way
+or late are kept back from other practices, and the balances shown stay as they are.
+
+The limit on `Ask` is a deliberate departure: the Titanium program holds
+spells, items and more until the answer comes, however long that takes. What the
+session holds before the limit is unchanged.
 
 Use `Instant` for elapsed time and command age, wall time for log records.
 Transport/event callbacks must return promptly. Ordered inventory and lifecycle
@@ -2171,7 +2225,8 @@ Quarm and TAKP offer `Rolling`, `Assisting` and `Splitting` the same way
   the same opcode, into `WorldEvent::Assisted`, with the assistee's target, or
   with the player's own spawn when there is none or the assistee stands past
   250. That spawn is passed on as named (open row 6.585a). Only one assist is
-  in flight at a time, for up to 5 seconds.
+  in flight at a time, for up to 5 seconds, and another waits up to 10 more
+  for the answer to one left unanswered.
 - **Emotes and yells** are not offered on these servers yet.
 - **Splitting.** `/split` is the 16-byte record on 0x3141, and `/autosplit` is
   appearance type 28. The profile's byte at 3348 says whether automatic
@@ -2287,9 +2342,10 @@ fc75fcf and TAKP 44afcbf.
   not at the player's level, so a host shows a larger number than the player
   can reach now. A practice at the player's current most is refused with the
   value repeated, which closes it with no spend.
-- **Unanswered.** A practice the server leaves unanswered for 5 s leaves the
-  points unknown and, when it had a cost, the purse uncertain: the server
-  takes both without a word. A late answer is plain skill news. An untrained
+- **Unanswered.** The server takes the cost and the point without a word, so
+  those of a practice left unanswered for 5 s are kept back from other
+  practices for 10 s more. An answer until then is still the practice's;
+  without one the practice was refused, and nothing was spent. An untrained
   skill the player's level has not reached is likely dropped without an
   answer (`MaxSkill` 0); the `EQMac` program would not ask (open row 6.597d).
 
@@ -2317,7 +2373,8 @@ Quarm and TAKP offer `Tradeskills` and `WorldContainers` (6.598), from
   deleted with `OP_MoveItem`, and a recipe that replaces its kit deletes the
   kit too. Refusals for class, race or (Quarm only) era send a line and no
   reset. The session frees the player after 10 s, by time alone (open row
-  6.598c).
+  6.598c), as it does on every server, and refuses another combine for 10 s
+  after that.
 - **Moves.** Into a world container only whole from the cursor, and out only
   onto the empty cursor. Quarm refuses other world moves as a possible hack;
   TAKP accepts them, so this stricter rule holds on both. A cursor item over
@@ -2620,7 +2677,9 @@ nonworld slots. Additive
 metadata/identity prerequisites without changing any inventory.
 `CombineUpdate::Answered` means a received local transaction reset, not a
 successful craft or item-move acknowledgment. Components, returned tools and
-products require separate authoritative inventory updates. See
+products require separate authoritative inventory updates. A combine whose
+reset never comes frees the items after 10 seconds without an `Answered`: the
+`RequestWait` for `WaitedRequest::Combine` tells of it. See
 [the source contract and limits](docs/p99-manual-combines.md).
 
 ## Optional list presence replies
@@ -3438,6 +3497,11 @@ the `kind`:
   A stage counts at most `MOST_KINDS` (4,096) kinds apart; the rest are
   counted under `MORE_KINDS`.
 - `Unreadable { part, error }`: the decoders could not read it.
+- `Unanswered`: no message at all: the answer to the player's own request did
+  not come [within its limit](#requests-waiting-for-an-answer).
+- `AnsweredTooLate`: the answer to such a request came after that and was
+  dropped, as what it is about has moved on. Both carry the opcode, name and
+  length of the request, and no `sample`.
 - `Skipped { reason }`: listed as holding nothing worth reading. Counted, but
   `GapKind::is_gap` is false.
 

@@ -148,7 +148,7 @@ impl Outstanding {
                     }),
                 )
             }
-            _ => return None,
+            MerchantCommand::Shop { .. } => return None,
         };
         Some(Self {
             merchant_id,

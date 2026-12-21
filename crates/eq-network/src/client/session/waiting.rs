@@ -94,7 +94,7 @@ pub(super) const fn limit(request: WaitedRequest) -> Duration {
 
 /// How long each kind of request waits, and why.
 ///
-/// An answer that EQEmu, TAKP or Quarm gives comes within the server's next
+/// An answer that `EQEmu`, TAKP or Quarm gives comes within the server's next
 /// turn or two, so a limit has to cover the connection's lag and one lost
 /// packet, which is sent again a second later; the rest is margin. A limit
 /// that is too short costs little, since a late answer is still taken.
@@ -149,17 +149,12 @@ const fn rules(request: WaitedRequest) -> Rules {
         // The server answers with whether the station opened, or not at all
         // when it is gone or out of reach. The answer names it, and the
         // station feature itself remembers whom it was for.
-        WaitedRequest::StationOpening => Rules {
-            whom: "the station",
-            limit: seconds(8),
-            repeat: Repeat::AtOnce,
-            late: Late::AppliesUntilGivenUp,
-        },
-        // EQEmu empties the station's places, and TAKP and Quarm echo the
-        // close. No P99 answer is on record yet. What the station holds is
-        // sent without its name, so another opens only once this one's news
-        // can no longer come.
-        WaitedRequest::StationClosing => Rules {
+        //
+        // To a close, `EQEmu` empties the station's places, and TAKP and
+        // Quarm echo it. No P99 answer is on record yet. What the station
+        // holds is sent without its name, so another opens only once this
+        // one's news can no longer come.
+        WaitedRequest::StationOpening | WaitedRequest::StationClosing => Rules {
             whom: "the station",
             limit: seconds(8),
             repeat: Repeat::AtOnce,
