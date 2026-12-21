@@ -184,8 +184,8 @@ const fn rules(request: WaitedRequest) -> Rules {
             repeat: UNTIL_GIVEN_UP,
             late: Late::Dropped,
         },
-        // `Client::BindWound` says how it began at once, and how it ended
-        // after `Combat:BindWoundTimer`'s ten seconds.
+        // The answer that matters says how the bandage ended, ten seconds
+        // after it began (`Client::BindWound`).
         WaitedRequest::Bandage => Rules {
             whom: "the server about that bandage",
             limit: seconds(12),

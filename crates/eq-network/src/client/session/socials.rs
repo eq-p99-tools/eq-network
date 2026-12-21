@@ -151,6 +151,12 @@ impl Socials {
         Ok(())
     }
 
+    /// Whether one assist goes at a time and its answer is matched to it.
+    /// Stock `EQEmu` takes any number, and each answer is taken as it comes.
+    const fn waits_for_assists(&self) -> bool {
+        self.project1999 || self.eqmac
+    }
+
     /// Whether rolls take P99's ends, in order.
     const fn bounded_rolls(&self) -> bool {
         self.project1999 || self.eqmac
@@ -301,7 +307,7 @@ impl Feature for Socials {
                         .into());
                 }
                 let request = Request::Assist(*spawn_id);
-                if !self.project1999 && !self.eqmac {
+                if !self.waits_for_assists() {
                     return out.request(&request);
                 }
                 self.assists.check(|_| true)?;
