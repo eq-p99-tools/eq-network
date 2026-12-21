@@ -1,5 +1,5 @@
 //! Reset-anchored validation of the actual ordinary water integrator calls.
-use super::{water, MotionCalibration, Pace, StrafeSide};
+use super::{water, MotionCalibration, Pace, StrafeSide, FRAME_CAP, MAX_SAMPLE_INTERVAL};
 use anyhow::{ensure, Result};
 use std::time::{Duration, Instant};
 
@@ -105,7 +105,7 @@ impl SwimControl {
         seconds: f32,
     ) -> Result<Self> {
         ensure!(
-            seconds.is_finite() && seconds > 0.0 && seconds <= 0.25,
+            seconds.is_finite() && seconds > 0.0 && seconds <= MAX_SAMPLE_INTERVAL.as_secs_f32(),
             "invalid applied swim duration"
         );
         let mut piece = Self::new(until, heading, kind, input)?;
@@ -128,7 +128,7 @@ impl SwimControl {
     ) -> Result<Self> {
         ensure!(
             seconds > 1e-5
-                && seconds <= 0.15
+                && seconds <= FRAME_CAP.as_secs_f32()
                 && pitch.is_finite()
                 && pitch.abs() <= std::f32::consts::FRAC_PI_2,
             "invalid physical swim frame"
@@ -151,7 +151,7 @@ impl SwimControl {
             resumed_at
                 .saturating_duration_since(stopped_at)
                 .as_secs_f32()
-                > 0.15,
+                > FRAME_CAP.as_secs_f32(),
             "physical swim stall must span an overlong frame"
         );
         let duration = self
@@ -277,7 +277,7 @@ impl SwimControls {
         let mut previous = Duration::ZERO;
         for piece in &pieces {
             ensure!(
-                piece.until > previous && piece.until <= Duration::from_millis(250),
+                piece.until > previous && piece.until <= MAX_SAMPLE_INTERVAL,
                 "invalid swim control time"
             );
             previous = piece.until;
@@ -333,7 +333,7 @@ impl SwimControls {
         // Each f32 call is independently rounded to nanoseconds for the
         // cursor. At most 64 calls can contribute half a nanosecond each.
         ensure!(
-            previous <= Duration::from_millis(250) + Duration::from_nanos(32),
+            previous <= MAX_SAMPLE_INTERVAL + Duration::from_nanos(32),
             "applied swim interval exceeds cap"
         );
         Ok(Self {
@@ -365,7 +365,7 @@ impl SwimControls {
             ensure!(
                 piece.observed_at.is_some()
                     && seconds > 1e-5
-                    && seconds <= 0.15
+                    && seconds <= FRAME_CAP.as_secs_f32()
                     && piece.until.checked_sub(previous) == Some(Duration::from_secs_f32(seconds)),
                 "incomplete physical swim frames"
             );
@@ -468,7 +468,7 @@ impl Owner {
         let available = created.duration_since(started).as_secs_f32();
         ensure!(
             if controls.applied {
-                seconds <= available.min(0.25) + 1e-5
+                seconds <= available.min(MAX_SAMPLE_INTERVAL.as_secs_f32()) + 1e-5
             } else {
                 (available - seconds).abs() <= 1e-5
             },

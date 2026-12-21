@@ -50,7 +50,7 @@ impl MovementPath {
         ensure!(
             points
                 .last()
-                .is_some_and(|point| point.elapsed <= Duration::from_millis(250)),
+                .is_some_and(|point| point.elapsed <= super::MAX_SAMPLE_INTERVAL),
             "movement path exceeds proposal span"
         );
         Ok(Self(points))

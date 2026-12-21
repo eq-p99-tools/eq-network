@@ -433,7 +433,7 @@ pub struct MotionSession {
 /// How long a moving player's frames wait for the host's next sample before
 /// the history records them where the player is (inferred: the host's
 /// longest movement cycle).
-const FRAMES_WAIT: Duration = Duration::from_millis(250);
+const FRAMES_WAIT: Duration = super::MAX_SAMPLE_INTERVAL;
 
 /// The movement history one admission keeps: every entry the counter
 /// counts is offered to its recorder, so a record's sequence is the
@@ -1460,7 +1460,7 @@ impl MotionSession {
                 && created >= self.guard.sampled
                 && self.ground_waiting.is_none_or(|waiting| created >= waiting)
                 && created <= now
-                && now.duration_since(created) <= Duration::from_millis(250),
+                && now.duration_since(created) <= super::SAMPLE_FRESHNESS,
             "stale ground input"
         );
         // A change made in place since the last accepted sample is not a
