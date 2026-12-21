@@ -24,6 +24,9 @@ thiserror.workspace = true
 # Reading recorded datagrams through a session (`Session::replay`), for
 # capture replay tests and fuzzing.
 replay = []
+# A bad connection on this computer (`bad_link`) and a server's side of a
+# session (`Session::serve`), for tests.
+test-link = []
 
 [lints]
 workspace = true

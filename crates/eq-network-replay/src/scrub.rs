@@ -4,7 +4,8 @@
 //! every field keeps its size and the decoders read the same layout.
 
 use crate::capture::{Direction, Stage};
-use crate::clip::Clip;
+use crate::clip::{generation_word, Clip};
+use anyhow::{ensure, Context, Result};
 use eq_network_game::{characters, chat, world, zoning, GameDialect};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -27,26 +28,55 @@ pub struct Report {
     pub words: BTreeSet<String>,
 }
 
+/// Whether the scrub knows where a generation's packets at a stage carry
+/// player names. Only such a clip can be cut: for any other, the names in
+/// its spawns and character lists would stay in it unnoticed.
+const fn knows_names(generation: GameDialect, stage: Stage) -> bool {
+    match (generation, stage) {
+        (GameDialect::Titanium, Stage::Zone | Stage::World) => true,
+        (GameDialect::Titanium, Stage::Login)
+        | (GameDialect::EqMac | GameDialect::Rof2, Stage::Login | Stage::World | Stage::Zone) => {
+            false
+        }
+    }
+}
+
 /// Scrubs a clip in place. `names` are names to replace besides the
 /// players the clip's own packets show: spawns, the character list and
 /// chat senders.
-pub fn scrub(clip: &mut Clip, names: &[String]) -> Report {
+///
+/// # Errors
+/// Returns an error, with the clip unchanged, when the scrub does not know
+/// the names of the clip's generation and stage, or when a
+/// packet that carries names does not read.
+pub fn scrub(clip: &mut Clip, names: &[String]) -> Result<Report> {
+    ensure!(
+        knows_names(clip.generation, clip.stage),
+        "the scrub does not know where {} {} packets carry player names, so \
+         such a clip can't be made safe to keep",
+        generation_word(clip.generation),
+        clip.stage.word()
+    );
     let mut report = Report::default();
     let mut players: BTreeSet<String> = names.iter().cloned().collect();
     let mut npcs = BTreeSet::new();
-    for packet in clip
-        .packets
-        .iter()
-        .filter(|p| p.direction == Direction::Server)
-    {
-        collect(
-            clip.generation,
-            clip.stage,
-            packet.opcode,
-            &packet.body,
-            &mut players,
-            &mut npcs,
-        );
+    for (index, packet) in clip.packets.iter().enumerate() {
+        if packet.direction == Direction::Server {
+            collect(
+                clip.generation,
+                clip.stage,
+                packet.opcode,
+                &packet.body,
+                &mut players,
+                &mut npcs,
+            )
+            .with_context(|| {
+                format!(
+                    "packet {index} of the clip ({:#06x}) carries player names but does not read",
+                    packet.opcode
+                )
+            })?;
+        }
     }
     // Chat senders who are not NPCs the clip saw are players too.
     let mut texts = Vec::new();
@@ -93,7 +123,7 @@ pub fn scrub(clip: &mut Clip, names: &[String]) -> Report {
         report.words.extend(words(&packet.body));
     }
     report.texts = texts.len().min(report.texts);
-    report
+    Ok(report)
 }
 
 /// The scrub's rules that need no names: network addresses, item serial
@@ -129,7 +159,7 @@ pub fn scrub_fields(clip: &mut Clip, report: &mut Report) {
 }
 
 /// The names in one server packet: players into `players`, the rest into
-/// `npcs`.
+/// `npcs`. An error when a packet that carries names does not read.
 fn collect(
     generation: GameDialect,
     stage: Stage,
@@ -137,12 +167,21 @@ fn collect(
     body: &[u8],
     players: &mut BTreeSet<String>,
     npcs: &mut BTreeSet<String>,
-) {
+) -> Result<()> {
     match (generation, stage) {
         (GameDialect::Titanium, Stage::Zone) => {
             // New spawn, zone spawns, and the player's own zone entry.
             if matches!(opcode, 0x2e78 | 0x1860 | 0x7213) {
-                for spawn in world::titanium_spawns(body).unwrap_or_default() {
+                for spawn in world::titanium_spawns(body)? {
+                    // An encoded body can pass the decoder's few checks; its
+                    // name can't.
+                    ensure!(
+                        spawn
+                            .name
+                            .bytes()
+                            .all(|b| b.is_ascii_graphic() || b == b' '),
+                        "a spawn's name is not text"
+                    );
                     let name = spawn.name.trim_end_matches(|c: char| c.is_ascii_digit());
                     let name = name
                         .split("'s corpse")
@@ -167,13 +206,18 @@ fn collect(
                 }
             }
         }
-        (_, Stage::World) if opcode == 0x4513 => {
-            for choice in characters::decode(generation, body).unwrap_or_default() {
-                players.insert(choice.name);
+        (GameDialect::Titanium, Stage::World) => {
+            if opcode == 0x4513 {
+                for choice in characters::decode(generation, body)? {
+                    players.insert(choice.name);
+                }
             }
         }
-        _ => (),
+        // Refused by `knows_names` before any packet is read.
+        (GameDialect::Titanium, Stage::Login)
+        | (GameDialect::EqMac | GameDialect::Rof2, Stage::Login | Stage::World | Stage::Zone) => (),
     }
+    Ok(())
 }
 
 /// A made-up name of `length` letters, different for each `index`.
@@ -353,6 +397,74 @@ fn words(body: &[u8]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::clip::ClipPacket;
+
+    fn clip(generation: GameDialect, stage: Stage, opcode: u16, body: &[u8]) -> Clip {
+        Clip {
+            label: "made/one".into(),
+            about: "One made packet.".into(),
+            generation,
+            stage,
+            source: "made in a test".into(),
+            packets: vec![ClipPacket {
+                millis: 0,
+                direction: Direction::Server,
+                opcode,
+                body: body.to_vec(),
+            }],
+        }
+    }
+
+    #[test]
+    fn only_clips_whose_names_are_known_are_scrubbed() {
+        for (generation, stage, scrubbed) in [
+            (GameDialect::Titanium, Stage::Zone, true),
+            (GameDialect::Titanium, Stage::World, true),
+            (GameDialect::Titanium, Stage::Login, false),
+            (GameDialect::EqMac, Stage::Zone, false),
+            (GameDialect::EqMac, Stage::World, false),
+            (GameDialect::Rof2, Stage::Zone, false),
+            (GameDialect::Rof2, Stage::World, false),
+        ] {
+            let mut clip = clip(generation, stage, 0x0920, b"Examplar");
+            let before = clip.clone();
+            let result = scrub(&mut clip, &[]);
+            assert_eq!(result.is_ok(), scrubbed, "{generation:?} {stage:?}");
+            assert_eq!(clip, before);
+        }
+    }
+
+    #[test]
+    fn a_packet_whose_names_do_not_read_stops_the_scrub() {
+        for (stage, opcode) in [
+            (Stage::Zone, 0x2e78),
+            (Stage::Zone, 0x1860),
+            (Stage::Zone, 0x7213),
+            (Stage::World, 0x4513),
+        ] {
+            let mut clip = clip(GameDialect::Titanium, stage, opcode, b"Examplar");
+            let before = clip.clone();
+            let error = scrub(&mut clip, &["Examplar".to_owned()]).unwrap_err();
+            assert!(error.to_string().contains("does not read"), "{error:#}");
+            assert_eq!(clip, before);
+        }
+    }
+
+    #[test]
+    fn an_encoded_spawn_stops_the_scrub() {
+        let mut record = vec![0; 385];
+        record[7..15].copy_from_slice(b"Examplar");
+        record[340] = 9;
+        let mut plain = clip(GameDialect::Titanium, Stage::Zone, 0x1860, &record);
+        let report = scrub(&mut plain, &[]).unwrap();
+        assert!(report.names.contains_key("Examplar"));
+
+        for byte in &mut record[7..15] {
+            *byte ^= 0xa5;
+        }
+        let mut encoded = clip(GameDialect::Titanium, Stage::Zone, 0x1860, &record);
+        assert!(scrub(&mut encoded, &[]).is_err());
+    }
 
     #[test]
     fn stand_ins_keep_length_and_differ() {

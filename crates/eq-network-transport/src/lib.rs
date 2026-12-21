@@ -1,5 +1,8 @@
 //! Reliable UDP sessions and wire helpers used by EverQuest-compatible servers.
 
+#[cfg(any(test, feature = "test-link"))]
+pub mod bad_link;
+mod clock;
 /// Encoding and decoding for SOE combined transport packets.
 pub mod combined;
 /// SOE keyed CRC helpers.

@@ -378,8 +378,11 @@ impl GameDialect {
     pub const fn jump_gate(self) -> feign::JumpGate {
         match self {
             Self::Titanium => feign::TITANIUM_JUMP,
-            // Titanium's, inferred for RoF2 (6.489).
-            Self::Rof2 => Self::Titanium.jump_gate(),
+            // Titanium's, inferred for RoF2 (6.489); its spacing is unread.
+            Self::Rof2 => feign::JumpGate {
+                spacing: None,
+                ..feign::TITANIUM_JUMP
+            },
             Self::EqMac => feign::EQMAC_JUMP,
         }
     }
