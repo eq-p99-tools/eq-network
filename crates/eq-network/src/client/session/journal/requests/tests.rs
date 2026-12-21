@@ -253,6 +253,12 @@ fn a_queued_accept_cannot_take_a_replacement_even_for_the_same_task() {
     }
 }
 
+/// What a decline of giver 77's offer sends.
+fn declined() -> (Vec<(u16, Vec<u8>)>, Option<String>) {
+    let body = vec![2, 0, 0, 0, 0, 0, 0, 0, 77, 0, 0, 0];
+    (vec![(0x207f, body)], None)
+}
+
 #[test]
 fn a_queued_decline_cannot_dismiss_an_identical_reoffer() {
     let mut journal = Journal::with_requests();
@@ -265,7 +271,7 @@ fn a_queued_decline_cannot_dismiss_an_identical_reoffer() {
     assert!(next > first);
     assert!(sent_nothing(&run(&mut journal, &mut world, &queued)));
     let current = decline(next);
-    assert_eq!(run(&mut journal, &mut world, &current), (vec![], None));
+    assert_eq!(run(&mut journal, &mut world, &current), declined());
     assert!(sent_nothing(&run(&mut journal, &mut world, &current)));
 }
 
@@ -312,13 +318,14 @@ fn an_offer_before_the_admission_is_refused_and_not_kept() {
 }
 
 #[test]
-fn a_decline_sends_nothing_and_ends_the_offer() {
+fn a_decline_answers_with_task_zero_once_even_with_the_giver_gone() {
     let mut journal = Journal::with_requests();
     let mut world = World::new(5);
     let decline = ClientCommand::Task(Stamp::now(5).on(TaskCommand::DeclineAll { generation: 1 }));
     assert!(sent_nothing(&run(&mut journal, &mut world, &decline)));
     hear(&mut journal, &mut world, &offer(&[1000]));
-    assert_eq!(run(&mut journal, &mut world, &decline), (vec![], None));
+    assert_eq!(run(&mut journal, &mut world, &decline), declined());
+    assert!(sent_nothing(&run(&mut journal, &mut world, &decline)));
     world.spawns.insert(testing::spawn(77, SpawnKind::Npc));
     assert!(sent_nothing(&run(
         &mut journal,

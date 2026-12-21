@@ -332,7 +332,10 @@ The crates are published in dependency order: `eq-network-transport`,
 `eq-network-login`, `eq-network-game`, then `eq-network`. Their initial releases
 were bootstrapped with a crates.io token because trusted publishing requires an
 existing crate. Later releases use the manual `publish.yml` workflow and
-short-lived crates.io OIDC credentials.
+short-lived crates.io OIDC credentials. It publishes main only, asks for the
+version to publish, and runs the full checks and a dry run of all four crates
+first. Restrict the repository's `crates-io` environment to main as well: a
+dispatch from another branch runs that branch's copy of the workflow.
 [`eq-client`](https://github.com/eq-p99-tools/eq-client) pins this repository
 by Git revision instead, so changes reach it without a release.
 

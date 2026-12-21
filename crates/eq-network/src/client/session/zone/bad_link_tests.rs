@@ -103,6 +103,15 @@ impl Zone {
         }
     }
 
+    /// Serves the session until the player's side says it has acted.
+    fn listen_for(&mut self, acted: &mpsc::Receiver<()>) {
+        let began = Instant::now();
+        while acted.try_recv().is_err() {
+            assert!(began.elapsed() < LIMIT, "the player never acted");
+            self.hear();
+        }
+    }
+
     /// The coin moves and chat among what was heard.
     fn actions(&self) -> Vec<(u16, Vec<u8>)> {
         self.heard
@@ -264,9 +273,11 @@ fn actions_asked_for_during_an_outage_wait_it_out_and_happen_once() {
     let relay = std::sync::Arc::new(relay);
     let stop = CancellationToken::default();
     let (done, link) = (stop.clone(), std::sync::Arc::clone(&relay));
+    let (acting, acted) = mpsc::channel();
     let zone = thread::spawn(move || {
         let mut zone = Zone::listen(server);
         zone.admit();
+        zone.listen_for(&acted);
         zone.listen_on(LINGER);
         let during = zone.actions();
         link.cut(false, false);
@@ -279,6 +290,7 @@ fn actions_asked_for_during_an_outage_wait_it_out_and_happen_once() {
     let exit = play(&relay, &stop, &receiver, |session_id| {
         relay.cut(true, true);
         act(&commands, session_id);
+        acting.send(()).unwrap();
     })
     .unwrap();
     assert!(matches!(exit, ZoneExit::Stopped));
@@ -300,9 +312,11 @@ fn actions_lost_with_their_session_are_not_done_by_the_next_one() {
 
     let server = socket();
     let relay = start(&server);
+    let (acting, acted) = mpsc::channel();
     let zone = thread::spawn(move || {
         let mut zone = Zone::listen(server);
         zone.admit();
+        zone.listen_for(&acted);
         zone.listen_on(LINGER);
         zone.session.close().unwrap();
         zone
@@ -314,6 +328,7 @@ fn actions_lost_with_their_session_are_not_done_by_the_next_one() {
         |session_id| {
             relay.cut(true, false);
             act(&commands, session_id);
+            acting.send(()).unwrap();
         },
     );
     let error = ended.err().expect("the zone closed the session");

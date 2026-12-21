@@ -171,6 +171,10 @@ fn only_titanium_sends_the_task_requests() {
             task_id: 9,
             giver: 77,
         },
+        Request::DeclineTasks {
+            kind: TaskKind::Quest,
+            giver: 77,
+        },
         Request::CancelTask(TaskSlot {
             kind: TaskKind::Quest,
             slot: 3,
@@ -182,7 +186,7 @@ fn only_titanium_sends_the_task_requests() {
         .iter()
         .map(|request| titanium(request, PLAYER).unwrap().opcode)
         .collect();
-    assert_eq!(opcodes, [0x207f, 0x3ba8, 0x5df4, 0x6a1d]);
+    assert_eq!(opcodes, [0x207f, 0x207f, 0x3ba8, 0x5df4, 0x6a1d]);
     for request in &requests {
         assert!(eqmac(request, PLAYER).is_err(), "{request:?}");
     }
