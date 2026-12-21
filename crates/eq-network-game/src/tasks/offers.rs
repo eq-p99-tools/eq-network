@@ -22,8 +22,9 @@
 //! `Handle_OP_TaskHistoryRequest` 4 (the index in the last finished list),
 //! and `Handle_OP_TaskTimers` reads no body. `EQEmu`'s Titanium header
 //! still carries an older 8-byte accept, which its handler would refuse.
-//! Titanium sends a 12-byte acceptance with task zero to decline.
-//! The session omits that packet because `EQEmu` ignores task zero.
+//! Titanium declines with the same 12 bytes and task zero, keeping the kind
+//! and the giver, whatever hides its window (the program at 0x55bdc8);
+//! `EQEmu`'s handler reads nothing more once the task is zero.
 //! The empty `/tasktimers` body remains inferred.
 
 use super::{
@@ -251,6 +252,13 @@ pub fn titanium_accept(kind: TaskKind, task_id: u32, giver: u16) -> Result<Encod
         ACCEPT_OPCODE,
         &[kind_word(kind), task_id, u32::from(giver)],
     ))
+}
+
+/// Titanium's answer that takes none of the offered tasks:
+/// `OP_AcceptNewTask` with task zero, the kind and the giver as offered.
+#[must_use]
+pub fn titanium_decline(kind: TaskKind, giver: u32) -> EncodedCommand {
+    words(ACCEPT_OPCODE, &[kind_word(kind), 0, giver])
 }
 
 /// Titanium's request to cancel an entry: `OP_CancelTask`, 8 bytes, its

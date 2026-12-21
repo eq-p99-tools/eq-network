@@ -208,7 +208,8 @@ fn synthetic_profile_decrypts_and_projects_only_known_fields() {
 }
 #[test]
 fn synthetic_spawn_batch_preserves_units_identity_and_visibility() {
-    let spawns = spawns(&hex::decode(SPAWNS).unwrap()).unwrap();
+    let SpawnBatch { spawns, unreadable } = spawns(&hex::decode(SPAWNS).unwrap()).unwrap();
+    assert_eq!(unreadable, Vec::<String>::new());
     assert_eq!(spawns.len(), 2);
     assert_eq!(spawns[0].spawn_id, 7);
     assert_eq!(spawns[0].kind, SpawnKind::Player);
@@ -226,6 +227,7 @@ fn synthetic_spawn_batch_preserves_units_identity_and_visibility() {
 }
 #[test]
 fn a_spawn_says_whose_pet_it_is() {
+    use crate::message::{self, Message};
     // A pet of spawn 7 at +18 (petOwnerId), and a spawn with no owner, in
     // both packets that carry spawn records: the zone's list and a new spawn.
     let mut data = vec![0; SPAWN_SIZE * 2];
@@ -240,7 +242,8 @@ fn a_spawn_says_whose_pet_it_is() {
         record[18..20].copy_from_slice(&owner.to_le_bytes());
     }
     for opcode in [0x5f41, 0x6b42] {
-        let [WorldEvent::Spawns(spawns)] = &updates(opcode, &packed_spawns(&data)).unwrap()[..]
+        let [Message::Event(WorldEvent::Spawns(spawns))] =
+            &message::eqmac(opcode, &packed_spawns(&data))[..]
         else {
             panic!("no spawns from {opcode:#06x}");
         };
@@ -249,12 +252,43 @@ fn a_spawn_says_whose_pet_it_is() {
         assert_eq!(crate::pets::owned_pet(0x0107, spawns.iter()), Some(20));
     }
     // One new spawn alone.
-    let [WorldEvent::Spawns(one)] =
-        &updates(0x6b42, &packed_spawns(&data[..SPAWN_SIZE])).unwrap()[..]
+    let [Message::Event(WorldEvent::Spawns(one))] =
+        &message::eqmac(0x6b42, &packed_spawns(&data[..SPAWN_SIZE]))[..]
     else {
         panic!("no spawn");
     };
     assert_eq!(one[0].pet_owner, Some(0x0107));
+}
+
+#[test]
+fn a_spawn_that_does_not_read_costs_no_other() {
+    use crate::message::{self, Message, Part};
+    let mut data = vec![0; SPAWN_SIZE * 3];
+    for (record, id) in data
+        .as_chunks_mut::<SPAWN_SIZE>()
+        .0
+        .iter_mut()
+        .zip([20u16, 0, 22])
+    {
+        record[76..78].copy_from_slice(&id.to_le_bytes());
+        record[86] = 1;
+    }
+    let messages = message::eqmac(0x5f41, &packed_spawns(&data));
+    let [Message::Unreadable {
+        part: Part::World,
+        error,
+    }, Message::Event(WorldEvent::Spawns(spawns))] = &messages[..]
+    else {
+        panic!("{messages:?}");
+    };
+    assert_eq!(
+        spawns
+            .iter()
+            .map(|spawn| spawn.spawn_id)
+            .collect::<Vec<_>>(),
+        [20, 22]
+    );
+    assert!(error.contains("record 2 (spawn 0)"), "{error}");
 }
 
 /// Packs spawn records as the Mac servers send them: compressed, the first
@@ -296,7 +330,7 @@ fn a_spawn_says_its_class_and_level() {
         record[87] = class;
         record[89] = level;
     }
-    let spawns = decoded_spawns(&data).unwrap();
+    let spawns = decoded_spawns(&data).unwrap().spawns;
     assert_eq!(
         spawns
             .iter()
@@ -317,7 +351,7 @@ fn a_spawn_says_its_class_and_level() {
     // The record's light and fly mode reach the spawn's look.
     data[94] = 2;
     data[100] = 2;
-    let look = decoded_spawns(&data).unwrap()[0].appearance;
+    let look = decoded_spawns(&data).unwrap().spawns[0].appearance;
     assert_eq!(
         (look.light, look.fly_mode),
         (2, crate::appearance::FlyMode::Levitating)

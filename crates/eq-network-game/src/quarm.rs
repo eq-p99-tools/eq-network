@@ -9,7 +9,8 @@ use crate::{
     command::EncodedCommand,
     spells::SpellUpdate,
     world::{
-        BaseAttributes, ItemHitPoints, PlayerState, Position, SpawnKind, SpawnState, WorldEvent,
+        BaseAttributes, ItemHitPoints, PlayerState, Position, SpawnBatch, SpawnKind, SpawnState,
+        WorldEvent,
     },
     zoning::ZoneOffer,
 };
@@ -18,6 +19,10 @@ use zeroize::Zeroizing;
 
 pub(crate) const PROFILE_SIZE: usize = 8460;
 const SPAWN_SIZE: usize = 224;
+/// A new spawn.
+pub(crate) const SPAWN_OPCODE: u16 = 0x6b42;
+/// The zone's spawns as it admits the player.
+pub(crate) const SPAWNS_OPCODE: u16 = 0x5f41;
 
 /// The client's data rate, the first thing it sends a zone.
 pub const ZONE_DATA_RATE: u16 = 0xe841;
@@ -750,8 +755,9 @@ const fn server_class(mac: u8) -> u8 {
 /// Decode a compressed initial or incremental spawn batch.
 ///
 /// # Errors
-/// Rejects invalid compression, partial records, zero IDs, and invalid model sizes.
-pub fn spawns(body: &[u8]) -> Result<Vec<SpawnState>> {
+/// Rejects invalid compression and partial records. A record with a zero ID
+/// or an invalid model size is left out and told of in the batch.
+pub fn spawns(body: &[u8]) -> Result<SpawnBatch> {
     decoded_spawns(&unpack(body, false)?)
 }
 
@@ -759,58 +765,62 @@ pub fn spawns(body: &[u8]) -> Result<Vec<SpawnState>> {
 /// `Spawn_Struct`, 224 bytes each): among them the class at 87, in the Mac
 /// client's numbering and read back into the server's ([`server_class`]),
 /// and the level at 89.
-fn decoded_spawns(data: &[u8]) -> Result<Vec<SpawnState>> {
+fn decoded_spawns(data: &[u8]) -> Result<SpawnBatch> {
+    let (records, rest) = data.as_chunks::<SPAWN_SIZE>();
     ensure!(
-        !data.is_empty() && data.len().is_multiple_of(SPAWN_SIZE),
+        !records.is_empty() && rest.is_empty(),
         "partial EQMac spawn batch"
     );
-    data.as_chunks::<SPAWN_SIZE>()
-        .0
-        .iter()
-        .map(|record| {
-            let spawn_id = valid_id(u32::from(half(record, 76)?))?;
-            Ok(SpawnState {
-                class: Some(server_class(record[87])),
-                spawn_id,
-                name: String::from_utf8_lossy(cstr(&record[127..191])).into_owned(),
-                kind: match record[86] {
-                    0 | 10 => SpawnKind::Player,
-                    1 => SpawnKind::Npc,
-                    2 => SpawnKind::PlayerCorpse,
-                    3 => SpawnKind::NpcCorpse,
-                    other => SpawnKind::Unknown(other),
-                },
-                race: u32::from(half(record, 84)?),
-                gender: u32::from(record[88]),
-                size: nonnegative(record, 28)?,
-                invisible: record[90] != 0,
-                appearance: crate::appearance::eqmac_spawn(record)?,
-                position: Position {
-                    x: f32::from(signed_half(record, 9)?),
-                    y: f32::from(signed_half(record, 7)?),
-                    z: f32::from(signed_half(record, 11)?) / 10.0,
-                    heading: f32::from(record[5]) * 2.0,
-                },
-                // EQMac motion fields are not decoded yet, nor its speeds:
-                // the zone spawn record's offsets for them are unchecked (260
-                // and 264 are the own spawn record's).
-                velocity: [0.0; 3],
-                forward: 0.0,
-                walk_speed: 0.0,
-                run_speed: 0.0,
-                level: record[89],
-                // Nor are its other /who fields.
-                listing: crate::listing::Listing::default(),
-                name_parts: crate::names::NameParts::default(),
-                // The owner's spawn at +18 (`petOwnerId`), 0 for none.
-                pet_owner: Some(half(record, 18)?).filter(|owner| *owner != 0),
-                hp_percent: None,
-                posture: None,
-                // The Mac-era record's body type is unread.
-                body_type: None,
-            })
-        })
-        .collect()
+    Ok(SpawnBatch::read(
+        records,
+        |record| half(record, 76).ok().map(u32::from),
+        spawn_record,
+    ))
+}
+
+/// One spawn's record.
+fn spawn_record(record: &[u8; SPAWN_SIZE]) -> Result<SpawnState> {
+    let spawn_id = valid_id(u32::from(half(record, 76)?))?;
+    Ok(SpawnState {
+        class: Some(server_class(record[87])),
+        spawn_id,
+        name: String::from_utf8_lossy(cstr(&record[127..191])).into_owned(),
+        kind: match record[86] {
+            0 | 10 => SpawnKind::Player,
+            1 => SpawnKind::Npc,
+            2 => SpawnKind::PlayerCorpse,
+            3 => SpawnKind::NpcCorpse,
+            other => SpawnKind::Unknown(other),
+        },
+        race: u32::from(half(record, 84)?),
+        gender: u32::from(record[88]),
+        size: nonnegative(record, 28)?,
+        invisible: record[90] != 0,
+        appearance: crate::appearance::eqmac_spawn(record)?,
+        position: Position {
+            x: f32::from(signed_half(record, 9)?),
+            y: f32::from(signed_half(record, 7)?),
+            z: f32::from(signed_half(record, 11)?) / 10.0,
+            heading: f32::from(record[5]) * 2.0,
+        },
+        // EQMac motion fields are not decoded yet, nor its speeds:
+        // the zone spawn record's offsets for them are unchecked (260
+        // and 264 are the own spawn record's).
+        velocity: [0.0; 3],
+        forward: 0.0,
+        walk_speed: 0.0,
+        run_speed: 0.0,
+        level: record[89],
+        // Nor are its other /who fields.
+        listing: crate::listing::Listing::default(),
+        name_parts: crate::names::NameParts::default(),
+        // The owner's spawn at +18 (`petOwnerId`), 0 for none.
+        pet_owner: Some(half(record, 18)?).filter(|owner| *owner != 0),
+        hp_percent: None,
+        posture: None,
+        // The Mac-era record's body type is unread.
+        body_type: None,
+    })
 }
 
 /// Decode a single or batched authoritative position update.
@@ -865,7 +875,6 @@ fn velocity(packed: u32) -> [f32; 3] {
 #[allow(clippy::too_many_lines)]
 pub fn updates(opcode: u16, body: &[u8]) -> Result<Vec<WorldEvent>> {
     Ok(match opcode {
-        0x5f41 | 0x6b42 => vec![WorldEvent::Spawns(spawns(body)?)],
         0xf340 => vec![position(body)?],
         crate::merchant::EQMAC_REQUEST_OPCODE
         | crate::merchant::EQMAC_DELETE_OPCODE

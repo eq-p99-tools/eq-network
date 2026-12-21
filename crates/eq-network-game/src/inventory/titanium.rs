@@ -1,26 +1,29 @@
 //! Layout reference: `EQEmu`'s Titanium `SerializeItem` and `patch_Titanium.conf`.
 use super::{InventoryItem, InventorySlot, InventoryUpdate, ItemPlacement};
 use crate::read::{byte, rest, signed_word, word};
-use anyhow::{ensure, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use std::collections::BTreeSet;
 
 const MAX_BYTES: usize = 1024 * 1024;
 const MAX_ITEMS: usize = 1024;
 
-/// Decodes inventory-bearing packets; merchant, loot and chat-link views are excluded.
+/// Decodes inventory-bearing packets; merchant, loot and chat-link views are
+/// excluded. An item that does not read is kept in its slot as unreadable
+/// ([`InventoryItem::unreadable`]), and everything beside it is kept too.
 ///
 /// # Errors
-/// Rejects malformed framing, excessive sizes, duplicate slots and invalid item fields.
+/// Rejects excessive sizes, a packet that ends inside an item, items that
+/// name no slot and duplicate slots.
 pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<InventoryUpdate>> {
     match opcode {
-        0x5394 => Ok(Some(InventoryUpdate::Snapshot(parse(body)?))),
+        0x5394 => Ok(Some(InventoryUpdate::Snapshot(read_items(body, None)?))),
         0x3397 => {
             ensure!(body.len() >= 4, "truncated item packet");
             let kind = word(body, 0)?;
             if !matches!(kind, 0x67 | 0x69 | 0x6a | 0x6b) {
                 return Ok(None);
             }
-            let mut items = parse(rest(body, 4)?)?;
+            let mut items = read_items(rest(body, 4)?, None)?;
             let root = items.first().context("empty item update")?.slot;
             if kind == 0x6b {
                 // What an opened world container holds: Titanium numbers its
@@ -77,9 +80,12 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<InventoryUpdate>> {
                     slot: InventorySlot(from),
                     charge: opcode == 0x1c4a,
                 }))
+            } else if to == u32::MAX {
+                // DeleteItem/DeleteCharge have per-charge and resync variants.
+                // What is left in the slot is not known: never guess a count.
+                Ok(Some(InventoryUpdate::Unknown(InventorySlot(from))))
             } else {
-                // DeleteItem/DeleteCharge have per-charge and resync variants. Retain
-                // the last known contents explicitly as stale instead of guessing counts.
+                // Two slots, and any bag contents.
                 Ok(Some(InventoryUpdate::Invalidated))
             }
         }
@@ -89,91 +95,157 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<InventoryUpdate>> {
 
 /// Parses one serialized item as if it lay in `location`, so that the bag
 /// contents of a view outside the inventory (a trade partner's slot) get
-/// addresses.
+/// addresses. A view holds nothing the player could keep using, so one that
+/// does not read is refused whole.
 pub(crate) fn parse_at(body: &[u8], location: InventorySlot) -> Result<Vec<InventoryItem>> {
-    ensure!(body.len() <= MAX_BYTES, "inventory packet too large");
-    let text = std::str::from_utf8(body).context("inventory is not UTF-8")?;
-    let mut parser = Parser {
-        text,
-        items: Vec::new(),
-    };
-    parser.item(0, Some(location), false)?;
-    ensure!(parser.text.is_empty(), "more than one item in a view");
-    Ok(parser.items)
+    let items = read_items(body, Some(location))?;
+    ensure!(
+        items.first().is_some_and(|item| item.slot == location)
+            && items
+                .iter()
+                .skip(1)
+                .all(|item| item.slot.parent().is_some_and(|(bag, _)| bag == location)),
+        "more than one item in a view"
+    );
+    readable(items)
 }
 
-/// Parses serialized Titanium items, as used by inventory, loot and merchant views.
+/// Parses serialized Titanium items of a loot or merchant view, which is
+/// refused whole when an item in it does not read.
 pub(crate) fn parse(body: &[u8]) -> Result<Vec<InventoryItem>> {
+    readable(read_items(body, None)?)
+}
+
+fn readable(items: Vec<InventoryItem>) -> Result<Vec<InventoryItem>> {
+    for item in &items {
+        if let Some(unreadable) = &item.rules.unreadable {
+            bail!("{}", unreadable.reason);
+        }
+    }
+    Ok(items)
+}
+
+/// Reads serialized items, each in the slot it names or the one item at
+/// `location`. The server ends each with a NUL, so one item that does not
+/// read costs its own slot ([`InventoryItem::unreadable`]) and no other.
+///
+/// # Errors
+/// Rejects what leaves the slots themselves in doubt: a packet that is too
+/// large or ends inside an item, an item that names no slot, and two items
+/// in one slot.
+fn read_items(body: &[u8], location: Option<InventorySlot>) -> Result<Vec<InventoryItem>> {
     ensure!(body.len() <= MAX_BYTES, "inventory packet too large");
-    let text = std::str::from_utf8(body).context("inventory is not UTF-8")?;
-    let mut parser = Parser {
-        text,
-        items: Vec::new(),
-    };
-    while !parser.text.is_empty() {
-        parser.item(0, None, false)?;
+    let mut items = Vec::new();
+    for serialized in body.split_inclusive(|byte| *byte == 0) {
+        let serialized = serialized.strip_suffix(&[0]).context("unterminated item")?;
+        match Record::read(serialized) {
+            Ok(record) => {
+                let slot = match location {
+                    Some(slot) => slot,
+                    None => {
+                        InventorySlot(record.header[2].parse().context("invalid inventory slot")?)
+                    }
+                };
+                place(&record, slot, &mut items)?;
+            }
+            Err(error) => {
+                let Some(slot) = location.or_else(|| named_slot(serialized)) else {
+                    return Err(error);
+                };
+                ensure!(items.len() < MAX_ITEMS, "too many inventory items");
+                items.push(InventoryItem::unreadable(slot, &error.to_string()));
+            }
+        }
     }
     let mut slots = BTreeSet::new();
     ensure!(
-        parser.items.iter().all(|item| slots.insert(item.slot)),
+        items.iter().all(|item| slots.insert(item.slot)),
         "duplicate inventory slot"
     );
-    Ok(parser.items)
+    Ok(items)
 }
 
-struct Parser<'a> {
-    text: &'a str,
-    items: Vec<InventoryItem>,
+/// The slot the header of an item names whose text falls apart after it.
+fn named_slot(serialized: &[u8]) -> Option<InventorySlot> {
+    let slot = serialized.split(|byte| *byte == b'|').nth(2)?;
+    let slot = InventorySlot(std::str::from_utf8(slot).ok()?.parse().ok()?);
+    slot.is_held().then_some(slot)
 }
-impl<'a> Parser<'a> {
-    fn take(&mut self, token: &str) -> Result<()> {
-        self.text = self
-            .text
-            .strip_prefix(token)
-            .context("invalid item framing")?;
-        Ok(())
-    }
-    fn field(&mut self) -> Result<&'a str> {
-        let (value, rest) = self.text.split_once('|').context("truncated item header")?;
-        self.text = rest;
-        Ok(value)
+
+/// One item's text taken apart, before anything in it is interpreted: what
+/// is wrong inside a record cannot move where the next one starts.
+struct Record<'a> {
+    header: [&'a str; 11],
+    fields: Vec<&'a str>,
+    /// What its ten child places hold: a common item's are its augment
+    /// sockets, any other's its contents.
+    children: Vec<(u8, Record<'a>)>,
+}
+
+impl<'a> Record<'a> {
+    fn read(serialized: &'a [u8]) -> Result<Self> {
+        let mut text = std::str::from_utf8(serialized).context("inventory is not UTF-8")?;
+        let record = Self::nested(&mut text, 0)?;
+        ensure!(text.is_empty(), "invalid item framing");
+        Ok(record)
     }
 
-    /// Reads one item and its children: a bag's contents, placed in its
-    /// slots, or a common item's augments (`augment` for one of those),
-    /// kept as ids on the item. Only an augment may sit two deep, on an
-    /// item in a bag.
-    fn item(&mut self, depth: usize, location: Option<InventorySlot>, augment: bool) -> Result<()> {
-        ensure!(
-            (depth <= 1 || (depth == 2 && augment)) && self.items.len() < MAX_ITEMS,
-            "inventory nesting or item limit exceeded"
-        );
+    /// Reads one record and its children. Only an augment may sit two deep,
+    /// on an item in a bag.
+    fn nested(text: &mut &'a str, depth: usize) -> Result<Self> {
+        ensure!(depth <= 2, "inventory nesting limit exceeded");
         let wrapper = format!("{}\"", "\\".repeat(depth.saturating_sub(1)));
         let quote = format!("{}\"", "\\".repeat(depth));
         if depth > 0 {
-            self.take(&wrapper)?;
+            take(text, &wrapper)?;
         }
         let mut header = [""; 11];
         for field in &mut header {
-            *field = self.field()?;
+            (*field, *text) = text.split_once('|').context("truncated item header")?;
         }
-        self.take(&quote)?;
-        let end = self
-            .text
-            .find(&quote)
+        take(text, &quote)?;
+        let (fields, rest) = text
+            .split_once(quote.as_str())
             .context("unterminated item definition")?;
-        let fields: Vec<_> = self.text[..end].split('|').collect();
-        self.text = &self.text[end..];
-        self.take(&quote)?;
-        let details = crate::items::definition(&fields)?;
-        let field = |index: usize| crate::items::field(&fields, index);
+        *text = rest;
+        let mut children = Vec::new();
+        for index in 0..10 {
+            take(text, "|")?;
+            if text.starts_with(&quote) {
+                children.push((index, Self::nested(text, depth + 1)?));
+            }
+        }
+        if depth > 0 {
+            take(text, &wrapper)?;
+        }
+        Ok(Self {
+            header,
+            fields: fields.split('|').collect(),
+            children,
+        })
+    }
+
+    /// Whether the children are augments. `EQEmu` keeps one contents map per
+    /// instance: a bag's slots, or a common item's augment sockets
+    /// (`GetAugment` is `GetItem` on a common item), even where a common
+    /// record claims room (ours, 6.570 G1).
+    fn common(&self) -> bool {
+        self.fields.first() == Some(&"0")
+    }
+
+    /// Interprets the record as the item in `slot`, without its contents.
+    ///
+    /// # Errors
+    /// Rejects invalid fields, and augments that do not fit their sockets.
+    fn item(&self, slot: InventorySlot) -> Result<InventoryItem> {
+        let (header, fields) = (&self.header, &self.fields);
+        let details = crate::items::definition(fields)?;
+        let field = |index: usize| crate::items::field(fields, index);
         let number =
             |i: usize| -> Result<u32> { field(i)?.parse().context("invalid inventory number") };
         let class = field(0)?;
         let bag_slots = u8::try_from(number(97)?).context("invalid bag size")?;
         ensure!(bag_slots <= 10, "too many bag slots");
-        let serialized_slot: i32 = header[2].parse().context("invalid inventory slot")?;
-        let slot = location.unwrap_or(InventorySlot(serialized_slot));
         // SerializeItem supplies the serial and attuned flag in the instance
         // header. The static NoDrop byte is nonzero for droppable items.
         let ground_drop_serial = (class == "0"
@@ -182,9 +254,8 @@ impl<'a> Parser<'a> {
             && header[9] == "0")
             .then(|| header[6].parse().ok())
             .flatten();
-        let item_index = self.items.len();
-        self.items.push(InventoryItem {
-            activation: super::ItemActivation::decode(&fields, header[7])?,
+        Ok(InventoryItem {
+            activation: super::ItemActivation::decode(fields, header[7])?,
             scroll_spell: {
                 let id = field(154)?.parse::<i64>().context("invalid scroll spell")?;
                 u32::try_from(id)
@@ -193,8 +264,13 @@ impl<'a> Parser<'a> {
             },
             book: crate::books::Book::from_titanium_item(class, field(100)?, field(102)?)?,
             rules: ItemPlacement {
+                unreadable: None,
                 titanium_item_class: class.parse().ok(),
-                titanium_link_hash: None,
+                titanium_link_hash: crate::items::owned::hash(
+                    header,
+                    fields,
+                    self.children.is_empty(),
+                ),
                 // Titanium item fields: class 0 (common), Light at index 43.
                 titanium_light: match class {
                     "0" => field(43)?.parse().ok(),
@@ -219,77 +295,85 @@ impl<'a> Parser<'a> {
             stack_count: match number(133)? {
                 0 => None,
                 1 => Some(header[0].parse().context("invalid stack quantity")?),
-                _ => anyhow::bail!("invalid stackable flag"),
+                _ => bail!("invalid stackable flag"),
             },
             charges: header[8].parse().context("invalid item charges")?,
             bag_slots,
-            augments: Default::default(),
-        });
-        let augmented = self.children(
-            (depth, &quote),
-            slot,
-            (item_index, bag_slots),
-            class == "0",
-            augment,
-        )?;
-        if depth > 0 {
-            self.take(&wrapper)?;
-        } else {
-            self.take("\0")?;
-        }
-        let empty_children = self.items.len() == item_index + 1 && !augmented;
-        self.items
-            .get_mut(item_index)
-            .context("item not read")?
-            .rules
-            .titanium_link_hash = crate::items::owned::hash(&header, &fields, empty_children);
-        Ok(())
+            augments: self.augments(slot)?,
+        })
     }
 
-    /// Reads an item's ten child places: a common item's are its augment
-    /// sockets, kept as ids on it, and any other's are contents placed in
-    /// its slots. Whether any augment was read.
-    fn children(
-        &mut self,
-        (depth, quote): (usize, &str),
-        slot: InventorySlot,
-        (item_index, bag_slots): (usize, u8),
-        common: bool,
-        augment: bool,
-    ) -> Result<bool> {
-        let mut augmented = false;
-        for index in 0..10 {
-            self.take("|")?;
-            if self.text.starts_with(quote) {
-                ensure!(!augment, "augment with children");
-                // `EQEmu` keeps one contents map per instance: a bag's slots,
-                // or a common item's augment sockets (`GetAugment` is
-                // `GetItem` on a common item), even where a common record
-                // claims room (ours, 6.570 G1).
-                if common {
-                    let socket = usize::from(index);
-                    ensure!(
-                        socket < super::AUGMENT_SOCKETS,
-                        "augment outside its sockets"
-                    );
-                    self.item(depth + 1, Some(slot), true)?;
-                    let socketed = self.items.pop().context("augment not read")?;
-                    *self
-                        .items
-                        .get_mut(item_index)
-                        .and_then(|item| item.augments.get_mut(socket))
-                        .context("augment outside its sockets")? = Some(socketed.details.id);
-                    augmented = true;
-                } else {
-                    // A bag's record carries all ten places, and `EQEmu`
-                    // fills any place a move put an item in, past the
-                    // bag's size too (`MoveRules::bag_places`).
-                    ensure!(bag_slots > 0, "item outside container capacity");
-                    let child = slot.child(index).context("unsupported container address")?;
-                    self.item(depth + 1, Some(child), false)?;
-                }
+    /// The ids of a common item's augments, by socket.
+    fn augments(&self, slot: InventorySlot) -> Result<[Option<u32>; super::AUGMENT_SOCKETS]> {
+        let mut augments = [None; super::AUGMENT_SOCKETS];
+        if self.common() {
+            for (index, augment) in &self.children {
+                let socket = augments
+                    .get_mut(usize::from(*index))
+                    .context("augment outside its sockets")?;
+                ensure!(augment.children.is_empty(), "augment with children");
+                *socket = Some(augment.item(slot)?.details.id);
             }
         }
-        Ok(augmented)
+        Ok(augments)
     }
+
+    /// What the record still says of an item that does not read: its name
+    /// and picture, and its weight where nothing it holds could change it.
+    fn unreadable(&self, slot: InventorySlot, reason: &str) -> InventoryItem {
+        let mut item = InventoryItem::unreadable(slot, reason);
+        let text = |index: usize| crate::items::field(&self.fields, index).unwrap_or_default();
+        item.details.id = text(4).parse().unwrap_or_default();
+        if !text(1).is_empty() {
+            item.details.name = text(1).into();
+        }
+        item.details.icon = text(11).parse().ok();
+        if let Ok(weight) = text(5).parse() {
+            // Contents weigh for themselves where they have a slot of their
+            // own; augments are not summed.
+            let placed = !self.common() && slot.child(0).is_some();
+            if placed || self.children.is_empty() {
+                item.set_unreadable_weight(weight);
+            }
+        }
+        item
+    }
+}
+
+/// Adds the item a record holds at `slot`, then a container's contents at
+/// theirs. An item that does not read, or holds what it cannot, is there but
+/// unreadable; what a container it claims to be holds stays in its place.
+fn place(record: &Record<'_>, slot: InventorySlot, items: &mut Vec<InventoryItem>) -> Result<()> {
+    ensure!(items.len() < MAX_ITEMS, "too many inventory items");
+    let contents = if record.common() {
+        &[]
+    } else {
+        record.children.as_slice()
+    };
+    let item = record.item(slot).and_then(|item| {
+        // A bag's record carries all ten places, and `EQEmu` fills any place
+        // a move put an item in, past the bag's size too
+        // (`MoveRules::bag_places`).
+        ensure!(
+            contents.is_empty() || item.bag_slots > 0,
+            "item outside container capacity"
+        );
+        ensure!(
+            contents.is_empty() || slot.child(0).is_some(),
+            "unsupported container address"
+        );
+        Ok(item)
+    });
+    items.push(item.unwrap_or_else(|error| record.unreadable(slot, &error.to_string())));
+    for (index, child) in contents {
+        if let Some(slot) = slot.child(*index) {
+            place(child, slot, items)?;
+        }
+    }
+    Ok(())
+}
+
+fn take(text: &mut &str, token: &str) -> Result<()> {
+    *text = text.strip_prefix(token).context("invalid item framing")?;
+    Ok(())
 }

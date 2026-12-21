@@ -86,7 +86,9 @@ pub fn check_carried(
     for index in 0..container.bag_slots {
         let Some(component) = slot
             .child(index)
-            .and_then(|child| inventory.items().get(&child))
+            .and_then(|child| inventory.usable(child).transpose())
+            .transpose()
+            .map_err(|reason| CarriedRefusal::new(reason, None))?
         else {
             continue;
         };

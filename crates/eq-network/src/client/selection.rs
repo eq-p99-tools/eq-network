@@ -52,17 +52,17 @@ impl Worlds {
     }
 
     /// The player's choice, from the host's queue: a world of this list
-    /// that takes players. A discarded Move still receives a local result.
+    /// that takes players. Any other command is dropped, and told.
     pub fn poll(
         &self,
         commands: Option<&Receiver<ClientCommand>>,
         log: &mut Events<'_>,
     ) -> Result<Option<usize>> {
         for command in commands.into_iter().flat_map(Receiver::try_iter).take(64) {
-            log.refuse_move(&command, "The player is at server selection")?;
             if let Some(choice) = self.choose(&command) {
                 return Ok(Some(choice));
             }
+            log.drop_command(&command, "The player is at server selection")?;
         }
         Ok(None)
     }
@@ -110,6 +110,25 @@ pub(super) enum Choice {
     GenerateName(u64, u64, u32, u32),
     /// An explicitly confirmed identity, validated by the deletion owner.
     Delete(eq_network_game::deletion::Request),
+}
+
+impl Choice {
+    /// Tells the host that the world stage can't take this choice now, as
+    /// any other dropped command is told.
+    ///
+    /// # Errors
+    /// Returns an error when the host's event handler fails.
+    pub fn dropped(&self, reason: &str, log: &mut Events<'_>) -> Result<()> {
+        log.send(ClientEvent::CommandDropped {
+            command: match self {
+                Self::Enter(..) => "SelectCharacter",
+                Self::Create(_) => "CreateCharacter",
+                Self::GenerateName(..) => "GenerateName",
+                Self::Delete(_) => "DeleteCharacter",
+            },
+            reason: reason.to_owned(),
+        })
+    }
 }
 
 #[cfg(test)]
@@ -216,8 +235,8 @@ impl Selection {
             == 1
     }
 
-    /// Ignores stale choices and discards zone actions without sending packets.
-    /// A discarded Move still receives a local result. Server filters chosen
+    /// Drops stale choices and zone actions, telling of each, and sends no
+    /// packets. Server filters chosen
     /// for the character entered next are kept in `filters`, checked against
     /// the generation's packet.
     pub fn poll(
@@ -230,23 +249,26 @@ impl Selection {
         log: &mut Events<'_>,
     ) -> Result<Option<Choice>> {
         for command in commands.into_iter().flat_map(Receiver::try_iter).take(64) {
-            log.refuse_move(&command, "The player is at character selection")?;
             if let Some((kept, dialect)) = filters {
                 if super::session::server_filters::choose(&command, self.id, dialect, kept, log)? {
                     continue;
                 }
             }
-            if let Some(choice) = self.choose(command) {
-                return Ok(Some(choice));
+            match self.choose(command) {
+                Ok(choice) => return Ok(Some(choice)),
+                Err(command) => {
+                    log.drop_command(&command, "The player is at character selection")?;
+                }
             }
         }
         Ok(None)
     }
 
-    fn choose(&self, command: ClientCommand) -> Option<Choice> {
+    /// The choice this command makes from this list, or the command back.
+    fn choose(&self, command: ClientCommand) -> std::result::Result<Choice, Box<ClientCommand>> {
         match command {
             // Even stale requests receive a typed local refusal from the owner.
-            ClientCommand::DeleteCharacter(request) => Some(Choice::Delete(request)),
+            ClientCommand::DeleteCharacter(request) => Ok(Choice::Delete(request)),
             ClientCommand::SelectCharacter {
                 selection_id,
                 slot,
@@ -255,20 +277,21 @@ impl Selection {
                 .characters
                 .iter()
                 .find(|entry| entry.slot == slot)
-                .map(|entry| Choice::Enter(entry.name.clone(), player_trade)),
+                .map(|entry| Choice::Enter(entry.name.clone(), player_trade))
+                .ok_or_else(|| Box::new(command)),
             ClientCommand::GenerateName {
                 selection_id,
                 request_id,
                 race,
                 gender,
             } if selection_id == self.id => {
-                Some(Choice::GenerateName(selection_id, request_id, race, gender))
+                Ok(Choice::GenerateName(selection_id, request_id, race, gender))
             }
             ClientCommand::CreateCharacter {
                 selection_id,
                 character,
-            } if selection_id == self.id => Some(Choice::Create(character)),
-            _ => None,
+            } if selection_id == self.id => Ok(Choice::Create(character)),
+            command => Err(Box::new(command)),
         }
     }
 }
@@ -334,6 +357,32 @@ mod tests {
         assert!(missing.to_string().contains("not found"));
     }
 
+    /// Checks that a poll told of these commands, in order, as dropped, and
+    /// gave the move made at `created` its own refusal just before.
+    fn only_dropped(events: &[ClientEvent], created: Instant, commands: &[&str]) {
+        let mut told = Vec::new();
+        let mut refused = Vec::new();
+        for event in events {
+            match event {
+                ClientEvent::CommandDropped { command, reason } => {
+                    assert!(reason.starts_with("The player is at"), "{reason}");
+                    told.push(*command);
+                }
+                ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+                    session_id: 3,
+                    event: MotionAnswer::Refused { created: stamp, .. },
+                })) => {
+                    assert_eq!(*stamp, created);
+                    refused.push(told.len());
+                }
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+        assert_eq!(told, commands);
+        let step = commands.iter().position(|command| *command == "Move");
+        assert_eq!(refused, Vec::from_iter(step));
+    }
+
     #[test]
     fn only_a_current_open_world_can_be_chosen() {
         let worlds = Worlds {
@@ -375,11 +424,12 @@ mod tests {
         assert_eq!(worlds.poll(Some(&receiver), &mut log).unwrap(), None);
         assert_eq!(worlds.poll(None, &mut log).unwrap(), None);
         drop(log);
-        assert!(matches!(
-            events.as_slice(),
-            [ClientEvent::World(WorldEvent::MotionAnswer(Admitted { session_id: 3, event: MotionAnswer::Refused { created: stamp, .. } }))]
-                if *stamp == created
-        ));
+        // The stale list's choice, the move and the character choice.
+        only_dropped(
+            &events,
+            created,
+            &["SelectServer", "Move", "SelectCharacter"],
+        );
         assert_eq!(worlds.name(0), "Example Up");
     }
 
@@ -405,6 +455,7 @@ mod tests {
                         slot,
                         player_trade: eq_network_game::exchange::PlayerTrade::Everyone,
                     })
+                    .ok()
                     .and_then(Choice::entered)
                     .as_deref(),
                 expected
@@ -447,10 +498,7 @@ mod tests {
             .unwrap()
             .is_none());
         drop(log);
-        assert!(matches!(
-            events.as_slice(),
-            [ClientEvent::World(WorldEvent::MotionAnswer(Admitted { session_id: 3, event: MotionAnswer::Refused { created: stamp, .. } }))]
-                if *stamp == created
-        ));
+        // The move, then the stale list's choice.
+        only_dropped(&events, created, &["Move", "SelectCharacter"]);
     }
 }

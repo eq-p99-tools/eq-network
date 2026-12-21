@@ -1,7 +1,7 @@
 //! Replays every kept clip through the decoders and compares what they read
 //! with the clip's `.expected` file. `BLESS=1` writes the files instead.
 
-use eq_network_replay::{clip::Clip, clip_files, clips_folder, decode};
+use eq_network_replay::{clip::Clip, clip_files, clips_folder, decode, scrub};
 
 #[test]
 fn every_clip_reads_as_expected() {
@@ -22,6 +22,8 @@ fn every_clip_reads_as_expected() {
             "{} does not round-trip",
             path.display()
         );
+        scrub::scrub(&mut clip.clone(), &[])
+            .unwrap_or_else(|e| panic!("{} can't be scrubbed: {e:#}", path.display()));
         let read = decode::replay(&clip);
         let expected_path = path.with_extension("expected");
         if bless {
