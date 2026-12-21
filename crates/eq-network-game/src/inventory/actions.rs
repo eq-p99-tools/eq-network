@@ -687,16 +687,17 @@ impl Inventory {
             MoveQuantity::Whole => ensure!(!occupied, "That trade slot is taken"),
             MoveQuantity::Count(_) => ensure!(occupied, "Hand over the whole stack on the cursor"),
         }
-        ensure!(
-            actor.trade_no_drop
-                || !self.items.iter().any(|(slot, item)| {
-                    (*slot == request.from
-                        || slot.parent().is_some_and(|(bag, _)| bag == request.from))
-                        && (item.is_unreadable()
-                            || item.details.flags.iter().any(|flag| flag == "NO DROP"))
-                }),
-            "NO DROP items, and items that could not be read, cannot be traded"
-        );
+        // The item and what it holds.
+        let handed = self.items.iter().filter(|(slot, _)| {
+            **slot == request.from || slot.parent().is_some_and(|(bag, _)| bag == request.from)
+        });
+        for (slot, item) in handed {
+            self.usable(*slot).map_err(Error::msg)?;
+            ensure!(
+                actor.trade_no_drop || !item.details.flags.iter().any(|flag| flag == "NO DROP"),
+                "NO DROP items cannot be traded"
+            );
+        }
         Ok(())
     }
 

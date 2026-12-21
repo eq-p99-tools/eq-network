@@ -984,7 +984,12 @@ impl Inventory {
                 let consumed = self
                     .items
                     .get(&slot)
-                    .filter(|item| !charge && item.stack_count.is_none() && item.bag_slots == 0)
+                    .filter(|item| {
+                        !charge
+                            && !item.is_unreadable()
+                            && item.stack_count.is_none()
+                            && item.bag_slots == 0
+                    })
                     .cloned();
                 match self.items.get_mut(&slot) {
                     Some(item) if charge => {
@@ -995,7 +1000,7 @@ impl Inventory {
                     Some(item) if item.stack_count.is_some_and(|count| count > 1) => {
                         item.stack_count = item.stack_count.map(|count| count - 1);
                     }
-                    Some(_) => self.remove(slot),
+                    Some(_) => self.spend_last(slot),
                     None if charge => self.mark_unknown(slot),
                     None => (),
                 }
@@ -1223,7 +1228,21 @@ impl Inventory {
             Some(item) if item.stack_count.is_some_and(|count| count > quantity) => {
                 item.stack_count = item.stack_count.map(|count| count - quantity);
             }
-            _ => self.remove(slot),
+            _ => self.spend_last(slot),
+        }
+    }
+
+    /// The server used up the last of what `slot` holds, as far as this
+    /// projection knows. How much an unreadable item holds it does not know,
+    /// so that one stays until the server names the slot's contents: an empty
+    /// slot would let a move go onto what is left.
+    fn spend_last(&mut self, slot: InventorySlot) {
+        if !self
+            .items
+            .get(&slot)
+            .is_some_and(InventoryItem::is_unreadable)
+        {
+            self.remove(slot);
         }
     }
 

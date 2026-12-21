@@ -1692,12 +1692,15 @@ session tells of the packet's unreadable items in one `Part::Item` gap.
 - `InventoryUpdate::Unknown(slot)`: the server used up part of what one slot
   holds and how much did not read, or used what the model does not have
   there. The slot becomes unreadable. The next `Set`, `Remove` or `Snapshot`
-  for a slot replaces an unreadable item.
+  for a slot replaces an unreadable item. A `Consume`, `Used` or `Deduct` does
+  not: how much is left of it is not known.
+- A bag that holds an unreadable item can be moved, but not traded, to an NPC
+  either.
 
 The whole inventory is still untrusted (`Invalidated`, or a `Part::Inventory`
 gap) when what did not read cannot be tied to one slot: a packet that is cut
 short or too large, an item that names no slot, two items in one slot, a move
-the server made between two slots, or an odd change to the cursor, behind
+or delete that names two slots, or an odd change to the cursor, behind
 which more items may wait. Loot, merchant and trade views refuse an unreadable
 item as before.
 

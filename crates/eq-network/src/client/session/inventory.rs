@@ -469,13 +469,33 @@ fn told(update: &InventoryUpdate) -> String {
     format!("{source}: {what}")
 }
 
+/// Applies what the server used up or changed, and tells of a slot that left
+/// unreadable: the update alone does not show it.
+fn apply(update: &InventoryUpdate, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
+    let spent = match update {
+        InventoryUpdate::Used(slot)
+        | InventoryUpdate::Deduct { slot, .. }
+        | InventoryUpdate::Consume { slot, .. } => Some(*slot),
+        _ => None,
+    }
+    .filter(|slot| world.inventory.usable(*slot).is_ok());
+    world.inventory.write(&OWNER).0.apply(update.clone());
+    if let Some(slot) = spent.filter(|slot| world.inventory.usable(*slot).is_err()) {
+        out.log.diagnostic(format!(
+            "Slot {} is unreadable: the server used up something this session does not have there",
+            slot.0
+        ))?;
+    }
+    Ok(())
+}
+
 /// Changes the inventory and tells the host.
 pub(super) fn change(
     update: InventoryUpdate,
     world: &mut World,
     out: &mut Out<'_, '_>,
 ) -> Result<()> {
-    world.inventory.write(&OWNER).0.apply(update.clone());
+    apply(&update, world, out)?;
     out.log
         .send(ClientEvent::World(WorldEvent::Inventory(update)))
 }
@@ -1690,7 +1710,7 @@ impl Belongings {
             Message::Event(WorldEvent::Inventory(update)) => {
                 let resync = !self.rules.settles_by_silence()
                     && resync::contradicts(&world.inventory, update);
-                world.inventory.write(&OWNER).0.apply(update.clone());
+                apply(update, world, out)?;
                 if resync {
                     // EQMac resyncs can send temporary items, incomplete bag
                     // roots and then disconnect ordinary clients. Only a new

@@ -2973,6 +2973,23 @@ fn an_unreadable_item_leaves_the_rest_of_the_inventory_trusted() {
 }
 
 #[test]
+fn a_use_that_leaves_a_slot_unreadable_is_logged() {
+    let (mut belongings, mut world) = admitted();
+    let slot = InventorySlot(29);
+    assert_eq!(world.inventory.usable(slot), Ok(None));
+    for logged in [true, false] {
+        let used = Message::Event(WorldEvent::Inventory(InventoryUpdate::Used(slot)));
+        let outcome = testing::run(|out| belongings.observe(&used, &mut world, out));
+        outcome.result.unwrap();
+        assert!(world.inventory.usable(slot).is_err());
+        let told = outcome.events.iter().any(|event| {
+            matches!(event, ClientEvent::Diagnostic(line) if line.starts_with("Slot 29 is unreadable"))
+        });
+        assert_eq!(told, logged);
+    }
+}
+
+#[test]
 fn an_unreadable_item_update_leaves_the_inventory_untrusted() {
     let (mut belongings, mut world) = admitted();
     let unreadable = Message::Unreadable {

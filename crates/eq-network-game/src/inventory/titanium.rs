@@ -80,12 +80,12 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<InventoryUpdate>> {
                     slot: InventorySlot(from),
                     charge: opcode == 0x1c4a,
                 }))
-            } else if to == u32::MAX || opcode != 0x420f {
+            } else if to == u32::MAX {
                 // DeleteItem/DeleteCharge have per-charge and resync variants.
                 // What is left in the slot is not known: never guess a count.
                 Ok(Some(InventoryUpdate::Unknown(InventorySlot(from))))
             } else {
-                // A move the server made: both ends and any bag contents.
+                // Two slots, and any bag contents.
                 Ok(Some(InventoryUpdate::Invalidated))
             }
         }
@@ -149,9 +149,11 @@ fn read_items(body: &[u8], location: Option<InventorySlot>) -> Result<Vec<Invent
                 place(&record, slot, &mut items)?;
             }
             Err(error) => {
-                let slot = location.or_else(|| named_slot(serialized)).ok_or(error)?;
+                let Some(slot) = location.or_else(|| named_slot(serialized)) else {
+                    return Err(error);
+                };
                 ensure!(items.len() < MAX_ITEMS, "too many inventory items");
-                items.push(InventoryItem::unreadable(slot, "invalid item framing"));
+                items.push(InventoryItem::unreadable(slot, &error.to_string()));
             }
         }
     }

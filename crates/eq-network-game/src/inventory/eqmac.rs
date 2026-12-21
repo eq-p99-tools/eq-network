@@ -193,9 +193,9 @@ pub fn decode_with(opcode: u16, body: &[u8], rules: ItemRules) -> Result<Option<
                 bail!("invalid EQMac inventory mutation length");
             };
             // From the server, both name a slot and leave the rest all
-            // ones. A move to a slot of its own leaves the inventory
-            // unknown, and any other count what the named slot holds.
-            if *to != [0xff; 4] && opcode == MOVE_OPCODE {
+            // ones. A second slot leaves the inventory unknown, and any other
+            // count what the named slot holds.
+            if *to != [0xff; 4] {
                 return Ok(Some(InventoryUpdate::Invalidated));
             }
             let slot = InventorySlot::from_eqmac(i32::from_le_bytes(*from))

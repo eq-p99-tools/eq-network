@@ -87,7 +87,8 @@ fn an_item_whose_text_falls_apart_costs_only_its_slot() {
     let inventory = admitted(&[plain(23), cut, plain(25)]);
     assert!(!inventory.stale());
     assert_eq!(inventory.items().len(), 3);
-    assert!(held(&inventory, BAD).is_unreadable());
+    let unreadable = held(&inventory, BAD).rules.unreadable.as_ref().unwrap();
+    assert_eq!(unreadable.reason, "unterminated item definition");
     // What it weighs is not known, so no load is given, light or heavy.
     assert_eq!(
         inventory.carried_weight_tenths(GameDialect::Titanium, 0),
@@ -235,6 +236,90 @@ fn a_count_that_does_not_read_costs_one_slot() {
     let mut inventory = admitted(&[plain(23), plain(30)]);
     inventory.apply(odd(30));
     assert!(inventory.stale());
+}
+
+#[test]
+fn spending_from_an_unreadable_item_does_not_empty_its_slot() {
+    let consume = |opcode: u16| {
+        let body: Vec<_> = [BAD.to_le_bytes(), [0xff; 4], [0xff; 4]].concat();
+        decode(opcode, &body).unwrap().unwrap()
+    };
+    for update in [
+        consume(0x4d81),
+        consume(0x1c4a),
+        InventoryUpdate::Used(InventorySlot(BAD)),
+        InventoryUpdate::Unknown(InventorySlot(BAD)),
+        InventoryUpdate::Deduct {
+            slot: InventorySlot(BAD),
+            quantity: 1,
+        },
+    ] {
+        let mut inventory = admitted(&[broken(&plain(BAD)), plain(30)]);
+        inventory.apply(update.clone());
+        assert!(held(&inventory, BAD).is_unreadable(), "{update:?}");
+        assert!(plan(&inventory, 30, BAD).is_err(), "{update:?}");
+        assert!(!inventory.stale(), "{update:?}");
+    }
+}
+
+#[test]
+fn a_bag_with_an_unreadable_item_in_it_is_handed_to_nobody() {
+    let bag = |inside: String| wire(30, 500, 8, false, 0, &[(1, inside)]);
+    let child = wire(0, 43, 0, false, 1, &[]);
+    // An NPC takes NO DROP items, a player does not; neither takes this.
+    for trade_no_drop in [true, false] {
+        let hand = |inventory: &Inventory| {
+            inventory.plan_move(
+                &InventoryMove {
+                    sequence: None,
+                    revision: inventory.revision(),
+                    from: InventorySlot::CURSOR,
+                    to: InventorySlot(3000),
+                    quantity: MoveQuantity::Whole,
+                },
+                InventoryActor {
+                    trade_no_drop,
+                    ..actor()
+                },
+            )
+        };
+        let mut inventory = admitted(&[bag(child.clone())]);
+        let inside = InventorySlot::CURSOR.child(1).unwrap();
+        // The bag alone could be handed over.
+        inventory
+            .items
+            .get_mut(&inside)
+            .unwrap()
+            .details
+            .flags
+            .clear();
+        inventory
+            .items
+            .get_mut(&InventorySlot::CURSOR)
+            .unwrap()
+            .details
+            .flags
+            .clear();
+        assert!(hand(&inventory).is_ok());
+        inventory
+            .items
+            .insert(inside, InventoryItem::unreadable(inside, "odd"));
+        assert_eq!(
+            hand(&inventory).unwrap_err().to_string(),
+            inventory.usable(inside).unwrap_err()
+        );
+    }
+}
+
+#[test]
+fn a_delete_that_names_two_slots_leaves_the_inventory_unknown() {
+    let body: Vec<_> = [23_i32.to_le_bytes(), 25_i32.to_le_bytes(), [0xff; 4]].concat();
+    for opcode in [0x420f, 0x4d81, 0x1c4a] {
+        assert_eq!(
+            decode(opcode, &body).unwrap(),
+            Some(InventoryUpdate::Invalidated)
+        );
+    }
 }
 
 #[test]
