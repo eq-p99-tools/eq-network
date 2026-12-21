@@ -91,7 +91,10 @@ fn try_ability(
     ability: Ability,
     now: Instant,
 ) -> testing::Outcome<Result<()>> {
-    testing::run(|out| abilities.use_ability((5, ability), world, out, now))
+    testing::run(|out| {
+        out.now = now;
+        abilities.use_ability((5, ability), world, out, now)
+    })
 }
 
 #[test]
@@ -524,11 +527,11 @@ fn a_bandage_reply_does_not_stand_a_new_posture_or_another_player() {
             world.posture.observed(PostureState::Sitting);
             world.posture.observed(PostureState::Looting);
         }
-        assert!(abilities.bandaging.is_some());
+        assert!(abilities.bandages.check().is_err());
         let end = reply_to_bandage(&mut abilities, &mut world, BindWoundUpdate::Released);
         end.result.unwrap();
         assert_eq!(end.sent, []);
-        assert_eq!(abilities.bandaging.is_some(), replaced);
+        assert_eq!(abilities.bandages.check().is_err(), replaced);
     }
 }
 
@@ -622,7 +625,7 @@ fn self_bandage_expiry_keeps_result_ownership_after_stock_recovers() {
     assert_eq!(held.sent, []);
     assert_eq!(
         refused(&held.events),
-        ["The previous bandage result is unanswered. Wait for its reply or re-enter the zone"]
+        ["No answer from the server about that bandage yet. Try again in a moment"]
     );
 
     testing::run(|out| {
