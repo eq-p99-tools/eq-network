@@ -449,3 +449,38 @@ fn a_jump_keeps_a_feign_held_standing() {
     assert_eq!(output.sent, [titanium_jump()]);
     assert!(world.posture.feign_held() && world.posture.stand_owed());
 }
+
+/// A host cannot stack one jump on another: both programs take a jump only
+/// more than 1500 ms after the last take-off, by the host's own stamps.
+#[test]
+fn a_jump_inside_the_programs_spacing_is_refused() {
+    let jump_at = |created| {
+        ClientCommand::Posture(
+            Stamp {
+                session_id: 5,
+                created,
+            }
+            .on(PostureCommand::Jump {
+                posture: JumpPosture::Keep,
+            }),
+        )
+    };
+    for wire in [TITANIUM, EQMAC] {
+        let (mut world, mut motion) = admitted(wire, PostureState::Standing);
+        let start = Instant::now();
+        let mut sent = |ms| {
+            let created = start + Duration::from_millis(ms);
+            let output = testing::run_on(wire, |out| {
+                out.now = created;
+                motion.handle(&jump_at(created), &mut world, out)
+            });
+            output.result.unwrap();
+            output.sent.len()
+        };
+        // The refused ones do not start the spacing again.
+        assert_eq!(
+            [0, 300, 1500, 1501, 1502, 3001, 3002].map(&mut sent),
+            [1, 0, 0, 1, 0, 0, 1]
+        );
+    }
+}

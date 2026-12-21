@@ -566,6 +566,9 @@ pub(super) struct Motion {
     grant_in_force: bool,
     /// Last queued owned swim receipt; repeated grants do not mint a reset.
     swim_basis: Option<eq_network_game::movement::SwimBasis>,
+    /// When the host made the last jump sent in this zone
+    /// ([`JumpGate::spacing`](eq_network_game::feign::JumpGate::spacing)).
+    last_jump: Option<Instant>,
 }
 
 impl Motion {
@@ -588,6 +591,7 @@ impl Motion {
             hit_points: None,
             grant_in_force: false,
             swim_basis: None,
+            last_jump: None,
         }
     }
 
@@ -828,38 +832,43 @@ impl Motion {
         self.kept_since = None;
         let held = self.holds_grant(world);
         let mut state = state;
-        if let (SpeedInputState::Ready(inputs) | SpeedInputState::Bounded { inputs, .. }, true) =
-            (state, world.inventory.ground_drop_projected())
-        {
-            let bound = world.coins.carried_coin_count().and_then(|coins| {
+        if let SpeedInputState::Ready(inputs) | SpeedInputState::Bounded { inputs, .. } = state {
+            // The session holds the belongings, so what they weigh is its own
+            // to say: a report lighter than that is raised to it. With a
+            // ground drop pending this is the drop's upper bound.
+            let own = world.coins.carried_coin_count().and_then(|coins| {
                 world
                     .inventory
-                    .carried_weight_tenths(eq_network_game::GameDialect::Titanium, coins)
+                    .carried_weight_tenths(out.wire.dialect(), coins)
                     .ok()
             });
-            let floor = bound.map(|tenths| {
+            let own = own.map(|tenths| {
                 u16::try_from((tenths / 10).min(u64::from(MAX_CARRIED_WEIGHT))).unwrap_or(u16::MAX)
             });
-            if floor.is_none_or(|floor| inputs.weight < floor) {
-                if floor.is_none() && !held {
-                    return out.log.diagnostic(
-                        "Movement needs a current carried-weight bound after the drop".into(),
-                    );
-                }
-                // The drop's upper weight bound keeps the report on the
-                // conservative, slower side. Without a current bound the
-                // report is still a bound, its weight no lower than in force,
-                // so a root or a lower rate in it still applies.
-                let in_force = self
-                    .inputs
-                    .filter(|_| held)
-                    .map_or(0, |inputs| inputs.weight);
+            // A drop without a current bound may weigh more than anyone
+            // knows. The report is then a bound at best, its weight no lower
+            // than in force, so a root or a lower rate in it still applies.
+            let unbounded_drop = own.is_none() && world.inventory.ground_drop_projected();
+            if unbounded_drop && !held {
+                return out.log.diagnostic(
+                    "Movement needs a current carried-weight bound after the drop".into(),
+                );
+            }
+            let floor = own.unwrap_or_else(|| {
+                self.inputs
+                    .filter(|_| unbounded_drop)
+                    .map_or(0, |inputs| inputs.weight)
+            });
+            if unbounded_drop || inputs.weight < floor {
                 state = SpeedInputState::Bounded {
                     inputs: SpeedInputs {
-                        weight: floor.unwrap_or(inputs.weight.max(in_force)),
+                        weight: inputs.weight.max(floor),
                         ..inputs
                     },
-                    missing: eq_network_game::movement::SpeedInputUnavailable::Inventory,
+                    missing: match state {
+                        SpeedInputState::Bounded { missing, .. } => missing,
+                        _ => eq_network_game::movement::SpeedInputUnavailable::Inventory,
+                    },
                 };
             }
         }
@@ -1366,7 +1375,7 @@ impl Motion {
     /// Keeping a ducked posture does not itself refuse the jump. The usual
     /// admission, control and jump checks still run before any posture send.
     fn jump(
-        &self,
+        &mut self,
         created: Instant,
         posture: JumpPosture,
         world: &mut World,
@@ -1392,7 +1401,8 @@ impl Motion {
         }
         // Nor does a seated player or a looter jump, and nothing stands them
         // for it (read R19 c); auto-stand is for forward only.
-        if out.wire.dialect().jump_gate().only_standing_or_ducking
+        let gate = out.wire.dialect().jump_gate();
+        if gate.only_standing_or_ducking
             && matches!(
                 world.posture.current(),
                 Some(PostureState::Sitting | PostureState::Looting)
@@ -1401,6 +1411,11 @@ impl Motion {
             return out
                 .log
                 .diagnostic("Rejected jump: the player sits or kneels".into());
+        }
+        if gate.too_soon(self.last_jump, created) {
+            return out
+                .log
+                .diagnostic("Rejected jump: too soon after the last".into());
         }
         let jump = world
             .body
@@ -1424,6 +1439,7 @@ impl Motion {
                 if let Some(motion) = world.body.write(&OWNER).motion.as_mut() {
                     motion.jumped();
                 }
+                self.last_jump = Some(created);
                 Ok(())
             }
             Err(refused) => out

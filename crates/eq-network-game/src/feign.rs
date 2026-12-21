@@ -12,6 +12,7 @@
 //! does.
 use crate::command::EncodedCommand;
 use anyhow::{ensure, Result};
+use std::time::{Duration, Instant};
 
 /// Titanium's `OP_FeignDeath`.
 pub const TITANIUM_OPCODE: u16 = 0x7489;
@@ -177,19 +178,38 @@ pub struct JumpGate {
     /// forward only (option 0x9254f7). Lying has its own rule
     /// ([`LyingRules::holds_still`]). Off, any posture jumps.
     pub only_standing_or_ducking: bool,
+    /// The program takes a jump only when more than this has passed since
+    /// the last take-off (Titanium 0x4a1d74 against the time 0x4aba14 sets;
+    /// `EQMac` 0x53f337 and 0x53df6e; program reads 11-03). None where it is
+    /// unread. The session holds the host to it, so a host cannot stack one
+    /// jump's rise on another's.
+    pub spacing: Option<Duration>,
+}
+
+impl JumpGate {
+    /// Whether a jump at `now` comes too soon after the one at `last`.
+    #[must_use]
+    pub fn too_soon(self, last: Option<Instant>, now: Instant) -> bool {
+        self.spacing
+            .zip(last)
+            .is_some_and(|(spacing, last)| now.saturating_duration_since(last) <= spacing)
+    }
 }
 
 /// Titanium's jump gate (program read R19 c).
 pub const TITANIUM_JUMP: JumpGate = JumpGate {
     only_standing_or_ducking: true,
+    spacing: Some(Duration::from_millis(1500)),
 };
 
-/// The Mac-era client's jump gate: unread, so inferred from Titanium's and
+/// The Mac-era client's jump gate. Its spacing is read; its postures are
+/// unread, so inferred from Titanium's and
 /// the owner's word that a jump never stands a seated player (Adam 11-23,
 /// recording checklist 6.599). A read of the Mac program's jump start is
 /// requested.
 pub const EQMAC_JUMP: JumpGate = JumpGate {
     only_standing_or_ducking: true,
+    spacing: Some(Duration::from_millis(1500)),
 };
 
 /// Titanium's lying posture report, which the press sends before the feign

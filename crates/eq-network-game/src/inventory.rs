@@ -991,19 +991,7 @@ impl Inventory {
                             && item.bag_slots == 0
                     })
                     .cloned();
-                match self.items.get_mut(&slot) {
-                    Some(item) if charge => {
-                        if item.charges > 0 {
-                            item.charges -= 1;
-                        }
-                    }
-                    Some(item) if item.stack_count.is_some_and(|count| count > 1) => {
-                        item.stack_count = item.stack_count.map(|count| count - 1);
-                    }
-                    Some(_) => self.spend_last(slot),
-                    None if charge => self.mark_unknown(slot),
-                    None => (),
-                }
+                self.consume(slot, charge);
                 if spent_bandage {
                     // An exact late deletion settles the same possible sources
                     // as an in-window deletion. No other stack was spent.
@@ -1229,6 +1217,24 @@ impl Inventory {
                 item.stack_count = item.stack_count.map(|count| count - quantity);
             }
             _ => self.spend_last(slot),
+        }
+    }
+
+    /// A charge, or one unit of a stack or the whole item, the server took
+    /// from `slot`.
+    fn consume(&mut self, slot: InventorySlot, charge: bool) {
+        match self.items.get_mut(&slot) {
+            Some(item) if charge => {
+                if item.charges > 0 {
+                    item.charges -= 1;
+                }
+            }
+            Some(item) if item.stack_count.is_some_and(|count| count > 1) => {
+                item.stack_count = item.stack_count.map(|count| count - 1);
+            }
+            Some(_) => self.spend_last(slot),
+            None if charge => self.mark_unknown(slot),
+            None => (),
         }
     }
 
