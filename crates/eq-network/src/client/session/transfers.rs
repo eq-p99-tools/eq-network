@@ -229,6 +229,11 @@ impl Transfers {
                 session_id: world.session_id(),
                 event: ZoningAnswer::LineZones {
                     zones: self.points.zones(),
+                    pads: if world.pad_boundaries().is_some() {
+                        self.points.pads(*world.zone)
+                    } else {
+                        zoning::PadLines::default()
+                    },
                 },
             })))
     }
