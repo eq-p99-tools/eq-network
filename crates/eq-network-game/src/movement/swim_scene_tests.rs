@@ -618,3 +618,40 @@ fn scene_backing_uses_its_positive_calibrated_rate() {
     assert!(session.position().y < -0.5);
     assert!(-session.position().y <= cap * 10.0 + 0.01);
 }
+
+#[test]
+fn physical_input_uses_the_granted_pace_and_only_forward_controls_add_pitch() {
+    let swim = calibration(0).swim.unwrap();
+    let project = |input: SwimInput, run| {
+        input.wet_input(0.0, std::f32::consts::FRAC_PI_2, swim, run, Some(1.0))
+    };
+    for (side, sign) in [(StrafeSide::Left, 1.0), (StrafeSide::Right, -1.0)] {
+        let sideways = SwimInput::Strafe(side, Pace::Walk);
+        assert!(project(sideways, None).is_err());
+        assert_eq!(
+            project(sideways, Some(2.0)).unwrap(),
+            WetInput {
+                horizontal: [sign * swim.strafe / 2.0, 0.0],
+                ..WetInput::default()
+            }
+        );
+        let diagonal = SwimInput::ForwardStrafe(side, Pace::Walk);
+        assert!(project(diagonal, None).is_err());
+        let rate = swim.walk * std::f32::consts::FRAC_1_SQRT_2;
+        assert_eq!(
+            project(diagonal, Some(2.0)).unwrap(),
+            WetInput {
+                horizontal: [sign * rate, rate],
+                vertical: swim.walk,
+                jump: false,
+            }
+        );
+    }
+    assert_eq!(project(SwimInput::Idle, None).unwrap(), WetInput::default());
+    assert!(SwimInput::Idle
+        .wet_input(512.0, 0.0, swim, None, None)
+        .is_err());
+    assert!(SwimInput::Idle
+        .wet_input(0.0, f32::NAN, swim, None, None)
+        .is_err());
+}

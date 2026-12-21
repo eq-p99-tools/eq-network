@@ -171,22 +171,42 @@ impl SwimControl {
         let swim = calibration
             .swim
             .ok_or_else(|| anyhow::anyhow!("missing swim calibration"))?;
-        let forward = match self.input {
-            SwimInput::Forward(Pace::Run) | SwimInput::ForwardStrafe(_, Pace::Run) => swim.forward,
-            SwimInput::Forward(Pace::Walk) | SwimInput::ForwardStrafe(_, Pace::Walk) => swim.walk,
-            SwimInput::Idle | SwimInput::Backward | SwimInput::Strafe(..) => 0.0,
-        };
-        Ok(water::WetInput {
-            horizontal: self.horizontal(calibration)?,
-            vertical: forward * self.pitch.sin(),
-            jump: false,
-        })
+        self.input.wet_input(
+            self.heading,
+            self.pitch,
+            swim,
+            calibration.strafe.map(|s| s.units_per_second),
+            calibration.strafe.and_then(|s| s.walk_units_per_second),
+        )
     }
+}
 
-    fn horizontal(self, calibration: MotionCalibration) -> Result<[f32; 2]> {
-        let swim = calibration
-            .swim
-            .ok_or_else(|| anyhow::anyhow!("water is not calibrated"))?;
+impl SwimInput {
+    /// Projects one physical control into the horizontal and vertical inputs
+    /// for a swim frame. Use the granted swim and land strafe rates. Replay
+    /// derives them independently from the session's calibration.
+    ///
+    /// # Errors
+    /// Rejects invalid angles and strafe controls without a strafe grant.
+    // Keep prediction and replay in one compilation unit. Different lowering
+    // of sin_cos can change the retained origin by one float step on arm64.
+    #[inline(never)]
+    pub fn wet_input(
+        self,
+        heading: f32,
+        pitch: f32,
+        swim: super::SwimCalibration,
+        strafe: Option<f32>,
+        strafe_walk: Option<f32>,
+    ) -> Result<water::WetInput> {
+        ensure!(
+            (0.0..512.0).contains(&heading),
+            "invalid swim control heading"
+        );
+        ensure!(
+            pitch.abs() <= std::f32::consts::FRAC_PI_2,
+            "invalid swim pitch"
+        );
         let forward = |pace| match pace {
             Pace::Run => swim.forward,
             Pace::Walk => swim.walk,
@@ -195,34 +215,34 @@ impl SwimControl {
             StrafeSide::Left => 1.0,
             StrafeSide::Right => -1.0,
         };
-        let (across, along) = match self.input {
-            SwimInput::Idle => (0.0, 0.0),
-            SwimInput::Forward(pace) => (0.0, forward(pace)),
-            SwimInput::Backward => (0.0, -swim.backward),
-            SwimInput::Strafe(which, pace) => {
-                let strafe = calibration
-                    .strafe
-                    .ok_or_else(|| anyhow::anyhow!("strafe is not calibrated"))?;
+        let (across, along, vertical) = match self {
+            Self::Idle => (0.0, 0.0, 0.0),
+            Self::Backward => (0.0, -swim.backward, 0.0),
+            Self::Forward(pace) => (0.0, forward(pace), forward(pace) * pitch.sin()),
+            Self::Strafe(which, pace) => {
+                let run = strafe.ok_or_else(|| anyhow::anyhow!("strafe is not calibrated"))?;
                 let selected = match pace {
-                    Pace::Run => strafe.units_per_second,
-                    Pace::Walk => strafe
-                        .walk_units_per_second
-                        .unwrap_or(strafe.units_per_second),
+                    Pace::Run => run,
+                    Pace::Walk => strafe_walk.unwrap_or(run),
                 };
                 (
-                    side(which) * swim.strafe * selected
-                        / strafe.units_per_second.max(f32::EPSILON),
+                    side(which) * swim.strafe * selected / run.max(f32::EPSILON),
+                    0.0,
                     0.0,
                 )
             }
-            SwimInput::ForwardStrafe(which, pace) => {
-                ensure!(calibration.strafe.is_some(), "strafe is not calibrated");
+            Self::ForwardStrafe(which, pace) => {
+                ensure!(strafe.is_some(), "strafe is not calibrated");
                 let rate = forward(pace) * std::f32::consts::FRAC_1_SQRT_2;
-                (side(which) * rate, rate)
+                (side(which) * rate, rate, forward(pace) * pitch.sin())
             }
         };
-        let (sin, cos) = (self.heading / 512.0 * std::f32::consts::TAU).sin_cos();
-        Ok([sin * along + cos * across, cos * along - sin * across])
+        let (sin, cos) = (heading / 512.0 * std::f32::consts::TAU).sin_cos();
+        Ok(water::WetInput {
+            horizontal: [sin * along + cos * across, cos * along - sin * across],
+            vertical,
+            jump: false,
+        })
     }
 }
 
