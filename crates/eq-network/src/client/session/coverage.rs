@@ -160,6 +160,7 @@ impl Reader {
     const fn at(self, stage: Stage) -> bool {
         match stage {
             Stage::Login => matches!(self, Self::Login),
+            Stage::World => matches!(self, Self::World),
             Stage::Zone => !matches!(self, Self::Login | Self::World),
         }
     }
@@ -605,6 +606,8 @@ const EQMAC_DESCRIPTION: &[Part] = &[
 pub(super) enum Stage {
     /// At the login server.
     Login,
+    /// At the world server.
+    World,
     /// At a zone, its admission of the player included.
     Zone,
 }
@@ -614,6 +617,7 @@ impl Stage {
     const fn elsewhere(self) -> &'static str {
         match self {
             Self::Login => "after the login",
+            Self::World => "at the login server or in a zone",
             Self::Zone => "before the zone",
         }
     }
@@ -623,6 +627,7 @@ impl fmt::Display for Stage {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
             Self::Login => "Login",
+            Self::World => "World",
             Self::Zone => "Zone",
         })
     }
@@ -828,12 +833,7 @@ pub(super) fn world_gap(
     length: usize,
 ) -> (Option<&'static str>, GapKind) {
     let message = wire.coverage(opcode);
-    let gap = match message.map(|message| message.reading) {
-        None => GapKind::Unlisted,
-        Some(Reading::Unread(reason)) => unread(reason, length),
-        // Listed as read, but not at the world, which read nothing of it.
-        Some(Reading::Read(_) | Reading::Partly(..)) => GapKind::ReadElsewhere,
-    };
+    let gap = left_at(message.as_ref(), Stage::World, length);
     (message.map(|message| message.name), gap)
 }
 

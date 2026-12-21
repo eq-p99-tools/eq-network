@@ -478,3 +478,26 @@ fn the_zone_tells_once_of_an_unmapped_message_with_a_body_and_never_of_an_empty_
         ]
     );
 }
+
+/// The world stage explains what it left as every other stage does: a
+/// message it reads that it took nothing of was dropped, and one only
+/// another stage reads came to the wrong place.
+#[test]
+fn a_world_message_the_world_took_nothing_of_was_dropped() {
+    let at_world = |reader| {
+        (0..=u16::MAX)
+            .find(|opcode| {
+                titanium(*opcode).is_some_and(
+                    |message| matches!(message.reading, Reading::Read(readers) if readers == [reader]),
+                )
+            })
+            .map(|opcode| world_gap(&Titanium, opcode, 4).1)
+    };
+    assert_eq!(
+        at_world(Reader::World),
+        Some(GapKind::Dropped {
+            reason: NOTHING_TOOK_IT.to_owned()
+        })
+    );
+    assert_eq!(at_world(Reader::Zone), Some(GapKind::ReadElsewhere));
+}
