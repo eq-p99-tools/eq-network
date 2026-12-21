@@ -2442,6 +2442,13 @@ player still, which is the slow side, never zero load. Hosts should surface the
 `SpeedInputsRequired` and `SkillReset`; `ItemPlacement` literals add `eqmac`
 and `bag_weight_reduction`.
 
+A reported weight below what the session's own inventory and coins weigh is
+raised to it, and the report counts as `Bounded`. A jump made no more than
+`GameDialect::jump_gate().spacing` after the last one is refused; both times are
+the commands' stamps. `movement::MAX_SAMPLE_INTERVAL`, `MIN_SAMPLE_INTERVAL`,
+`SAMPLE_FRESHNESS` and `FRAME_CAP` are the guard's own limits; pace samples by
+them rather than by copies.
+
 ## EQMac inventory decoding policy
 
 `inventory::ItemRules` selects the server's interpretation of the shared EQMac
