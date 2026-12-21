@@ -2921,6 +2921,74 @@ fn a_begs_or_a_picks_coins_go_into_the_purse_and_are_told() {
     assert_eq!(world.coins.purse.unwrap().silver, 6);
 }
 
+/// The inventory a zone sends with one item that does not read, and the gap
+/// that says so.
+fn with_an_unreadable_item() -> [Message; 2] {
+    let mut fine = item(23);
+    fine.details.price = Some(100);
+    let mut odd = InventoryItem::unreadable(InventorySlot(22), "odd");
+    odd.details.price = Some(100);
+    [
+        Message::Event(WorldEvent::Inventory(InventoryUpdate::Snapshot(vec![
+            odd, fine,
+        ]))),
+        Message::Unreadable {
+            part: Part::Item,
+            error: "odd".into(),
+        },
+    ]
+}
+
+#[test]
+fn an_unreadable_item_leaves_the_rest_of_the_inventory_trusted() {
+    // At the zone's admission, and later.
+    let mut belongings = Belongings::new(eq_network_game::food::AutoEat::default());
+    let mut world = World::new(5);
+    for message in with_an_unreadable_item() {
+        belongings
+            .admit(&message, &mut world, Instant::now())
+            .unwrap();
+    }
+    let output = testing::run(|out| belongings.admitted(&mut world, out));
+    output.result.unwrap();
+    assert!(world.inventory.received() && !world.inventory.stale());
+    assert_eq!(world.inventory.items().len(), 2);
+
+    let (mut belongings, mut world) = admitted();
+    for message in with_an_unreadable_item() {
+        let outcome = testing::run(|out| belongings.observe(&message, &mut world, out));
+        outcome.result.unwrap();
+        assert_eq!(
+            inventory_events(&outcome.events),
+            Vec::<&InventoryUpdate>::new()
+        );
+    }
+    assert!(!world.inventory.stale());
+    // The one item is refused for what it is; the one beside it sells.
+    assert_eq!(
+        Belongings::sale_refusal(&world, InventorySlot(22), 1),
+        world.inventory.usable(InventorySlot(22)).err()
+    );
+    assert_eq!(Belongings::sale_refusal(&world, InventorySlot(23), 1), None);
+}
+
+#[test]
+fn a_use_that_leaves_a_slot_unreadable_is_logged() {
+    let (mut belongings, mut world) = admitted();
+    let slot = InventorySlot(29);
+    assert_eq!(world.inventory.usable(slot), Ok(None));
+    for logged in [true, false] {
+        let used = Message::Event(WorldEvent::Inventory(InventoryUpdate::Used(slot)));
+        let outcome = testing::run(|out| belongings.observe(&used, &mut world, out));
+        outcome.result.unwrap();
+        assert!(world.inventory.usable(slot).is_err());
+        let told = outcome.events.iter().any(|event| {
+            matches!(event, ClientEvent::Diagnostic(line) if line.starts_with("Slot 29 is unreadable"))
+        });
+        assert_eq!(told, logged);
+    }
+}
+
 #[test]
 fn an_unreadable_item_update_leaves_the_inventory_untrusted() {
     let (mut belongings, mut world) = admitted();

@@ -391,65 +391,110 @@ const POSTURE_BYTE: usize = 0x57;
 /// read R44); `EQEmu` writes it as `bodytype` (`Spawn_Struct` offset 335).
 const BODY_TYPE: usize = 0x14f;
 
-/// Decode a decrypted Titanium spawn batch, without accepting partial records.
+/// The spawns of one packet, and what of it did not read.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SpawnBatch {
+    /// Every spawn whose record read.
+    pub spawns: Vec<SpawnState>,
+    /// Which records did not, each with its place in the packet, its spawn
+    /// ID and why. The zone holds these spawns although none is told of.
+    pub unreadable: Vec<String>,
+}
+
+impl SpawnBatch {
+    /// Reads records of one fixed size, so that one that does not read costs
+    /// its own spawn and no other. `id` is where a record keeps its spawn ID,
+    /// for the reason alone.
+    pub(crate) fn read<const SIZE: usize>(
+        records: &[[u8; SIZE]],
+        id: impl Fn(&[u8; SIZE]) -> Option<u32>,
+        read: impl Fn(&[u8; SIZE]) -> Result<SpawnState>,
+    ) -> Self {
+        let mut batch = Self::default();
+        for (place, record) in records.iter().enumerate() {
+            match read(record) {
+                Ok(spawn) => batch.spawns.push(spawn),
+                Err(error) => batch.unreadable.push(format!(
+                    "record {} (spawn {}): {error}",
+                    place + 1,
+                    id(record).unwrap_or_default()
+                )),
+            }
+        }
+        batch
+    }
+}
+
+/// A new spawn, and the zone's spawns as it admits the player.
+pub(crate) const TITANIUM_SPAWN_OPCODES: [u16; 2] = [0x1860, 0x2e78];
+
+/// Decode a decrypted Titanium spawn batch. A record that does not read is
+/// left out and told of in the batch.
 ///
 /// # Errors
-/// Rejects malformed lengths, invalid identifiers, and non-finite sizes.
-pub fn titanium_spawns(body: &[u8]) -> Result<Vec<SpawnState>> {
+/// Rejects malformed lengths.
+pub fn titanium_spawns(body: &[u8]) -> Result<SpawnBatch> {
+    let (records, rest) = body.as_chunks::<385>();
     ensure!(
-        body.len().is_multiple_of(385) && body.len() / 385 <= 4096,
+        rest.is_empty() && records.len() <= 4096,
         "invalid Titanium spawn batch length"
     );
-    body.as_chunks::<385>()
-        .0
-        .iter()
-        .map(|record| {
-            let spawn_id = u16::try_from(word(record, 340)?)?;
-            ensure!(spawn_id != 0, "invalid spawn ID");
-            let size = float(record, 75)?;
-            ensure!(size >= 0.0, "negative spawn size");
-            let name = &record[7..71];
-            let end = name.iter().position(|b| *b == 0).unwrap_or(name.len());
-            // Inferred: that the program takes a spawn record's motion
-            // block, its forward input among it, as it does an update's
-            // (checklist 6.327, which Decompile read R4 of spawn-record
-            // motion answers).
-            // [I] A spawn record's heading rate is not taken: only an
-            // update's is read (eqgame.exe 0x451c23).
-            let (position, velocity, forward, _) =
-                titanium_motion(words(record, [94, 98, 102, 106, 110])?)?;
-            Ok(SpawnState {
-                class: Some(record[331]),
-                spawn_id,
-                name: String::from_utf8_lossy(between(name, 0, end)?).into_owned(),
-                kind: match record[83] {
-                    0 => SpawnKind::Player,
-                    1 => SpawnKind::Npc,
-                    2 => SpawnKind::PlayerCorpse,
-                    3 => SpawnKind::NpcCorpse,
-                    other => SpawnKind::Unknown(other),
-                },
-                race: word(record, 284)?,
-                gender: u32::from(record[334]),
-                size,
-                invisible: record[84] != 0,
-                position,
-                velocity,
-                forward,
-                // The same fields the own spawn record's are read from.
-                walk_speed: speed(record, 324),
-                run_speed: speed(record, 233),
-                appearance: crate::appearance::titanium_spawn(record)?,
-                level: record[151],
-                listing: crate::listing::titanium_spawn(record)?,
-                pet_owner: crate::pets::titanium_owner(record),
-                hp_percent: (record[86] <= 100).then_some(record[86]),
-                posture: Some(PostureState::from(u32::from(record[POSTURE_BYTE]))),
-                name_parts: crate::names::titanium_spawn(record)?,
-                body_type: Some(word(record, BODY_TYPE)?),
-            })
-        })
-        .collect()
+    Ok(SpawnBatch::read(
+        records,
+        |record| word(record, 340).ok(),
+        titanium_spawn,
+    ))
+}
+
+/// One spawn's record.
+///
+/// # Errors
+/// Rejects invalid identifiers and non-finite sizes.
+fn titanium_spawn(record: &[u8; 385]) -> Result<SpawnState> {
+    let spawn_id = u16::try_from(word(record, 340)?)?;
+    ensure!(spawn_id != 0, "invalid spawn ID");
+    let size = float(record, 75)?;
+    ensure!(size >= 0.0, "negative spawn size");
+    let name = &record[7..71];
+    let end = name.iter().position(|b| *b == 0).unwrap_or(name.len());
+    // Inferred: that the program takes a spawn record's motion
+    // block, its forward input among it, as it does an update's
+    // (checklist 6.327, which Decompile read R4 of spawn-record
+    // motion answers).
+    // [I] A spawn record's heading rate is not taken: only an
+    // update's is read (eqgame.exe 0x451c23).
+    let (position, velocity, forward, _) =
+        titanium_motion(words(record, [94, 98, 102, 106, 110])?)?;
+    Ok(SpawnState {
+        class: Some(record[331]),
+        spawn_id,
+        name: String::from_utf8_lossy(between(name, 0, end)?).into_owned(),
+        kind: match record[83] {
+            0 => SpawnKind::Player,
+            1 => SpawnKind::Npc,
+            2 => SpawnKind::PlayerCorpse,
+            3 => SpawnKind::NpcCorpse,
+            other => SpawnKind::Unknown(other),
+        },
+        race: word(record, 284)?,
+        gender: u32::from(record[334]),
+        size,
+        invisible: record[84] != 0,
+        position,
+        velocity,
+        forward,
+        // The same fields the own spawn record's are read from.
+        walk_speed: speed(record, 324),
+        run_speed: speed(record, 233),
+        appearance: crate::appearance::titanium_spawn(record)?,
+        level: record[151],
+        listing: crate::listing::titanium_spawn(record)?,
+        pet_owner: crate::pets::titanium_owner(record),
+        hp_percent: (record[86] <= 100).then_some(record[86]),
+        posture: Some(PostureState::from(u32::from(record[POSTURE_BYTE]))),
+        name_parts: crate::names::titanium_spawn(record)?,
+        body_type: Some(word(record, BODY_TYPE)?),
+    })
 }
 
 /// Coins in each denomination.
@@ -1972,7 +2017,6 @@ pub fn titanium_update(opcode: u16, body: &[u8]) -> Result<Option<WorldEvent>> {
                 percent: byte(body, 2)?,
             }
         }
-        0x2e78 | 0x1860 => WorldEvent::Spawns(titanium_spawns(body)?),
         0x55bc => {
             ensure!(body.len() == 4, "invalid despawn length");
             WorldEvent::Despawn(u16::try_from(word(body, 0)?)?)

@@ -78,7 +78,7 @@ the model still holds the scroll on the cursor at the scribe's revision, and
 `InventoryUpdate::Invalidated` otherwise, marking the inventory stale until
 the next zone-in's inventory (nothing refreshes it mid-zone on either
 generation). The late hold passes updates that leave the cursor alone (a
-`Set`, `Remove`, `Consume`, `Used` or `Deduct` of another slot), since the
+`Set`, `Remove`, `Consume`, `Used`, `Deduct` or `Unknown` of another slot), since the
 server sends the confirmation and the removal from one handler and answers
 later requests after both; anything else naming the cursor, a `Snapshot`,
 an `Invalidated`, or 5 s since the confirmation ends it, and the update then

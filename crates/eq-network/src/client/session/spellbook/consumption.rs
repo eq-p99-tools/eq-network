@@ -187,6 +187,7 @@ impl ScribeConsumption {
             InventoryUpdate::Remove(slot)
             | InventoryUpdate::Consume { slot, .. }
             | InventoryUpdate::Used(slot)
+            | InventoryUpdate::Unknown(slot)
             | InventoryUpdate::Deduct { slot, .. } => *slot != cursor,
             _ => false,
         };

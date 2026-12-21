@@ -88,6 +88,8 @@ pub(in crate::client) struct Rof2Admission {
     own: Option<u16>,
     /// Whether the packet read last was the own spawn, again or not.
     kept: bool,
+    /// Whether the packet read last was used.
+    took: bool,
     /// The profile's heading scale.
     revolution: f32,
 }
@@ -155,6 +157,7 @@ impl Rof2Admission {
             spawn: None,
             own: None,
             kept: false,
+            took: false,
             revolution,
         })
     }
@@ -176,6 +179,7 @@ impl Admission for Rof2Admission {
         handshake: &mut Handshake<'_, '_>,
     ) -> Result<Option<HandshakeComplete>> {
         self.kept = false;
+        self.took = true;
         match (self.stage, packet.opcode) {
             (Stage::Entering, PROFILE_OPCODE) if self.profile.is_none() => {
                 self.profile = Some(packet.body.clone());
@@ -200,6 +204,7 @@ impl Admission for Rof2Admission {
                 // spawn to the others alone). What the `RoF2` program does
                 // with one is not read (6.510).
                 self.kept = true;
+                self.took = false;
                 handshake.log.diagnostic(format!(
                     "RoF2 zone sent the player's own spawn again ({} bytes), left unread",
                     packet.body.len()
@@ -209,6 +214,7 @@ impl Admission for Rof2Admission {
             (_, PROFILE_OPCODE) => {
                 // A second one, or one after the description, changes
                 // nothing.
+                self.took = false;
                 handshake.log.diagnostic(format!(
                     "RoF2 zone sent 0x{:04x} ({} bytes) again or after its description, left unread",
                     packet.opcode,
@@ -254,12 +260,19 @@ impl Admission for Rof2Admission {
                     .take()
                     .map(|zone| HandshakeComplete { player, zone }))
             }
-            _ => Ok(None),
+            _ => {
+                self.took = false;
+                Ok(None)
+            }
         }
     }
 
     fn kept(&self) -> bool {
         self.kept
+    }
+
+    fn took(&self) -> bool {
+        self.took
     }
 }
 

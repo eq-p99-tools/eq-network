@@ -588,7 +588,9 @@ pub enum TaskCommand {
         /// The offered task.
         task_id: u32,
     },
-    /// Close the last offer without taking a task.
+    /// Take none of the last offer's tasks, which ends it. A host sends it
+    /// when the player closes the window the offer opened, and as they walk
+    /// away from the giver; not when a new offer or a zone's end does.
     DeclineAll {
         /// The generation returned with the offer in this admission.
         generation: u64,

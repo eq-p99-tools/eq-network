@@ -628,6 +628,13 @@ pub enum Request {
         /// The offering NPC's spawn.
         giver: u16,
     },
+    /// Take none of the offered tasks ([`crate::tasks::offers`]).
+    DeclineTasks {
+        /// The kind the offer was sent as.
+        kind: crate::tasks::TaskKind,
+        /// The offering NPC's spawn, as the offer named it.
+        giver: u32,
+    },
     /// Cancel a journal entry ([`crate::tasks::offers`]).
     CancelTask(crate::tasks::TaskSlot),
     /// Ask for the done steps of the finished task at this index of the
@@ -982,6 +989,9 @@ pub fn titanium(request: &Request, sender: Sender<'_>) -> Result<EncodedCommand>
             task_id,
             giver,
         } => crate::tasks::offers::titanium_accept(*kind, *task_id, *giver)?,
+        Request::DeclineTasks { kind, giver } => {
+            crate::tasks::offers::titanium_decline(*kind, *giver)
+        }
         Request::CancelTask(at) => crate::tasks::offers::titanium_cancel(*at)?,
         Request::TaskHistory(index) => crate::tasks::offers::titanium_history(*index)?,
         Request::TaskTimers => crate::tasks::offers::titanium_timers(),

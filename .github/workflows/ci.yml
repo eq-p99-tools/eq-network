@@ -42,6 +42,14 @@ jobs:
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - name: Test all targets
         run: cargo test --workspace --all-targets --all-features
+      # --all-targets leaves the doctests out.
+      - name: Test the documentation examples
+        run: cargo test --workspace --doc --all-features
+      - name: Compile the fuzz targets
+        env:
+          # Never linked, so libFuzzer itself needs no compiling.
+          CUSTOM_LIBFUZZER_PATH: ./libfuzzer.a
+        run: cargo check --manifest-path fuzz/Cargo.toml
       - name: Build API documentation
         env:
           RUSTDOCFLAGS: -D warnings
@@ -64,6 +72,14 @@ jobs:
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - name: Test all targets
         run: cargo test --workspace --all-targets --all-features
+      # --all-targets leaves the doctests out.
+      - name: Test the documentation examples
+        run: cargo test --workspace --doc --all-features
+      - name: Compile the fuzz targets
+        env:
+          # Never linked, so libFuzzer itself needs no compiling.
+          CUSTOM_LIBFUZZER_PATH: ./libfuzzer.a
+        run: cargo check --manifest-path fuzz/Cargo.toml
       - name: Build API documentation
         env:
           RUSTDOCFLAGS: -D warnings

@@ -166,6 +166,10 @@ pub enum Part {
     Spells,
     /// The inventory, which can no longer be trusted.
     Inventory,
+    /// Single items of the inventory. Their slots are known to be taken
+    /// ([`inventory::InventoryItem::unreadable`]) and the rest of the
+    /// inventory stands.
+    Item,
     /// The zone's numbered destinations.
     ZonePoints,
     /// The server's offer to move the player.
@@ -181,6 +185,7 @@ impl fmt::Display for Part {
         formatter.write_str(match self {
             Self::Spells => "Spell notification",
             Self::Inventory => "Inventory update",
+            Self::Item => "Inventory item",
             Self::ZonePoints => "Zone-point table",
             Self::ZoneOffer => "Zone transfer offer",
             Self::ZoneAnswer => "Zone transfer answer",
@@ -438,7 +443,7 @@ pub fn titanium(opcode: u16, body: &[u8]) -> Vec<Message> {
             messages.extend(crate::clock::titanium_zone_sky(body).map(sky));
             described(crate::zones::titanium_description(body))
         }
-        _ => match titanium_other(opcode, body) {
+        _ => match titanium_other(opcode, body, &mut messages) {
             Some(message) => message,
             None => return messages,
         },
@@ -477,8 +482,9 @@ fn titanium_raid_news(opcode: u16, body: &[u8], message: Message, messages: &mut
 }
 
 /// What a Titanium packet no other reader took says: the task journal, the
-/// inventory, or the rest of the world; None when nothing reads it.
-fn titanium_other(opcode: u16, body: &[u8]) -> Option<Message> {
+/// spawns, the inventory, or the rest of the world; None when nothing reads
+/// it. What the packet's records skipped is told in `messages`, before it.
+fn titanium_other(opcode: u16, body: &[u8], messages: &mut Vec<Message>) -> Option<Message> {
     use crate::abilities::{BEGGING_OPCODE, PICK_POCKET_OPCODE};
     if opcode == crate::raid::find_pc::REPLY_OPCODE {
         return Some(Message::FindGeometry(
@@ -508,8 +514,14 @@ fn titanium_other(opcode: u16, body: &[u8]) -> Option<Message> {
             },
         ));
     }
+    if crate::world::TITANIUM_SPAWN_OPCODES.contains(&opcode) {
+        return Some(spawns(crate::world::titanium_spawns(body), messages));
+    }
     match inventory::decode(opcode, body) {
-        Ok(Some(update)) => Some(Message::Event(WorldEvent::Inventory(update))),
+        Ok(Some(update)) => {
+            messages.extend(unreadable_items(&update));
+            Some(Message::Event(WorldEvent::Inventory(update)))
+        }
         Err(error) => Some(unreadable(Part::Inventory, &error)),
         Ok(None) => match crate::world::titanium_update(opcode, body) {
             Ok(Some(WorldEvent::Merchant(crate::merchant::MerchantUpdate::Item(item)))) => {
@@ -750,14 +762,27 @@ pub fn eqmac_with(opcode: u16, body: &[u8], item_rules: inventory::ItemRules) ->
         _ if let Some(message) = eqmac_crafts_and_boats(opcode, body) => vec![message],
         _ if let Some(message) = eqmac_objects(opcode, body) => vec![message],
         _ if let Some(message) = eqmac_exchange(opcode, body) => vec![message],
-        _ => match inventory::decode_eqmac_with(opcode, body, item_rules) {
-            Ok(Some(update)) => vec![Message::Event(WorldEvent::Inventory(update))],
-            Err(error) => vec![unreadable(Part::Inventory, &error)],
-            Ok(None) => crate::quarm::updates(opcode, body).map_or_else(
-                |error| vec![unreadable(Part::World, &error)],
-                |events| events.into_iter().map(Message::Event).collect(),
-            ),
-        },
+        _ => eqmac_other(opcode, body, item_rules),
+    }
+}
+
+/// What an `EQMac` packet no other reader took says: spawns, the inventory, or
+/// the player's news. What its records skipped is told first.
+fn eqmac_other(opcode: u16, body: &[u8], rules: inventory::ItemRules) -> Vec<Message> {
+    let mut messages = Vec::new();
+    if let crate::quarm::SPAWN_OPCODE | crate::quarm::SPAWNS_OPCODE = opcode {
+        let message = spawns(crate::quarm::spawns(body), &mut messages);
+        messages.push(message);
+        return messages;
+    }
+    match inventory::decode_eqmac_with(opcode, body, rules) {
+        Ok(Some(update)) => {
+            messages.extend(unreadable_items(&update));
+            messages.push(Message::Event(WorldEvent::Inventory(update)));
+            messages
+        }
+        Err(error) => vec![unreadable(Part::Inventory, &error)],
+        Ok(None) => events(Part::World, crate::quarm::updates(opcode, body)),
     }
 }
 
@@ -979,6 +1004,71 @@ fn events(part: Part, read: anyhow::Result<Vec<WorldEvent>>) -> Vec<Message> {
         |error| vec![unreadable(part, &error)],
         |events| events.into_iter().map(Message::Event).collect(),
     )
+}
+
+/// The spawns a packet's records give, after one gap in `messages` for those
+/// that did not read. A packet of which nothing read is only the gap.
+fn spawns(batch: anyhow::Result<crate::world::SpawnBatch>, messages: &mut Vec<Message>) -> Message {
+    let batch = match batch {
+        Ok(batch) => batch,
+        Err(error) => return unreadable(Part::World, &error),
+    };
+    match skipped(Part::World, "spawn records", &batch.unreadable) {
+        Some(gap) if batch.spawns.is_empty() => gap,
+        gap => {
+            messages.extend(gap);
+            Message::Event(WorldEvent::Spawns(batch.spawns))
+        }
+    }
+}
+
+/// One gap for what an inventory update brings that could not be read.
+fn unreadable_items(update: &inventory::InventoryUpdate) -> Option<Message> {
+    use inventory::InventoryUpdate;
+    let items = match update {
+        InventoryUpdate::Snapshot(items)
+        | InventoryUpdate::Set(items)
+        | InventoryUpdate::Cursor(items) => items
+            .iter()
+            .filter_map(|item| {
+                let unreadable = item.rules.unreadable.as_ref()?;
+                Some(format!(
+                    "slot {} (item {}): {}",
+                    item.slot.0, item.details.id, unreadable.reason
+                ))
+            })
+            .collect(),
+        InventoryUpdate::Unknown(slot) => {
+            vec![format!(
+                "slot {}: how much of it was used up did not read",
+                slot.0
+            )]
+        }
+        _ => return None,
+    };
+    skipped(Part::Item, "items", &items)
+}
+
+/// One gap for the records of a packet that did not read, naming the first
+/// few; None when all did.
+fn skipped(part: Part, what: &str, reasons: &[String]) -> Option<Message> {
+    const NAMED: usize = 4;
+    if reasons.is_empty() {
+        return None;
+    }
+    let named: Vec<_> = reasons.iter().take(NAMED).map(String::as_str).collect();
+    let more = match reasons.len() - named.len() {
+        0 => String::new(),
+        more => format!("; and {more} more"),
+    };
+    Some(Message::Unreadable {
+        part,
+        error: format!(
+            "{} of its {what} did not read: {}{more}",
+            reasons.len(),
+            named.join("; ")
+        ),
+    })
 }
 
 fn unreadable(part: Part, error: &anyhow::Error) -> Message {

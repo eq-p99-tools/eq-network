@@ -645,6 +645,7 @@ fn zone_unavailable_reopens_same_connection_for_fresh_manual_character_choice() 
         ClientEvent::World(WorldEvent::CharacterSelection { .. }),
         ClientEvent::Progress(ConnectionStage::SelectingCharacter),
         ClientEvent::World(WorldEvent::CharacterSelection { connection_id: 17, characters, .. }),
+        ClientEvent::CommandDropped { command: "SelectCharacter", .. },
     ] if characters == &[character]));
 }
 
@@ -718,4 +719,253 @@ fn unread_world_messages_report_each_opcode_and_length_without_logging_the_body(
         .iter()
         .any(|event| matches!(event, ClientEvent::Gap(gap)
         if gap.stage == crate::client::GapStage::World && gap.opcode == 0xffff)));
+}
+
+#[test]
+fn a_choice_the_world_cannot_take_now_is_told_as_dropped() {
+    use crate::client::selection::Choice;
+    use eq_network_game::exchange::PlayerTrade;
+    let events = heard(|log| {
+        Choice::Enter("Tester".into(), PlayerTrade::Everyone)
+            .dropped("A character is being created or deleted", log)
+            .unwrap();
+    });
+    // The kind and the reason, and never the character's name.
+    assert!(matches!(
+        events.as_slice(),
+        [ClientEvent::CommandDropped { command: "SelectCharacter", reason }]
+            if reason == "A character is being created or deleted"
+    ));
+}
+
+/// Titanium's world stage against a synthetic `EQEmu` world on loopback.
+mod phases {
+    use super::*;
+    use crate::client::{
+        session::login::{tests::peer, Credentials},
+        CancellationToken, ServerProtocol,
+    };
+    use std::{collections::BTreeMap, net::UdpSocket, sync::mpsc, thread};
+
+    const MANIFEST: &[u8] = b"\x11\x00\x01example.s3d\0";
+
+    /// What the stage ended with, the diagnostics it gave and every message
+    /// the client sent, in order.
+    struct Ended {
+        outcome: Result<Option<(String, u16)>, String>,
+        diagnostics: Vec<String>,
+        sent: Vec<u16>,
+    }
+
+    impl Ended {
+        fn unread(&self, opcode: u16) -> usize {
+            let gap = format!("World gap: unread 0x{opcode:04x} ");
+            self.diagnostics
+                .iter()
+                .filter(|line| line.starts_with(&gap))
+                .count()
+        }
+    }
+
+    /// The opcodes of the messages in the client's reliable packets, by
+    /// sequence number: whole ones, and those cut into fragments.
+    fn opcodes(packets: &BTreeMap<u16, Vec<u8>>) -> Vec<u16> {
+        let mut opcodes = Vec::new();
+        let mut owed = 0;
+        for packet in packets.values() {
+            let body = &packet[4..packet.len() - 2];
+            if packet[1] == 9 {
+                opcodes.push(u16::from_le_bytes([body[0], body[1]]));
+            } else if owed == 0 {
+                let length = u32::from_be_bytes(body[..4].try_into().unwrap()) as usize;
+                opcodes.push(u16::from_le_bytes([body[4], body[5]]));
+                owed = length - (body.len() - 4);
+            } else {
+                owed -= body.len();
+            }
+        }
+        opcodes
+    }
+
+    /// Runs the stage for the character "Tester" while the world sends
+    /// `messages`, in order and at once.
+    fn run(zoning: bool, messages: &[(u16, &[u8])]) -> Ended {
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let server = socket.local_addr().unwrap();
+        let (done, result) = mpsc::channel();
+        thread::spawn(move || {
+            let config = ClientConfig::for_protocol(
+                ServerProtocol::EqEmu,
+                "ACCOUNT",
+                "PASSWORD",
+                "Example Up",
+                "Tester",
+            );
+            let identity = ClientIdentity::new("example-device", "example-user");
+            let credentials = Credentials {
+                account: "12345".into(),
+                key: *b"EXAMPLEKEY",
+            };
+            let stop = CancellationToken::default();
+            let context = CharacterSession {
+                config: config.clone(),
+                identity: &identity,
+                credentials: &credentials,
+                stop: &stop,
+                duration: None,
+                commands: None,
+                sysinfo_reported_at: std::cell::Cell::new(0),
+                answer_list_polls: std::cell::Cell::new(false),
+                player_trade: std::rc::Rc::default(),
+                server_filters: std::cell::RefCell::default(),
+                riding: std::sync::Arc::default(),
+                guild_roster: crate::client::session::guilds::RosterTransfer::default(),
+                chat: std::sync::Arc::default(),
+                chat_pace: std::sync::Arc::default(),
+                world_ruleset: std::cell::Cell::new(None),
+                spell_scribe_selector: std::cell::Cell::new(None),
+            };
+            let assets: Assets = serde_json::from_str(
+                r#"{"client":"test","files":{
+                    "spells_us.txt":{"crc32":1234,"size":5678},
+                    "example.s3d":{"crc32":4321,"size":8765}}}"#,
+            )
+            .unwrap();
+            let mut diagnostics = Vec::new();
+            let mut handler = |event| {
+                if let ClientEvent::Diagnostic(message) = event {
+                    diagnostics.push(message);
+                }
+                Ok(())
+            };
+            let mut log = Events::new(&config, &mut handler);
+            let outcome = titanium_at(&context, &assets, server, (false, zoning), &mut log)
+                .map(|zone| zone.map(|zone| (zone.host, zone.port)))
+                .map_err(|error| error.to_string());
+            drop(log);
+            done.send((outcome, diagnostics)).unwrap();
+        });
+        let (address, _) = peer::negotiate(&socket);
+        for (sequence, (opcode, body)) in (0..).zip(messages) {
+            socket
+                .send_to(&peer::application(sequence, *opcode, body), address)
+                .unwrap();
+        }
+        let mut packets = BTreeMap::new();
+        let ended = loop {
+            let (packet, _) = peer::receive(&socket);
+            match packet[1] {
+                9 | 13 => {
+                    let sequence = [packet[2], packet[3]];
+                    packets.insert(u16::from_be_bytes(sequence), packet);
+                    // Everything up to here arrived.
+                    let through = (0..=u16::MAX)
+                        .take_while(|next| packets.contains_key(next))
+                        .last();
+                    if let Some(through) = through {
+                        socket.send_to(&acknowledgement(through), address).unwrap();
+                    }
+                }
+                5 => break result.recv_timeout(Duration::from_secs(3)).unwrap(),
+                _ => (),
+            }
+        };
+        Ended {
+            outcome: ended.0,
+            diagnostics: ended.1,
+            sent: opcodes(&packets),
+        }
+    }
+
+    fn acknowledgement(sequence: u16) -> Vec<u8> {
+        let mut packet = vec![0, 21];
+        packet.extend(sequence.to_be_bytes());
+        let mut crc = crc32fast::Hasher::new();
+        crc.update(&1234u32.to_le_bytes());
+        crc.update(&packet);
+        packet.extend(&crc.finalize().to_be_bytes()[2..]);
+        packet
+    }
+
+    /// A Titanium list of one character, named Tester.
+    fn list() -> Vec<u8> {
+        let mut body = vec![0; 1704];
+        body[1024..1030].copy_from_slice(b"Tester");
+        body
+    }
+
+    fn handoff() -> Vec<u8> {
+        let mut body = vec![0; 130];
+        body[..9].copy_from_slice(b"127.0.0.1");
+        body[128..].copy_from_slice(&7000_u16.to_le_bytes());
+        body
+    }
+
+    #[test]
+    fn a_login_answers_each_world_message_once_and_in_order() {
+        let ended = run(
+            false,
+            &[
+                // Too early: no file was answered for yet.
+                (0x1251, &[0]),
+                (0x52a4, MANIFEST),
+                (0x52a4, MANIFEST),
+                (0x3c25, &[0; 8]),
+                (0x1251, &[0]),
+                (0x1251, &[0]),
+                (0x52a4, &[]),
+                (0x52a4, MANIFEST),
+                (0x4513, &list()),
+                (0x52a4, &[]),
+                (0x61b6, &handoff()),
+            ],
+        );
+        assert_eq!(ended.outcome, Ok(Some(("127.0.0.1".into(), 7000))));
+        assert_eq!(
+            ended.sent[1..],
+            [0x5072, 0x1251, 0x7752, 0x5e99, 0x7cba, 0x509d]
+        );
+        assert_eq!(ended.unread(0x1251), 2);
+        assert_eq!(ended.unread(0x3c25), 1);
+        assert_eq!(ended.unread(0x52a4), 4);
+    }
+
+    #[test]
+    fn between_zones_a_repeated_file_notice_enters_once() {
+        let ended = run(
+            true,
+            &[
+                (0x3c25, &[0; 8]),
+                (0x3c25, &[0; 8]),
+                (0x52a4, &[]),
+                (0x52a4, &[]),
+                (0x52a4, MANIFEST),
+                (0x61b6, &handoff()),
+            ],
+        );
+        assert_eq!(ended.outcome, Ok(Some(("127.0.0.1".into(), 7000))));
+        assert_eq!(ended.sent[1..], [0x7cba, 0x509d]);
+        assert_eq!(ended.unread(0x3c25), 1);
+        assert_eq!(ended.unread(0x52a4), 2);
+    }
+
+    #[test]
+    fn a_refused_validation_ends_the_attempt_in_any_phase() {
+        for before in [
+            &[][..],
+            &[(0x52a4, MANIFEST)],
+            &[(0x52a4, MANIFEST), (0x1251, &[0][..])],
+        ] {
+            let mut messages = before.to_vec();
+            messages.push((0x1251, &[1]));
+            let ended = run(false, &messages);
+            assert_eq!(
+                ended.outcome,
+                Err("world client validation returned 01".into())
+            );
+        }
+    }
 }

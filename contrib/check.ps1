@@ -24,7 +24,8 @@ The checks use the checkout's usual target folder (CARGO_TARGET_DIR or the
 The rustup toolchain. The routine gates use 1.99.0.
 
 .PARAMETER Test
-Also run the workspace tests, as the full gates do.
+Also run the workspace tests and the doctests, as the full gates do, and
+compile the fuzz targets, which are a workspace of their own.
 
 .PARAMETER SkipDocs
 Leave out rustdoc.
@@ -43,10 +44,15 @@ $steps = [System.Collections.Generic.List[object]]::new()
 $steps.Add(@{ Name = 'rustfmt'; Args = @('fmt', '--all', '--', '--check') })
 $steps.Add(@{ Name = 'clippy'; Args = @('clippy', '--workspace', '--all-targets', '--all-features', '--', '-D', 'warnings') })
 if (-not $SkipDocs) {
-    $steps.Add(@{ Name = 'rustdoc'; Args = @('doc', '--workspace', '--all-features', '--no-deps'); DocFlags = $true })
+    $steps.Add(@{ Name = 'rustdoc'; Args = @('doc', '--workspace', '--all-features', '--no-deps'); Env = @{ RUSTDOCFLAGS = '-D warnings' } })
 }
 if ($Test) {
     $steps.Add(@{ Name = 'tests'; Args = @('test', '--workspace', '--all-targets', '--all-features') })
+    # --all-targets leaves the doctests out.
+    $steps.Add(@{ Name = 'doctests'; Args = @('test', '--workspace', '--doc', '--all-features') })
+    # A check never links, so the name of a libFuzzer that isn't there saves
+    # compiling the real one.
+    $steps.Add(@{ Name = 'fuzz targets'; Args = @('check', '--manifest-path', 'fuzz/Cargo.toml'); Env = @{ CUSTOM_LIBFUZZER_PATH = './libfuzzer.a' } })
 }
 
 $root = (& git -C $PSScriptRoot rev-parse --show-toplevel).Trim()
@@ -61,14 +67,19 @@ if ($LASTEXITCODE -ne 0) {
 
 foreach ($step in $steps) {
     Write-Host "== $($step.Name): cargo +$Toolchain $($step.Args -join ' ')"
-    $oldDocFlags = $env:RUSTDOCFLAGS
-    if ($step.DocFlags) { $env:RUSTDOCFLAGS = '-D warnings' }
+    $old = @{}
+    if ($step.Env) {
+        foreach ($name in $step.Env.Keys) {
+            $old[$name] = [Environment]::GetEnvironmentVariable($name)
+            Set-Item -LiteralPath "Env:$name" -Value $step.Env[$name]
+        }
+    }
     try {
         & cargo "+$Toolchain" @($step.Args)
         $code = $LASTEXITCODE
     }
     finally {
-        if ($step.DocFlags) { $env:RUSTDOCFLAGS = $oldDocFlags }
+        foreach ($name in $old.Keys) { Set-Item -LiteralPath "Env:$name" -Value $old[$name] }
     }
     if ($code -ne 0) {
         Write-Host "CHECK FAILED at $($step.Name) (exit $code)."

@@ -175,7 +175,7 @@ fn listing_news_says_how_who_lists_a_player() {
     record[340..344].copy_from_slice(&73u32.to_le_bytes());
     record[151] = 42;
     record[237] = 1;
-    let spawns = super::titanium_spawns(&record).unwrap();
+    let spawns = super::titanium_spawns(&record).unwrap().spawns;
     assert_eq!(spawns[0].level, 42);
     assert!(spawns[0].listing.away);
 }
@@ -186,19 +186,19 @@ fn a_titanium_spawn_carries_the_body_type_dword_the_program_copies() {
     record[340..344].copy_from_slice(&73u32.to_le_bytes());
     record[335] = 11;
     assert_eq!(
-        super::titanium_spawns(&record).unwrap()[0].body_type,
+        super::titanium_spawns(&record).unwrap().spawns[0].body_type,
         Some(11)
     );
     // The program copies all four bytes (0x48175d), so a set high byte
     // is not body type 11.
     record[338] = 1;
     assert_eq!(
-        super::titanium_spawns(&record).unwrap()[0].body_type,
+        super::titanium_spawns(&record).unwrap().spawns[0].body_type,
         Some(0x0100_000b)
     );
     record[335..339].fill(0);
     assert_eq!(
-        super::titanium_spawns(&record).unwrap()[0].body_type,
+        super::titanium_spawns(&record).unwrap().spawns[0].body_type,
         Some(0)
     );
 }
@@ -651,6 +651,7 @@ fn resource_updates_reject_truncation_and_preserve_values() {
 
 #[test]
 fn batched_spawn_decode_preserves_ids_kinds_and_negative_coordinates() {
+    use crate::message::{Message, Part};
     let mut body = vec![0; 385 * 2];
     for (index, record) in body.as_chunks_mut::<385>().0.iter_mut().enumerate() {
         record[7..14].copy_from_slice(b"Fixture");
@@ -687,7 +688,7 @@ fn batched_spawn_decode_preserves_ids_kinds_and_negative_coordinates() {
     assert_ne!(wrong_phase, clear);
     crate::p99::session_xor(&mut body, b"FAKEKEY123").unwrap();
     assert_eq!(body, clear);
-    let spawns = titanium_spawns(&body).unwrap();
+    let spawns = titanium_spawns(&body).unwrap().spawns;
     assert_eq!(spawns.len(), 2);
     assert_eq!(spawns[0].kind, SpawnKind::Npc);
     assert_eq!(spawns[0].class, Some(40));
@@ -721,8 +722,32 @@ fn batched_spawn_decode_preserves_ids_kinds_and_negative_coordinates() {
         Some(WorldEvent::Despawn(11))
     );
     assert!(titanium_update(0x55bc, &[0; 3]).is_err());
+    // A record that does not read costs its own spawn and no other, and the
+    // packet says so once.
     body[75..79].copy_from_slice(&f32::NAN.to_le_bytes());
-    assert!(titanium_spawns(&body).is_err());
+    let batch = titanium_spawns(&body).unwrap();
+    assert_eq!(batch.spawns, spawns[1..]);
+    assert_eq!(batch.unreadable.len(), 1);
+    for opcode in TITANIUM_SPAWN_OPCODES {
+        let messages = crate::message::titanium(opcode, &body);
+        let [Message::Unreadable {
+            part: Part::World,
+            error,
+        }, Message::Event(WorldEvent::Spawns(told))] = &messages[..]
+        else {
+            panic!("{messages:?}");
+        };
+        assert_eq!(told[..], spawns[1..]);
+        assert!(error.contains("record 1 (spawn "), "{error}");
+        // With nothing read there is no news but the gap.
+        assert!(matches!(
+            crate::message::titanium(opcode, &body[..385])[..],
+            [Message::Unreadable {
+                part: Part::World,
+                ..
+            }]
+        ));
+    }
 }
 
 #[test]

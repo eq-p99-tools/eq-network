@@ -5,6 +5,7 @@
 - [Ordered host inventory projections](#ordered-host-inventory-projections)
 - [Inventory planning policy and arrival weight bounds](#inventory-planning-policy-and-arrival-weight-bounds)
 - [Equipment contribution uncertainty](#equipment-contribution-uncertainty)
+- [Unreadable items and spawns](#unreadable-items-and-spawns)
 - [Augments](#augments)
 - [EQMac inventory decoding policy](#eqmac-inventory-decoding-policy)
 - [Retained base held models](#retained-base-held-models)
@@ -84,17 +85,55 @@ never establishes carried weight, receipt or server acceptance. It must be used
 with a received, non-stale model whose complete history was recorded from its
 baseline; cloning preserves that history, endpoint reconstruction does not.
 
+## Unreadable items and spawns
+
+An item that does not read keeps its slot and costs no other item. It is an
+ordinary entry of `Inventory::items()` whose `ItemPlacement::unreadable` says
+why (`InventoryItem::is_unreadable()`), with the id, name, icon and weight the
+record still gave. **Such a slot is taken, never empty.** The item can do
+nothing: `Inventory::usable(slot)` is the one place that refuses it, with
+words for the player, for moves to and from it, item casts, sales, trades,
+combines and destroying it. The rest of the inventory stays current. The
+session tells of the packet's unreadable items in one `Part::Item` gap.
+
+- A host that acts on an item asks `usable`; one that asks whether a slot is
+  taken asks `items`.
+- What an unreadable bag holds stays in its slots and weighs in full, and
+  nothing moves in or out of it.
+- `carried_weight_tenths` is `Err(WeightUnavailable::Inventory)` while it
+  counts an item whose weight did not read.
+- `equipment_stats_uncertain()` is true while one is worn.
+  `equipment_history_uncertain()` is its part for unsettled moves alone.
+- `InventoryUpdate::Unknown(slot)`: the server used up part of what one slot
+  holds and how much did not read, or used what the model does not have
+  there. The slot becomes unreadable. The next `Set`, `Remove` or `Snapshot`
+  for a slot replaces an unreadable item. A `Consume`, `Used` or `Deduct` does
+  not: how much is left of it is not known.
+- A bag that holds an unreadable item can be moved, but not traded, to an NPC
+  either.
+
+The whole inventory is still untrusted (`Invalidated`, or a `Part::Inventory`
+gap) when what did not read cannot be tied to one slot: a packet that is cut
+short or too large, an item that names no slot, two items in one slot, a move
+or delete that names two slots, or an odd change to the cursor, behind
+which more items may wait. Loot, merchant and trade views refuse an unreadable
+item as before.
+
+A spawn record that does not read is left out, and the packet's other spawns
+arrive. `world::titanium_spawns` and `quarm::spawns` return a `SpawnBatch`
+with both, and the session tells of the skipped records in one `Part::World`
+gap. A batch whose length is wrong is still refused whole.
+
 ## Augments
 
 Titanium serializes a common item's augment sockets as the item's children
 (`EQEmu`'s `GetAugment` is `GetItem` on a common item; 5 sockets), on a
 worn or carried item and two deep on an item in a bag. The reader keeps
 each socket's augment id in `InventoryItem::augments` and places no
-augment in the inventory (6.570); before, any augmented item made the
-whole inventory unreadable. A child of a common record is read as an
+augment in the inventory (6.570). A child of a common record is read as an
 augment even where the record claims room (ours, 6.570 G1: only a bag has
 contents in `EQEmu`). An augment past socket 4, an augment with children,
-or a child of any other non-bag class is still unreadable. An augmented
+or a child of any other non-bag class makes that item unreadable. An augmented
 record carries no link hash. **What augments add is not summed yet, so
 anything derived from an augmented item reads as unknown, never as less**:
 `Inventory::carried_weight_tenths` is `Err(WeightUnavailable::Augments)`
