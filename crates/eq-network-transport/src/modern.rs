@@ -3,7 +3,7 @@ use crate::{clock, combined};
 use anyhow::{bail, ensure, Result};
 use std::{
     cell::Cell,
-    collections::{HashMap, VecDeque},
+    collections::VecDeque,
     net::{SocketAddr, UdpSocket},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -12,10 +12,15 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod reorder;
 mod termination;
+use reorder::Reorder;
 pub use termination::SessionTermination;
 
 const MAX_APPLICATION: usize = 16 * 1024 * 1024;
+/// The most one compressed datagram may inflate to. A server compresses what
+/// would fit a datagram uncompressed, and no UDP datagram is larger.
+const MAX_INFLATED: usize = 65_536;
 const WINDOW: u16 = 2048;
 /// How long a read of the socket waits for a datagram.
 const READ_TIMEOUT: Duration = Duration::from_millis(50);
@@ -121,7 +126,7 @@ pub struct Session {
     next_receive: u16,
     ack_pending: bool,
     last_ack: Instant,
-    reorder: HashMap<u16, (u16, Vec<u8>)>,
+    reorder: Reorder,
     pending: VecDeque<Pending>,
     fragment: Option<(usize, Vec<u8>)>,
     applications: VecDeque<Application>,
@@ -330,7 +335,7 @@ impl Session {
             next_receive: 0,
             ack_pending: false,
             last_ack: clock::now(),
-            reorder: HashMap::new(),
+            reorder: Reorder::for_datagrams_of(max_datagram),
             pending: VecDeque::new(),
             fragment: None,
             applications: VecDeque::new(),
@@ -726,7 +731,7 @@ impl Session {
                     0x5a => application.extend(
                         miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(
                             &packet[2..],
-                            MAX_APPLICATION,
+                            MAX_INFLATED,
                         )
                         .map_err(|_| anyhow::anyhow!("invalid compressed raw application"))?,
                     ),
@@ -748,7 +753,7 @@ impl Session {
                 0x5a => {
                     decompressed = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(
                         &body[1..],
-                        MAX_APPLICATION,
+                        MAX_INFLATED,
                     )
                     .map_err(|_| anyhow::anyhow!("invalid compressed packet"))?;
                     body = &decompressed;
@@ -781,15 +786,22 @@ impl Session {
                     return Ok(true);
                 }
                 ensure!(distance < WINDOW, "incoming reliable window exceeded");
-                self.reorder
-                    .entry(sequence)
-                    .or_insert_with(|| (opcode, body[2..].to_vec()));
-                while let Some((op, part)) = self.reorder.remove(&self.next_receive) {
-                    self.ordered(op, &part)?;
-                    self.next_receive = self.next_receive.wrapping_add(1);
-                }
+                let part = &body[2..];
                 if distance > 0 {
+                    if !self.reorder.hold(sequence, opcode, part) {
+                        // Without a receipt the server sends it again, and
+                        // by then the missing packet may have come.
+                        log::debug!("No room to hold packet {sequence} for the one before it");
+                        return Ok(true);
+                    }
                     self.control(0x11, &sequence.to_be_bytes())?;
+                } else {
+                    self.ordered(opcode, part)?;
+                    self.next_receive = self.next_receive.wrapping_add(1);
+                    while let Some((opcode, part)) = self.reorder.take(self.next_receive) {
+                        self.ordered(opcode, &part)?;
+                        self.next_receive = self.next_receive.wrapping_add(1);
+                    }
                 }
                 // A single cumulative acknowledgment covers a burst, including
                 // all reliable subpackets in a combined datagram.
@@ -1044,7 +1056,7 @@ mod tests {
                 next_receive: 0,
                 ack_pending: false,
                 last_ack: Instant::now(),
-                reorder: HashMap::new(),
+                reorder: Reorder::for_datagrams_of(512),
                 pending: VecDeque::new(),
                 fragment: None,
                 applications: VecDeque::new(),
@@ -1321,5 +1333,7 @@ mod ping_tests;
 
 #[cfg(test)]
 mod receive_clock_tests;
+#[cfg(test)]
+mod reorder_tests;
 #[cfg(test)]
 mod timeout_tests;
