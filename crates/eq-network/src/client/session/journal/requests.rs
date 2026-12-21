@@ -28,8 +28,9 @@
 //! A host may take or cancel a task from a click, a social, a hotbutton or
 //! a script, since a script may do whatever the player can; the checks
 //! above hold whatever sends it.
-//! Titanium declines with task zero. This session closes the matching
-//! offer locally because `EQEmu` ignores that response.
+//! A decline goes out once for the offer it names, as Titanium's does,
+//! whether or not the giver is still there: `EQEmu` reads no giver with task
+//! zero.
 //! A history request and `/tasktimers` are paced by this library's own
 //! floor (inferred); `EQEmu` rate-limits `/tasktimers` itself.
 
@@ -151,8 +152,12 @@ impl Requests {
             return Err(Refused::because("That offer has been replaced.").into());
         }
         let Some(task_id) = task_id else {
+            let packet = out.encode(&Request::DeclineTasks {
+                kind: offer.kind,
+                giver: offer.giver,
+            })?;
             self.offer = None;
-            return Ok(());
+            return Ok(out.send(&packet)?);
         };
         if task_id == 0 || !offer.tasks.iter().any(|task| task.task_id == task_id) {
             return Err(Refused::because("That task isn't offered.").into());
