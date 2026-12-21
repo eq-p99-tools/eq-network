@@ -3307,8 +3307,12 @@ acceptance can bring down a zone other players share. Each refusal is
   without a null check, so a giver gone from the zone is refused here; one
   that leaves between this check and the server's read can't be guarded.
   One send ends the offer, as `EQEmu` clears its own.
-- `TaskCommand::DeclineAll { generation }` ends the matching offer locally.
-  `EQEmu` ignores the task-zero response Titanium sends to decline.
+- `TaskCommand::DeclineAll { generation }` sends `OP_AcceptNewTask` once for
+  the matching offer with task zero, the kind and giver as offered, as
+  Titanium does whenever its window hides, and ends the offer. `EQEmu` stops
+  at task zero, so it needs no giver check. Send it when the player closes the
+  window, or is over 60 units from the giver or has lost it; Titanium sends
+  none for an offer a new one replaces or a zone's end closes.
 - `TaskCommand::Cancel { generation, at }` sends `OP_CancelTask` (8 bytes)
   only for a slot that exists and still holds the entry of that generation,
   once until the server's removal or the zone's end. Copy the generation
