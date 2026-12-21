@@ -48,6 +48,8 @@ pub(in crate::client) struct EqMacAdmission {
     assigned_id: Option<u16>,
     zone: Option<Zone>,
     step: Step,
+    /// Whether the packet read last was used.
+    took: bool,
 }
 
 impl EqMacAdmission {
@@ -75,6 +77,7 @@ impl EqMacAdmission {
             assigned_id: None,
             zone: None,
             step: Step::Entering,
+            took: false,
         })
     }
 
@@ -112,7 +115,8 @@ impl Admission for EqMacAdmission {
         world: &mut World,
         handshake: &mut Handshake<'_, '_>,
     ) -> Result<Option<HandshakeComplete>> {
-        if self.step == Step::Complete {
+        self.took = self.step != Step::Complete;
+        if !self.took {
             return Ok(None);
         }
         match packet.opcode {
@@ -125,7 +129,9 @@ impl Admission for EqMacAdmission {
             }
             ZONE_SPAWN_APPEARANCE => {
                 // Other appearances, malformed ones too, are the features' news.
-                if let Ok(Some(id)) = quarm::assigned_id(&packet.body) {
+                let assigned = quarm::assigned_id(&packet.body).ok().flatten();
+                self.took = assigned.is_some();
+                if let Some(id) = assigned {
                     world.body.own(id);
                     *world.own_spawn.write(&super::OWNER) = Some(id);
                     self.assigned_id = Some(id);
@@ -179,7 +185,7 @@ impl Admission for EqMacAdmission {
                     .send(ClientEvent::Progress(ConnectionStage::EnteringWorld))?;
             }
             ZONE_CHANGE_REQUEST => bail!("server requested a new zone during admission"),
-            _ => (),
+            _ => self.took = false,
         }
         let (Step::Ready, Some(spawn), Some(spawn_id), true) = (
             self.step,
@@ -200,6 +206,10 @@ impl Admission for EqMacAdmission {
             .zone
             .take()
             .map(|zone| HandshakeComplete { player, zone }))
+    }
+
+    fn took(&self) -> bool {
+        self.took
     }
 }
 
