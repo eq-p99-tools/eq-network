@@ -1407,6 +1407,9 @@ mod eqmac_discipline_tests;
 mod terminal_tests;
 
 #[cfg(test)]
+mod bad_link_tests;
+
+#[cfg(test)]
 mod admission_tests;
 
 #[cfg(test)]
