@@ -40,6 +40,18 @@ jobs:
           $packages = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages
           $wrong = @($packages | Where-Object { $_.version -cne $env:VERSION } | ForEach-Object { "$($_.name) $($_.version)" })
           if ($wrong) { throw "Asked for $env:VERSION, but main has $($wrong -join ', ')." }
+      # crates.io never replaces a version, and the dry run only warns of one.
+      - name: Require a version not yet published
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          $packages = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages
+          $taken = @(foreach ($name in $packages.Where({ $null -eq $_.publish }).name) {
+              $index = "https://index.crates.io/$($name.Substring(0, 2))/$($name.Substring(2, 2))/$name"
+              $lines = (Invoke-WebRequest $index -MaximumRetryCount 3 -RetryIntervalSec 5).Content -split "`n"
+              if ($lines.Where({ $_ }).ForEach({ ($_ | ConvertFrom-Json).vers }) -ccontains $env:VERSION) { $name }
+          })
+          if ($taken) { throw "$env:VERSION is already published for $($taken -join ', '): raise the workspace version." }
       - run: ./contrib/check.ps1 -Test -Toolchain 1.99.0
       # Packages and builds all of them before the first is published.
       - run: cargo publish --workspace --dry-run

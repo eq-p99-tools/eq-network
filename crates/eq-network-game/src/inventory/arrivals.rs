@@ -167,6 +167,7 @@ impl Inventory {
             InventoryUpdate::Remove(slot) if self.items.contains_key(slot) => Some(*slot),
             InventoryUpdate::Consume { slot, .. }
             | InventoryUpdate::Used(slot)
+            | InventoryUpdate::Unknown(slot)
             | InventoryUpdate::Deduct { slot, .. } => Some(*slot),
             _ => None,
         };

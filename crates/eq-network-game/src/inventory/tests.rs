@@ -348,7 +348,10 @@ fn zero_quantity_removal_clears_cursor_but_does_not_confirm_other_predictions() 
     state.apply(InventoryUpdate::Remove(InventorySlot(22)));
     assert!(!state.stale());
     for (opcode, count) in [(0x420f, 1), (0x4d81, 0), (0x1c4a, 0)] {
-        assert_eq!(mutation(opcode, count), InventoryUpdate::Invalidated);
+        assert_eq!(
+            mutation(opcode, count),
+            InventoryUpdate::Unknown(InventorySlot(30))
+        );
     }
 }
 
@@ -722,7 +725,29 @@ fn titanium_readable_fields_preserve_book_flag_separately_from_book_type() {
     fields[0] = "2";
     fields[100] = "invalid";
     let text = format!("{}\"{}\"{}", parts[0], fields.join("|"), parts[2]);
-    assert!(decode(0x5394, text.as_bytes()).is_err());
+    assert_eq!(unreadable(&snapshot(&text)).len(), 1);
+}
+
+/// The items a full inventory's text gives.
+fn snapshot(text: &str) -> Vec<InventoryItem> {
+    match decode(0x5394, text.as_bytes()).unwrap() {
+        Some(InventoryUpdate::Snapshot(items)) => items,
+        other => panic!("snapshot expected, got {other:?}"),
+    }
+}
+
+/// The items an inventory holds, in slot order.
+fn held(inventory: &Inventory) -> Vec<InventoryItem> {
+    inventory.items().values().cloned().collect()
+}
+
+/// The slots whose items could not be read.
+fn unreadable(items: &[InventoryItem]) -> Vec<i32> {
+    items
+        .iter()
+        .filter(|item| item.is_unreadable())
+        .map(|item| item.slot.0)
+        .collect()
 }
 
 /// A serialized Titanium item in `slot`, with `children` in its bag.
@@ -912,8 +937,15 @@ fn a_signed_recast_type_keeps_the_click_and_the_rest_of_the_snapshot() {
         assert_eq!(effect.recast_delay_seconds, 30);
         assert_eq!(effect.recast_type, group);
     }
+    // One that no server sends costs that item alone: its slot stays taken,
+    // by an item nothing can be done with, and the rest is as it was.
+    let good = snapshot(&packet("0"));
     for malformed in ["-2147483649", "4294967296", "invalid", ""] {
-        assert!(decode(0x5394, packet(malformed).as_bytes()).is_err());
+        let items = snapshot(&packet(malformed));
+        assert_eq!(unreadable(&items), [13], "{malformed}");
+        assert_eq!(items[0].details.id, 56066);
+        assert_eq!(items[0].activation, ItemActivation::default());
+        assert_eq!(items[1..], good[1..]);
     }
 }
 
@@ -1103,15 +1135,15 @@ fn malformed_frames_duplicates_and_bad_container_addresses_are_rejected_atomical
         assert!(decode(0x5394, &bag.as_bytes()[..end]).is_err(), "{end}");
     }
     assert!(decode(0x5394, (bag.clone() + &bag).as_bytes()).is_err());
-    assert!(decode(
-        0x5394,
-        wire(13, 100, 4, false, 0, &[(0, wire(0, 42, 0, true, 1, &[]))]).as_bytes()
-    )
-    .is_err());
     assert!(decode(0x5394, &vec![0; 1024 * 1024 + 1]).is_err());
     for n in 0..12 {
         assert!(decode(0x4d81, &vec![0; n]).is_err());
     }
+    // A worn bag's contents have no slot of their own; the bag's is taken.
+    let worn = wire(13, 100, 4, false, 0, &[(0, wire(0, 42, 0, true, 1, &[]))]);
+    let items = snapshot(&(worn + &bag));
+    assert_eq!(unreadable(&items), [13]);
+    assert_eq!(items[1..], snapshot(&bag)[..]);
 }
 
 #[test]
@@ -1264,16 +1296,18 @@ fn a_used_unit_or_charge_leaves_the_item_in_place() {
     assert_eq!(state.items[&InventorySlot(23)].charges, 1);
     assert_eq!(state.items[&InventorySlot(24)].charges, -1);
     assert!(!state.stale());
-    // Nothing there to use: this projection is wrong.
+    // Nothing there to use: this projection is wrong about that slot.
     state.apply(InventoryUpdate::Used(InventorySlot(25)));
-    assert!(state.stale());
+    assert_eq!(unreadable(&held(&state)), [25]);
+    assert!(!state.stale());
     // Nor can a stack of one stay.
     let mut state = snapshot();
     let mut last = state.items[&InventorySlot(22)].clone();
     last.stack_count = Some(1);
     state.apply(InventoryUpdate::Set(vec![last]));
     state.apply(InventoryUpdate::Used(InventorySlot(22)));
-    assert!(state.stale());
+    assert_eq!(unreadable(&held(&state)), [22]);
+    assert!(!state.stale());
     assert!(state.items.contains_key(&InventorySlot(22)));
 }
 
@@ -1374,7 +1408,8 @@ fn deductions_shrink_stacks_and_remove_whole_items() {
         slot: InventorySlot(24),
         quantity: 1,
     });
-    assert!(state.stale());
+    assert_eq!(unreadable(&held(&state)), [24]);
+    assert!(!state.stale());
 }
 
 #[test]
@@ -1589,7 +1624,15 @@ fn an_augment_out_of_its_sockets_or_with_children_is_unreadable() {
             "item outside container capacity",
         ),
     ] {
-        assert_eq!(augment_snapshot(&[record]).unwrap_err().to_string(), error);
+        let items = augment_snapshot(&[record, wire(24, 42, 0, false, 0, &[])]).unwrap();
+        let reasons: Vec<_> = items
+            .iter()
+            .filter_map(|item| Some(item.rules.unreadable.as_ref()?.reason.as_str()))
+            .collect();
+        assert_eq!(reasons, [error]);
+        assert!(!items
+            .iter()
+            .any(|item| item.slot.0 == 24 && item.is_unreadable()));
     }
 }
 

@@ -151,7 +151,8 @@ impl SelfBandage {
                 slot,
                 charge: false,
             }
-            | InventoryUpdate::Remove(slot) => *slot,
+            | InventoryUpdate::Remove(slot)
+            | InventoryUpdate::Unknown(slot) => *slot,
             _ => return None,
         };
         // A bandaging takes one bandage from one place, so one observed
