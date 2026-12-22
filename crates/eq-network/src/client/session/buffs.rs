@@ -4,6 +4,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::server_rules::BuffCancel;
 use eq_network_game::{
     buffs::{
         cancel::{self, Progress, Request},
@@ -24,7 +25,6 @@ const WAIT: Duration = Duration::from_secs(5);
 
 type FadeEvidence = (Option<(u32, u32)>, Option<u32>);
 
-#[derive(Default)]
 pub(super) struct Buffs {
     slots: Option<BTreeMap<u32, Buff>>,
     /// Conflicting fade-slot evidence must not authorize a cancellation of
@@ -33,27 +33,22 @@ pub(super) struct Buffs {
     revision: u64,
     /// The cancellation waited on, with its admission and when it was sent.
     pending: Option<(u64, Request, Instant)>,
-    p99: bool,
-    /// TAKP's and Quarm's 20-byte `OP_Buff` (6.604 E3).
-    eqmac: bool,
+    /// What the server takes to end a buff.
+    cancel: BuffCancel,
 }
 
 impl Buffs {
-    /// Uses the two Titanium packets for one ordinary P99 cancel action.
-    pub(super) fn project1999() -> Self {
+    /// Buffs ended as the server takes it. TAKP and Quarm read theirs in
+    /// their own `Handle_OP_Buff` (6.604 E3, source-derived, not yet live);
+    /// the same beneficial-only check holds there, though TAKP would fade
+    /// any spell named.
+    pub(super) const fn new(cancel: BuffCancel) -> Self {
         Self {
-            p99: true,
-            ..Self::default()
-        }
-    }
-
-    /// TAKP and Quarm, from their own `Handle_OP_Buff` (6.604 E3,
-    /// source-derived, not yet live). The same beneficial-only check holds
-    /// there: TAKP would fade any spell named.
-    pub(super) fn eqmac() -> Self {
-        Self {
-            eqmac: true,
-            ..Self::default()
+            slots: None,
+            uncertain: BTreeSet::new(),
+            revision: 0,
+            pending: None,
+            cancel,
         }
     }
 
@@ -80,25 +75,34 @@ impl Buffs {
             .as_ref()
             .map(|player| player.spawn_id)
             .ok_or("The player is unavailable")?;
-        if self.p99 {
-            let [fade, clear] = cancel::project1999_packets(own, request.slot, request.spell_id)
-                .map_err(Refused::by_rule)?;
-            Ok((fade, Some(clear)))
-        } else {
-            let buff = request
+        let record = || {
+            request
                 .record(self.slots.as_ref())
-                .ok_or("The selected buff slot is unavailable")?;
-            let packet = if self.eqmac {
+                .ok_or("The selected buff slot is unavailable")
+        };
+        match self.cancel {
+            BuffCancel::FadeThenClear => {
+                let [fade, clear] =
+                    cancel::project1999_packets(own, request.slot, request.spell_id)
+                        .map_err(Refused::by_rule)?;
+                Ok((fade, Some(clear)))
+            }
+            BuffCancel::OneRecord => Ok((
+                cancel::titanium_packet(own, request.slot, record()?).map_err(Refused::by_rule)?,
+                None,
+            )),
+            BuffCancel::MacRecord => {
+                let buff = record()?;
                 // The Titanium program's slot model is not the Mac one's.
                 Refused::unless(
                     matches!(request.placement, cancel::Placement::Received),
                     "The selected buff slot is unavailable",
                 )?;
-                cancel::eqmac_packet(own, request.slot, buff).map_err(Refused::by_rule)?
-            } else {
-                cancel::titanium_packet(own, request.slot, buff).map_err(Refused::by_rule)?
-            };
-            Ok((packet, None))
+                Ok((
+                    cancel::eqmac_packet(own, request.slot, buff).map_err(Refused::by_rule)?,
+                    None,
+                ))
+            }
         }
     }
 
@@ -244,6 +248,11 @@ impl Buffs {
 }
 
 impl Feature for Buffs {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![("buff_cancel", format!("{:?}", self.cancel))]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         vec![crate::world::Capability::CancellingBuffs]
     }
@@ -317,11 +326,7 @@ impl Feature for Buffs {
     }
 
     fn connection_ended(&mut self, _world: &mut World) {
-        *self = Self {
-            p99: self.p99,
-            eqmac: self.eqmac,
-            ..Self::default()
-        };
+        *self = Self::new(self.cancel);
     }
 
     fn observe(

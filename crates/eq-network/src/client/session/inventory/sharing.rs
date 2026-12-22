@@ -48,6 +48,7 @@ use crate::client::session::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::server_rules::CoinSplit;
 use eq_network_game::split::eqmac_take;
 use eq_network_game::{
     message::Message,
@@ -86,10 +87,10 @@ struct Split {
 
 /// The split and the change in flight, and the profile's automatic
 /// splitting until the admission reports it.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct Sharing {
-    /// TAKP and Quarm: one split at a time, settled by what they send back.
-    eqmac: bool,
+    /// What the server says after a split.
+    answer: CoinSplit,
     split: Option<Split>,
     change: Option<Instant>,
     profile_auto_split: Option<bool>,
@@ -110,13 +111,29 @@ fn refused(session_id: u64, reason: &str, out: &mut Out<'_, '_>) -> Result<()> {
 }
 
 impl Sharing {
-    /// Sharing on TAKP and Quarm, whose answers to a split
-    /// [`Self::eqmac_answer`] follows.
-    pub(super) fn eqmac() -> Self {
+    /// Sharing on a server that says this after a split.
+    pub(super) const fn new(answer: CoinSplit) -> Self {
         Self {
-            eqmac: true,
-            ..Self::default()
+            answer,
+            split: None,
+            change: None,
+            profile_auto_split: None,
         }
+    }
+
+    /// Whether the server's answers to a split are followed
+    /// ([`Self::eqmac_answer`]), one split at a time.
+    const fn answered(&self) -> bool {
+        match self.answer {
+            CoinSplit::Answered => true,
+            CoinSplit::Silent => false,
+        }
+    }
+
+    /// How the server answers a split, for the rule table.
+    #[cfg(test)]
+    pub(super) const fn split_rule(&self) -> CoinSplit {
+        self.answer
     }
 
     /// Whether a banker's change holds the coins.
@@ -145,7 +162,7 @@ impl Sharing {
                 .log
                 .diagnostic("Split withheld while a banker's change is unanswered".into());
         }
-        if self.eqmac && self.split.is_some() {
+        if self.answered() && self.split.is_some() {
             // A second split would muddle the first one's four additions
             // (ours; the program's handling of one is unread, 6.585c).
             return actions::refuse(command, "Wait for the last split's answer.", out.log);
@@ -258,7 +275,7 @@ impl Sharing {
 
     /// Follows what TAKP and Quarm send back after a split, once the
     /// addition is in the purse: a refusal's line, then four additions. Only
-    /// sharing made with [`Self::eqmac`] follows them; only the `EQMac`
+    /// a server that answers a split sends them; only the `EQMac`
     /// reader makes [`Message::SplitRefused`] and [`Message::PurseAdded`].
     ///
     /// The purse settles only if nothing else moved it meanwhile: it must
@@ -270,7 +287,7 @@ impl Sharing {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        if !self.eqmac {
+        if !self.answered() {
             return Ok(());
         }
         let Some(split) = &mut self.split else {
@@ -344,10 +361,7 @@ impl Sharing {
     /// profile's automatic splitting.
     pub(super) fn admitted(&mut self, out: &mut Out<'_, '_>) -> Result<()> {
         let profile = self.profile_auto_split.take();
-        *self = Self {
-            eqmac: self.eqmac,
-            ..Self::default()
-        };
+        *self = Self::new(self.answer);
         if let Some(on) = profile {
             out.log
                 .send(ClientEvent::World(WorldEvent::AutoSplit(on)))?;

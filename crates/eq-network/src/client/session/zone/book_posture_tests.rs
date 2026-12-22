@@ -14,7 +14,7 @@ fn fixture(posture: Option<PostureState>) -> (Features, World) {
             Box::new(Spellbook::new(super::super::spellbook::Edits::default())),
         ],
         choices: vec![],
-        spell_landing_flag: None,
+        server: eq_network_game::server_rules::Server::EqEmu,
         answers_list_polls: false,
         dialect: eq_network_game::GameDialect::Titanium,
         server_filters_at_once: false,

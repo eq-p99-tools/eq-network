@@ -19,6 +19,7 @@ use super::{
     motion, zoning, ClientCommand, ClientEvent, ConnectionStage, ConnectionState, ZoneExit,
 };
 use anyhow::{bail, ensure, Context, Result};
+use eq_network_game::server_rules::ServerRules;
 use eq_network_game::{
     boats::riders,
     message::{Message, Part},
@@ -79,6 +80,8 @@ pub(super) struct Transfers {
     /// A profile-specific stand-in used only in approval of a bind transfer
     /// back to this exact current zone. Never applies to ordinary transfers.
     same_zone_bind_reply: Option<u16>,
+    /// Whether an unasked offer of the bind point says the player died.
+    bind_offer_means_death: bool,
 }
 
 impl Transfers {
@@ -90,12 +93,14 @@ impl Transfers {
             bind: None,
             going_home: None,
             same_zone_bind_reply: None,
+            bind_offer_means_death: false,
         }
     }
 
-    /// Quarm's worldserver.cpp answers a same-zone move with zone 185.
-    pub(super) fn with_same_zone_bind_reply(mut self, alias: u16) -> Self {
-        self.same_zone_bind_reply = Some(alias);
+    /// Reads the server's moves to the bind point by its rules.
+    pub(super) const fn under(mut self, rules: &ServerRules) -> Self {
+        self.same_zone_bind_reply = rules.same_zone_bind_reply.value;
+        self.bind_offer_means_death = rules.bind_offer_means_death.value;
         self
     }
 
@@ -428,6 +433,20 @@ fn relocate(position: Position, world: &mut World, now: Instant) -> Result<()> {
 }
 
 impl Feature for Transfers {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![
+            (
+                "same_zone_bind_reply",
+                format!("{:?}", self.same_zone_bind_reply),
+            ),
+            (
+                "bind_offer_means_death",
+                self.bind_offer_means_death.to_string(),
+            ),
+        ]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         use crate::world::Capability;
         vec![Capability::Zoning]
@@ -552,9 +571,7 @@ impl Feature for Transfers {
                 out.log.dropped("a zone offer while the player departs")
             }
             Message::ZoneOffer(offer)
-                if self.same_zone_bind_reply.is_some()
-                    && offer.to_bind
-                    && !world.lifecycle.is_dead() =>
+                if self.bind_offer_means_death && offer.to_bind && !world.lifecycle.is_dead() =>
             {
                 // Quarm's only outgoing GMGoto is ZoneToBindPoint (Death
                 // Only); forced non-death binds use RequestClientZoneChange.

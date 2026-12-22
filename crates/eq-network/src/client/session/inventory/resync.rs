@@ -100,11 +100,12 @@ mod tests {
                 ..Allowances::default()
             };
             let belongings = Belongings::under(
-                MoveRules::Quarm,
+                eq_network_game::server_rules::Server::Quarm.rules(),
                 Quotes::of(eq_network_game::GameDialect::EqMac),
                 allows,
                 AutoEat::Anything,
-            );
+            )
+            .unwrap();
             for (bit, command) in commands.iter().enumerate() {
                 assert_eq!(belongings.owns(command), bits & (1 << bit) != 0);
             }

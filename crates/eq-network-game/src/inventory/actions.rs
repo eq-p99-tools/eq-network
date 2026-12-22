@@ -117,7 +117,49 @@ impl MoveRules {
     /// Whether this policy offers explicit destruction of a cursor item.
     #[must_use]
     pub const fn supports_cursor_destruction(self) -> bool {
-        matches!(self, Self::EqEmu)
+        match self {
+            Self::EqEmu => true,
+            Self::Takp | Self::Quarm => false,
+        }
+    }
+
+    /// Whether items go where the `EQMac` servers let them: fewer worn slots
+    /// for bags, books and arrows, and no charm slot.
+    #[must_use]
+    pub const fn eqmac_placement(self) -> bool {
+        match self {
+            Self::Takp | Self::Quarm => true,
+            Self::EqEmu => false,
+        }
+    }
+
+    /// Whether a move or trade needs an item whose fields the session has
+    /// established. Quarm's do: what it does with others is not read.
+    #[must_use]
+    pub const fn established_items_only(self) -> bool {
+        match self {
+            Self::Quarm => true,
+            Self::EqEmu | Self::Takp => false,
+        }
+    }
+
+    /// Whether a purchase arrives on the cursor, which must be empty for it.
+    #[must_use]
+    pub const fn purchase_on_cursor(self) -> bool {
+        match self {
+            Self::EqEmu => true,
+            Self::Takp | Self::Quarm => false,
+        }
+    }
+
+    /// Whether a practice's cost leaves the purse without a word to the
+    /// client (6.597).
+    #[must_use]
+    pub const fn practice_paid_silently(self) -> bool {
+        match self {
+            Self::Takp | Self::Quarm => true,
+            Self::EqEmu => false,
+        }
     }
 
     /// Legacy Titanium refusal window. `EQMac` has no generic positive move
@@ -349,7 +391,7 @@ impl Inventory {
             !request.from.is_trade(),
             "Cancel the trade to take an item back"
         );
-        if matches!(rules, MoveRules::Takp | MoveRules::Quarm) {
+        if rules.eqmac_placement() {
             Self::check_eqmac_move(request)?;
         }
         if request.to.is_trade() {
@@ -362,7 +404,7 @@ impl Inventory {
             .usable(request.from)
             .map_err(Error::msg)?
             .context("Source slot is empty")?;
-        if rules == MoveRules::Quarm {
+        if rules.established_items_only() {
             self.check_quarm_source(request, source)?;
         }
         self.check_source_container(rules, request.from)?;
@@ -625,7 +667,7 @@ impl Inventory {
                         && stat.value > i32::from(actor.level)),
                 "Your level is too low for this item"
             );
-            if matches!(rules, MoveRules::Takp | MoveRules::Quarm) {
+            if rules.eqmac_placement() {
                 self.check_takp_worn(slot, item)?;
             }
             self.check_hands(rules, slot, item, actor)?;

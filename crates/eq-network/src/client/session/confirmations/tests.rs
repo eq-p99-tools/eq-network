@@ -4,6 +4,7 @@ use eq_network_game::confirmations::OfferAnswer;
 use eq_network_game::confirmations::{
     eqmac_translocate_answer, titanium_translocate, titanium_translocate_answer,
 };
+use eq_network_game::server_rules::Server;
 use eq_network_game::stamp::Stamp;
 use eq_network_game::{stamp::Admitted, zoning::ZoningAnswer};
 
@@ -12,7 +13,7 @@ fn replay_history_saturation_never_evicts_an_issued_question() {
     let mut world = World::new(5);
     *world.admitted = Some(Instant::now());
     let mut pending = Pending::<usize>::default();
-    let deadline = Instant::now() + TITANIUM_TIMEOUT;
+    let deadline = Instant::now() + Duration::from_secs(300);
     for id in 0..MAX_ISSUED_CONSENT {
         assert!(pending
             .open(
@@ -53,7 +54,7 @@ fn answer(offer_id: ConsentId, accept: bool) -> ClientCommand {
 
 #[test]
 fn replacement_and_duplicate_translocates_require_the_current_identity() {
-    let mut feature = Translocate::new(TITANIUM_TIMEOUT);
+    let mut feature = Translocate::new(Server::EqEmu.rules());
     let mut world = World::new(5);
     *world.admitted = Some(Instant::now());
     let offer = |zone| titanium_translocate(&translocate_record(zone)).unwrap();
@@ -117,7 +118,7 @@ fn replacement_and_duplicate_translocates_require_the_current_identity() {
 
 #[test]
 fn an_unanswered_titanium_translocate_declines_once_at_its_deadline() {
-    let mut feature = Translocate::new(TITANIUM_TIMEOUT);
+    let mut feature = Translocate::new(Server::EqEmu.rules());
     let mut world = World::new(5);
     *world.admitted = Some(Instant::now());
     let offer = titanium_translocate(&translocate_record(4)).unwrap();
@@ -174,7 +175,7 @@ fn p99_completion_requires_a_current_exact_yes_and_is_consumed_once() {
         body[88..].copy_from_slice(&answer.to_le_bytes());
         eq_network_game::message::titanium(TRANSLOCATE_OPCODE, &body).remove(0)
     };
-    let mut feature = Translocate::project1999();
+    let mut feature = Translocate::new(Server::Project1999.rules());
     let mut world = World::new(5);
     let mut player = testing::player(7);
     player.position.heading = 64.0;
@@ -259,7 +260,7 @@ fn death_or_transfer_discards_consent_even_if_the_zone_later_resumes() {
         })),
         Message::ZoneOffer(transfer),
     ] {
-        let mut feature = Translocate::new(TITANIUM_TIMEOUT);
+        let mut feature = Translocate::new(Server::EqEmu.rules());
         let mut world = World::new(5);
         *world.admitted = Some(now);
         let opened = testing::run(|out| {

@@ -280,7 +280,7 @@ fn only_the_matching_latched_send_refusal_is_deferred() {
         let mut features = Features {
             provided: vec![Box::new(Respond(different)), Box::new(camp)],
             choices: Vec::new(),
-            spell_landing_flag: None,
+            server: eq_network_game::server_rules::Server::EqEmu,
             answers_list_polls: false,
             dialect: eq_network_game::GameDialect::Titanium,
             server_filters_at_once: false,

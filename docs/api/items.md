@@ -43,9 +43,9 @@ events, with existing uncertainty, correction and snapshot rules unchanged.
 
 ## Inventory planning policy and arrival weight bounds
 
-`Client::inventory_move_rules()` returns `Option<MoveRules>` before connecting.
-The selected `ServerType` supplies this same value to its worker inventory
-factory. Hosts must use it for queued placement projections, rather than
+`inventory_moves` in the [server's rules](../../API-CONTRACT.md#server-rules) is an
+`Option<MoveRules>`, and the session plans moves by the same value. Hosts must
+use it for queued placement projections, rather than
 assuming `EqEmu` rules from the installed generation. None means there is no
 inventory movement policy; it is not permission to choose a fallback.
 

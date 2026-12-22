@@ -522,8 +522,12 @@ impl<T> Waiting<T> {
         if self.undelivered.is_some_and(|until| now < until) {
             return Ok(false);
         }
-        // The last datagram came this long ago, or up to a second longer.
-        let silence = Duration::from_secs(out.sink.last_received_seconds());
+        // Whole seconds say only that the last datagram came up to a second
+        // before this.
+        let last = out.sink.last_received_at().or_else(|| {
+            let silence = Duration::from_secs(out.sink.last_received_seconds());
+            now.checked_sub(silence + Duration::from_secs(1))
+        });
         let since = |then: Instant| now.saturating_duration_since(then);
         let mut expired = false;
         let mut unanswered = Vec::new();
@@ -542,8 +546,8 @@ impl<T> Waiting<T> {
             let Some(ended) = entry.ended.filter(|_| entry.stage == Stage::Late) else {
                 continue;
             };
-            if entry.heard.is_none() && since(ended) > silence + Duration::from_secs(1) {
-                entry.heard = now.checked_sub(silence);
+            if entry.heard.is_none() {
+                entry.heard = last.filter(|last| *last > ended);
             }
             if since(ended) >= wait && entry.heard.is_some_and(|heard| since(heard) >= SETTLED) {
                 entry.stage = Stage::GivenUp;

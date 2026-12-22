@@ -44,7 +44,7 @@ fn refused(groups: &mut Groups, world: &mut World, command: &ClientCommand) -> O
 
 #[test]
 fn an_invitation_is_answered_once_and_disband_declines_one() {
-    let mut groups = Groups::default();
+    let mut groups = Groups::new(GroupRequests::Stock);
     let mut world = World::new(5);
     let follow = ClientCommand::Group(Stamp::now(5).on(GroupCommand::Follow {
         inviter: "Leader".into(),
@@ -93,7 +93,7 @@ fn an_invitation_is_answered_once_and_disband_declines_one() {
 
 #[test]
 fn an_invitation_names_a_player_and_being_in_a_group_answers_any() {
-    let mut groups = Groups::default();
+    let mut groups = Groups::new(GroupRequests::Stock);
     let mut world = World::new(5);
     let invite = |name: &str| {
         ClientCommand::Group(Stamp::now(5).on(GroupCommand::Invite { name: name.into() }))
@@ -141,7 +141,7 @@ fn an_invitation_names_a_player_and_being_in_a_group_answers_any() {
 
 #[test]
 fn only_the_leader_of_a_group_with_room_invites() {
-    let mut groups = Groups::default();
+    let mut groups = Groups::new(GroupRequests::Stock);
     let mut world = World::new(5);
     let invite = ClientCommand::Group(Stamp::now(5).on(GroupCommand::Invite {
         name: "Friend".into(),
@@ -228,7 +228,7 @@ fn only_the_leader_of_a_group_with_room_invites() {
 
 #[test]
 fn a_group_listed_before_the_admission_is_told_after_it() {
-    let mut groups = Groups::default();
+    let mut groups = Groups::new(GroupRequests::Stock);
     let mut world = World::new(5);
     let listed = GroupUpdate::Members {
         leader: String::new(),
@@ -294,7 +294,7 @@ fn consent(groups: &Groups, accept: bool) -> ClientCommand {
 
 #[test]
 fn native_second_offers_preserve_consent_and_same_inviter_replacement_gets_a_new_id() {
-    let mut groups = Groups::titanium();
+    let mut groups = Groups::new(GroupRequests::Native);
     let mut world = World::new(5);
     let first = native_offer(&mut groups, &mut world, 0x1b48, "Leader");
     first.result.unwrap();
@@ -363,7 +363,7 @@ fn native_second_offers_preserve_consent_and_same_inviter_replacement_gets_a_new
 
 #[test]
 fn native_invites_follow_reported_leadership_and_leave_waits_for_server_news() {
-    let mut groups = Groups::titanium();
+    let mut groups = Groups::new(GroupRequests::Native);
     let mut world = World::new(5);
     let invite = ClientCommand::Group(Stamp::now(5).on(GroupCommand::Invite {
         name: "Friend".into(),
@@ -449,7 +449,7 @@ impl super::super::feature::Sink for FailingSink {
 #[test]
 fn failed_answers_retain_consent_without_claiming_membership_or_retrying() {
     for accept in [false, true] {
-        let mut groups = Groups::titanium();
+        let mut groups = Groups::new(GroupRequests::Native);
         let mut world = World::new(5);
         native_offer(&mut groups, &mut world, 0x12d6, "Leader")
             .result
@@ -483,7 +483,7 @@ fn failed_answers_retain_consent_without_claiming_membership_or_retrying() {
 
 #[test]
 fn malformed_unaddressed_preadmission_and_exhausted_offers_send_nothing() {
-    let mut groups = Groups::titanium();
+    let mut groups = Groups::new(GroupRequests::Native);
     let mut world = World::new(5);
     let packet = group::invite("Tester", "Leader").unwrap();
     let mut message = Message::Event(WorldEvent::Group(
@@ -520,7 +520,7 @@ fn malformed_unaddressed_preadmission_and_exhausted_offers_send_nothing() {
 }
 #[test]
 fn native_profile_and_later_leader_news_are_staged_in_order() {
-    let mut groups = Groups::titanium();
+    let mut groups = Groups::new(GroupRequests::Native);
     let mut world = World::new(5);
     let mut profile = vec![0; 19592];
     profile[12940..12946].copy_from_slice(b"Tester");
@@ -562,7 +562,7 @@ fn native_profile_and_later_leader_news_are_staged_in_order() {
 }
 #[test]
 fn formation_retains_earlier_members_and_uses_the_reported_leader() {
-    let mut groups = Groups::titanium();
+    let mut groups = Groups::new(GroupRequests::Native);
     let mut world = World::new(5);
     hear(
         &mut groups,

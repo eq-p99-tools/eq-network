@@ -10,7 +10,11 @@ use super::{
 };
 use eq_network_game::movement::MotionCommand;
 use eq_network_game::{chat::ChatCommand, stamp::Stamp};
-use eq_network_game::{spells::SpellbookCommand, stamp::Stamped};
+use eq_network_game::{
+    server_rules::{PeerClose, Server},
+    spells::SpellbookCommand,
+    stamp::Stamped,
+};
 
 use super::admission::{Handshake, HandshakeComplete, Zone};
 use super::coverage::{Stage, Unheard};
@@ -34,9 +38,8 @@ const OWNER: Owner = Owner(());
 struct Features {
     provided: Vec<Box<dyn Feature>>,
     choices: Vec<crate::world::Capability>,
-    /// The spell action flag that says a spell landed, as the server type
-    /// says.
-    spell_landing_flag: Option<u8>,
+    /// The server, told to the host with the admission.
+    server: Server,
     answers_list_polls: bool,
     /// The server type's client generation.
     dialect: eq_network_game::GameDialect,
@@ -72,6 +75,7 @@ impl Features {
             }
             features.push(provided.feature);
         }
+        let rules = server.rules();
         // What one feature offers is offered, whatever another leaves to the
         // player.
         choices.retain(|capability| !offered.contains(capability));
@@ -80,11 +84,11 @@ impl Features {
         Self {
             provided: features,
             choices,
-            spell_landing_flag: server.spell_landing_flag(),
-            answers_list_polls: server.answers_list_polls(),
+            server: rules.server,
+            answers_list_polls: rules.list_polls.value,
             dialect: server.wire().dialect(),
             server_filters_at_once: server.server_filters_at_once(),
-            gameplay_departures: server.offers_gameplay_departures(),
+            gameplay_departures: rules.gameplay_departures.value,
         }
     }
 
@@ -315,18 +319,15 @@ impl Features {
     fn receive_failed(
         &mut self,
         error: &anyhow::Error,
-        protocol: crate::client::ServerProtocol,
+        close: PeerClose,
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         use eq_network_transport::modern::SessionTermination;
         let closed = Some(SessionTermination::PeerDisconnected { reason: None });
-        let expected_close = match protocol {
-            crate::client::ServerProtocol::Project1999 => true,
-            crate::client::ServerProtocol::EqEmu
-            | crate::client::ServerProtocol::Quarm
-            | crate::client::ServerProtocol::Takp
-            | crate::client::ServerProtocol::EqEmuRof2 => false,
+        let expected_close = match close {
+            PeerClose::CampDone => true,
+            PeerClose::Failure => false,
         };
         if expected_close
             && error.downcast_ref::<SessionTermination>().copied() == closed
@@ -496,7 +497,7 @@ fn run_connected_owner(
     let filters = context.server_filters.borrow().clone();
     let mut admission = server.wire().admit(
         &config.character,
-        server.profile_turn(),
+        server.rules().saved_heading_turn.value,
         &mut Handshake {
             session,
             shield,
@@ -684,7 +685,7 @@ fn run_connected_owner(
                 if !recording_only {
                     features.receive_failed(
                         &error,
-                        config.protocol,
+                        server.rules().peer_close.value,
                         &mut world,
                         &mut Out {
                             now: Instant::now(),
@@ -1359,7 +1360,7 @@ fn admit(
             zone_id: world.zone.0,
             player: Box::new(player),
             far_clip: zone.far_clip,
-            spell_landing_flag: features.spell_landing_flag,
+            server: features.server,
         }))?;
     if let Some(sky) = zone.sky {
         out.log

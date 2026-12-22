@@ -34,6 +34,7 @@ use eq_network_game::merchant::MerchantCommand;
 use eq_network_game::money::CoinAnswer;
 use eq_network_game::poisons::PoisonCommand;
 use eq_network_game::poisons::PoisoningAnswer;
+use eq_network_game::server_rules::ServerRules;
 use eq_network_game::{bandolier::BandolierCommand, stamp::Stamped};
 use eq_network_game::{
     exchange::ExchangeUpdate,
@@ -220,7 +221,7 @@ fn tell_purse_uncertain(world: &World, out: &mut Out<'_, '_>) -> Result<()> {
 fn eqmac_practice_cost(rules: MoveRules, message: &Message) -> Option<u64> {
     match message {
         Message::Event(WorldEvent::Training(TrainingUpdate::Trained { cost, .. }))
-            if *cost > 0 && matches!(rules, MoveRules::Takp | MoveRules::Quarm) =>
+            if *cost > 0 && rules.practice_paid_silently() =>
         {
             Some(*cost)
         }
@@ -669,29 +670,32 @@ impl Belongings {
     #[cfg(test)]
     pub(super) fn new(auto_eat: eq_network_game::food::AutoEat) -> Self {
         Self::under(
-            MoveRules::EqEmu,
+            eq_network_game::server_rules::Server::EqEmu.rules(),
             Quotes::WithRate,
             Allowances::STANDARD,
             auto_eat,
         )
+        .unwrap()
     }
 
-    /// Belongings whose items the player moves under a server type's
-    /// `rules`, with what else it `allows`, and merchant packets priced as
+    /// Belongings whose items the player moves under a server's `rules`, or
+    /// none where it has none for them, with what else it `allows`, and merchant packets priced as
     /// `quotes` says. Without meals the session never eats; with them it
     /// eats and drinks when the server's own client would, by the rules'
     /// threshold.
     pub(super) fn under(
-        rules: MoveRules,
+        rules: &ServerRules,
         quotes: Quotes,
         allows: Allowances,
         auto_eat: eq_network_game::food::AutoEat,
-    ) -> Self {
+    ) -> Option<Self> {
+        let sharing = sharing::Sharing::new(rules.coin_split.value);
+        let rules = rules.inventory_moves.value?;
         let hungry = match rules {
             MoveRules::EqEmu => eq_network_game::food::HUNGRY,
             MoveRules::Takp | MoveRules::Quarm => eq_network_game::food::TAKP_HUNGRY,
         };
-        Self {
+        Some(Self {
             allows,
             rules,
             moves: MoveOrder::default(),
@@ -700,13 +704,10 @@ impl Belongings {
             merchant: OpenMerchant::default(),
             quotes,
             meals: meals::Meals::new(auto_eat, hungry),
-            sharing: match rules {
-                MoveRules::EqEmu => sharing::Sharing::default(),
-                MoveRules::Takp | MoveRules::Quarm => sharing::Sharing::eqmac(),
-            },
+            sharing,
             poisons: poisons::Poisons::default(),
             heard: false,
-        }
+        })
     }
 
     /// Moves an item, predicting where it lands until the server refuses the
@@ -942,7 +943,7 @@ impl Belongings {
         if let Err(refused) = self.trades.check(command) {
             return merchant_refused(world, refused.reason(), out);
         }
-        if self.rules == MoveRules::Quarm {
+        if self.rules.established_items_only() {
             if let Some(reason) = self.quarm_trade_refusal(command, world) {
                 return merchant_refused(world, reason, out);
             }
@@ -951,7 +952,7 @@ impl Belongings {
             ClientCommand::Merchant(Stamped {
                 command: MerchantCommand::Buy { .. },
                 ..
-            }) if self.rules == MoveRules::EqEmu
+            }) if self.rules.purchase_on_cursor()
                 && (!world.inventory.received()
                     || world.inventory.stale()
                     || world.inventory.items().contains_key(&InventorySlot::CURSOR)
@@ -965,7 +966,7 @@ impl Belongings {
             ClientCommand::Merchant(Stamped {
                 command: MerchantCommand::Buy { slot, quantity, .. },
                 ..
-            }) if self.rules == MoveRules::EqEmu
+            }) if self.rules.purchase_on_cursor()
                 && !self.merchant.titanium_quantity_known(*slot, *quantity) =>
             {
                 Some("That purchase quantity is not available")
@@ -1339,6 +1340,11 @@ pub(super) fn merchant_view(message: &mut Message) {
 }
 
 impl Feature for Belongings {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![("coin_split", format!("{:?}", self.sharing.split_rule()))]
+    }
+
     /// A bandolier swap's moves are predicted by its own feature, and
     /// `EQEmu` confirms them no more than an ordinary move's: they settle
     /// by the same silence (6.566). A swap goes only with no prediction
@@ -1487,7 +1493,7 @@ impl Feature for Belongings {
             ClientCommand::Inventory(Stamped {
                 command: InventoryCommand::Destroy(_),
                 ..
-            }) => self.allows.items && self.rules == MoveRules::EqEmu,
+            }) => self.allows.items && self.rules.supports_cursor_destruction(),
             ClientCommand::Inventory(Stamped {
                 command: InventoryCommand::Drop(_),
                 ..

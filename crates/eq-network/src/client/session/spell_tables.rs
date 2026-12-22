@@ -6,51 +6,27 @@ use eq_network_game::{
     world::WorldEvent,
 };
 
-/// A server policy's interpretation of its spell-table messages.
-pub(super) trait Policy: Sync {
-    /// The installed provider semantics required by this emitting policy.
-    fn provider_policy(&self) -> ProviderPolicy;
-    /// A complete update or visible failure; `None` for another opcode.
-    fn read(&self, stage: Stage, opcode: u16, body: &[u8]) -> Option<Update>;
-}
-
-/// P99's source registration and cached-definition replay policy.
-pub(super) struct P99;
-
-impl Policy for P99 {
-    fn provider_policy(&self) -> ProviderPolicy {
-        ProviderPolicy::Project1999
+/// Reads P99's source registration and cached-definition replay: a complete
+/// update or visible failure; `None` for another opcode.
+fn read(stage: Stage, opcode: u16, body: &[u8]) -> Option<Update> {
+    let kind = Kind::from_opcode(opcode)?;
+    if !matches!(
+        (kind, stage),
+        (Kind::Registration, Stage::World) | (Kind::Replay, Stage::Zone { .. })
+    ) {
+        return Some(Update::Unavailable {
+            kind,
+            reason: Unavailable::UnexpectedStage,
+        });
     }
-
-    fn read(&self, stage: Stage, opcode: u16, body: &[u8]) -> Option<Update> {
-        let kind = Kind::from_opcode(opcode)?;
-        if !matches!(
-            (kind, stage),
-            (Kind::Registration, Stage::World) | (Kind::Replay, Stage::Zone { .. })
-        ) {
-            return Some(Update::Unavailable {
-                kind,
-                reason: Unavailable::UnexpectedStage,
-            });
-        }
-        Some(match spell_tables::decode(opcode, body) {
-            Ok(Some(table)) => Update::Table(table),
-            Ok(None) => return None,
-            Err(error) => Update::Unavailable {
-                kind,
-                reason: Unavailable::Malformed(error),
-            },
-        })
-    }
-}
-
-/// Resolve provider semantics from the same optional owner as packet emission.
-pub(in crate::client) fn provider_policy(
-    protocol: crate::client::ServerProtocol,
-) -> ProviderPolicy {
-    super::servers::server_type(protocol)
-        .spell_tables()
-        .map_or(ProviderPolicy::Installed, Policy::provider_policy)
+    Some(match spell_tables::decode(opcode, body) {
+        Ok(Some(table)) => Update::Table(table),
+        Ok(None) => return None,
+        Err(error) => Update::Unavailable {
+            kind,
+            reason: Unavailable::Malformed(error),
+        },
+    })
 }
 
 /// One network attempt's ordering, shared across its world/zone transports.
@@ -101,10 +77,11 @@ pub(super) fn receive(
     body: &[u8],
     log: &mut Events<'_>,
 ) -> Result<bool> {
-    let Some(update) = server
-        .spell_tables()
-        .and_then(|policy| policy.read(stage, opcode, body))
-    else {
+    let update = match server.rules().spell_tables.value {
+        ProviderPolicy::Installed => None,
+        ProviderPolicy::Project1999 => read(stage, opcode, body),
+    };
+    let Some(update) = update else {
         return Ok(false);
     };
     let event = log.spell_tables.next(stage, update)?;

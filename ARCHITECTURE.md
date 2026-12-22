@@ -90,19 +90,21 @@ to send and what the session does with it. A test holds the tables to the decode
 
 ## Generations and server types
 
-Three kinds of difference have three places:
+Four kinds of difference have four places:
 
 - **`GameDialect`** and **`Wire`** (`session/wire.rs`): what the player's client program
   does. Titanium for P99 and stock EQEmu, EQMac for Quarm and TAKP. Packet layouts,
   opcodes and the program's own limits. RoF2 is a third, unfinished one: its code is
   behind the `rof2` build feature, off by default, and no session starts with it
   ([RoF2 status](docs/adding-a-generation.md#rof2-status-placeholder)).
-- **`ServerType`** (`session/servers.rs`): what one server software does. Which features
-  it offers and with which rules. A default of "none" means the server type does not
-  have the feature.
+- **`ServerRules`** (`server_rules` in `eq-network-game`): how one server behaves where
+  servers differ. One file for each server answers every rule and says what the answer
+  rests on, and [docs/api/server-rules.md](docs/api/server-rules.md) prints them.
+- **`ServerType`** (`session/servers.rs`): which features one server offers. A default of
+  "none" means the server type does not have the feature.
 - **`Feature`**: how a part of the game works, the same for every server type that
   offers it. A feature takes its rules when the server type builds it, so a new rule that
-  differs by server goes in `ServerType` and not in a check inside the feature.
+  differs by server goes in `ServerRules` and not in a check inside the feature.
 
 The [README's table](README.md#server-types) lists every capability by server type,
 and `session/zone/readme_tests.rs` fails when it differs from the code.
@@ -114,6 +116,7 @@ and `session/zone/readme_tests.rs` fails when it differs from the code.
 | A packet's layout or a value's valid range | `eq-network-game`, in the module for that part of the game |
 | Retransmission, ordering, compression | `eq-network-transport` |
 | When something is sent, or what an answer changes | The feature in `eq-network/src/client/session/` |
+| How a server behaves where servers differ | A rule in `eq-network-game/src/server_rules.rs`, answered in every server's file |
 | Offering a feature on a server type | That type's method in `session/servers.rs`, and the README's row |
 | A fact two features need | A field in `World`, with one owner |
 | A new command or event | `eq-network-game`, a page in [docs/api](docs/api), and a fragment in [changelog.d](changelog.d/README.md) |

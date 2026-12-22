@@ -1205,7 +1205,8 @@ fn a_titanium_scribe_goes_out_at_the_gauges_31st_draw_at_60_a_second() {
 
 #[test]
 fn a_timed_out_forget_does_not_own_the_next_edit_on_the_same_gem() {
-    let mut character = super::super::character::Character::default();
+    let mut character =
+        super::super::character::Character::new(eq_network_game::GameDialect::Titanium);
     let (mut spellbook, mut world) = admitted(Some(73));
     world.book_options.memorize_without_sitting = true;
     let mut player = world.player.as_ref().unwrap().clone();

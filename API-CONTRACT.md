@@ -12,6 +12,7 @@ the game does is in the pages under [docs/api](docs/api):
 | [Spells, songs and advancement](docs/api/spells.md) | Casting, songs, disciplines, spell tables, AAs |
 | [Items, coin and tradeskills](docs/api/items.md) | Inventory, loot, meals, reading, combines, the Bazaar |
 | [Chat, groups and other people](docs/api/people.md) | Chat, raids, consent, inspection, names, tasks, reports, character deletion |
+| [The rules of each server](docs/api/server-rules.md) | Every rule that differs by server, and what each answer rests on |
 | [Old names of grouped commands and answers](docs/api/renamed.md) | The flat names commands and answers had before they were grouped |
 | [Quarm and TAKP: what each server's source says](docs/api/quarm-and-takp.md) | What each Mac-era server's own handlers do with what is sent |
 
@@ -22,6 +23,7 @@ library is built, and the changelog says what changed.
 ## Contents
 
 - Running a session
+  - [Server rules](#server-rules)
   - [Zone handshake and player admission](#zone-handshake-and-player-admission)
   - [Waking the zone session for a command](#waking-the-zone-session-for-a-command)
   - [Reconnect count and queued commands](#reconnect-count-and-queued-commands)
@@ -35,6 +37,27 @@ library is built, and the changelog says what changed.
 - Changing the API
   - [Public API evolution](#public-api-evolution)
   - [Validation and release integration](#validation-and-release-integration)
+
+## Server rules
+
+What differs from one server to another is one value,
+`eq_network_game::server_rules::ServerRules`, with a file for each server. The
+host picks the server with `ClientConfig::protocol`, and that choice alone
+decides the rules: nothing is guessed from the client generation or from what
+a server sends. A world named as another server's own (P99's are known by
+name) is refused, or left out of the list with a diagnostic, because it would
+be played under the wrong rules. `Client::server_rules()` answers before connecting, and
+`WorldEvent::Entered` names the `Server` again when the character enters the
+world, so a front end can act on `entered.server.rules()` without keeping the
+choice itself.
+
+Each `Rule` has its value and a `Basis`: what the value rests on. `Assumed`
+marks one that is borrowed from another server or guessed and not checked on
+this one. [docs/api/server-rules.md](docs/api/server-rules.md) lists them all.
+A host asks the rule, never which server it is, and keeps no copy of a value.
+
+What a server is offered at all (`Capability`) is a different question, and
+the README's table answers it.
 
 ## Zone handshake and player admission
 
@@ -350,7 +373,7 @@ timeout never authorizes resending a non-idempotent action.
 
 `Capability::GameplayDepartures` gates every explicit departure from the
 official client's behaviour. Only a server type whose
-`ServerType::offers_gameplay_departures` is true offers it.
+`gameplay_departures` rule ([server rules](#server-rules)) is yes offers it.
 `MotionCommand::Options` and `SpellbookCommand::SetOptions` carry that
 capability, and a zone session that does not offer it refuses them with
 "Gameplay departures are not offered on this server" through the command's

@@ -557,8 +557,8 @@ pub(super) struct Motion {
     /// slower side.
     hit_points: Option<(i32, i32)>,
     /// The spell action flag that says a spell landed on its target, as the
-    /// server type says ([`ServerType::spell_landing_flag`](super::servers::ServerType::spell_landing_flag)); none where it
-    /// is unchecked, and then no action is taken as a landing.
+    /// server's rules say; none where it is unchecked, and then no action is
+    /// taken as a landing.
     spell_landing: Option<u8>,
     /// Whether the host was last told a positive grant from this feature,
     /// with nothing withdrawn since. A server's move clears the movement

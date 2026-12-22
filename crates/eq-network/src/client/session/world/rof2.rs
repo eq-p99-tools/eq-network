@@ -151,8 +151,9 @@ fn world_at(
                     return Ok(None);
                 }
                 // The server type offers neither creation nor deletion.
+                let deletion = server.rules().deletion.value;
                 let (list, automatic) =
-                    Selection::new(entries, &config.character, None, 0, server.deletion(), log)?;
+                    Selection::new(entries, &config.character, None, 0, deletion, log)?;
                 selection = Some(list);
                 chosen = automatic;
             }

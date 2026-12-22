@@ -7,6 +7,7 @@ use anyhow::Result;
 use eq_network_game::{
     inventory::{Inventory, InventorySlot, InventoryUpdate},
     message::Message,
+    server_rules::BandageStock,
     waits::WaitedRequest,
     world::{PostureState, WorldEvent},
 };
@@ -16,7 +17,7 @@ use std::{collections::BTreeMap, time::Instant};
 pub(super) struct Bandages {
     waiting: Waiting<Attempt>,
     /// Whether the inventory waits for the bandage to leave it.
-    pub(super) follows_stock: bool,
+    pub(super) stock: BandageStock,
     /// Some stock was left uncertain, and no silence has settled it yet.
     stock_unsettled: bool,
 }
@@ -108,10 +109,10 @@ pub(super) fn check(world: &World, actor: u16) -> Result<BTreeMap<InventorySlot,
 }
 
 impl Bandages {
-    pub(super) const fn new(follows_stock: bool) -> Self {
+    pub(super) const fn new(stock: BandageStock) -> Self {
         Self {
             waiting: Waiting::new(WaitedRequest::Bandage),
-            follows_stock,
+            stock,
             stock_unsettled: false,
         }
     }

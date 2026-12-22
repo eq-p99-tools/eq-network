@@ -50,7 +50,7 @@ fn offer(outcome: &testing::Outcome<Result<()>>) -> Option<DuelQuestion> {
 
 #[test]
 fn a_challenge_is_a_line_and_a_question_and_sends_nothing() {
-    let (mut feature, mut world) = (ProgramDuel::default(), world());
+    let (mut feature, mut world) = (ProgramDuel::new(GameDialect::Titanium), world());
     let heard = testing::run(|out| feature.observe(&challenge(12), &mut world, out));
     assert_eq!(heard.sent, []);
     assert_eq!(news(&heard), [DuelNews::Challenged { by: 12 }]);
@@ -67,7 +67,7 @@ fn a_challenge_is_a_line_and_a_question_and_sends_nothing() {
 
 #[test]
 fn a_second_challenger_is_turned_down_by_the_program_itself() {
-    let (mut feature, mut world) = (ProgramDuel::default(), world());
+    let (mut feature, mut world) = (ProgramDuel::new(GameDialect::Titanium), world());
     testing::run(|out| feature.observe(&challenge(12), &mut world, out));
     let busy = testing::run(|out| feature.observe(&challenge(13), &mut world, out));
     assert_eq!(
@@ -83,7 +83,7 @@ fn a_second_challenger_is_turned_down_by_the_program_itself() {
 
 #[test]
 fn duel_accepts_the_waiting_challenge_in_two_packets() {
-    let (mut feature, mut world) = (ProgramDuel::default(), world());
+    let (mut feature, mut world) = (ProgramDuel::new(GameDialect::Titanium), world());
     testing::run(|out| feature.observe(&challenge(12), &mut world, out));
     let accepted = testing::run(|out| feature.handle(&duel(12), &mut world, out));
     assert_eq!(
@@ -115,7 +115,7 @@ fn duel_accepts_the_waiting_challenge_in_two_packets() {
 
 #[test]
 fn duel_challenges_and_the_answer_in_kind_begins_it_with_nothing_sent() {
-    let (mut feature, mut world) = (ProgramDuel::default(), world());
+    let (mut feature, mut world) = (ProgramDuel::new(GameDialect::Titanium), world());
     let sent = testing::run(|out| feature.handle(&duel(12), &mut world, out));
     assert_eq!(
         (sent.sent.len(), sent.sent[0].opcode, &sent.sent[0].body),
@@ -136,7 +136,7 @@ fn duel_challenges_and_the_answer_in_kind_begins_it_with_nothing_sent() {
 
 #[test]
 fn duel_refuses_in_the_programs_words_and_sends_nothing() {
-    let (mut feature, mut world) = (ProgramDuel::default(), world());
+    let (mut feature, mut world) = (ProgramDuel::new(GameDialect::Titanium), world());
     for (target, said) in [
         (0, DuelNews::NoPlayerTarget),
         (30, DuelNews::NoPlayerTarget),
@@ -155,7 +155,7 @@ fn duel_refuses_in_the_programs_words_and_sends_nothing() {
 
 #[test]
 fn the_hosts_yes_sends_what_duel_does_and_its_no_sends_nothing() {
-    let (mut feature, mut world) = (ProgramDuel::default(), world());
+    let (mut feature, mut world) = (ProgramDuel::new(GameDialect::Titanium), world());
     let question = offer(&testing::run(|out| {
         feature.observe(&challenge(12), &mut world, out)
     }))
@@ -204,7 +204,7 @@ fn a_partners_death_ends_the_duel_and_a_challengers_changes_nothing() {
             corpse_name: None,
         }))
     };
-    let (mut feature, mut world) = (ProgramDuel::default(), world());
+    let (mut feature, mut world) = (ProgramDuel::new(GameDialect::Titanium), world());
     testing::run(|out| feature.observe(&challenge(12), &mut world, out));
     // The challenger isn't the program's side yet: their death is no
     // news (0x4a8cd5 tests [0x9238d8] alone).
@@ -234,7 +234,7 @@ fn a_partners_death_ends_the_duel_and_a_challengers_changes_nothing() {
 fn a_refusal_counts_only_from_the_one_challenged_and_keeps_the_waiting_challenge() {
     let refused =
         |by, reason| Message::Event(WorldEvent::Duel(DuelUpdate::AutoDeclined { by, reason }));
-    let (mut feature, mut world) = (ProgramDuel::default(), world());
+    let (mut feature, mut world) = (ProgramDuel::new(GameDialect::Titanium), world());
     testing::run(|out| feature.handle(&duel(13), &mut world, out));
     // From anyone else: ignored.
     let other = testing::run(|out| {
@@ -267,7 +267,7 @@ fn a_refusal_counts_only_from_the_one_challenged_and_keeps_the_waiting_challenge
 #[test]
 fn a_partner_leaving_forfeits_the_duel_or_lapses_the_challenge() {
     let gone = |spawn| Message::Event(WorldEvent::Despawn(spawn));
-    let (mut feature, mut world) = (ProgramDuel::default(), world());
+    let (mut feature, mut world) = (ProgramDuel::new(GameDialect::Titanium), world());
     testing::run(|out| feature.handle(&duel(13), &mut world, out));
     // Someone else leaving changes nothing.
     assert_eq!(
@@ -293,7 +293,7 @@ fn a_partner_leaving_forfeits_the_duel_or_lapses_the_challenge() {
 
 #[test]
 fn the_card_never_names_a_challenger_gone_from_the_zone() {
-    let (mut feature, mut world) = (ProgramDuel::default(), world());
+    let (mut feature, mut world) = (ProgramDuel::new(GameDialect::Titanium), world());
     let question = offer(&testing::run(|out| {
         feature.observe(&challenge(12), &mut world, out)
     }))
@@ -364,14 +364,14 @@ mod eqmac {
     #[test]
     fn it_offers_decline_as_well() {
         assert_eq!(
-            ProgramDuel::eqmac().capabilities(),
+            ProgramDuel::new(GameDialect::EqMac).capabilities(),
             [
                 crate::world::Capability::Dueling,
                 crate::world::Capability::DecliningDuels
             ]
         );
         assert_eq!(
-            ProgramDuel::default().capabilities(),
+            ProgramDuel::new(GameDialect::Titanium).capabilities(),
             [crate::world::Capability::Dueling]
         );
     }
@@ -386,14 +386,14 @@ mod eqmac {
             (41, DuelNews::NoPlayerTarget),
             (OWN, DuelNews::NotYourself),
         ] {
-            let mut feature = ProgramDuel::eqmac();
+            let mut feature = ProgramDuel::new(GameDialect::EqMac);
             let refused =
                 testing::run_on(&EqMac, |out| feature.handle(&duel(target), &mut world, out));
             assert_eq!(refused.sent, [], "{target}");
             assert_eq!(news(&refused), [said], "{target}");
         }
         // An NPC is challenged, as the program does: 0x40cf {it, you}.
-        let mut feature = ProgramDuel::eqmac();
+        let mut feature = ProgramDuel::new(GameDialect::EqMac);
         let npc = testing::run_on(&EqMac, |out| feature.handle(&duel(30), &mut world, out));
         assert_eq!(wire(&npc), [(0xcf40, vec![30, 0, 7, 0])]);
         assert_eq!(news(&npc), [DuelNews::Challenging { target: 30 }]);
@@ -401,7 +401,7 @@ mod eqmac {
 
     #[test]
     fn the_accept_is_the_request_then_the_accept_byte_for_byte() {
-        let (mut feature, mut world) = (ProgramDuel::eqmac(), world());
+        let (mut feature, mut world) = (ProgramDuel::new(GameDialect::EqMac), world());
         let heard = testing::run_on(&EqMac, |out| {
             feature.observe(&challenge(12), &mut world, out)
         });
@@ -424,7 +424,7 @@ mod eqmac {
             [(0xcf40, vec![12, 0, 7, 0]), (0x5d41, vec![12, 0, 7, 0])]
         );
         assert_eq!(news(&yes), [DuelNews::Accepting { challenger: 12 }]);
-        let (mut typed, mut world) = (ProgramDuel::eqmac(), self::world());
+        let (mut typed, mut world) = (ProgramDuel::new(GameDialect::EqMac), self::world());
         testing::run_on(&EqMac, |out| typed.observe(&challenge(12), &mut world, out));
         let by_duel = testing::run_on(&EqMac, |out| typed.handle(&duel(12), &mut world, out));
         assert_eq!(wire(&by_duel), wire(&yes));
@@ -432,7 +432,7 @@ mod eqmac {
 
     #[test]
     fn the_programs_own_refusals_are_six_bytes_with_the_reason() {
-        let (mut feature, mut world) = (ProgramDuel::eqmac(), world());
+        let (mut feature, mut world) = (ProgramDuel::new(GameDialect::EqMac), world());
         testing::run_on(&EqMac, |out| {
             feature.observe(&challenge(12), &mut world, out)
         });
@@ -463,7 +463,7 @@ mod eqmac {
             (DuelRefusal::Considering, Some(DuelAutoDecline::Considering)),
             (DuelRefusal::Other(5), None),
         ] {
-            let (mut feature, mut world) = (ProgramDuel::eqmac(), world());
+            let (mut feature, mut world) = (ProgramDuel::new(GameDialect::EqMac), world());
             testing::run_on(&EqMac, |out| feature.handle(&duel(13), &mut world, out));
             let other = testing::run_on(&EqMac, |out| {
                 feature.observe(&refused(12, reason), &mut world, out)
@@ -486,7 +486,7 @@ mod eqmac {
 
     #[test]
     fn decline_says_and_sends_as_the_program_does() {
-        let (mut feature, mut world) = (ProgramDuel::eqmac(), world());
+        let (mut feature, mut world) = (ProgramDuel::new(GameDialect::EqMac), world());
         let none = testing::run_on(&EqMac, |out| feature.handle(&decline(), &mut world, out));
         assert_eq!(none.sent, []);
         assert_eq!(news(&none), [DuelNews::NothingToDecline]);
@@ -515,7 +515,7 @@ mod eqmac {
 
     #[test]
     fn the_hosts_no_stays_local_as_on_titanium() {
-        let (mut feature, mut world) = (ProgramDuel::eqmac(), world());
+        let (mut feature, mut world) = (ProgramDuel::new(GameDialect::EqMac), world());
         let heard = testing::run_on(&EqMac, |out| {
             feature.observe(&challenge(12), &mut world, out)
         });
@@ -536,7 +536,7 @@ mod eqmac {
 
     #[test]
     fn a_kill_sends_the_won_word_and_nothing_else_ends_it_but_zoning() {
-        let (mut feature, mut world) = (ProgramDuel::eqmac(), world());
+        let (mut feature, mut world) = (ProgramDuel::new(GameDialect::EqMac), world());
         testing::run_on(&EqMac, |out| {
             feature.observe(&challenge(12), &mut world, out)
         });
@@ -578,7 +578,7 @@ mod eqmac {
 
     #[test]
     fn the_won_word_goes_once_per_kill() {
-        let (mut feature, mut world) = (ProgramDuel::eqmac(), world());
+        let (mut feature, mut world) = (ProgramDuel::new(GameDialect::EqMac), world());
         testing::run_on(&EqMac, |out| {
             feature.observe(&challenge(12), &mut world, out)
         });
@@ -599,7 +599,7 @@ mod eqmac {
 
     #[test]
     fn titanium_has_no_decline() {
-        let (mut feature, mut world) = (ProgramDuel::default(), super::world());
+        let (mut feature, mut world) = (ProgramDuel::new(GameDialect::Titanium), super::world());
         let refused = testing::run(|out| feature.handle(&decline(), &mut world, out));
         assert_eq!(refused.sent, []);
         assert!(!refused.events.is_empty());

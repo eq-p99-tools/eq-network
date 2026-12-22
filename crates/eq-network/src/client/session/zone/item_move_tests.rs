@@ -1010,7 +1010,7 @@ fn an_equip_invalidates_a_liquid_sample_at_the_same_position() {
             zone: "example".to_owned(),
             player: Box::new(player),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_network_game::server_rules::Server::EqEmu,
             zone_id: 0,
         }))?;
         hear(

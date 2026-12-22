@@ -5,6 +5,7 @@ use eq_network_game::{
     abilities::player_size,
     combat::ranged::{RangedAttack, RangedLoadout},
     request::Request,
+    server_rules::RangedRank,
     world::{Position, PostureState, SpawnKind},
 };
 use std::time::Instant;
@@ -12,29 +13,25 @@ use std::time::Instant;
 #[cfg(test)]
 mod tests;
 
-/// How the server profile admits a skill to the ranged action.
-pub(super) enum SkillAdmission {
-    /// Stock `EQEmu` checks the class and level cap, which the profile does
-    /// not carry. Its raw rank can be zero for an eligible first use.
-    ServerCap,
-    /// P99's deployed first-use behavior is unverified. Keep the local
-    /// positive-rank prerequisite for ordinary P99 skill values.
-    ReportedRank,
-}
-
 /// The local wait between manually submitted ranged attacks.
 /// The server's attack and ranged timers remain independent.
 pub(super) struct Shots {
     last_sent: Option<Instant>,
-    skill_admission: SkillAdmission,
+    rank: RangedRank,
 }
 
 impl Shots {
-    pub(super) const fn new(skill_admission: SkillAdmission) -> Self {
+    pub(super) const fn new(rank: RangedRank) -> Self {
         Self {
             last_sent: None,
-            skill_admission,
+            rank,
         }
+    }
+
+    /// The rank rule, for the rule table.
+    #[cfg(test)]
+    pub(super) const fn rank_rule(&self) -> RangedRank {
+        self.rank
     }
 
     pub(super) fn reset(&mut self) {
@@ -63,6 +60,20 @@ impl Shots {
         })?;
         self.last_sent = Some(now);
         Ok(true)
+    }
+
+    /// Whether what the profile says of the skill is enough for this server.
+    const fn check_rank(&self, rank: Option<u32>) -> Result<(), &'static str> {
+        match self.rank {
+            RangedRank::ServerCap => Ok(()),
+            RangedRank::ReportedRank => match rank {
+                Some(1..=252) => Ok(()),
+                Some(0) => Err("A positive ranged skill rank is required on this profile"),
+                // A missing or outlying value is not evidence of a learned
+                // skill. Do not assign `EQMac` sentinel meanings to P99.
+                _ => Err("The ranged skill rank is unavailable"),
+            },
+        }
     }
 
     fn aim(&self, attack: RangedAttack, world: &World, now: Instant) -> Result<u16, &'static str> {
@@ -98,20 +109,13 @@ impl Shots {
             .player
             .as_ref()
             .ok_or("Enter the zone before attacking")?;
-        if matches!(self.skill_admission, SkillAdmission::ReportedRank) {
-            let rank = player
+        self.check_rank(
+            player
                 .skills
                 .as_deref()
                 .and_then(|skills| skills.get(usize::from(loadout.kind().skill())))
-                .copied();
-            match rank {
-                Some(1..=252) => (),
-                Some(0) => return Err("A positive ranged skill rank is required on this profile"),
-                // A missing or outlying value is not evidence of a learned
-                // skill. Do not assign `EQMac` sentinel meanings to P99.
-                _ => return Err("The ranged skill rank is unavailable"),
-            }
-        }
+                .copied(),
+        )?;
         let size = world
             .spawns
             .all()
