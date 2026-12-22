@@ -377,7 +377,7 @@ impl ClientConfig {
                 self.credentials.account().len() < 20 && self.credentials.password().len() < 20,
                 "EQMac login fields must fit in 19 bytes"
             ),
-            GameDialect::Rof2 => anyhow::bail!("the RoF2 client generation cannot log in yet"),
+            GameDialect::Rof2 => anyhow::bail!(eq_network_game::ROF2_REFUSAL),
         }
         self.server_filters
             .check(GameDialect::from(self.protocol))

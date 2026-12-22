@@ -16,8 +16,12 @@ use super::{
     Reason::{Needless, Planned},
     ServerMessage,
     Step::Rof2,
-    NIMBUS, RENAME, REWARD, ROF2,
+    NIMBUS, RENAME, REWARD,
 };
+use crate::client::ServerProtocol;
+
+/// Stock `EQEmu`'s, to the `RoF2` client.
+const ROF2: &[ServerProtocol] = &[ServerProtocol::EqEmuRof2];
 
 /// What the entry leaves unread of `RoF2`'s zone description (6.501).
 const DESCRIPTION: &[Part] = &[

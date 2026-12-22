@@ -17,10 +17,12 @@ use eq_network_game::{
 use eq_network_transport::{Application, Transport};
 
 mod eqmac;
+#[cfg(feature = "rof2")]
 mod rof2;
 pub(in crate::client) use eqmac::EqMacAdmission;
+#[cfg(feature = "rof2")]
 pub(in crate::client) use rof2::Rof2Admission;
-#[cfg(test)]
+#[cfg(all(test, feature = "rof2"))]
 pub(super) use rof2::READS as ROF2_READS;
 
 /// What lets this feature, and no other, write its part of the shared world.

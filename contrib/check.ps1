@@ -3,9 +3,9 @@
 Runs the checks a change must pass before it is pushed or handed off for review.
 
 .DESCRIPTION
-Runs rustfmt, strict Clippy on every target and feature (tests included) and
-rustdoc with the routine Windows toolchain and the same flags as the CI
-workflows and the review gates. It stops at the first failure. Its last line
+Runs rustfmt, strict Clippy on every target (tests included), once with every
+feature and once with the default ones, and rustdoc with the routine Windows
+toolchain and the same flags as the CI workflows and the review gates. It stops at the first failure. Its last line
 names what it checked: HEAD, the index tree and whether the working tree had
 other changes.
 
@@ -43,10 +43,14 @@ $ErrorActionPreference = 'Stop'
 $steps = [System.Collections.Generic.List[object]]::new()
 $steps.Add(@{ Name = 'rustfmt'; Args = @('fmt', '--all', '--', '--check') })
 $steps.Add(@{ Name = 'clippy'; Args = @('clippy', '--workspace', '--all-targets', '--all-features', '--', '-D', 'warnings') })
+# A default build leaves out the RoF2 client, so code that only it uses, or that
+# is missing without it, shows only here.
+$steps.Add(@{ Name = 'clippy with default features'; Args = @('clippy', '--workspace', '--all-targets', '--', '-D', 'warnings') })
 if (-not $SkipDocs) {
     $steps.Add(@{ Name = 'rustdoc'; Args = @('doc', '--workspace', '--all-features', '--no-deps'); Env = @{ RUSTDOCFLAGS = '-D warnings' } })
 }
 if ($Test) {
+    $steps.Add(@{ Name = 'tests with default features'; Args = @('test', '--workspace', '--all-targets') })
     $steps.Add(@{ Name = 'tests'; Args = @('test', '--workspace', '--all-targets', '--all-features') })
     # --all-targets leaves the doctests out.
     $steps.Add(@{ Name = 'doctests'; Args = @('test', '--workspace', '--doc', '--all-features') })
