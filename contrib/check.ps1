@@ -3,11 +3,11 @@
 Runs the checks a change must pass before it is pushed or handed off for review.
 
 .DESCRIPTION
-Runs rustfmt, strict Clippy on every target (tests included), once with every
-feature and once with the default ones, and rustdoc with the routine Windows
-toolchain and the same flags as the CI workflows and the review gates. It stops at the first failure. Its last line
-names what it checked: HEAD, the index tree and whether the working tree had
-other changes.
+Runs rustfmt, strict Clippy on every target (tests included) and rustdoc, the
+last two once with every feature and once with the default ones. It uses the
+routine Windows toolchain and the same flags as the CI workflows and the review
+gates, and stops at the first failure. Its last line names what it checked:
+HEAD, the index tree and whether the working tree had other changes.
 
 The pre-push hook in .githooks runs it. Install the hook once per clone:
 
@@ -48,6 +48,7 @@ $steps.Add(@{ Name = 'clippy'; Args = @('clippy', '--workspace', '--all-targets'
 $steps.Add(@{ Name = 'clippy with default features'; Args = @('clippy', '--workspace', '--all-targets', '--', '-D', 'warnings') })
 if (-not $SkipDocs) {
     $steps.Add(@{ Name = 'rustdoc'; Args = @('doc', '--workspace', '--all-features', '--no-deps'); Env = @{ RUSTDOCFLAGS = '-D warnings' } })
+    $steps.Add(@{ Name = 'rustdoc with default features'; Args = @('doc', '--workspace', '--no-deps'); Env = @{ RUSTDOCFLAGS = '-D warnings' } })
 }
 if ($Test) {
     $steps.Add(@{ Name = 'tests with default features'; Args = @('test', '--workspace', '--all-targets') })

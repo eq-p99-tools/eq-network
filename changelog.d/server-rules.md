@@ -4,6 +4,9 @@
   differently for it.
   - `WorldEvent::Entered` says which `Server` the character entered, and
     `Client::server_rules()` answers before connecting.
+  - Two rules only a front end acts on are in the list too: `gem_press`, when a
+    spell gem may be pressed again, and `held_item_look`, when a moved item is
+    drawn in the hand.
   - **Breaking:** `WorldEvent::Entered` has `server` in place of
     `spell_landing_flag`; read `server.rules().spell_landing_flag.value`.
   - **Breaking:** `Client::consider_npcs_by_level`,
