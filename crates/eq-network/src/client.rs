@@ -314,6 +314,15 @@ pub struct ClientConfig {
 }
 
 impl ClientConfig {
+    /// Whether a session may send what could harm the server it is on, such
+    /// as a request that can crash a zone: only where the login is limited to
+    /// the player's own network, so that no one else's server is at risk. This
+    /// is about the harm, not about what is tested yet, so a live check
+    /// doesn't lift it.
+    pub(super) const fn may_risk_the_server(&self) -> bool {
+        self.local_only
+    }
+
     /// Configure a character with the default login endpoint and all chat channels.
     pub fn new(
         user: impl Into<String>,

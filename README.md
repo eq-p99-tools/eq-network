@@ -88,7 +88,7 @@ each.
 | `Reading` | Reading books and notes | Yes | Yes | Yes | Yes |
 | `BankerChange` | Changing coins at a banker | Yes | Yes | – | – |
 | `Splitting` | Sharing coin with the group (source-derived on TAKP and Quarm, not yet checked live) | Yes | Yes | Yes | Yes |
-| `BazaarSearching` | Searching the Bazaar's traders, read only (source-derived on TAKP and Quarm, not yet checked live) | – | – | Yes | Yes |
+| `BazaarSearching` | Searching the Bazaar's traders, read only (source-derived, not yet checked live) | – | Yes | Yes | Yes |
 | **People** | | | | | |
 | `Talking` | Chat channels and item links | Yes | Yes | Yes | Yes |
 | `Who` | `/who` | Yes | Yes | Yes | Yes |
@@ -128,8 +128,8 @@ Some capabilities depend on the session, not only on the server type:
 - `Drowning`, `LavaHeat` and `ColdWater`: offered on every Titanium
   session, EQEmu and P99, as the Titanium program reports them on any
   server.
-- `GroundDropping`: offered on a stock EQEmu session only when it is
-  restricted to the local network.
+- `Tasks`: offered on a stock EQEmu session only when it is restricted to the
+  local network, because a wrong acceptance can crash a zone.
 - `RaidGroupLeaders`: not offered by any server type yet.
 - `Talking`: all chat a host asks for is paced, at most 10 lines in any 5 s
   and 12 shout, auction, out-of-character, tell, channel messages and chat

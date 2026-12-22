@@ -491,7 +491,7 @@ impl World {
     /// The shared state of a production zone and its connection policy.
     pub(super) fn for_zone(session_id: u64, config: &ClientConfig) -> Self {
         Self {
-            local_eqemu: config.local_only
+            local_eqemu: config.may_risk_the_server()
                 && match config.protocol {
                     ServerProtocol::EqEmu => true,
                     // RoF2's server type offers no local fixtures yet.

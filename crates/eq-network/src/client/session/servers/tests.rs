@@ -821,7 +821,11 @@ fn stock_eqemu_and_the_mac_servers_offer_the_bazaar_search_from_source() {
         (ServerProtocol::Takp, true),
         (ServerProtocol::EqEmuRof2, false),
     ] {
-        let capabilities = offers(server_type(protocol));
+        let server = server_type(protocol);
+        let setup = Setup::new("Tester", AutoEat::default());
+        // The player is not asked to turn it on.
+        assert!(server.bazaar(&setup).is_none_or(|search| !search.choice));
+        let capabilities = offers(server);
         assert_eq!(
             capabilities.contains(&Capability::BazaarSearching),
             offered,
@@ -1137,7 +1141,11 @@ fn p99_feature_offers_remain_in_the_single_server_policy_owner() {
         .split("impl ServerType for EqEmu {")
         .next()
         .unwrap();
-    for stale_gate in ["until checked", "until an attended"] {
+    for stale_gate in [
+        "until checked",
+        "until an attended",
+        "setup.zone_crash_risk",
+    ] {
         assert!(
             !policy.contains(stale_gate),
             "P99 allowance gate: {stale_gate}"

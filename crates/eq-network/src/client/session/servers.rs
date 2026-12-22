@@ -84,9 +84,8 @@ pub(super) struct Setup<'a> {
     /// What the session may eat and drink on its own.
     pub(super) auto_eat: eq_network_game::food::AutoEat,
     /// Whether the session may send requests that can crash a stock
-    /// server's zone: only where the login is limited to the player's own
-    /// network, so that no one else's zone is at risk. This is about the
-    /// harm, not about what is tested yet, so a live check doesn't lift it.
+    /// server's zone
+    /// ([`ClientConfig::may_risk_the_server`](crate::client::ClientConfig::may_risk_the_server)).
     pub(super) zone_crash_risk: bool,
     /// The character's chat server link, where the zone session has one.
     pub(super) chat: Option<std::sync::Arc<super::chat_link::ChatLink>>,
@@ -522,11 +521,10 @@ pub(super) trait ServerType: Sync {
     }
 
     /// Searching the Bazaar, read only. P99's era has no Bazaar, and
-    /// `RoF2`'s search is unread. TAKP and Quarm offer the Mac-era search
-    /// from their source (6.580, [`shared::eqmac_bazaar`]), not live yet:
-    /// its row 6.580a stays open, and its first use on either server is
-    /// attended. Stock `EQEmu` offers `offer(Box::new(Bazaar::titanium()))`
-    /// once its local live row passes (6.550a).
+    /// `RoF2`'s search is unread. Stock `EQEmu` offers Titanium's search,
+    /// and TAKP and Quarm the Mac-era one (6.580,
+    /// [`shared::eqmac_bazaar`]), from their source and not live yet: rows
+    /// 6.550a and 6.580a stay open, and the first use on each is attended.
     fn bazaar(&self, _setup: &Setup<'_>) -> Provided {
         None
     }
