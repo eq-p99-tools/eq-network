@@ -348,7 +348,8 @@ fn a_closed_endpoint_cannot_hide_unearned_physical_path() {
             WetCaps {
                 horizontal: 100.0,
                 up: 100.0,
-                down: 100.0
+                down: 100.0,
+                frame: 100.0,
             },
             0.1
         )
