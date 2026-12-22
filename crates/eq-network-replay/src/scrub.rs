@@ -6,7 +6,10 @@
 use crate::capture::{Direction, Stage};
 use crate::clip::{generation_word, Clip, ClipPacket};
 use anyhow::{bail, ensure, Context, Result};
+use eq_network_game::guild::MOTD_REPLY_OPCODE;
+use eq_network_game::spells::TITANIUM_FORMATTED_OPCODE;
 use eq_network_game::{characters, chat, world, zoning, GameDialect};
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
@@ -43,7 +46,7 @@ const ENTER_WORLD_OPCODE: u16 = 0x7cba;
 
 /// The Titanium client packets a clip takes besides chat, each with its one
 /// length. The first three carry a name, which [`name_fields`] finds. The others
-/// carry none: they are numbers, but for the boat's name in the two saves.
+/// carry none: they are numbers, once [`unwanted`] has cleared the two saves.
 /// Nothing would notice a name in a packet that isn't here, so it stops the
 /// scrub. Before adding one, check its whole layout, and give the bytes nobody
 /// can account for to [`unwanted`]: the program sends leftover memory in some.
@@ -119,11 +122,20 @@ pub fn scrub(clip: &mut Clip, names: &[String]) -> Result<Report> {
     // Chat senders who are not NPCs the clip saw are players too.
     let mut texts = Vec::new();
     for (index, packet) in clip.packets.iter().enumerate() {
-        if let Ok(Some(event)) = chat::parse_for(clip.generation, packet.opcode, &packet.body, true)
-        {
+        let event = chat::parse_for(clip.generation, packet.opcode, &packet.body, true)
+            .with_context(|| {
+                format!(
+                    "packet {index} of the clip ({:#06x}) carries what someone said but does \
+                     not read",
+                    packet.opcode
+                )
+            })?;
+        if let Some(event) = event {
             let sender = event.sender.clone().unwrap_or_default();
-            // The client need not fill in the sender: it is the player.
+            // The client need not fill in the sender: it is the player. An
+            // emote names its player in its text.
             let said_by_player = packet.direction == Direction::Client
+                || packet.opcode == EMOTE_OPCODE
                 || (!sender.is_empty() && !npcs.contains(&sender));
             if said_by_player {
                 players.insert(sender);
@@ -137,7 +149,7 @@ pub fn scrub(clip: &mut Clip, names: &[String]) -> Result<Report> {
                     .and_then(|bytes| hex::decode(bytes).ok())
                     .unwrap_or_default();
                 if !text.is_empty() {
-                    texts.push((index, text));
+                    texts.push(text);
                 }
             }
         }
@@ -149,11 +161,20 @@ pub fn scrub(clip: &mut Clip, names: &[String]) -> Result<Report> {
             .insert(name.clone(), stand_in(index, name.len()));
     }
     report.texts = texts.len();
-    for (index, packet) in clip.packets.iter_mut().enumerate() {
-        for (said_in, text) in &texts {
-            // Bytes that are not ASCII could be a number in another packet.
-            if text.is_ascii() || *said_in == index {
-                replace_all(&mut packet.body, text, &filler(text.len()));
+    // The longest first: a short one can be part of a longer one, which would
+    // then no longer be found.
+    texts.sort_by_key(|text| Reverse(text.len()));
+    for packet in &mut clip.packets {
+        let text_start = text_start(packet);
+        for text in &texts {
+            // Outside a packet's text, a few bytes could be a number.
+            let from = match text_start {
+                Some(at) => at,
+                None if text.len() >= 4 => 0,
+                None => continue,
+            };
+            if let Some(body) = packet.body.get_mut(from..) {
+                replace_all(body, text, &filler(text.len()));
             }
         }
         for (name, fake) in &report.names {
@@ -323,29 +344,46 @@ const PROFILE_PRIVATE: [Range<usize>; 7] = [
     14_904..19_512,
 ];
 
-/// Where a Titanium packet keeps other text, whose end can leave something
-/// behind it: a chat line's target, sender and text, and a save's boat.
+/// The fields of a Titanium chat line, whose ends can leave something behind
+/// them: its target, its sender and its text.
 fn text_fields(packet: &ClipPacket) -> Vec<(usize, usize)> {
-    match (packet.direction, packet.opcode) {
-        (_, CHAT_OPCODE) => vec![
+    match packet.opcode {
+        CHAT_OPCODE => vec![
             (0, 64),
             (64, 64),
             (CHAT_TEXT, packet.body.len().saturating_sub(CHAT_TEXT)),
         ],
-        (Direction::Client, zoning::SAVE_ON_ZONE_OPCODE | zoning::EVENT_SAVE_OPCODE) => {
-            vec![(0x6d, 64)]
-        }
         _ => Vec::new(),
     }
 }
 
 /// Where a Titanium chat line's text starts.
 const CHAT_TEXT: usize = 148;
+const EMOTE_OPCODE: u16 = 0x547a;
+
+/// Where the text of a Titanium packet starts that shows some, as
+/// `chat::parse_for` reads them, or nothing for any other packet.
+fn text_start(packet: &ClipPacket) -> Option<usize> {
+    match packet.opcode {
+        CHAT_OPCODE => Some(CHAT_TEXT),
+        0x024d => Some(0),
+        EMOTE_OPCODE | 0x0b2d => Some(4),
+        TITANIUM_FORMATTED_OPCODE => Some(12),
+        // The speaker's name, its end and twelve unused bytes come first.
+        0x2372 => {
+            let speaker = packet.body.get(11..)?.iter().position(|b| *b == 0)?;
+            Some(11 + speaker + 13)
+        }
+        0x475a | MOTD_REPLY_OPCODE => Some(136),
+        _ => None,
+    }
+}
 
 /// The bytes of a Titanium packet that no clip needs: what tells of the
 /// player, and what no layout accounts for, where the program can send
-/// leftover memory (`EQEmu`'s `titanium_structs.h`; for the saves,
-/// `zoning::titanium_save_on_zone`).
+/// leftover memory (`EQEmu`'s `titanium_structs.h`). In the saves that is all
+/// after the heading, with the boat's name, which nothing here can tell from
+/// other text (`zoning::titanium_save_on_zone`).
 #[expect(
     clippy::single_range_in_vec_init,
     reason = "a list of ranges, some with one"
@@ -355,7 +393,7 @@ fn unwanted(packet: &ClipPacket) -> &'static [Range<usize>] {
         (Direction::Server, PROFILE_OPCODE) => &PROFILE_PRIVATE,
         (_, CHAT_OPCODE) => &[136..144],
         (Direction::Client, zoning::SAVE_ON_ZONE_OPCODE | zoning::EVENT_SAVE_OPCODE) => {
-            &[0x15..0x6d, 0xad..0xc0]
+            &[0x15..0xc0]
         }
         (Direction::Client, ZONE_ENTRY_OPCODE) => &[0..4],
         (Direction::Client, TRADE_ACCEPT_OPCODE) => &[4..8],
@@ -718,11 +756,13 @@ mod tests {
         };
         for (opcode, at, length) in [(0x7213, 4, 68), (0x7cba, 0, 72), (0x5dd8, 0, 88)] {
             let mut body = vec![0; length];
+            body[..at].fill(7);
             body[at..at + 64].copy_from_slice(&named("Examplar", 64));
             for stage in [Stage::Zone, Stage::World] {
                 let mut plain = client(stage, opcode, &body);
                 scrub(&mut plain, &[]).unwrap();
                 let scrubbed = &plain.packets[0].body;
+                assert!(scrubbed[..at].iter().all(|b| *b == 0));
                 assert_eq!(&scrubbed[at..at + 8], b"Aaaaaaaa");
                 assert!(scrubbed[at + 8..at + 64].iter().all(|b| *b == 0));
             }
@@ -748,6 +788,9 @@ mod tests {
             let mut clip = clip(GameDialect::Titanium, Stage::Zone, 0x1004, &said);
             clip.packets[0].direction = Direction::Client;
             let mut encoded = clip.clone();
+            let mut cut_short = clip.clone();
+            cut_short.packets[0].body.truncate(148 + text.len());
+            assert!(scrub(&mut cut_short, &[]).is_err());
             let report = scrub(&mut clip, &[]).unwrap();
             assert!(report.names.contains_key("Targeted"));
             assert_eq!(report.texts, 1);
@@ -769,12 +812,11 @@ mod tests {
 
     #[test]
     fn a_client_packets_leftover_bytes_are_cleared() {
-        let mut save = vec![7; 192];
-        save[0x6d..0xad].copy_from_slice(&named("boat_1", 64));
+        // Text in the boat's field, with no end.
+        let save = [vec![7; 0x6d], vec![b'x'; 64], vec![7; 192 - 0xad]].concat();
         let mut saved = vec![7; 192];
         saved[..4].fill(0);
         saved[0x15..].fill(0);
-        saved[0x6d..0x73].copy_from_slice(b"boat_1");
         let mut trained = vec![7; 448];
         trained[408..].fill(0);
         for (opcode, body, kept) in [
@@ -787,6 +829,86 @@ mod tests {
             clip.packets[0].direction = Direction::Client;
             scrub(&mut clip, &[]).unwrap();
             assert_eq!(clip.packets[0].body, kept, "{opcode:#06x}");
+        }
+    }
+
+    #[test]
+    fn what_a_player_says_is_scrubbed_where_another_packet_repeats_it() {
+        let player_said = |text: &[u8]| {
+            let mut body = named("", 64);
+            body.extend(named("Examplar", 64));
+            body.extend([0; 20]);
+            body.extend(text);
+            body.push(0);
+            body
+        };
+        let mut formatted = b"abc\xff".repeat(3);
+        formatted.extend(b"caf\xe9\0a\0hi\0");
+        let mut clip = clip(
+            GameDialect::Titanium,
+            Stage::Zone,
+            0x1004,
+            &player_said(b"hi"),
+        );
+        for (opcode, body) in [
+            (0x1004, player_said(b"hi there")),
+            (0x1004, player_said(b"caf\xe9")),
+            (0x1004, player_said(b"a")),
+            (0x5a48, formatted),
+            // No text packet: only what is too long to be a number goes.
+            (0x9999, b"a hi caf\xe9".to_vec()),
+            // An emote, which names no sender.
+            (0x547a, b"abc\xffSomeone waves\0".to_vec()),
+        ] {
+            let mut packet = clip.packets[0].clone();
+            packet.opcode = opcode;
+            packet.body = body;
+            clip.packets.push(packet);
+        }
+        let report = scrub(&mut clip, &[]).unwrap();
+        assert_eq!(report.texts, 5);
+        assert_eq!(clip.packets[1].body[148..], *b"lorem ip\0");
+        assert_eq!(clip.packets[4].body[..12], b"abc\xff".repeat(3));
+        assert_eq!(clip.packets[4].body[12..], *b"lore\0l\0lo\0");
+        assert_eq!(clip.packets[5].body, b"a hi lore");
+        assert_eq!(clip.packets[6].body, b"abc\xfflorem ipsum d\0");
+    }
+
+    #[test]
+    fn chat_from_the_server_that_does_not_read_is_refused() {
+        let mut body = named("", 64);
+        body.extend(named("Examplar", 64));
+        body.extend([0; 20]);
+        body.extend(b"with no end");
+        let mut clip = clip(GameDialect::Titanium, Stage::Zone, 0x1004, &body);
+        let error = scrub(&mut clip, &[]).unwrap_err();
+        assert!(error.to_string().contains("0x1004"), "{error:#}");
+    }
+
+    #[test]
+    fn every_field_lies_in_its_packet() {
+        let sent = |direction, opcode, length| {
+            let mut clip = clip(GameDialect::Titanium, Stage::Zone, opcode, &vec![0; length]);
+            clip.packets[0].direction = direction;
+            clip.packets.remove(0)
+        };
+        for packet in CLIENT_PACKETS
+            .into_iter()
+            .map(|(opcode, length)| sent(Direction::Client, opcode, length))
+            .chain([
+                sent(Direction::Client, CHAT_OPCODE, CHAT_TEXT + 1),
+                sent(Direction::Server, PROFILE_OPCODE, PROFILE_LENGTH),
+                sent(Direction::Server, SPAWN_OPCODES[0], SPAWN_LENGTH),
+            ])
+        {
+            let ends = name_fields(&packet)
+                .into_iter()
+                .chain(text_fields(&packet))
+                .map(|(at, width)| at + width)
+                .chain(unwanted(&packet).iter().map(|range| range.end));
+            for end in ends {
+                assert!(end <= packet.body.len(), "{:#06x}: {end}", packet.opcode);
+            }
         }
     }
 
