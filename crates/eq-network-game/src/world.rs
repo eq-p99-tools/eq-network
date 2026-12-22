@@ -1787,8 +1787,9 @@ pub enum WorldEvent {
     /// to Titanium with the player's own posture: [`PostureState::Frozen`],
     /// then the posture they had.
     Controlled(bool),
-    /// `EQMac`'s servers: the player, a warrior, went berserk (true) or
-    /// calmed down (false).
+    /// The player, a warrior, went berserk (true) or calmed down (false).
+    /// `EQMac`'s servers say so; stock `EQEmu` never does to Titanium, whose
+    /// program knows the pair.
     Berserk(bool),
     /// The server spun the player around: `Mob::Spin`'s record, which
     /// `EQEmu` and TAKP send only from quests
@@ -2069,6 +2070,8 @@ pub fn titanium_update(opcode: u16, body: &[u8]) -> Result<Option<WorldEvent>> {
             );
         }
         0x5ecd => experience_update(body)?,
+        crate::control::TITANIUM_BERSERK_START_OPCODE => WorldEvent::Berserk(true),
+        crate::control::TITANIUM_BERSERK_END_OPCODE => WorldEvent::Berserk(false),
         _ => return Ok(None),
     }))
 }

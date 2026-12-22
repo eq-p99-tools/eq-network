@@ -54,7 +54,9 @@ const TITANIUM_RECORD_SIZE: usize = 23;
 /// `EQMac`'s `Damage_Struct`.
 const EQMAC_SIZE: usize = 24;
 
-/// Titanium profile inputs for client-computed environmental hazards.
+/// Titanium profile inputs for what the client works out itself: the damage
+/// of environmental hazards, and the resists, armor class and attack the
+/// program shows. The one place that reads the profile's base values.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct TitaniumEnvironment {
     /// Zone ID from this admission's profile.
@@ -73,6 +75,21 @@ pub struct TitaniumEnvironment {
     /// which the base getter 0x4188ef reads for the cold total 0x41897d. The
     /// cited encoder writes 25 there too. Server-side resist is separate.
     pub base_cold_resistance: i32,
+    /// Profile magic resistance, as received: the record's dword 0x3250
+    /// (0x4b9f5a), the body's byte 12884. The cited encoder writes 25.
+    pub base_magic_resistance: i32,
+    /// Profile disease resistance, as received: the record's dword 0x3254
+    /// (0x4b9f78), the body's byte 12888. The cited encoder writes 15.
+    pub base_disease_resistance: i32,
+    /// Profile poison resistance, as received: the record's dword 0x3258
+    /// (0x4b9f96), the body's byte 12892. The cited encoder writes 15.
+    pub base_poison_resistance: i32,
+    /// What the profile adds to the mitigation in the shown armor class: the
+    /// record's dword 0x3278 (0x4ba086), the body's byte 12924.
+    pub base_armor_class: i32,
+    /// What the profile adds to the offence in the shown attack: the
+    /// record's dword 0x327c (0x4ba0a4), the body's byte 12928.
+    pub base_attack: i32,
     /// A rank is present in the profile's alternate advancement array.
     pub has_alternate_advancement: bool,
 }
@@ -119,6 +136,11 @@ pub(crate) fn titanium_environment(
         zone_id: half(profile, 13276)?,
         base_fire_resistance: recorded(0x324c)?,
         base_cold_resistance: recorded(0x3248)?,
+        base_magic_resistance: recorded(0x3250)?,
+        base_disease_resistance: recorded(0x3254)?,
+        base_poison_resistance: recorded(0x3258)?,
+        base_armor_class: recorded(0x3278)?,
+        base_attack: recorded(0x327c)?,
         has_alternate_advancement: between(profile, 304, 2224)?
             .as_chunks::<8>()
             .0
@@ -463,7 +485,11 @@ mod tests {
         );
         // The start of the cited encoder's block, at byte 12864: two other
         // bases of 1050 stand right before the resists.
-        for (place, value) in [888, 1050, 1050, 25, 26].into_iter().enumerate() {
+        // The armor class and attack adds are the 16th and 17th.
+        let block = [
+            888, 1050, 1050, 25, 26, 27, 15, 16, 0, 0, 0, 0, 0, 0, 0, 31, 32,
+        ];
+        for (place, value) in block.into_iter().enumerate() {
             let at = 12864 + place * 4;
             profile[at..at + 4].copy_from_slice(&i32::to_le_bytes(value));
         }
@@ -474,6 +500,11 @@ mod tests {
                 zone_id: 27,
                 base_fire_resistance: 26,
                 base_cold_resistance: 25,
+                base_magic_resistance: 27,
+                base_disease_resistance: 15,
+                base_poison_resistance: 16,
+                base_armor_class: 31,
+                base_attack: 32,
                 has_alternate_advancement: false,
             }
         );

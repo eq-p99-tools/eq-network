@@ -50,8 +50,12 @@ pub const MAX_CARRIED_WEIGHT: u16 = 32_766;
 /// Display load, kept separate from movement and custody authority.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DisplayWeight {
-    /// Carried load in tenths, using the native per-stack and bag rules.
+    /// Carried load in tenths by the server's rule, which rounds each bag
+    /// content up to a tenth.
     pub tenths: u64,
+    /// The whole weight the program shows and compares with strength
+    /// (0x41bb06): its own sum in single precision, cut once at the end.
+    pub whole: u16,
     /// The value describes a pending carried-move endpoint, not acceptance.
     pub forecasted: bool,
 }
@@ -73,6 +77,8 @@ pub enum WeightUnavailable {
 
 impl Inventory {
     /// Numeric Titanium display load through an ordinary pending carried move.
+    /// `lightened` is the percentage that the player's weight-reduction
+    /// effects (221) take off the whole load.
     /// A forecast uses the visible endpoint and must be presented as provisional.
     /// It never supplies movement, fall, custody or submission authority.
     ///
@@ -80,15 +86,27 @@ impl Inventory {
     /// Retains missing/stale inventory, invalid bag/augment and unbounded
     /// history failures. Bank, world, trade, destructive and cursor-queue
     /// histories do not acquire forecast permission.
-    pub fn titanium_display_weight_tenths(
+    pub fn titanium_display_weight(
         &self,
         coins: u64,
+        lightened: i64,
     ) -> Result<DisplayWeight, WeightUnavailable> {
+        let items: BTreeMap<_, _> = self
+            .items
+            .iter()
+            .map(|(&slot, item)| (slot, item))
+            .collect();
         match self.carried_weight_tenths(GameDialect::Titanium, coins) {
-            Ok(tenths) => Ok(DisplayWeight {
-                tenths,
-                forecasted: false,
-            }),
+            Ok(tenths) => {
+                // What an unanswered drop or destruction may still weigh.
+                let shown = total(&items, GameDialect::Titanium, coins)?;
+                let held = tenths.saturating_sub(shown);
+                Ok(DisplayWeight {
+                    tenths,
+                    whole: titanium_whole(&items, coins, held, lightened),
+                    forecasted: false,
+                })
+            }
             Err(WeightUnavailable::Prediction)
                 if self.display_weight_forecast
                     && self.queued.is_empty()
@@ -99,13 +117,9 @@ impl Inventory {
                     && self.bandage_stock_uncertain.is_empty()
                     && !self.ground_drop_projected() =>
             {
-                let items = self
-                    .items
-                    .iter()
-                    .map(|(&slot, item)| (slot, item))
-                    .collect();
                 total(&items, GameDialect::Titanium, coins).map(|tenths| DisplayWeight {
                     tenths,
+                    whole: titanium_whole(&items, coins, 0, lightened),
                     forecasted: true,
                 })
             }
@@ -420,3 +434,48 @@ fn total(
 
 #[cfg(test)]
 mod tests;
+
+/// The Titanium program's own whole weight (0x41bb06) of items that
+/// [`total`] accepts, with `held` more tenths. It adds up in single precision:
+/// slots 0 through 30 in order, each bag's contents behind it at the bag's
+/// reduction, then the coins at 1/40 less the best purse in a general slot
+/// (17201 to 17230, by tens of percent), then takes off effect 221's share.
+/// How the program rounds within one step is inferred.
+#[expect(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "weights and coins far below 2^53, rounded and cut as the program does"
+)]
+fn titanium_whole(
+    items: &BTreeMap<InventorySlot, &InventoryItem>,
+    coins: u64,
+    held: u64,
+    lightened: i64,
+) -> u16 {
+    const TENTH: f64 = 0.1_f32 as f64;
+    const HUNDREDTH: f64 = 0.01_f32 as f64;
+    let mut sum = 0.0_f32;
+    let mut add = |weight: f64| sum = (f64::from(sum) + weight) as f32;
+    for root in (0..=30).map(InventorySlot) {
+        let Some(item) = items.get(&root) else {
+            continue;
+        };
+        add(f64::from(item.details.weight_tenths) * TENTH);
+        let kept = 100.0 - f64::from(item.rules.bag_weight_reduction);
+        let within = |slot: InventorySlot| slot.parent().is_some_and(|(bag, _)| bag == root);
+        for (_, content) in items.iter().filter(|(slot, _)| within(**slot)) {
+            add(f64::from(content.details.weight_tenths) * TENTH * kept * HUNDREDTH);
+        }
+    }
+    add(held as f64 * TENTH);
+    let purse = items
+        .iter()
+        .filter(|(slot, item)| slot.is_pack() && (17201..=17230).contains(&item.details.id))
+        .map(|(_, item)| ((item.details.id - 17201) % 10 + 1) * 10)
+        .max()
+        .unwrap_or(0);
+    add(coins as f64 * f64::from(0.025_f32) * f64::from(100 - purse) * HUNDREDTH);
+    let left = f64::from(sum) - f64::from(sum) * lightened as f64 * HUNDREDTH;
+    left.clamp(0.0, f64::from(MAX_CARRIED_WEIGHT)) as u16
+}

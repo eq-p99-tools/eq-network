@@ -365,9 +365,9 @@ fn an_interruption_reads_as_titaniums() {
         let read = read(INTERRUPT_OPCODE, body).unwrap().unwrap();
         assert_eq!(
             read,
-            Casting::Event(WorldEvent::Spell(
+            Casting::Event(Box::new(WorldEvent::Spell(
                 crate::spells::decode(0x0b97, body).unwrap().unwrap()
-            ))
+            )))
         );
     }
     assert!(read(INTERRUPT_OPCODE, &named[..7]).is_err());

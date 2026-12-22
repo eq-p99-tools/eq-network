@@ -42,6 +42,9 @@ pub(in crate::client) fn titanium(opcode: u16) -> Option<ServerMessage> {
         0x00dd => sent("OP_Dye", EQEMU, unasked(LaterSystems)),
         0x013f => sent("OP_SharedTaskSelectWindow", EQEMU, planned(LaterSystems)),
         0x024d => sent("OP_MOTD", EQEMU, Read(&[Chat])),
+        // The program's dispatcher raises the player's strength and offence on
+        // it until 0x5225; EQEmu names neither.
+        0x02fe => native_only("berserk start (sender unverified)", Read(&[Zone])),
         0x0353 => sent("OP_RecipeAutoCombine", EQEMU, unasked(LaterSystems)),
         0x0498 => sent("OP_MobRename", EQEMU, Partly(&[Zone], RENAME)),
         0x04ec => sent("OP_ExpansionInfo", EQEMU, Read(&[World])),
@@ -259,6 +262,7 @@ pub(in crate::client) fn titanium(opcode: u16) -> Option<ServerMessage> {
         0x4f37 => sent("OP_DeleteSpell", EQEMU, Read(&[Zone])),
         0x4fb6 => sent("OP_InspectBuffs", EQEMU, planned(AlternateAdvancement)),
         0x512e => sent("OP_OpenTributeMaster", EQEMU, unasked(LaterSystems)),
+        0x5225 => native_only("berserk end (sender unverified)", Read(&[Zone])),
         0x524e => sent_private("OP_Trader", EQEMU, planned(Bazaar)),
         0x52a4 => sent("OP_PostEnterWorld", EQEMU, Read(&[World])),
         0x5394 => sent("OP_CharInventory", EQEMU, Read(&[Zone])),

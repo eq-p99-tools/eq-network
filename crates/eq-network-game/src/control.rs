@@ -14,7 +14,8 @@
 //! Titanium client with the player's own posture instead
 //! ([`PostureState::Frozen`](crate::world::PostureState::Frozen)). TAKP and
 //! Quarm tell a warrior as they go berserk and calm down
-//! (`OP_BerserkStart`, `OP_BerserkEnd`).
+//! (`OP_BerserkStart`, `OP_BerserkEnd`), and the Titanium program knows such a
+//! pair too, which `EQEmu` never sends.
 //!
 //! Layout references: `EQEmu`'s Titanium `Stun_Struct` and `Charm_Struct`
 //! (`common/patches/titanium_structs.h`) and TAKP's
@@ -104,6 +105,13 @@ pub const EQMAC_FREEZE_OPCODE: u16 = 0x6a40;
 pub const EQMAC_UNFREEZE_OPCODE: u16 = 0x6b40;
 /// `EQMac`'s `OP_ReturnClientControl`, which follows the unfreeze at once.
 pub const EQMAC_RETURN_OPCODE: u16 = 0xb040;
+/// Titanium's word that the player goes berserk: `eqgame.exe`'s dispatcher
+/// 0x45b8f0 raises the player's strength and offence on it (0x45bb9f). It
+/// reads no payload. That the state is the warrior's berserk is inferred from
+/// what it adds and from `EQMac`'s pair; `EQEmu` names neither message.
+pub const TITANIUM_BERSERK_START_OPCODE: u16 = 0x02fe;
+/// Titanium's word that the berserk ends (0x45df15), without a payload too.
+pub const TITANIUM_BERSERK_END_OPCODE: u16 = 0x5225;
 /// `EQMac`'s `OP_BerserkStart`: the player, a warrior, goes berserk.
 pub const EQMAC_BERSERK_START_OPCODE: u16 = 0xa941;
 /// `EQMac`'s `OP_BerserkEnd`: the berserk ends.

@@ -142,7 +142,7 @@ fn casting(opcode: u16, body: &[u8]) -> Option<Message> {
     };
     match crate::rof2_casting::read(opcode, body) {
         Ok(None) => None,
-        Ok(Some(crate::rof2_casting::Casting::Event(event))) => Some(Message::Event(event)),
+        Ok(Some(crate::rof2_casting::Casting::Event(event))) => Some(Message::Event(*event)),
         Ok(Some(crate::rof2_casting::Casting::Action(read))) => Some(action(Ok(read))),
         Err(error) => Some(unreadable(part, &error)),
     }

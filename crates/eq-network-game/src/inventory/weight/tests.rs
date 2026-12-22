@@ -1066,13 +1066,13 @@ fn display_merge(reduction: u8) -> (Inventory, Vec<InventoryItem>, Vec<Inventory
 fn carried_stack_merge_has_a_provisional_display_without_movement_authority() {
     for reduction in [0, 50, 100] {
         let (mut inventory, before, after) = display_merge(reduction);
-        let baseline = inventory.titanium_display_weight_tenths(40).unwrap();
+        let baseline = inventory.titanium_display_weight(40, 0).unwrap();
         assert!(!baseline.forecasted);
         inventory.apply(InventoryUpdate::Prediction(after.clone()));
         let movement = inventory.carried_weight_tenths(GameDialect::Titanium, 40);
         assert_eq!(movement, Err(WeightUnavailable::Prediction));
         let revision = inventory.revision();
-        let forecast = inventory.titanium_display_weight_tenths(40).unwrap();
+        let forecast = inventory.titanium_display_weight(40, 0).unwrap();
         assert!(forecast.forecasted);
         let mut accepted = Inventory::default();
         accepted.apply(InventoryUpdate::Snapshot(after.clone()));
@@ -1089,17 +1089,12 @@ fn carried_stack_merge_has_a_provisional_display_without_movement_authority() {
         assert_eq!(inventory.revision(), revision);
         // Matching partial coverage keeps the forecast, never acceptance.
         inventory.apply(InventoryUpdate::Set(vec![after[1].clone()]));
-        assert_eq!(inventory.titanium_display_weight_tenths(40), Ok(forecast));
+        assert_eq!(inventory.titanium_display_weight(40, 0), Ok(forecast));
         // A contradictory received baseline rolls back the display too.
         inventory.apply(InventoryUpdate::Snapshot(before));
-        assert_eq!(inventory.titanium_display_weight_tenths(40), Ok(baseline));
+        assert_eq!(inventory.titanium_display_weight(40, 0), Ok(baseline));
         inventory.apply(InventoryUpdate::Snapshot(after));
-        assert!(
-            !inventory
-                .titanium_display_weight_tenths(40)
-                .unwrap()
-                .forecasted
-        );
+        assert!(!inventory.titanium_display_weight(40, 0).unwrap().forecasted);
     }
 }
 
@@ -1117,9 +1112,10 @@ fn distinct_stack_serials_do_not_blank_a_pending_bag_merge() {
     let mut mismatch = inventory.clone();
     inventory.apply(InventoryUpdate::Prediction(after.clone()));
     assert_eq!(
-        inventory.titanium_display_weight_tenths(0),
+        inventory.titanium_display_weight(0, 0),
         Ok(DisplayWeight {
             tenths: 110,
+            whole: 11,
             forecasted: true,
         })
     );
@@ -1137,7 +1133,7 @@ fn distinct_stack_serials_do_not_blank_a_pending_bag_merge() {
     // A changed definition still invalidates the forecast.
     after[1].details.weight_tenths += 1;
     mismatch.apply(InventoryUpdate::Prediction(after));
-    assert!(mismatch.titanium_display_weight_tenths(0).is_err());
+    assert!(mismatch.titanium_display_weight(0, 0).is_err());
 
     inventory.apply(InventoryUpdate::Snapshot(before));
     assert_eq!(
@@ -1147,9 +1143,10 @@ fn distinct_stack_serials_do_not_blank_a_pending_bag_merge() {
         held
     );
     assert_eq!(
-        inventory.titanium_display_weight_tenths(0),
+        inventory.titanium_display_weight(0, 0),
         Ok(DisplayWeight {
             tenths: 210,
+            whole: 21,
             forecasted: false,
         })
     );
@@ -1164,22 +1161,22 @@ fn display_forecast_keeps_stale_bag_augment_and_unsupported_history_guards() {
         changed[0].rules.bag_weight_reduction = bad;
         let mut invalid = inventory.clone();
         invalid.apply(InventoryUpdate::Prediction(changed));
-        assert!(invalid.titanium_display_weight_tenths(0).is_err());
+        assert!(invalid.titanium_display_weight(0, 0).is_err());
     }
     let mut stale = inventory.clone();
     stale.apply(InventoryUpdate::Invalidated);
     assert_eq!(
-        stale.titanium_display_weight_tenths(0),
+        stale.titanium_display_weight(0, 0),
         Err(WeightUnavailable::Inventory)
     );
     for destination in [2000, 4000, 3000] {
         let (mut unsupported, _, mut changed) = display_merge(50);
         changed[1].slot = InventorySlot(destination);
         unsupported.apply(InventoryUpdate::Prediction(changed));
-        assert!(unsupported.titanium_display_weight_tenths(0).is_err());
+        assert!(unsupported.titanium_display_weight(0, 0).is_err());
         unsupported.apply(InventoryUpdate::Prediction(after.clone()));
         assert!(
-            unsupported.titanium_display_weight_tenths(0).is_err(),
+            unsupported.titanium_display_weight(0, 0).is_err(),
             "a carried endpoint cannot erase the unsupported prefix"
         );
     }
@@ -1191,9 +1188,7 @@ fn display_forecast_keeps_stale_bag_augment_and_unsupported_history_guards() {
     destroyed.apply(InventoryUpdate::DestroyCursor);
     let strict = destroyed.carried_weight_tenths(GameDialect::Titanium, 0);
     assert_eq!(
-        destroyed
-            .titanium_display_weight_tenths(0)
-            .map(|w| w.tenths),
+        destroyed.titanium_display_weight(0, 0).map(|w| w.tenths),
         strict
     );
 }
@@ -1207,7 +1202,7 @@ fn display_forecast_never_manufactures_units_or_ignores_augments_and_cursor_arri
         changed[1].stack_count = Some(units);
         invalid.apply(InventoryUpdate::Prediction(changed));
         assert!(
-            invalid.titanium_display_weight_tenths(0).is_err(),
+            invalid.titanium_display_weight(0, 0).is_err(),
             "not a conserving move: {units}"
         );
     }
@@ -1215,19 +1210,64 @@ fn display_forecast_never_manufactures_units_or_ignores_augments_and_cursor_arri
     let mut changed = after.clone();
     changed[1].augments[0] = Some(42);
     augmented.apply(InventoryUpdate::Prediction(changed));
-    assert!(augmented.titanium_display_weight_tenths(0).is_err());
+    assert!(augmented.titanium_display_weight(0, 0).is_err());
     let mut arrival = base;
     arrival.apply(InventoryUpdate::Prediction(after));
-    assert!(
-        arrival
-            .titanium_display_weight_tenths(0)
-            .unwrap()
-            .forecasted
-    );
+    assert!(arrival.titanium_display_weight(0, 0).unwrap().forecasted);
     arrival.apply(InventoryUpdate::Cursor(vec![item(30, 200)]));
     let strict = arrival.carried_weight_tenths(GameDialect::Titanium, 0);
     assert_eq!(
-        arrival.titanium_display_weight_tenths(0).map(|w| w.tenths),
+        arrival.titanium_display_weight(0, 0).map(|w| w.tenths),
         strict
     );
+}
+
+fn whole(items: Vec<InventoryItem>, coins: u64, lightened: i64) -> u16 {
+    let mut inventory = Inventory::default();
+    inventory.apply(InventoryUpdate::Snapshot(items));
+    inventory
+        .titanium_display_weight(coins, lightened)
+        .unwrap()
+        .whole
+}
+
+/// The worked examples of the program's sum (0x41bb06).
+#[test]
+fn the_whole_weight_is_the_programs_own_sum() {
+    // Ten feathers in a bag that halves them add half a pound together.
+    let mut bag = item(22, 10);
+    bag.bag_slots = 10;
+    bag.rules.bag_weight_reduction = 50;
+    let mut items = vec![bag];
+    items.extend((251..=260).map(|slot| item(slot, 1)));
+    assert_eq!(whole(items.clone(), 0, 0), 1);
+    items.push(item(23, 6));
+    assert_eq!(whole(items, 0, 0), 2);
+
+    // Coin purses count in a general slot alone, the best of them.
+    let purse = |slot, id| {
+        let mut purse = item(slot, 0);
+        purse.details.id = id;
+        purse
+    };
+    for (purses, wanted) in [
+        (vec![], 100),
+        (vec![purse(23, 17205)], 50),
+        (vec![purse(23, 17201), purse(24, 17218)], 20),
+        (vec![purse(29, 17230)], 0),
+        (vec![purse(30, 17205)], 100),
+        (vec![purse(23, 17231)], 100),
+    ] {
+        assert_eq!(whole(purses, 4000, 0), wanted);
+    }
+
+    // The weight-reduction effect takes its share of the whole.
+    for (lightened, wanted) in [(0, 100), (10, 90), (100, 0), (150, 0)] {
+        assert_eq!(whole(vec![item(1, 1000)], 0, lightened), wanted);
+    }
+    // Whole numbers stay whole in single precision.
+    for tenths in (0..=5000).step_by(10) {
+        assert_eq!(u32::from(whole(vec![item(1, tenths)], 0, 0)), tenths / 10);
+    }
+    assert_eq!(whole(vec![], 4_000_000, 0), MAX_CARRIED_WEIGHT);
 }

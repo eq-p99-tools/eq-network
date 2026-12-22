@@ -642,6 +642,15 @@ fn resource_updates_reject_truncation_and_preserve_values() {
             assert!(titanium_update(opcode, &vec![0; length]).is_err());
         }
     }
+    // The program reads no payload, so one doesn't matter.
+    for (opcode, berserk) in [(0x02fe, true), (0x5225, false)] {
+        for body in [&[][..], &[0; 4]] {
+            assert_eq!(
+                titanium_update(opcode, body).unwrap(),
+                Some(WorldEvent::Berserk(berserk))
+            );
+        }
+    }
     let mut experience = [0; 8];
     experience[..4].copy_from_slice(&165u32.to_le_bytes());
     assert_eq!(

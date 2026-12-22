@@ -25,6 +25,21 @@ pub struct ItemBonuses {
     pub fire_resistance: Option<i32>,
     /// Cold resistance from field 16 of the Titanium item string record.
     pub cold_resistance: Option<i32>,
+    /// Disease resistance from field 17 of the Titanium item string record.
+    pub disease_resistance: Option<i32>,
+    /// Poison resistance from field 18 of the Titanium item string record.
+    pub poison_resistance: Option<i32>,
+    /// Magic resistance from field 19 of the Titanium item string record.
+    pub magic_resistance: Option<i32>,
+    /// Armor class from field 30 of the Titanium item string record.
+    pub armor_class: Option<i32>,
+    /// Avoidance, an uncommon combat modifier apart from armor class, from
+    /// field 70 of the Titanium item string record.
+    pub avoidance: Option<i32>,
+    /// Attack from field 113 of the Titanium item string record.
+    pub attack: Option<i32>,
+    /// What the item adds to one skill, None also when it adds nothing.
+    pub skill_modifier: Option<SkillModifier>,
     /// Raw agility modifier.
     pub agility: i32,
     /// Raw dexterity modifier.
@@ -43,18 +58,45 @@ pub struct ItemBonuses {
     pub endurance: i32,
 }
 
+/// An item's share of one skill, from the Titanium item string record. The
+/// program adds the best worn one to a skill it works with (0x41ace9,
+/// 0x5e3210).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct SkillModifier {
+    /// The skill, field 34.
+    pub skill: i32,
+    /// Percent of the skill's value that it adds, field 32.
+    pub percent: i32,
+    /// The most it adds, field 33; zero or less is no limit.
+    pub limit: i32,
+}
+
 impl ItemBonuses {
     /// Whether any decoded modifier is nonzero.
     #[must_use]
     pub fn has_modifiers(self) -> bool {
-        self.fire_resistance
-            .is_some_and(|resistance| resistance != 0)
-            || self
-                .cold_resistance
-                .is_some_and(|resistance| resistance != 0)
+        let known = [
+            self.fire_resistance,
+            self.cold_resistance,
+            self.disease_resistance,
+            self.poison_resistance,
+            self.magic_resistance,
+            self.armor_class,
+            self.avoidance,
+            self.attack,
+        ];
+        known.into_iter().flatten().any(|value| value != 0)
+            || self.skill_modifier.is_some()
             || Self {
                 fire_resistance: None,
                 cold_resistance: None,
+                disease_resistance: None,
+                poison_resistance: None,
+                magic_resistance: None,
+                armor_class: None,
+                avoidance: None,
+                attack: None,
+                skill_modifier: None,
                 ..self
             } != Self::default()
     }
@@ -420,6 +462,18 @@ fn bonuses(fields: &[&str]) -> Result<ItemBonuses> {
         stamina: value(22)?,
         fire_resistance: Some(value(20)?),
         cold_resistance: Some(value(16)?),
+        disease_resistance: Some(value(17)?),
+        poison_resistance: Some(value(18)?),
+        magic_resistance: Some(value(19)?),
+        armor_class: Some(value(30)?),
+        avoidance: Some(value(70)?),
+        attack: Some(value(113)?),
+        skill_modifier: Some(SkillModifier {
+            skill: value(34)?,
+            percent: value(32)?,
+            limit: value(33)?,
+        })
+        .filter(|modifier| modifier.percent != 0),
         agility: value(23)?,
         dexterity: value(24)?,
         charisma: value(25)?,
@@ -613,6 +667,15 @@ mod tests {
         fields[4] = "123";
         for (index, value) in [
             (16, "12"),
+            (17, "13"),
+            (18, "14"),
+            (19, "-15"),
+            (30, "16"),
+            (70, "17"),
+            (113, "18"),
+            (32, "10"),
+            (33, "25"),
+            (34, "36"),
             (20, "-2"),
             (21, "-3"),
             (22, "4"),
@@ -634,6 +697,17 @@ mod tests {
                 stamina: 4,
                 fire_resistance: Some(-2),
                 cold_resistance: Some(12),
+                disease_resistance: Some(13),
+                poison_resistance: Some(14),
+                magic_resistance: Some(-15),
+                armor_class: Some(16),
+                avoidance: Some(17),
+                attack: Some(18),
+                skill_modifier: Some(SkillModifier {
+                    skill: 36,
+                    percent: 10,
+                    limit: 25,
+                }),
                 agility: 5,
                 dexterity: 6,
                 charisma: 7,

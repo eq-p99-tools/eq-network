@@ -220,7 +220,9 @@ profile's 4-byte checksum, so they are the profile's bytes 12880 and 12876.
 The cited EQEmu Titanium encoder writes a constant 25 in both through its
 `unknown12864` block copy. The decoder retains the received dwords. The
 server owns effective resistance, health
-and death. [Profile layout][titanium-profile] [EQEmu encoder][titanium-encoder]
+and death. The same record gives the base magic, disease and poison resists
+(bytes 12884, 12888 and 12892) and what the profile adds to the shown armor
+class and attack (12924 and 12928). [Profile layout][titanium-profile] [EQEmu encoder][titanium-encoder]
 
 [titanium-profile]: https://github.com/EQEmu/EQEmu/blob/4aceae18b94ffaafc08e2b17bc41cd72c77f795d/common/patches/titanium_structs.h#L883
 [titanium-encoder]: https://github.com/EQEmu/EQEmu/blob/4aceae18b94ffaafc08e2b17bc41cd72c77f795d/common/patches/titanium.cpp#L1600-L1606

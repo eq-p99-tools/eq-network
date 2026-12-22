@@ -38,13 +38,14 @@ pub const FACE_OPCODE: u16 = 0x1af3;
 /// # Errors
 /// Refuses a record its reader refuses.
 pub fn read(opcode: u16, body: &[u8]) -> Result<Option<Casting>> {
+    let event = |event| Casting::Event(Box::new(event));
     Ok(Some(match opcode {
-        BEGIN_CAST_OPCODE => Casting::Event(WorldEvent::Spell(begin_cast(body)?)),
+        BEGIN_CAST_OPCODE => event(WorldEvent::Spell(begin_cast(body)?)),
         ACTION_OPCODE => Casting::Action(action(body)?),
-        INTERRUPT_OPCODE => Casting::Event(WorldEvent::Spell(crate::spells::interrupted(body)?)),
-        STUN_OPCODE => Casting::Event(WorldEvent::Stun(stun(body)?)),
-        ILLUSION_OPCODE => Casting::Event(illusion(body)?),
-        FACE_OPCODE => Casting::Event(face_change(body)?),
+        INTERRUPT_OPCODE => event(WorldEvent::Spell(crate::spells::interrupted(body)?)),
+        STUN_OPCODE => event(WorldEvent::Stun(stun(body)?)),
+        ILLUSION_OPCODE => event(illusion(body)?),
+        FACE_OPCODE => event(face_change(body)?),
         _ => return Ok(None),
     }))
 }
@@ -54,7 +55,7 @@ pub fn read(opcode: u16, body: &[u8]) -> Result<Option<Casting>> {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Casting {
     /// An event as it is.
-    Event(WorldEvent),
+    Event(Box<WorldEvent>),
     /// An action, by its kind.
     Action(Action),
 }
