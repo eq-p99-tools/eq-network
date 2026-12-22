@@ -543,7 +543,8 @@ pub enum ZoneReply {
 /// or succor within the zone (offered with a stand-in zone), the server moved the
 /// character and expects it to zone back in through world (`DoZoneSuccess`).
 /// An answer without coordinates, as `EQMac`'s, cancels without a rewind.
-/// The current zone may be named without its instance. The program itself takes
+/// The current zone may be named without its instance, as a server that leaves
+/// the field empty would. The program itself takes
 /// a cancel for an approval and leaves (eqgame.exe 0x4ab056); staying is this
 /// library's departure, since the server has stopped the move. An approval
 /// that names any other zone stands.
@@ -560,16 +561,12 @@ pub fn reply(
     if !approved(answer, character)? {
         return Ok(ZoneReply::Denied(ZoneRejection::Server(answer.success)));
     }
-    let returned = (answer.zone_id, answer.instance_id);
-    // Asked for another zone, the current one is named by its number alone.
-    let stays = returned == current_zone
-        || (answer.zone_id == current_zone.0
-            && answer.instance_id == 0
-            && pending.zone_id != current_zone.0);
-    if pending.zone_id != 0
-        && stays
-        && returned != (pending.zone_id, pending.instance_id)
+    let names_here = answer.zone_id == current_zone.0
+        && (answer.instance_id == current_zone.1 || answer.instance_id == 0);
+    if names_here
         && !pending.solicited
+        && pending.zone_id != 0
+        && (pending.zone_id, pending.instance_id) != current_zone
     {
         let Some((x, y, z)) = answer.position else {
             return Ok(ZoneReply::Denied(ZoneRejection::Cancelled));

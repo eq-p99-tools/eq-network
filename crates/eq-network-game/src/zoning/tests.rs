@@ -41,6 +41,18 @@ fn denial_preserves_signed_codes_and_validates_character_before_reporting() {
             .contains(&format!("server code {code}")));
         assert!(reply(&read(&body), "Other", &pending, (7, 0), 0.0).is_err());
     }
+    // `EQEmu`'s SendZoneError names the zone asked for, without an instance or
+    // a place, and only its code refuses.
+    body[84..88].copy_from_slice(&(-7_i32).to_le_bytes());
+    body[68..80].fill(0);
+    let named = ZoneOffer {
+        instance_id: 34,
+        ..pending.clone()
+    };
+    assert_eq!(
+        reply(&read(&body), "Example", &named, (7, 5), 0.0).unwrap(),
+        ZoneReply::Denied(ZoneRejection::Server(-7))
+    );
     body[84..88].copy_from_slice(&1_i32.to_le_bytes());
     assert_eq!(
         reply(&read(&body), "Example", &pending, (7, 0), 0.0).unwrap(),
@@ -111,8 +123,11 @@ fn an_approval_stands_wherever_it_leads_but_to_the_current_zone() {
         ((42, 0), (7, 5), (7, 5), false),
         ((42, 0), (7, 0), (7, 5), false),
         ((42, 0), (7, 6), (7, 5), true),
-        // From one instance of a zone to another, or to none.
-        ((7, 0), (7, 0), (7, 5), true),
+        // `EQEmu` cancels every crossing to the zone the player is in, which
+        // an instance does not hide.
+        ((7, 0), (7, 5), (7, 5), false),
+        ((7, 0), (7, 0), (7, 5), false),
+        // From one instance of a zone to another.
         ((7, 6), (7, 6), (7, 5), true),
         ((7, 6), (7, 5), (7, 5), false),
     ] {
