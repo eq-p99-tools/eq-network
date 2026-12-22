@@ -3,9 +3,29 @@ use super::*;
 use eq_network_game::command::EncodedCommand;
 use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 use eq_network_game::{spells::CastCommand, stamp::Stamp};
+use eq_network_transport::PingTimes;
+
+/// A connection whose round trips are these.
+struct Measured<'a>(&'a mut dyn Sink, Option<PingTimes>);
+
+impl Sink for Measured<'_> {
+    fn send(&mut self, packet: &EncodedCommand) -> Result<()> {
+        self.0.send(packet)
+    }
+    fn send_unreliable(&mut self, packet: &EncodedCommand) -> Result<()> {
+        self.0.send_unreliable(packet)
+    }
+    fn last_received_seconds(&self) -> u64 {
+        self.0.last_received_seconds()
+    }
+    fn ping_times(&self) -> Option<PingTimes> {
+        self.1
+    }
+}
 
 struct Bard {
     last_press: u64,
+    ping: Option<PingTimes>,
     now: Instant,
     casting: Casting,
     world: World,
@@ -22,6 +42,7 @@ impl Bard {
         world.player.admit(player);
         Self {
             last_press: 0,
+            ping: None,
             now: Instant::now(),
             casting: Casting::with_song_stop(),
             world,
@@ -30,8 +51,17 @@ impl Bard {
 
     fn command(&mut self, command: &ClientCommand) -> testing::Outcome<Result<()>> {
         testing::run(|out| {
-            out.now = self.now;
-            self.casting.handle(command, &mut self.world, out)
+            self.casting.handle(
+                command,
+                &mut self.world,
+                &mut Out {
+                    now: self.now,
+                    sink: &mut Measured(&mut *out.sink, self.ping),
+                    log: &mut *out.log,
+                    wire: out.wire,
+                    sender: out.sender,
+                },
+            )
         })
     }
 
@@ -414,6 +444,56 @@ fn a_start_in_time_leaves_the_answer_before_it_to_the_stopped_cast() {
 }
 
 #[test]
+fn an_answer_is_shared_for_a_second_at_most() {
+    // The first cast's start is owed, so its request is three seconds older.
+    let mut bard = Bard::new();
+    bard.cast(0, 202);
+    bard.wait(3000);
+    bard.stop();
+    bard.cast(0, 202);
+    bard.ignores(mana_ended(202));
+    assert!(bard.wait(999).is_empty());
+    assert_eq!(heard(&bard.wait(1)), [format!("{:?}", mana_ended(202))]);
+}
+
+#[test]
+fn a_new_casts_start_is_waited_for_a_round_trip_after_its_press() {
+    // The song ends by itself just before the stop reaches the server, so its
+    // end comes long before the new cast's start can.
+    let ping = |last, reliable_average| PingTimes {
+        last,
+        reliable_average,
+        ..PingTimes::default()
+    };
+    for (measured, until) in [
+        (None, 300),
+        (Some(ping(400, 30)), 650),
+        // Before the connection's first statistics.
+        (Some(ping(0, 400)), 650),
+        // A second after the answer is the most here too.
+        (Some(ping(5000, 30)), 1050),
+    ] {
+        for starts in [false, true] {
+            let mut bard = Bard::new();
+            bard.ping = measured;
+            bard.cast(0, 202);
+            bard.hears(began(7, 202));
+            bard.stop();
+            bard.cast(0, 202);
+            bard.wait(50);
+            bard.ignores(mana_ended(202));
+            assert!(bard.wait(until - 51).is_empty());
+            assert_eq!(bard.casting.guard.pending(), Some(202));
+            if starts {
+                bard.plays_through(0, 202);
+            } else {
+                assert_eq!(heard(&bard.wait(1)), [format!("{:?}", mana_ended(202))]);
+            }
+        }
+    }
+}
+
+#[test]
 fn an_end_that_names_the_stopped_song_settles_the_interrupt_before_it() {
     let mut bard = Bard::new();
     bard.cast(0, 202);
@@ -602,6 +682,20 @@ fn another_casters_news_is_never_a_stopped_casts() {
     )));
     bard.ignores(began(7, 202));
     bard.plays_through(0, 202);
+}
+
+#[test]
+fn a_stopped_cast_is_forgotten_in_time_while_the_next_one_waits() {
+    let mut bard = Bard::new();
+    bard.cast(0, 202);
+    bard.hears(began(7, 202));
+    bard.stop();
+    bard.wait(900);
+    bard.cast(0, 202);
+    bard.wait(4100);
+    assert_eq!(bard.casting.guard.pending(), Some(202));
+    bard.hears(mana_ended(202));
+    assert!(!bard.casting.guard.active());
 }
 
 #[test]
