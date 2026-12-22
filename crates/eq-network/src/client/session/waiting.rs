@@ -15,12 +15,21 @@
 //!
 //! What an answer that comes after the limit is worth is [`Rules::late`].
 //!
-//! The server's stream is reliable and ordered. While the server is being
-//! heard from, an answer it sent is not lost, only on its way, so a long
-//! enough silence about one request means that the server dealt with it and
-//! said nothing. That holds only on a live link: while nothing at all
-//! arrives, and until [`SETTLED`] after the server is heard again, no limit
-//! passes. Nothing here ever sends a request again.
+//! The server's stream is reliable and ordered, both ways. Once the server
+//! has acknowledged a request it has it, and an answer it sent is not lost,
+//! only on its way. So a long enough silence about one request means that the
+//! server dealt with it and said nothing, but only on a working link, and the
+//! two steps ask for different proof of one:
+//!
+//! - A limit passes unless the server leaves what we sent unacknowledged. A
+//!   quiet server does not stop it: a Project 1999 zone was seen to say
+//!   nothing for up to 145 s and then go on.
+//! - A request is given up only while the server is also being heard from. A
+//!   link that broke after the acknowledgment would look just as quiet, with
+//!   the answer still to come, and what is given up may be done twice.
+//!
+//! After either kind of doubt ends, [`SETTLED`] must pass first. Nothing here
+//! ever sends a request again.
 //!
 //! [`rules`] is the one table of how long each kind of request waits.
 use super::feature::{Handled, Out, Refused};
@@ -38,12 +47,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Whole seconds without a packet from the server after which its silence
-/// says nothing about one request.
-const QUIET_SECONDS: u64 = 3;
+/// Whole seconds without an acknowledgment, or without any packet from the
+/// server, after which the link is in doubt. Shorter than the shortest limit,
+/// so that a request the server never got is always in doubt by then.
+const DOUBT_SECONDS: u64 = 2;
 
-/// How long the server must have been heard from again after such a silence
-/// before a limit passes: time for what it sent meanwhile to come again.
+/// How long the link must have been out of doubt again: time for what the
+/// server sent meanwhile to come once more.
 const SETTLED: Duration = Duration::from_secs(2);
 
 /// The most requests remembered past their limit; the oldest go first.
@@ -96,8 +106,10 @@ pub(super) const fn limit(request: WaitedRequest) -> Duration {
 ///
 /// An answer that `EQEmu`, TAKP or Quarm gives comes within the server's next
 /// turn or two, so a limit has to cover the connection's lag and one lost
-/// packet, which is sent again a second later; the rest is margin. A limit
-/// that is too short costs little, since a late answer is still taken.
+/// packet, which is sent again a second later; the rest is margin. Of the ten
+/// answers to such requests in the recordings made so far, on Project 1999 and
+/// a local `EQEmu`, the slowest took 225 ms. A limit that is too short costs
+/// little, since a late answer is still taken.
 const fn rules(request: WaitedRequest) -> Rules {
     const fn seconds(count: u64) -> Duration {
         Duration::from_secs(count)
@@ -248,8 +260,11 @@ pub(super) struct Waiting<T> {
     request: WaitedRequest,
     rules: Rules,
     entries: VecDeque<Entry<T>>,
-    /// While set, the server has been silent, or was until this time.
-    quiet_until: Option<Instant>,
+    /// Until when no limit passes, since the server left what we sent
+    /// unacknowledged.
+    undelivered: Option<Instant>,
+    /// Until when nothing is given up, since the server was not heard.
+    unheard: Option<Instant>,
     /// How the requests stood when the host was last told.
     told: WaitState,
     /// The dropped answers still to record, by their requests.
@@ -267,7 +282,8 @@ impl<T> Waiting<T> {
             request,
             rules,
             entries: VecDeque::new(),
-            quiet_until: None,
+            undelivered: None,
+            unheard: None,
             told: WaitState::Settled,
             dropped: Vec::new(),
         }
@@ -480,16 +496,21 @@ impl<T> Waiting<T> {
 
     fn expire(&mut self, now: Instant, out: &mut Out<'_, '_>) -> Result<bool> {
         if self.entries.is_empty() {
-            self.quiet_until = None;
+            self.undelivered = None;
+            self.unheard = None;
             return Ok(false);
         }
-        if out.sink.last_received_seconds() >= QUIET_SECONDS {
-            self.quiet_until = Some(now + SETTLED);
+        if out.sink.unacknowledged_seconds() >= DOUBT_SECONDS {
+            self.undelivered = Some(now + SETTLED);
         }
-        if self.quiet_until.is_some_and(|until| now < until) {
+        if out.sink.last_received_seconds() >= DOUBT_SECONDS {
+            self.unheard = Some(now + SETTLED);
+        }
+        let passed = |doubt: Option<Instant>| doubt.is_none_or(|until| now >= until);
+        if !passed(self.undelivered) {
             return Ok(false);
         }
-        self.quiet_until = None;
+        let heard = passed(self.unheard);
         let mut expired = false;
         let mut unanswered = Vec::new();
         let wait = match self.rules.repeat {
@@ -504,7 +525,8 @@ impl<T> Waiting<T> {
                 expired = true;
                 unanswered.extend(entry.packet.map(|packet| (packet, waited)));
             }
-            if entry.stage == Stage::Late
+            if heard
+                && entry.stage == Stage::Late
                 && entry
                     .ended
                     .is_some_and(|ended| now.saturating_duration_since(ended) >= wait)

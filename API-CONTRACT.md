@@ -2121,11 +2121,16 @@ host when the state of a kind changes:
 | `Ask` (beg, pick pocket) | 10 s | 10 s more | settles the attempt until then |
 
 The session never sends a request again by itself. Giving one up rests on the
-server's stream being reliable and ordered: while the server is heard from, an answer
-it sent is on its way, not lost, so a long silence about one request means that the
-server dealt with it and said nothing. While nothing at all arrives for 3 s, and for
-2 s after the server is heard again, no limit passes, so an outage longer than a
-limit is not taken for a missing answer.
+server's stream being reliable and ordered: once the server has acknowledged a
+request, an answer it sent is on its way, not lost, so a long silence about that
+request means that the server dealt with it and said nothing.
+
+A broken link must not be taken for that. While the server leaves anything the
+session sent unacknowledged for 2 s, and for 2 s after it acknowledges it, no limit
+passes. A request is given up only while the server is also being heard from: not
+once nothing at all has arrived for 2 s, nor in the 2 s after it is heard again. A
+quiet server therefore ends the hold on time and only delays when the same request
+may go again. Quiet is ordinary: a Project 1999 zone has gone 145 s without a word.
 
 What a late request may have taken is not spent on anything else. While a merchant
 trade is late the purse is unknown (`CoinAnswer::PurseUncertain`), and while a bandage

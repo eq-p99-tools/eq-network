@@ -3,8 +3,9 @@
   poisons, begging and picking pockets each wait a limited time, then let the
   player go on. Before, one unanswered request could lock its feature until the
   next zone. The same request goes again only once the server can no longer
-  carry the first one out, a late answer still counts, and an outage of the
-  connection is not taken for a missing answer.
+  carry the first one out, and a late answer still counts. No limit passes while
+  the server leaves what was sent unacknowledged, so an outage is not taken for
+  a missing answer; a server that is only quiet does not hold it up.
   - Every such request that goes unanswered is recorded as a gap, once.
   - A merchant trade that goes unanswered no longer leaves the purse unknown
     for the rest of the zone stay.

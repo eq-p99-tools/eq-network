@@ -78,14 +78,47 @@ fn seconds(count: u64) -> Duration {
     Duration::from_secs(count)
 }
 
+/// A connection whose server was last heard, and has left something we sent
+/// unacknowledged, for so many seconds.
+#[derive(Clone, Copy)]
+struct Link {
+    unheard: u64,
+    unacknowledged: u64,
+}
+
+/// A connection that is broken for so many seconds, both ways.
+impl From<u64> for Link {
+    fn from(broken: u64) -> Self {
+        Self {
+            unheard: broken,
+            unacknowledged: broken,
+        }
+    }
+}
+
+impl Sink for Link {
+    fn send(&mut self, _: &EncodedCommand) -> Result<()> {
+        anyhow::bail!("nothing may be sent again")
+    }
+    fn send_unreliable(&mut self, _: &EncodedCommand) -> Result<()> {
+        anyhow::bail!("nothing may be sent again")
+    }
+    fn last_received_seconds(&self) -> u64 {
+        self.unheard
+    }
+    fn unacknowledged_seconds(&self) -> u64 {
+        self.unacknowledged
+    }
+}
+
 /// One turn of the loop at `now`: whether a limit passed, and the lines the
 /// log got.
-fn turn<T>(waiting: &mut Waiting<T>, now: Instant, silent: u64) -> (bool, Vec<String>) {
-    let (expired, events) = events(waiting, now, silent);
+fn turn<T>(waiting: &mut Waiting<T>, now: Instant, link: impl Into<Link>) -> (bool, Vec<String>) {
+    let (expired, events) = events(waiting, now, link);
     let lines = events
         .into_iter()
         .filter_map(|event| match event {
-            ClientEvent::Diagnostic(line) => Some(line),
+            ClientEvent::Diagnostic(said) => Some(said),
             _ => None,
         })
         .collect();
@@ -94,27 +127,19 @@ fn turn<T>(waiting: &mut Waiting<T>, now: Instant, silent: u64) -> (bool, Vec<St
 
 /// One turn of the loop at `now`: whether a limit passed, and all the host
 /// was told.
-fn events<T>(waiting: &mut Waiting<T>, now: Instant, silent: u64) -> (bool, Vec<ClientEvent>) {
-    /// A connection the server was last heard on so many seconds ago.
-    struct Silent(u64);
-    impl Sink for Silent {
-        fn send(&mut self, _: &EncodedCommand) -> Result<()> {
-            anyhow::bail!("nothing may be sent again")
-        }
-        fn send_unreliable(&mut self, _: &EncodedCommand) -> Result<()> {
-            anyhow::bail!("nothing may be sent again")
-        }
-        fn last_received_seconds(&self) -> u64 {
-            self.0
-        }
-    }
+fn events<T>(
+    waiting: &mut Waiting<T>,
+    now: Instant,
+    link: impl Into<Link>,
+) -> (bool, Vec<ClientEvent>) {
+    let mut link = link.into();
     let outcome = testing::run(|out| {
         waiting.tick(
             now,
             SESSION,
             &mut Out {
                 now,
-                sink: &mut Silent(silent),
+                sink: &mut link,
                 log: &mut *out.log,
                 wire: out.wire,
                 sender: out.sender,
@@ -243,7 +268,7 @@ fn an_answer_goes_to_the_request_still_waited_for_then_to_older_ones() {
 }
 
 #[test]
-fn a_silent_link_passes_no_limit() {
+fn a_broken_link_passes_no_limit() {
     let start = Instant::now();
     let mut waiting = waits(SPENDS);
     sent(&mut waiting, 7, start);
@@ -266,6 +291,30 @@ fn a_silent_link_passes_no_limit() {
     turn(&mut waiting, heard + AGAIN * 3, 12);
     assert!(waiting.check(|asked| *asked == 7).is_err());
     turn(&mut waiting, heard + AGAIN * 3 + SETTLED, 0);
+    assert!(waiting.check(|asked| *asked == 7).is_ok());
+}
+
+#[test]
+fn a_quiet_server_ends_the_hold_but_the_same_waits_until_it_is_heard() {
+    let start = Instant::now();
+    let quiet = |second| Link {
+        unheard: second,
+        unacknowledged: 0,
+    };
+    let mut waiting = waits(SPENDS);
+    sent(&mut waiting, 7, start);
+    // It acknowledged the request and then said nothing at all.
+    assert!(!turn(&mut waiting, start + seconds(4), quiet(4)).0);
+    assert!(turn(&mut waiting, start + LIMIT, quiet(5)).0);
+    assert!(!waiting.is_active());
+    for second in 6..=60 {
+        turn(&mut waiting, start + seconds(second), quiet(second));
+        assert!(waiting.check(|asked| *asked == 7).is_err());
+    }
+    let heard = start + seconds(61);
+    turn(&mut waiting, heard, quiet(0));
+    assert!(waiting.check(|asked| *asked == 7).is_err());
+    turn(&mut waiting, heard + SETTLED, quiet(0));
     assert!(waiting.check(|asked| *asked == 7).is_ok());
 }
 
