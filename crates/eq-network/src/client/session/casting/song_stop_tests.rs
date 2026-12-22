@@ -6,6 +6,7 @@ use eq_network_game::{spells::CastCommand, stamp::Stamp};
 
 struct Bard {
     last_press: u64,
+    now: Instant,
     casting: Casting,
     world: World,
 }
@@ -21,13 +22,17 @@ impl Bard {
         world.player.admit(player);
         Self {
             last_press: 0,
+            now: Instant::now(),
             casting: Casting::with_song_stop(),
             world,
         }
     }
 
     fn command(&mut self, command: &ClientCommand) -> testing::Outcome<Result<()>> {
-        testing::run(|out| self.casting.handle(command, &mut self.world, out))
+        testing::run(|out| {
+            out.now = self.now;
+            self.casting.handle(command, &mut self.world, out)
+        })
     }
 
     fn cast(&mut self, gem: u8, spell_id: u32) {
@@ -87,14 +92,25 @@ impl Bard {
         assert_eq!(output.sent[0].body, [] as [u8; 0]);
         assert_eq!(format!("{:?}", output.events), format!("{expected:?}"));
         assert!(!self.casting.guard.active());
-        assert!(self.tick(Instant::now()).is_empty());
+        assert!(self.wait(0).is_empty());
     }
 
-    fn tick(&mut self, now: Instant) -> Vec<ClientEvent> {
-        let output = testing::run(|out| self.casting.tick(now, &mut self.world, out));
+    /// Lets this many milliseconds pass, and the session hear what that makes
+    /// happen.
+    fn wait(&mut self, ms: u64) -> Vec<ClientEvent> {
+        self.now += Duration::from_millis(ms);
+        let output = testing::run(|out| self.casting.tick(self.now, &mut self.world, out));
         output.result.unwrap();
         assert_eq!(output.sent, []);
-        output.events
+        let mut events = output.events;
+        let spells = |news: &Message| matches!(news, Message::Event(WorldEvent::Spell(_)));
+        for news in self.world.take_news().into_iter().filter(spells) {
+            let (heard, more) = self.hear(news);
+            assert!(!matches!(heard, Message::Dropped(_)), "{heard:?}");
+            events.push(ClientEvent::Diagnostic(format!("{heard:?}")));
+            events.extend(more);
+        }
+        events
     }
 
     /// Hears an answer that every reader must take as it came.
@@ -137,8 +153,7 @@ impl Bard {
     }
 
     fn hear(&mut self, mut message: Message) -> (Message, Vec<ClientEvent>) {
-        self.casting
-            .explain(&mut message, &self.world, Instant::now());
+        self.casting.explain(&mut message, &self.world, self.now);
         let output = testing::run(|out| self.casting.observe(&message, &mut self.world, out));
         output.result.unwrap();
         (message, output.events)
@@ -203,7 +218,7 @@ fn a_stop_lets_go_of_the_cast_at_once_and_only_once() {
         }
         bard.stop();
         nothing_sent(&mut bard, "No song is playing");
-        assert!(bard.tick(Instant::now() + ACK_TIMEOUT).is_empty());
+        assert!(bard.wait(5000).is_empty());
         bard.cast(1, 203);
         bard.plays_through(1, 203);
     }
@@ -302,52 +317,155 @@ fn a_refusal_of_the_next_cast_lets_go_of_it() {
     }
 }
 
+/// The updates among what a wait made happen, as the session heard them.
+fn heard(events: &[ClientEvent]) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            ClientEvent::Diagnostic(said) => Some(said.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
-fn an_answer_that_could_be_either_casts_shortens_the_wait_for_the_next() {
-    // The same spell's end, or one that names no spell, can be the refusal of
-    // the new cast. It is never taken for it, but the wait is then short.
-    for (next, answer) in [
-        ((0, 202), mana_ended(202)),
-        ((0, 202), refreshed(0, 202)),
-        ((1, 203), interrupted()),
-    ] {
+fn a_missed_note_right_after_a_stop_of_the_same_song_is_heard_as_the_refusal() {
+    // The server says nothing of the stop, and its answer to the new press
+    // looks like one to the stopped cast. With no other answer in the time the
+    // two presses lay apart, it was the new cast's, and everyone hears it.
+    for begun in [false, true] {
+        for answers in [
+            [mana_ended(202)].as_slice(),
+            &[interrupted(), mana_ended(202)],
+            &[refreshed(0, 202)],
+        ] {
+            let mut bard = Bard::new();
+            bard.cast(0, 202);
+            if begun {
+                bard.hears(began(7, 202));
+            }
+            bard.stop();
+            bard.wait(100);
+            bard.cast(0, 202);
+            if !begun {
+                bard.ignores(began(7, 202));
+            }
+            bard.wait(40);
+            for answer in answers {
+                bard.ignores(again(answer));
+            }
+            assert!(bard.wait(349).is_empty());
+            assert_eq!(bard.casting.guard.pending(), Some(202));
+            assert_eq!(
+                heard(&bard.wait(1)),
+                answers
+                    .iter()
+                    .map(|answer| format!("{answer:?}"))
+                    .collect::<Vec<_>>()
+            );
+            assert!(!bard.casting.guard.active());
+            assert!(bard.casting.guard.unconfirmed.is_none());
+            assert!(bard.wait(5000).is_empty());
+            // The same song goes again, and its answers are its own.
+            bard.cast(0, 202);
+            bard.plays_through(0, 202);
+        }
+    }
+}
+
+/// The same news once more.
+fn again(message: &Message) -> Message {
+    let Message::Event(WorldEvent::Spell(update)) = message else {
+        panic!("not a spell update: {message:?}");
+    };
+    Message::Event(WorldEvent::Spell(update.clone()))
+}
+
+#[test]
+fn a_missed_note_ends_the_song_that_missed_it() {
+    let mut bard = Bard::new();
+    bard.cast(0, 202);
+    bard.hears(began(7, 202));
+    bard.stop();
+    bard.cast(0, 202);
+    bard.ignores(mana_ended(202));
+    assert!(bard.casting.song.is_some());
+    bard.wait(250);
+    assert_eq!(bard.casting.song, None);
+    nothing_sent(&mut bard, "No song is playing");
+}
+
+#[test]
+fn a_start_in_time_leaves_the_answer_before_it_to_the_stopped_cast() {
+    let mut bard = Bard::new();
+    bard.cast(0, 202);
+    bard.hears(began(7, 202));
+    bard.stop();
+    bard.wait(100);
+    bard.cast(0, 202);
+    bard.ignores(interrupted());
+    bard.ignores(mana_ended(202));
+    assert!(bard.wait(349).is_empty());
+    bard.hears(began(7, 202));
+    assert!(bard.wait(1000).is_empty());
+    assert_eq!(bard.casting.guard.held_spell(), Some(202));
+    bard.hears(refreshed(0, 202));
+    assert_eq!(bard.casting.song.map(|song| song.spell), Some(202));
+}
+
+#[test]
+fn an_end_that_names_the_stopped_song_settles_the_interrupt_before_it() {
+    let mut bard = Bard::new();
+    bard.cast(0, 202);
+    bard.hears(began(7, 202));
+    bard.stop();
+    bard.cast(1, 203);
+    bard.ignores(interrupted());
+    bard.ignores(mana_ended(202));
+    assert!(bard.wait(4999).is_empty());
+    assert_eq!(bard.casting.guard.pending(), Some(203));
+    bard.plays_through(1, 203);
+
+    // An interrupt alone is the new cast's, once no other answer comes.
+    bard.stop();
+    bard.cast(0, 202);
+    bard.ignores(interrupted());
+    assert_eq!(heard(&bard.wait(250)), [format!("{:?}", interrupted())]);
+    assert!(!bard.casting.guard.active());
+}
+
+#[test]
+fn a_cast_sent_a_second_after_the_stop_takes_its_answers_at_once() {
+    for answer in [mana_ended(202), interrupted(), refreshed(0, 202)] {
         let mut bard = Bard::new();
         bard.cast(0, 202);
         bard.hears(began(7, 202));
         bard.stop();
-        bard.cast(next.0, next.1);
-        let before = Instant::now();
-        bard.ignores(answer);
-        let after = Instant::now();
-        assert!(bard
-            .tick(
-                (before + SHARED_ANSWER_WAIT)
-                    .checked_sub(Duration::from_millis(1))
-                    .unwrap()
-            )
-            .is_empty());
-        assert_eq!(bard.casting.guard.pending(), Some(next.1));
-        let events = bard.tick(after + SHARED_ANSWER_WAIT);
-        assert!(
-            matches!(events.first(), Some(ClientEvent::World(WorldEvent::CastAnswer(Admitted {
-                event: CastAnswer::RequestUnconfirmed { spell_id }, ..
-            }))) if *spell_id == next.1),
-            "{events:?}"
-        );
-        assert!(!bard.casting.guard.active());
-        // Had it been the stopped cast's after all, the start still counts.
-        let (start, events) = bard.hear(began(7, u16::try_from(next.1).unwrap()));
-        assert!(matches!(start, Message::Event(_)));
-        assert!(matches!(
-            events.as_slice(),
-            [ClientEvent::World(WorldEvent::CastAnswer(Admitted {
-                event: CastAnswer::LateBegin { .. },
-                ..
-            }))]
-        ));
-        bard.hears(mana_ended(next.1));
+        bard.wait(1000);
+        bard.cast(0, 202);
+        bard.hears(answer);
         assert!(!bard.casting.guard.active());
     }
+}
+
+#[test]
+fn stopping_and_singing_the_same_song_over_and_over_never_blocks_it() {
+    // Each time the first press misses its note and the second one starts.
+    let mut bard = Bard::new();
+    bard.cast(0, 202);
+    bard.hears(began(7, 202));
+    for _ in 0..12 {
+        bard.stop();
+        bard.cast(0, 202);
+        bard.ignores(mana_ended(202));
+        bard.wait(250);
+        assert!(!bard.casting.guard.active());
+        bard.cast(0, 202);
+        bard.wait(250);
+        bard.hears(began(7, 202));
+    }
+    bard.hears(refreshed(0, 202));
+    assert!(!bard.casting.guard.active());
 }
 
 #[test]
@@ -492,7 +610,7 @@ fn a_stopped_cast_is_forgotten_in_time_and_at_death() {
     bard.cast(0, 202);
     bard.stop();
     assert!(!bard.casting.guard.stopped.is_empty());
-    bard.tick(Instant::now() + ACK_TIMEOUT);
+    bard.wait(5000);
     assert!(bard.casting.guard.stopped.is_empty());
 
     bard.cast(0, 202);
@@ -501,7 +619,7 @@ fn a_stopped_cast_is_forgotten_in_time_and_at_death() {
     bard.hear(died());
     assert!(bard.casting.guard.stopped.is_empty());
     assert!(!bard.casting.guard.active());
-    assert!(bard.tick(Instant::now() + ACK_TIMEOUT).is_empty());
+    assert!(bard.wait(5000).is_empty());
 }
 
 #[test]
@@ -532,7 +650,7 @@ fn a_refused_or_failed_song_stop_leaves_the_existing_hold() {
         refused.events.as_slice(),
         [ClientEvent::Diagnostic(_)]
     ));
-    assert!(bard.tick(Instant::now() + ACK_TIMEOUT).is_empty());
+    assert!(bard.wait(5000).is_empty());
     assert!(bard.casting.guard.active());
     bard.casting.song_stop = true;
 
@@ -551,7 +669,7 @@ fn a_refused_or_failed_song_stop_leaves_the_existing_hold() {
     });
     assert!(failed.result.is_err());
     assert!(failed.events.is_empty());
-    assert!(bard.tick(Instant::now() + ACK_TIMEOUT).is_empty());
+    assert!(bard.wait(5000).is_empty());
     assert!(bard.casting.guard.active());
 }
 

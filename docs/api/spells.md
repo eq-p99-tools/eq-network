@@ -116,8 +116,9 @@ No answer names the request it is for. The server takes requests in order,
 though, so all its answers to a stopped cast come before its first answer to
 the cast after it. `EQEmu` can stop a song without a word; how P99 answers
 one is unread. The worker therefore looks for answers to a stopped cast for
-five seconds, or until the server answers a later cast. Once another cast has
-gone out:
+five seconds, or until the server answers a later cast. A cast that goes out a
+second or more after the stop takes the next answer that fits it, as if nothing
+had been stopped. Before that, once another cast has gone out:
 
 - A start that the stopped cast still owes is withheld, also when the new cast
   is of the same spell. A stopped cast that the server refused owes none.
@@ -131,12 +132,14 @@ Withheld means that neither the host nor the session's own state sees it; it is
 counted like any dropped message.
 
 An end of the same spell, or one that names no spell, can also be the server's
-refusal of the new cast, and the two look the same. It is then still taken as
-the stopped cast's, but the new cast waits only one more second for its answer
-instead of five. After that it is given up as any unanswered cast is
-(`RequestUnconfirmed`), and a start that comes later still counts
-(`LateBegin`). So a missed note right after stopping the same song can hold
-casting for up to a second.
+refusal of the new cast, such as a missed note, and the two look the same. Time
+tells them apart. The server answers the stop and the new cast about as far
+apart as they were sent, so if the new cast's start hasn't come that long after
+such an answer, and 250 ms more, the answer was the new cast's. The worker then
+hands it to the host and the session as if it came at that moment. This takes a
+second at most, and an end that names another stopped spell settles it at once.
+A missed note right after stopping the same song is thus heard that much later,
+and casting is held until then.
 
 ## Local casting action policy
 

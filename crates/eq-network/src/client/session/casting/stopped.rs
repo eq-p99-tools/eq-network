@@ -13,6 +13,10 @@ use std::time::{Duration, Instant};
 /// How long an answer to a stopped cast is looked for.
 const KEPT: Duration = super::ACK_TIMEOUT;
 
+/// A cast that goes out this long after a stop takes the next answer that fits
+/// it: the server has answered the stop by then, if it answers at all.
+const ANSWERED: Duration = Duration::from_secs(1);
+
 /// One cast a song stop let go of.
 pub(super) struct StoppedCast {
     /// The spell the server knows it by: the one it began, else the one
@@ -23,6 +27,9 @@ pub(super) struct StoppedCast {
     pub source: Option<Source>,
     /// The server has not said that it began.
     pub start_owed: bool,
+    /// When the request that the server may still answer went out: the cast
+    /// itself where its start is owed, else the stop.
+    pub asked: Instant,
 }
 
 impl StoppedCast {
@@ -37,7 +44,7 @@ struct Kept {
     /// Another cast went out after the stop.
     followed: bool,
     /// The server answered a later cast, so by its order it owes this one
-    /// nothing more.
+    /// nothing more, or it had the time to.
     passed: bool,
 }
 
@@ -57,12 +64,13 @@ impl StoppedCasts {
 
     /// A new cast went out. An answer naming its spell can't be for a stopped
     /// cast the server is already past.
-    pub fn submitted(&mut self, spell: u32) {
-        self.0
-            .retain(|kept| !(kept.passed && kept.cast.names(spell)));
+    pub fn submitted(&mut self, spell: u32, now: Instant) {
         for kept in &mut self.0 {
             kept.followed = true;
+            kept.passed |= now.saturating_duration_since(kept.since) >= ANSWERED;
         }
+        self.0
+            .retain(|kept| !(kept.passed && kept.cast.names(spell)));
     }
 
     /// The server answered the cast that went out after the stops, which it
@@ -86,24 +94,30 @@ impl StoppedCasts {
     }
 
     /// Whether the end of a cast of this spell, on this slot where the answer
-    /// has one, is a stopped cast's and another cast has gone out since. A
-    /// cast that ends before it began was refused and owes no start.
-    pub fn takes_end(&mut self, spell: u32, slot: Option<u32>) -> bool {
+    /// has one, is a stopped cast's and another cast has gone out since: when
+    /// the stopped one's request went out. A cast that ends before it began was
+    /// refused and owes no start.
+    pub fn takes_end(&mut self, spell: u32, slot: Option<u32>) -> Option<Instant> {
         self.0
             .iter_mut()
             .find(|kept| {
                 kept.cast.names(spell)
                     && slot.is_none_or(|slot| Source::accepts_refresh(kept.cast.source, slot))
             })
-            .is_some_and(|kept| {
+            .and_then(|kept| {
                 kept.cast.start_owed = false;
-                kept.followed
+                kept.followed.then_some(kept.cast.asked)
             })
     }
 
-    /// Whether an answer that names no spell can still be a stopped cast's.
-    pub fn may_answer(&self) -> bool {
-        self.0.iter().any(|kept| !kept.passed)
+    /// Whether an answer that names no spell can still be a stopped cast's:
+    /// when the oldest such cast's request went out.
+    pub fn may_answer(&self) -> Option<Instant> {
+        self.0
+            .iter()
+            .filter(|kept| !kept.passed)
+            .map(|kept| kept.cast.asked)
+            .min()
     }
 
     /// Forgets the casts whose answers are no longer looked for.

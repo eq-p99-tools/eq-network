@@ -36,9 +36,12 @@ const LYING: &str = "You can't cast lying down";
 /// Local retry policy, not a protocol timeout. Never resends a request automatically.
 const ACK_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// How much longer a cast waits once an answer came that may have been its
-/// own but went to a stopped cast. The server answers the two as far apart as
-/// they were sent, and the later one went out before that answer came.
+/// The server answers two requests about as far apart as they were sent. This
+/// is how much later than that the second answer may still come.
+const ANSWER_SPREAD: Duration = Duration::from_millis(250);
+
+/// The longest a cast waits for its own answer after one came that a stopped
+/// cast may have had.
 const SHARED_ANSWER_WAIT: Duration = Duration::from_secs(1);
 
 /// The line the program refuses a cast with while the player lies, if it
@@ -82,13 +85,21 @@ pub(super) fn rejected(command: &ClientCommand, reason: &str) -> Option<crate::w
 enum Phase {
     Awaiting {
         spell: u32,
-        /// When the wait for the first answer is given up.
-        until: Instant,
+        submitted: Instant,
+        shared: Option<Shared>,
     },
     /// The server began a cast: the spell it names, and the one asked for,
     /// which it can name differently. TAKP begins a Luclin port as spell
     /// 2935 (`Mob::DoCastSpell`) and ends it naming the port.
     Casting { spell: u32, requested: Option<u32> },
+}
+
+/// Answers that came while a cast waited for its first, and that are either a
+/// stopped cast's or this cast's refusal.
+struct Shared {
+    answers: Vec<SpellUpdate>,
+    /// Once the cast has had no other answer by then, they were its own.
+    until: Instant,
 }
 
 #[derive(Clone, Copy)]
@@ -163,11 +174,12 @@ impl CastGuard {
     pub fn submitted(&mut self, spell: u32, source: Option<Source>, now: Instant) {
         self.phase = Some(Phase::Awaiting {
             spell,
-            until: now + ACK_TIMEOUT,
+            submitted: now,
+            shared: None,
         });
         self.source = source;
         self.unconfirmed = None;
-        self.stopped.submitted(spell);
+        self.stopped.submitted(spell, now);
     }
 
     /// The spell named by the current hold.
@@ -196,13 +208,16 @@ impl CastGuard {
                     requested: None,
                     source: None,
                     start_owed: false,
+                    asked: now,
                 },
                 now,
             );
         }
-        let (spell, requested, start_owed) = match self.phase {
-            Some(Phase::Awaiting { spell, .. }) => (spell, None, true),
-            Some(Phase::Casting { spell, requested }) => (spell, requested, false),
+        let (spell, requested, start_owed, asked) = match self.phase {
+            Some(Phase::Awaiting {
+                spell, submitted, ..
+            }) => (spell, None, true, submitted),
+            Some(Phase::Casting { spell, requested }) => (spell, requested, false, now),
             None => return None,
         };
         self.stopped.stop(
@@ -211,6 +226,7 @@ impl CastGuard {
                 requested,
                 source: self.source,
                 start_owed,
+                asked,
             },
             now,
         );
@@ -220,11 +236,14 @@ impl CastGuard {
 
     /// Allows a fresh user attempt after silence; ordinary begun casts stay held.
     pub fn expire(&mut self, now: Instant) -> Option<u32> {
-        let Some(Phase::Awaiting { spell, until }) = self.phase else {
-            self.stopped.expire(now);
+        self.stopped.expire(now);
+        let Some(Phase::Awaiting {
+            spell, submitted, ..
+        }) = self.phase
+        else {
             return None;
         };
-        if now < until {
+        if now.saturating_duration_since(submitted) < ACK_TIMEOUT {
             return None;
         }
         let source = self.source;
@@ -253,48 +272,88 @@ impl CastGuard {
                 .then_some("the start of a cast let go by a song stop"),
             // These name no cast.
             SpellUpdate::Interrupted { caster_id, .. } if caster_id == u32::from(own_id) => {
-                self.withholds_unnamed(now)
+                self.withholds_unnamed(update, now)
             }
             SpellUpdate::Mana {
                 spell_id: u32::MAX,
                 keep_casting: false,
-            } => self.withholds_unnamed(now),
+            } => self.withholds_unnamed(update, now),
             SpellUpdate::Mana {
                 spell_id,
                 keep_casting: false,
             } => {
-                if !self.stopped.takes_end(spell_id, None) {
-                    return None;
+                let asked = self.stopped.takes_end(spell_id, None)?;
+                if self.awaits(spell_id) {
+                    self.share(update, asked, now);
+                } else {
+                    // This end tells whose the ones that named none were.
+                    self.unshare();
                 }
-                self.shorten_wait(spell_id, now);
                 Some(STOPPED_CASTS_END)
             }
             // Another spell's refresh still says when its own gem is ready.
             SpellUpdate::BarRefresh { slot, spell_id, .. } => {
-                (self.stopped.takes_end(spell_id, Some(slot)) && self.shorten_wait(spell_id, now))
-                    .then_some(STOPPED_CASTS_END)
+                let asked = self.stopped.takes_end(spell_id, Some(slot))?;
+                if !self.awaits(spell_id) {
+                    return None;
+                }
+                self.share(update, asked, now);
+                Some(STOPPED_CASTS_END)
             }
             _ => None,
         }
     }
 
-    fn withholds_unnamed(&mut self, now: Instant) -> Option<&'static str> {
-        let awaited = self.pending().filter(|_| self.stopped.may_answer())?;
-        self.shorten_wait(awaited, now);
+    fn withholds_unnamed(&mut self, update: &SpellUpdate, now: Instant) -> Option<&'static str> {
+        self.pending()?;
+        let asked = self.stopped.may_answer()?;
+        self.share(update, asked, now);
         Some(STOPPED_CASTS_END)
     }
 
-    /// Ends the wait for the held cast's first answer soon, where this spell
-    /// is the one waited for: the answer may have come already.
-    fn shorten_wait(&mut self, answered: u32, now: Instant) -> bool {
-        let named = self.answers(answered);
-        match &mut self.phase {
-            Some(Phase::Awaiting { until, .. }) if named => {
-                *until = (*until).min(now + SHARED_ANSWER_WAIT);
-                true
-            }
-            _ => false,
+    /// Whether the cast held waits for its first answer, and this spell's
+    /// could be it.
+    fn awaits(&self, spell: u32) -> bool {
+        self.pending().is_some() && self.answers(spell)
+    }
+
+    /// Keeps an answer that is a stopped cast's, whose request went out at
+    /// `asked`, or else the refusal of the cast held. If it is the stopped
+    /// one's, the held cast's own follows it as the requests did.
+    fn share(&mut self, update: &SpellUpdate, asked: Instant, now: Instant) {
+        if let Some(Phase::Awaiting {
+            submitted, shared, ..
+        }) = &mut self.phase
+        {
+            let apart = submitted.saturating_duration_since(asked) + ANSWER_SPREAD;
+            let until = now + apart.min(SHARED_ANSWER_WAIT);
+            let shared = shared.get_or_insert_with(|| Shared {
+                answers: Vec::new(),
+                until,
+            });
+            shared.answers.push(update.clone());
+            shared.until = until;
         }
+    }
+
+    fn unshare(&mut self) {
+        if let Some(Phase::Awaiting { shared, .. }) = &mut self.phase {
+            *shared = None;
+        }
+    }
+
+    /// The answers kept from the session that were the held cast's after all,
+    /// since no other came in time: the server refused it. From here on nothing
+    /// that could be this cast's is a stopped one's.
+    fn own_answers(&mut self, now: Instant) -> Vec<SpellUpdate> {
+        let Some(Phase::Awaiting { spell, shared, .. }) = &mut self.phase else {
+            return Vec::new();
+        };
+        let Some(shared) = shared.take_if(|shared| now >= shared.until) else {
+            return Vec::new();
+        };
+        self.stopped.passed([Some(*spell), None]);
+        shared.answers
     }
 
     /// Whether a result for this spell answers the cast held: the spell
@@ -1542,6 +1601,9 @@ impl Feature for Casting {
     /// Releases a local hold when the server sends no matching reply.
     fn tick(&mut self, now: Instant, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
         self.report_singing(world, out)?;
+        for answer in self.guard.own_answers(now) {
+            world.happened(Message::Event(WorldEvent::Spell(answer)));
+        }
         let Some(spell_id) = self.guard.expire(now) else {
             return Ok(());
         };

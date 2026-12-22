@@ -965,6 +965,51 @@ fn producer_song_stop_settles_its_key_at_once_and_once() {
 }
 
 #[test]
+fn producer_missed_note_after_a_stop_of_the_same_song_reaches_the_host_and_settles() {
+    let mut stream = CastStream::new(ServerProtocol::EqEmu, 5);
+    song_clicks(&mut stream);
+    let press = stream.gem();
+    submit(&mut stream, press).result.unwrap();
+    testing::run(|out| stream.begin(OWN, REQUESTED, out))
+        .result
+        .unwrap();
+    let stop = ClientCommand::Casting(Stamp::now(5).on(CastCommand::StopSong));
+    submit(&mut stream, stop).result.unwrap();
+    let press = stream.gem();
+    submit(&mut stream, press).result.unwrap();
+    let missed = |events: &[ClientEvent]| {
+        events.iter().position(|event| {
+            matches!(
+                event,
+                ClientEvent::World(WorldEvent::Spell(SpellUpdate::Mana { spell_id, .. }))
+                    if *spell_id == u32::from(REQUESTED)
+            )
+        })
+    };
+    // It could be the answer to the stop, until no other comes.
+    let answer = testing::run(|out| stream.mana(REQUESTED, out));
+    answer.result.unwrap();
+    assert_eq!(missed(&answer.events), None);
+    no_settlement(&answer.events);
+    assert!(stream.held());
+    let later = testing::run(|out| {
+        out.now += Duration::from_secs(1);
+        stream.features.tick(out.now, &mut stream.world, out)?;
+        settle(&mut stream.features, &mut stream.world, out, true)
+    });
+    assert!(later.result.unwrap().is_none());
+    assert!(
+        missed(&later.events).unwrap()
+            < settlement(
+                &later.events,
+                CastProducerKey::Gem { request_id: 1 },
+                &CastProducerOutcome::StatePublished
+            )
+    );
+    assert!(!stream.held());
+}
+
+#[test]
 fn producer_failed_root_callback_emits_no_state_published_receipt() {
     let mut stream = CastStream::new(ServerProtocol::EqEmu, 5);
     let command = stream.click();
