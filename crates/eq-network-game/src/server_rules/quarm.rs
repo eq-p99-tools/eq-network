@@ -1,7 +1,10 @@
 //! Project Quarm, from its source at fc75fcf.
 
-use super::{assumed, decided, program, source, takp, unused, PeerClose, Server, ServerRules};
-use super::{CoinSplit, PetOrders, Worlds};
+use super::{
+    assumed, decided, program, source, takp, unused, AfterYes, AnonymityChange, BuffCancel,
+    CoinSplit, CorpseConsent, GroupRequests, PeerClose, PetOrders, Questions, Server, ServerRules,
+    Worlds,
+};
 use crate::{
     inventory::{ItemRules, MoveRules},
     spell_tables::ProviderPolicy,
@@ -84,6 +87,31 @@ pub(super) const RULES: ServerRules = ServerRules {
     ranged_rank: unused(None, "ranged attacks are not offered there yet"),
     knight_reuse: unused(None, "the session has no such timer there"),
     luclin_port_begins: assumed(false, "not read there, though TAKP's server does it"),
+    buff_cancel: source(BuffCancel::MacRecord, "Client::Handle_OP_Buff"),
     own_death_report: unused(None, "whether it leaves deaths to the client is not read"),
+    corpse_consent: source(CorpseConsent::Toggles, "Client::Handle_OP_Consent"),
+    corpse_drop: source(true, "the server's own opcode 0x1337"),
+    corpse_summon_pace: decided(
+        Some(Duration::from_millis(250)),
+        "this client's own pace (6.591c)",
+    ),
+    resurrection_question: assumed(Questions::Any, "every offer read so far named the player"),
+    resurrection_yes: assumed(
+        AfterYes::ClientFollows,
+        "Client::Handle_OP_RezzAnswer moves the player itself; a completion is followed if one comes",
+    ),
+    resurrection_wait: assumed(
+        takp::QUESTION,
+        "TAKP's hour; the server keeps an offer with no limit (6.596a)",
+    ),
+    translocate_question: assumed(Questions::Any, "every offer read so far named the player"),
+    translocate_yes: source(AfterYes::ServerMoves, "Client::Handle_OP_Translocate"),
+    translocate_wait: assumed(takp::QUESTION, "TAKP's hour; the server's own limit is none"),
+    sacrifice_wait: assumed(Some(takp::QUESTION), "TAKP's hour"),
+    anonymity_change: source(
+        AnonymityChange::AtOnce,
+        "Client::Handle_OP_SpawnAppearance",
+    ),
+    group_requests: source(GroupRequests::Stock, "Client::Handle_OP_GroupInvite2 and its neighbours"),
     pet_orders: source(PetOrders::EqMac, "Handle_OP_PetCommands and zone/pets.h"),
 };

@@ -2,8 +2,12 @@
 //! in to. Its answers are the refusing ones, not stock `EQEmu`'s, so that
 //! work on it starts by answering each.
 
-use super::{unused, CoinSplit, PeerClose, PetOrders, Server, ServerRules, Worlds};
+use super::{
+    unused, AfterYes, AnonymityChange, BuffCancel, CoinSplit, CorpseConsent, GroupRequests,
+    PeerClose, PetOrders, Questions, Server, ServerRules, Worlds,
+};
 use crate::{inventory::ItemRules, spell_tables::ProviderPolicy};
+use std::time::Duration;
 
 /// Why nothing here is answered.
 const PLACEHOLDER: &str = "no RoF2 session can start yet";
@@ -36,6 +40,19 @@ pub(super) const RULES: ServerRules = ServerRules {
     ranged_rank: unused(None, PLACEHOLDER),
     knight_reuse: unused(None, PLACEHOLDER),
     luclin_port_begins: unused(false, PLACEHOLDER),
+    buff_cancel: unused(BuffCancel::OneRecord, PLACEHOLDER),
     own_death_report: unused(None, PLACEHOLDER),
+    corpse_consent: unused(CorpseConsent::GivenAndTaken, PLACEHOLDER),
+    corpse_drop: unused(false, PLACEHOLDER),
+    corpse_summon_pace: unused(None, PLACEHOLDER),
+    resurrection_question: unused(Questions::Any, PLACEHOLDER),
+    resurrection_yes: unused(AfterYes::ServerMoves, PLACEHOLDER),
+    resurrection_wait: unused(Duration::ZERO, PLACEHOLDER),
+    translocate_question: unused(Questions::Any, PLACEHOLDER),
+    translocate_yes: unused(AfterYes::ServerMoves, PLACEHOLDER),
+    translocate_wait: unused(Duration::ZERO, PLACEHOLDER),
+    sacrifice_wait: unused(None, PLACEHOLDER),
+    anonymity_change: unused(AnonymityChange::AtOnce, PLACEHOLDER),
+    group_requests: unused(GroupRequests::Stock, PLACEHOLDER),
     pet_orders: unused(PetOrders::Classic, PLACEHOLDER),
 };

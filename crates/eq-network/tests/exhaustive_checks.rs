@@ -181,12 +181,6 @@ const NAMES: &[&str] = &[
 /// Yes/no fields named after a server or a generation that are still to be
 /// moved, by file. Take a file out with its last one; add none.
 const NAMED_FIELDS: &[&str] = &[
-    "eq-network/src/client/session/buffs.rs",
-    "eq-network/src/client/session/character.rs",
-    "eq-network/src/client/session/confirmations.rs",
-    "eq-network/src/client/session/duel.rs",
-    "eq-network/src/client/session/listing.rs",
-    "eq-network/src/client/session/resurrection.rs",
     "eq-network/src/client/session/socials.rs",
     "eq-network/src/client/session/tradeskills.rs",
     "eq-network/src/client/session/training.rs",

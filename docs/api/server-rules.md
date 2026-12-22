@@ -97,7 +97,20 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `ranged_rank` | assumed | whether a first use at rank zero is allowed there is not known, so none is sent |
 | `knight_reuse` | assumed | once in a game day, as the classic abilities were (6.399) |
 | `luclin_port_begins` | assumed | as on EQEmu |
+| `buff_cancel` | client program | the Titanium program sends both; what the server makes of them is not checked |
 | `own_death_report` | not used | the session makes no such report there |
+| `corpse_consent` | assumed | as on EQEmu |
+| `corpse_drop` | assumed | as on EQEmu |
+| `corpse_summon_pace` | assumed | as on EQEmu |
+| `resurrection_question` | assumed | stricter than EQEmu until an offer is seen there |
+| `resurrection_yes` | assumed | as on EQEmu |
+| `resurrection_wait` | client program | the Titanium program's dialog (0x459b61, 0x547f0a) |
+| `translocate_question` | assumed | stricter than EQEmu until an offer is seen there |
+| `translocate_yes` | assumed | from the Titanium program, which takes a completion; whether one comes is not checked |
+| `translocate_wait` | client program | the Titanium program's dialog (0x4561bd, 0x547f0a) |
+| `sacrifice_wait` | not used | sacrifice offers are not taken there |
+| `anonymity_change` | client program | the Titanium program's slash commands (0x472546, 0x46a302) |
+| `group_requests` | client program | the Titanium program's senders (0x49d3cc, 0x49d654, 0x49d7b6, 0x49d8bd) |
 | `pet_orders` | assumed | the classic orders; whether hold, feign, no cast and focus work there is not checked |
 
 ### EQEmu
@@ -130,7 +143,20 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `ranged_rank` | server source | the server checks the skill's cap for the class and level |
 | `knight_reuse` | server source | common/features.h LayOnHandsReuseTime and HarmTouchReuseTime |
 | `luclin_port_begins` | assumed | no renamed start was ever seen |
+| `buff_cancel` | server source | Client::Handle_OP_Buff |
 | `own_death_report` | not used | the session makes no such report there |
+| `corpse_consent` | server source | Client::Handle_OP_Consent |
+| `corpse_drop` | server source | Client::Handle_OP_CorpseDrop |
+| `corpse_summon_pace` | server source | Client::Handle_OP_GMSummon |
+| `resurrection_question` | assumed | every offer read so far named the player |
+| `resurrection_yes` | server source | Client::Handle_OP_RezzAnswer |
+| `resurrection_wait` | client program | the Titanium program's dialog (0x459b61, 0x547f0a) |
+| `translocate_question` | assumed | every offer read so far named the player |
+| `translocate_yes` | server source | Client::Handle_OP_Translocate |
+| `translocate_wait` | client program | the Titanium program's dialog (0x4561bd, 0x547f0a) |
+| `sacrifice_wait` | client program | the Titanium program's dialog (0x453062) |
+| `anonymity_change` | watched there | checked on a local server with two characters |
+| `group_requests` | watched there | checked on a local server with two characters |
 | `pet_orders` | server source | Client::Handle_OP_PetCommands |
 
 ### TAKP
@@ -163,7 +189,20 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `ranged_rank` | not used | ranged attacks are not offered there yet |
 | `knight_reuse` | not used | the session has no such timer there |
 | `luclin_port_begins` | server source | Mob::DoCastSpell reports them as 2935 |
+| `buff_cancel` | server source | Client::Handle_OP_Buff |
 | `own_death_report` | server source | zone/attack.cpp Mob::HasDied takes below -10 as dead; no report goes out yet |
+| `corpse_consent` | server source | Client::Handle_OP_Consent |
+| `corpse_drop` | server source | the server has no such request |
+| `corpse_summon_pace` | owner's decision | this client's own pace (6.591c) |
+| `resurrection_question` | assumed | every offer read so far named the player |
+| `resurrection_yes` | server source | Client::Handle_OP_RezzAnswer sends its kept offer again on OP_RezzComplete |
+| `resurrection_wait` | server source | PendingConfirmationTimeoutMs, an hour for the dialog |
+| `translocate_question` | assumed | every offer read so far named the player |
+| `translocate_yes` | server source | Client::Handle_OP_Translocate sends the offer back, which is read as the server's move |
+| `translocate_wait` | server source | PendingConfirmationTimeoutMs, an hour for the dialog |
+| `sacrifice_wait` | server source | PendingConfirmationTimeoutMs, an hour for the dialog |
+| `anonymity_change` | server source | Client::Handle_OP_SpawnAppearance |
+| `group_requests` | watched there | checked on a local server with two characters |
 | `pet_orders` | server source | Handle_OP_PetCommands and zone/pets.h |
 
 ### Quarm
@@ -196,7 +235,20 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `ranged_rank` | not used | ranged attacks are not offered there yet |
 | `knight_reuse` | not used | the session has no such timer there |
 | `luclin_port_begins` | assumed | not read there, though TAKP's server does it |
+| `buff_cancel` | server source | Client::Handle_OP_Buff |
 | `own_death_report` | not used | whether it leaves deaths to the client is not read |
+| `corpse_consent` | server source | Client::Handle_OP_Consent |
+| `corpse_drop` | server source | the server's own opcode 0x1337 |
+| `corpse_summon_pace` | owner's decision | this client's own pace (6.591c) |
+| `resurrection_question` | assumed | every offer read so far named the player |
+| `resurrection_yes` | assumed | Client::Handle_OP_RezzAnswer moves the player itself; a completion is followed if one comes |
+| `resurrection_wait` | assumed | TAKP's hour; the server keeps an offer with no limit (6.596a) |
+| `translocate_question` | assumed | every offer read so far named the player |
+| `translocate_yes` | server source | Client::Handle_OP_Translocate |
+| `translocate_wait` | assumed | TAKP's hour; the server's own limit is none |
+| `sacrifice_wait` | assumed | TAKP's hour |
+| `anonymity_change` | server source | Client::Handle_OP_SpawnAppearance |
+| `group_requests` | server source | Client::Handle_OP_GroupInvite2 and its neighbours |
 | `pet_orders` | server source | Handle_OP_PetCommands and zone/pets.h |
 
 <!-- end of evidence -->

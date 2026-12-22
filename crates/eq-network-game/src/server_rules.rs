@@ -349,12 +349,121 @@ server_rules! {
     knight_reuse: Option<Duration>,
     /// Whether the server renames the start of some Luclin port spells
     luclin_port_begins: bool,
+    /// What cancels a buff
+    buff_cancel: BuffCancel,
     /// The hit points at which the client reports its own death
     ///
     /// None where the server names every death itself.
     own_death_report: Option<i32>,
+    /// What a second consent does
+    corpse_consent: CorpseConsent,
+    /// Whether a dragged corpse can be dropped
+    corpse_drop: bool,
+    /// The least time between two corpse summons
+    corpse_summon_pace: Option<Duration>,
+    /// Which resurrection offers are shown
+    resurrection_question: Questions,
+    /// Who moves the player after a yes to a resurrection
+    resurrection_yes: AfterYes,
+    /// How long a resurrection offer waits
+    ///
+    /// The session then declines it.
+    resurrection_wait: Duration,
+    /// Which translocate offers are shown
+    translocate_question: Questions,
+    /// Who moves the player after a yes to a translocate
+    translocate_yes: AfterYes,
+    /// How long a translocate offer waits
+    translocate_wait: Duration,
+    /// How long a sacrifice offer waits
+    ///
+    /// None where the session takes no sacrifice offers.
+    sacrifice_wait: Option<Duration>,
+    /// When a change of anonymity counts
+    anonymity_change: AnonymityChange,
+    /// How group requests are sent
+    group_requests: GroupRequests,
     /// Which pet orders are taken
     pet_orders: PetOrders,
+}
+
+/// What the player's request to end a buff is.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BuffCancel {
+    /// The Titanium program's two packets, the fade and then the cleared slot.
+    FadeThenClear,
+    /// One Titanium record of the buff as it stands.
+    OneRecord,
+    /// The Mac program's 20-byte record.
+    MacRecord,
+}
+
+/// What a consent to someone who already has it does.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CorpseConsent {
+    /// Nothing: a consent is given and taken back by requests of their own.
+    GivenAndTaken,
+    /// Takes it back, so there is no request to take one back.
+    Toggles,
+}
+
+/// Which of the server's questions reach the player.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Questions {
+    /// Those that name a spell and where it leads, and no repeat of one.
+    Addressed,
+    /// Every one.
+    Any,
+}
+
+impl Questions {
+    /// Whether a question must name its spell and where it leads.
+    #[must_use]
+    pub const fn addressed(self) -> bool {
+        match self {
+            Self::Addressed => true,
+            Self::Any => false,
+        }
+    }
+}
+
+/// Who moves the player once they said yes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AfterYes {
+    /// The server, as for any other move.
+    ServerMoves,
+    /// The client, once the server completes the offer the player took.
+    ClientFollows,
+}
+
+impl AfterYes {
+    /// Whether the session follows the completion of the offer taken.
+    #[must_use]
+    pub const fn client_follows(self) -> bool {
+        match self {
+            Self::ClientFollows => true,
+            Self::ServerMoves => false,
+        }
+    }
+}
+
+/// When the player's new anonymity is told to the host as theirs.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AnonymityChange {
+    /// Once the server reports it, under the Titanium program's own rules for
+    /// what may follow what.
+    WhenReported,
+    /// As soon as it is asked for.
+    AtOnce,
+}
+
+/// The packets group requests go in.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GroupRequests {
+    /// The Titanium program's own, once the server reported the membership.
+    Native,
+    /// Those stock `EQEmu`, TAKP and Quarm read, at any time.
+    Stock,
 }
 
 /// What the server says after the player splits coins with the group.

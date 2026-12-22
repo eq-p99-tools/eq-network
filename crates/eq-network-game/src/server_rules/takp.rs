@@ -1,14 +1,19 @@
 //! Stock TAKP (`EQMacEmu`), from its source at 44afcbf.
 
 use super::{
-    assumed, decided, program, source, unused, CoinSplit, PeerClose, PetOrders, Server,
-    ServerRules, Worlds,
+    assumed, decided, program, source, unused, watched, AfterYes, AnonymityChange, BuffCancel,
+    CoinSplit, CorpseConsent, GroupRequests, PeerClose, PetOrders, Questions, Server, ServerRules,
+    Worlds,
 };
 use crate::{
     inventory::{ItemRules, MoveRules},
     spell_tables::ProviderPolicy,
 };
 use std::time::Duration;
+
+/// How long a question may wait: the hour the server gives the client's
+/// dialogs (`PendingConfirmationTimeoutMs`).
+pub(super) const QUESTION: Duration = Duration::from_hours(1);
 
 pub(super) const RULES: ServerRules = ServerRules {
     server: Server::Takp,
@@ -89,9 +94,43 @@ pub(super) const RULES: ServerRules = ServerRules {
     ranged_rank: unused(None, "ranged attacks are not offered there yet"),
     knight_reuse: unused(None, "the session has no such timer there"),
     luclin_port_begins: source(true, "Mob::DoCastSpell reports them as 2935"),
+    buff_cancel: source(BuffCancel::MacRecord, "Client::Handle_OP_Buff"),
     own_death_report: source(
         Some(-11),
         "zone/attack.cpp Mob::HasDied takes below -10 as dead; no report goes out yet",
+    ),
+    corpse_consent: source(CorpseConsent::Toggles, "Client::Handle_OP_Consent"),
+    corpse_drop: source(false, "the server has no such request"),
+    corpse_summon_pace: decided(
+        Some(Duration::from_millis(250)),
+        "this client's own pace (6.591c)",
+    ),
+    resurrection_question: assumed(Questions::Any, "every offer read so far named the player"),
+    resurrection_yes: source(
+        AfterYes::ClientFollows,
+        "Client::Handle_OP_RezzAnswer sends its kept offer again on OP_RezzComplete",
+    ),
+    resurrection_wait: source(
+        QUESTION,
+        "PendingConfirmationTimeoutMs, an hour for the dialog",
+    ),
+    translocate_question: assumed(Questions::Any, "every offer read so far named the player"),
+    translocate_yes: source(
+        AfterYes::ServerMoves,
+        "Client::Handle_OP_Translocate sends the offer back, which is read as the server's move",
+    ),
+    translocate_wait: source(
+        QUESTION,
+        "PendingConfirmationTimeoutMs, an hour for the dialog",
+    ),
+    sacrifice_wait: source(
+        Some(QUESTION),
+        "PendingConfirmationTimeoutMs, an hour for the dialog",
+    ),
+    anonymity_change: source(AnonymityChange::AtOnce, "Client::Handle_OP_SpawnAppearance"),
+    group_requests: watched(
+        GroupRequests::Stock,
+        "checked on a local server with two characters",
     ),
     pet_orders: source(PetOrders::EqMac, "Handle_OP_PetCommands and zone/pets.h"),
 };

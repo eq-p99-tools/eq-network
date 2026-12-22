@@ -2,7 +2,8 @@
 //! server's own.
 
 use super::{
-    assumed, decided, program, source, unused, CoinSplit, PeerClose, PetOrders, RangedRank, Server,
+    assumed, decided, program, source, unused, watched, AfterYes, AnonymityChange, BuffCancel,
+    CoinSplit, CorpseConsent, GroupRequests, PeerClose, PetOrders, Questions, RangedRank, Server,
     ServerRules, Worlds,
 };
 use crate::{
@@ -11,6 +12,9 @@ use crate::{
     spell_tables::ProviderPolicy,
 };
 use std::time::Duration;
+
+/// How long the Titanium program leaves a question open.
+const TITANIUM_QUESTION: Duration = Duration::from_mins(5);
 
 pub(super) const RULES: ServerRules = ServerRules {
     server: Server::EqEmu,
@@ -61,6 +65,28 @@ pub(super) const RULES: ServerRules = ServerRules {
         "common/features.h LayOnHandsReuseTime and HarmTouchReuseTime",
     ),
     luclin_port_begins: assumed(false, "no renamed start was ever seen"),
+    buff_cancel: source(BuffCancel::OneRecord, "Client::Handle_OP_Buff"),
     own_death_report: unused(None, "the session makes no such report there"),
+    corpse_consent: source(CorpseConsent::GivenAndTaken, "Client::Handle_OP_Consent"),
+    corpse_drop: source(true, "Client::Handle_OP_CorpseDrop"),
+    corpse_summon_pace: source(None, "Client::Handle_OP_GMSummon"),
+    resurrection_question: assumed(Questions::Any, "every offer read so far named the player"),
+    resurrection_yes: source(AfterYes::ServerMoves, "Client::Handle_OP_RezzAnswer"),
+    resurrection_wait: program(TITANIUM_QUESTION, "the Titanium program's dialog (0x459b61, 0x547f0a)"),
+    translocate_question: assumed(Questions::Any, "every offer read so far named the player"),
+    translocate_yes: source(AfterYes::ServerMoves, "Client::Handle_OP_Translocate"),
+    translocate_wait: program(TITANIUM_QUESTION, "the Titanium program's dialog (0x4561bd, 0x547f0a)"),
+    sacrifice_wait: program(
+        Some(Duration::from_hours(1)),
+        "the Titanium program's dialog (0x453062)",
+    ),
+    anonymity_change: watched(
+        AnonymityChange::AtOnce,
+        "checked on a local server with two characters",
+    ),
+    group_requests: watched(
+        GroupRequests::Stock,
+        "checked on a local server with two characters",
+    ),
     pet_orders: source(PetOrders::Expanded, "Client::Handle_OP_PetCommands"),
 };

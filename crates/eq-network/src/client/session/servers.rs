@@ -738,8 +738,8 @@ mod shared {
         Box::new(Motion::new(falls, jumps, spell_landing))
     }
 
-    pub(super) fn character() -> Box<dyn Feature> {
-        Box::<Character>::default()
+    pub(super) fn character(program: GameDialect) -> Box<dyn Feature> {
+        Box::new(Character::new(program))
     }
 
     pub(super) fn entities(dialect: GameDialect) -> Box<dyn Feature> {
@@ -834,8 +834,17 @@ mod shared {
         Box::new(Who)
     }
 
-    pub(super) fn corpses() -> Box<dyn Feature> {
-        Box::new(Corpses::titanium_eqemu())
+    pub(super) fn corpses(rules: &ServerRules) -> Box<dyn Feature> {
+        Box::new(Corpses::new(rules))
+    }
+
+    pub(super) fn buffs(rules: &ServerRules) -> Box<dyn Feature> {
+        Box::new(super::Buffs::new(rules.buff_cancel.value))
+    }
+
+    /// The program's own duel, which every server passes on.
+    pub(super) fn duel(program: GameDialect) -> Box<dyn Feature> {
+        Box::new(super::super::duel::ProgramDuel::new(program))
     }
 
     pub(super) fn pets(rules: &ServerRules) -> Box<dyn Feature> {
@@ -846,16 +855,16 @@ mod shared {
         Box::<Training>::default()
     }
 
-    pub(super) fn resurrection() -> Box<dyn Feature> {
-        Box::<Resurrection>::default()
+    pub(super) fn resurrection(rules: &ServerRules) -> Box<dyn Feature> {
+        Box::new(Resurrection::new(rules))
     }
 
-    pub(super) fn sacrifice(timeout: std::time::Duration) -> Box<dyn Feature> {
-        Box::new(Sacrifice::new(timeout))
+    pub(super) fn sacrifice(rules: &ServerRules) -> Provided {
+        offer(Box::new(Sacrifice::new(rules.sacrifice_wait.value?)))
     }
 
-    pub(super) fn translocate(timeout: std::time::Duration) -> Box<dyn Feature> {
-        Box::new(Translocate::new(timeout))
+    pub(super) fn translocate(rules: &ServerRules) -> Box<dyn Feature> {
+        Box::new(Translocate::new(rules))
     }
 
     pub(super) fn reading() -> Box<dyn Feature> {
@@ -884,13 +893,13 @@ mod shared {
         Box::new(MerchantOffers)
     }
 
-    pub(super) fn groups() -> Box<dyn Feature> {
-        Box::<Groups>::default()
+    pub(super) fn groups(rules: &ServerRules) -> Box<dyn Feature> {
+        Box::new(Groups::new(rules.group_requests.value))
     }
 
     /// Away (where its update is known), anonymous and roleplaying.
-    pub(super) fn listing(away_known: bool) -> Box<dyn Feature> {
-        Box::new(Listing::new(away_known))
+    pub(super) fn listing(rules: &ServerRules, away_known: bool) -> Box<dyn Feature> {
+        Box::new(Listing::new(rules, away_known))
     }
 
     pub(super) fn socials() -> Box<dyn Feature> {
@@ -1026,11 +1035,11 @@ impl ServerType for Project1999 {
     }
 
     fn resurrection(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::new(Resurrection::project1999()))
+        offer(shared::resurrection(self.rules()))
     }
 
     fn translocate(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::new(Translocate::project1999()))
+        offer(shared::translocate(self.rules()))
     }
 
     fn training(&self, _setup: &Setup<'_>) -> Provided {
@@ -1039,14 +1048,14 @@ impl ServerType for Project1999 {
 
     /// The native fade and clear are a single explicit player action.
     fn buff_cancellation(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::new(Buffs::project1999()))
+        offer(shared::buffs(self.rules()))
     }
 
     /// Ordinary Titanium group senders and explicit consent (native
     /// 0x49d3cc/0x49d654/0x49d7b6/0x49d8bd), with roster state from
     /// 0x458738. Public P99 partner compatibility remains a separate check.
     fn groups(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::new(Groups::titanium()))
+        offer(shared::groups(self.rules()))
     }
 
     /// Titanium's native inventory read path and a recorded P99 note exchange
@@ -1166,7 +1175,7 @@ impl ServerType for Project1999 {
     }
 
     fn character(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::character())
+        offer(shared::character(GameDialect::Titanium))
     }
 
     fn entities(&self, _setup: &Setup<'_>) -> Provided {
@@ -1229,11 +1238,11 @@ impl ServerType for Project1999 {
 
     /// The Titanium AFK and anonymity appearance types (6.404).
     fn listing(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::new(Listing::project1999()))
+        offer(shared::listing(self.rules(), true))
     }
 
-    fn corpses(&self, setup: &Setup<'_>) -> Provided {
-        EqEmu.corpses(setup)
+    fn corpses(&self, _setup: &Setup<'_>) -> Provided {
+        offer(shared::corpses(self.rules()))
     }
 
     fn pets(&self, _setup: &Setup<'_>) -> Provided {
@@ -1290,7 +1299,7 @@ impl ServerType for EqEmu {
     }
 
     fn buff_cancellation(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::<Buffs>::default())
+        offer(shared::buffs(self.rules()))
     }
 
     fn posture(&self, _setup: &Setup<'_>) -> Provided {
@@ -1355,7 +1364,7 @@ impl ServerType for EqEmu {
     }
 
     fn character(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::character())
+        offer(shared::character(GameDialect::Titanium))
     }
 
     fn entities(&self, _setup: &Setup<'_>) -> Provided {
@@ -1417,7 +1426,7 @@ impl ServerType for EqEmu {
     }
 
     fn corpses(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::corpses())
+        offer(shared::corpses(self.rules()))
     }
 
     fn pets(&self, _setup: &Setup<'_>) -> Provided {
@@ -1429,26 +1438,24 @@ impl ServerType for EqEmu {
     }
 
     fn resurrection(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::resurrection())
+        offer(shared::resurrection(self.rules()))
     }
 
     /// Answered only on the player's word: a yes takes their life.
     fn sacrifice(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::sacrifice(
-            super::confirmations::TITANIUM_SACRIFICE_TIMEOUT,
-        ))
+        shared::sacrifice(self.rules())
     }
 
     /// A player answer or the Titanium timeout closes the question. On a yes
     /// `EQEmu` moves the player itself (`Client::Handle_OP_Translocate`).
     fn translocate(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::translocate(super::confirmations::TITANIUM_TIMEOUT))
+        offer(shared::translocate(self.rules()))
     }
 
     /// The existing Titanium duel; offered on P99 as well, with its attended
     /// verification pending.
     fn duel(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::<super::duel::ProgramDuel>::default())
+        offer(shared::duel(GameDialect::Titanium))
     }
 
     fn reading(&self, _setup: &Setup<'_>) -> Provided {
@@ -1475,12 +1482,12 @@ impl ServerType for EqEmu {
 
     /// Checked live on `EQEmu` with two characters.
     fn groups(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::groups())
+        offer(shared::groups(self.rules()))
     }
 
     /// Checked live on `EQEmu` with two characters.
     fn listing(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::listing(true))
+        offer(shared::listing(self.rules(), true))
     }
 
     /// The Titanium client's show-helm option (sitting 8f, read); `EQEmu`
@@ -1669,7 +1676,7 @@ impl ServerType for Quarm {
     /// Cancelling a beneficial buff in the 20-byte `OP_Buff` its own
     /// `Handle_OP_Buff` reads (6.604 E3), source-derived, not live.
     fn buff_cancellation(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::new(Buffs::eqmac()))
+        offer(shared::buffs(self.rules()))
     }
 
     /// Asked and answered as its own `Handle_OP_Surname` reads it
@@ -1697,7 +1704,7 @@ impl ServerType for Quarm {
     /// 250 ms (ours, 6.591c; its Mac opcode is row 6.591b). Source-derived,
     /// not live (6.591).
     fn corpses(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::new(Corpses::eqmac(true)))
+        offer(shared::corpses(self.rules()))
     }
 
     /// Pet commands in the `EQMac` program's packets
@@ -1726,14 +1733,14 @@ impl ServerType for Quarm {
     /// hour, as the `EQMac` program's dialog is said to (inferred, 6.596a).
     /// Source-derived, not live (6.596).
     fn resurrection(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::new(Resurrection::eqmac(EQMAC_CONSENT_WINDOW)))
+        offer(shared::resurrection(self.rules()))
     }
 
     /// `Handle_OP_Sacrifice` at fc75fcf takes the 12-byte offer back, and
     /// any answer but 0 gives the player's life; answered only on the
     /// player's word. Source-derived, not live (6.596).
     fn sacrifice(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::sacrifice(EQMAC_CONSENT_WINDOW))
+        shared::sacrifice(self.rules())
     }
 
     /// Training at a guildmaster in the `EQMac` program's packets
@@ -1878,7 +1885,7 @@ impl ServerType for Quarm {
     }
 
     fn character(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::new(Character::eqmac()))
+        offer(shared::character(GameDialect::EqMac))
     }
 
     fn entities(&self, _setup: &Setup<'_>) -> Provided {
@@ -1909,7 +1916,7 @@ impl ServerType for Quarm {
     /// records as TAKP, and add their own refusals (solo and challenge
     /// modes, GM checks).
     fn groups(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::groups())
+        offer(shared::groups(self.rules()))
     }
 
     /// Anonymous and roleplaying. Source-derived, not live (6.576):
@@ -1917,7 +1924,7 @@ impl ServerType for Quarm {
     /// appearance update and its anonymous type 0, 1 or 2, paced by its own
     /// toggle timer. The away update stays refused, as on TAKP.
     fn listing(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::listing(false))
+        offer(shared::listing(self.rules(), false))
     }
 
     /// Answered only on the player's word. Source-derived, not live
@@ -1928,7 +1935,7 @@ impl ServerType for Quarm {
     /// session as its zone change. Quarm's own time limit is a rule, 0 (none)
     /// by default; the session's hour is ours, as on TAKP.
     fn translocate(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::translocate(EQMAC_CONSENT_WINDOW))
+        offer(shared::translocate(self.rules()))
     }
 
     /// The `EQMac` program's duel (TAKP program reads 11g and 11h, 6.622),
@@ -1939,14 +1946,9 @@ impl ServerType for Quarm {
     /// `Handle_OP_DuelResponse` ends both sides and tells the challenger
     /// with a line. The duel-won word 0x415e has no handler there.
     fn duel(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::new(super::duel::ProgramDuel::eqmac()))
+        offer(shared::duel(GameDialect::EqMac))
     }
 }
-
-/// How long the session leaves a Mac server's question open before it
-/// declines: the hour TAKP gives the `EQMac` program's dialogs
-/// (`PendingConfirmationTimeoutMs`, "client dialogs expire after one hour").
-const EQMAC_CONSENT_WINDOW: std::time::Duration = std::time::Duration::from_secs(3600);
 
 /// A stock TAKP (`EQMacEmu`) server speaking `EQMac`, where the `EQMac`
 /// features are checked first.
@@ -2045,7 +2047,7 @@ impl ServerType for Takp {
     }
 
     fn character(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::new(Character::eqmac()))
+        offer(shared::character(GameDialect::EqMac))
     }
 
     /// What TAKP's item packets say the player holds, item moves under
@@ -2109,7 +2111,7 @@ impl ServerType for Takp {
     /// (TAKP, read 10-31), not yet checked live. The away update is unread
     /// on this client, so `/afk` is refused.
     fn listing(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::listing(false))
+        offer(shared::listing(self.rules(), false))
     }
 
     /// Answered only on the player's word. On a yes TAKP sends the offer
@@ -2118,7 +2120,7 @@ impl ServerType for Takp {
     /// ([`eq_network_game::confirmations`]); the client asks as the `EQMac`
     /// program does (TAKP Batch 1 R8). Not yet checked live.
     fn translocate(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::translocate(EQMAC_CONSENT_WINDOW))
+        offer(shared::translocate(self.rules()))
     }
 
     /// The `EQMac` program's duel (TAKP program reads 11g and 11h, 6.622),
@@ -2128,7 +2130,7 @@ impl ServerType for Takp {
     /// `Handle_OP_DuelAccept` starts the duel. The duel-won word 0x415e has
     /// no handler there.
     fn duel(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::new(super::duel::ProgramDuel::eqmac()))
+        offer(shared::duel(GameDialect::EqMac))
     }
 
     /// `/who all` and friends in the `EQMac` program's packets
@@ -2164,7 +2166,7 @@ impl ServerType for Takp {
     /// Cancelling a beneficial buff in the 20-byte `OP_Buff` its own
     /// `Handle_OP_Buff` reads (6.604 E3), source-derived, not live.
     fn buff_cancellation(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::new(Buffs::eqmac()))
+        offer(shared::buffs(self.rules()))
     }
 
     /// Asked and answered as its own `Handle_OP_Surname` reads it
@@ -2190,7 +2192,7 @@ impl ServerType for Takp {
     /// 250 ms (ours, 6.591c; its Mac opcode is row 6.591b). Source-derived,
     /// not live (6.591).
     fn corpses(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::new(Corpses::eqmac(false)))
+        offer(shared::corpses(self.rules()))
     }
 
     /// Pet commands in the `EQMac` program's packets
@@ -2216,7 +2218,7 @@ impl ServerType for Takp {
     /// (6.596b). TAKP keeps an offer 3,610 s; the session declines after an
     /// hour (inferred, 6.596a). Source-derived, not live (6.596).
     fn resurrection(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::new(Resurrection::eqmac(EQMAC_CONSENT_WINDOW)))
+        offer(shared::resurrection(self.rules()))
     }
 
     /// `Handle_OP_Sacrifice` at 44afcbf takes the 12-byte offer back while
@@ -2224,7 +2226,7 @@ impl ServerType for Takp {
     /// if the caster is still the same; answered only on the player's word.
     /// Source-derived, not live (6.596).
     fn sacrifice(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::sacrifice(EQMAC_CONSENT_WINDOW))
+        shared::sacrifice(self.rules())
     }
 
     /// Training at a guildmaster in the `EQMac` program's packets
@@ -2279,7 +2281,7 @@ impl ServerType for Takp {
     /// `GroupCancelInvite`, `GroupDisband`), checked live there with two
     /// characters.
     fn groups(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::groups())
+        offer(shared::groups(self.rules()))
     }
 
     /// Zone lines and the server's moves, with `EQMac`'s zone change and the

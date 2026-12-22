@@ -2,8 +2,10 @@
 //! public, so a rule here rests on the client program, on what was watched
 //! there, or on a choice; what is only borrowed from stock `EQEmu` says so.
 
-use super::{assumed, decided, eqemu, program, unused, watched, PeerClose, Server, ServerRules};
-use super::{PetOrders, RangedRank, Worlds};
+use super::{
+    assumed, decided, eqemu, program, unused, watched, AfterYes, AnonymityChange, BuffCancel,
+    GroupRequests, PeerClose, PetOrders, Questions, RangedRank, Server, ServerRules, Worlds,
+};
 use crate::{inventory::ItemRules, spell_tables::ProviderPolicy};
 use std::time::Duration;
 
@@ -82,7 +84,44 @@ pub(super) const RULES: ServerRules = ServerRules {
         "once in a game day, as the classic abilities were (6.399)",
     ),
     luclin_port_begins: assumed(EQEMU.luclin_port_begins.value, "as on EQEmu"),
+    buff_cancel: program(
+        BuffCancel::FadeThenClear,
+        "the Titanium program sends both; what the server makes of them is not checked",
+    ),
     own_death_report: unused(None, "the session makes no such report there"),
+    corpse_consent: assumed(EQEMU.corpse_consent.value, "as on EQEmu"),
+    corpse_drop: assumed(EQEMU.corpse_drop.value, "as on EQEmu"),
+    corpse_summon_pace: assumed(EQEMU.corpse_summon_pace.value, "as on EQEmu"),
+    resurrection_question: assumed(
+        Questions::Addressed,
+        "stricter than EQEmu until an offer is seen there",
+    ),
+    resurrection_yes: assumed(EQEMU.resurrection_yes.value, "as on EQEmu"),
+    resurrection_wait: program(
+        EQEMU.resurrection_wait.value,
+        "the Titanium program's dialog (0x459b61, 0x547f0a)",
+    ),
+    translocate_question: assumed(
+        Questions::Addressed,
+        "stricter than EQEmu until an offer is seen there",
+    ),
+    translocate_yes: assumed(
+        AfterYes::ClientFollows,
+        "from the Titanium program, which takes a completion; whether one comes is not checked",
+    ),
+    translocate_wait: program(
+        EQEMU.translocate_wait.value,
+        "the Titanium program's dialog (0x4561bd, 0x547f0a)",
+    ),
+    sacrifice_wait: unused(None, "sacrifice offers are not taken there"),
+    anonymity_change: program(
+        AnonymityChange::WhenReported,
+        "the Titanium program's slash commands (0x472546, 0x46a302)",
+    ),
+    group_requests: program(
+        GroupRequests::Native,
+        "the Titanium program's senders (0x49d3cc, 0x49d654, 0x49d7b6, 0x49d8bd)",
+    ),
     pet_orders: assumed(
         PetOrders::Classic,
         "the classic orders; whether hold, feign, no cast and focus work there is not checked",
