@@ -163,7 +163,7 @@ fn field_travel(door: &Door) -> f32 {
     }
 }
 
-/// [`field_travel`], or 22 where that is none: types 75-81.
+/// [`field_travel`], or 22 where that is none: types 25-27 and 75-81.
 fn field_travel_or_22(door: &Door) -> f32 {
     match field_travel(door) {
         0.0 => 22.0,
@@ -233,43 +233,66 @@ impl Vertical {
     }
 }
 
-/// A door that slides sideways when it opens (0x4366e8).
+/// A door that slides sideways when it opens (0x4366e8, and the mover's own
+/// block for types 45, 109, 115, 116, 125 and 150-152).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Slide {
     /// How far it slides when fully open, along [`Slide::direction`].
     pub distance: f32,
-    /// Units a second, both ways: 0.35 a 50 ms step.
-    pub speed: f32,
+    /// Units a second while opening.
+    pub open_speed: f32,
+    /// Units a second while closing.
+    pub close_speed: f32,
     /// The direction it slides, in EQ X, Y and Z.
     pub direction: [f32; 3],
 }
 
 impl Slide {
-    /// Type 15 slides 10 units; 78-81 slide [`field`]'s size or 22, and 79
-    /// and 81 slide the other way.
+    /// The door's sideways motion as the program steps it. Types 10-12 slide
+    /// 8 units, 15-17 10 and 20-22 14; 25-27 and 78-81 slide [`field`]'s size
+    /// or 22, and 79 and 81 slide the other way. The rest stay where they are
+    /// placed.
     #[must_use]
     pub fn of(door: &Door) -> Option<Self> {
-        let (distance, reversed) = match door.open_type {
-            15 => (10.0, false),
-            78 | 80 => (field_travel_or_22(door), false),
-            79 | 81 => (field_travel_or_22(door), true),
+        const RATE: f32 = 0.35;
+        let (distance, open, close) = match door.open_type {
+            10..=12 => (8.0, RATE, RATE),
+            15..=17 => (10.0, RATE, RATE),
+            20..=22 => (14.0, RATE, RATE),
+            25..=27 | 78 | 80 => (field_travel_or_22(door), RATE, RATE),
+            79 | 81 => (-field_travel_or_22(door), RATE, RATE),
+            45 | 109 => (1.0, 0.05, 0.05),
+            115 => (20.0, 0.75, 0.75),
+            116 => (40.0, 0.75, 0.75),
+            125 => (10.0, 0.75, RATE),
+            150 => (10.0, 1.0, 0.25),
+            151 => (10.0, 0.25, 0.25),
+            152 => (10.0, 1.0, 1.0),
             _ => return None,
         };
-        // The axis follows the door's heading in 512ths of a turn.
-        #[allow(clippy::float_cmp)]
-        let [x, y] = if door.position.heading == 128.0 {
-            [0.0, 1.0]
-        } else if door.position.heading == 384.0 {
-            [0.0, -1.0]
-        } else if door.position.heading == 256.0 {
-            [1.0, 0.0]
+        // The axis follows the door's heading in 512ths of a turn, which the
+        // second block reads a quarter turn on.
+        let turned = matches!(door.open_type, 45 | 109 | 115 | 116 | 125 | 150..=152);
+        let quarters = if turned {
+            [384.0, 0.0, 128.0, 256.0]
         } else {
-            [-1.0, 0.0]
+            [0.0, 128.0, 256.0, 384.0]
         };
-        let sign = if reversed { -1.0 } else { 1.0 };
+        #[allow(clippy::float_cmp)]
+        let quarter = quarters
+            .iter()
+            .position(|heading| door.position.heading == *heading);
+        let [x, y] = match quarter {
+            Some(1) => [0.0, 1.0],
+            Some(2) => [1.0, 0.0],
+            Some(3) => [0.0, -1.0],
+            _ => [-1.0, 0.0],
+        };
+        let sign = f32::signum(distance);
         Some(Self {
-            distance,
-            speed: 0.35 * UNITS_PER_RATE,
+            distance: distance.abs(),
+            open_speed: open * UNITS_PER_RATE,
+            close_speed: close * UNITS_PER_RATE,
             direction: [x * sign, y * sign, 0.0],
         })
     }
@@ -349,7 +372,7 @@ pub fn returns_after(door: &Door) -> Option<Duration> {
 fn travel_time(door: &Door, from: f32, to: f32) -> Duration {
     let vertical = Vertical::of(door).map_or(Duration::ZERO, |motion| motion.time(from, to));
     let slide = Slide::of(door).map_or(Duration::ZERO, |slide| {
-        Duration::from_secs_f32(slide.distance / slide.speed)
+        Duration::from_secs_f32(slide.distance / slide.open_speed)
     });
     vertical.max(slide)
 }

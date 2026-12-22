@@ -107,7 +107,7 @@ fn slides_follow_the_heading_axis_and_seventy_nine_and_eighty_one_reverse() {
         slide.position.heading = heading;
         let found = Slide::of(&slide).unwrap();
         assert_eq!((found.distance, found.direction), (10.0, direction));
-        assert!(near(found.speed, 7.0));
+        assert!(near(found.open_speed, 7.0) && near(found.close_speed, 7.0));
     }
     let mut reversed = with_field(79, 0);
     reversed.position.heading = 128.0;
@@ -115,6 +115,42 @@ fn slides_follow_the_heading_axis_and_seventy_nine_and_eighty_one_reverse() {
     assert_eq!((found.distance, found.direction), (22.0, [0.0, -1.0, 0.0]));
     assert_eq!(Slide::of(&with_field(78, 12)).unwrap().distance, 12.0);
     assert_eq!(Slide::of(&door(59)), None);
+}
+
+#[test]
+fn each_sliding_type_has_its_own_travel_and_the_second_block_its_own_axis() {
+    let travel = |door: &Door| Slide::of(door).map(|slide| slide.distance);
+    for (kind, distance) in [
+        (10, 8.0),
+        (12, 8.0),
+        (17, 10.0),
+        (20, 14.0),
+        (22, 14.0),
+        (26, 22.0),
+        (45, 1.0),
+        (125, 10.0),
+        (152, 10.0),
+    ] {
+        assert_eq!(travel(&door(kind)), Some(distance), "type {kind}");
+    }
+    assert_eq!(travel(&with_field(26, -12)), Some(12.0));
+    assert_eq!(travel(&with_field(26, -2)), Some(22.0));
+    for still in [0, 9, 13, 14, 18, 19, 23, 24, 28, 54, 57, 58, 60, 140] {
+        assert_eq!(travel(&door(still)), None, "type {still}");
+    }
+    let mut slide = door(125);
+    for (heading, direction) in [
+        (0.0, [0.0, 1.0, 0.0]),
+        (128.0, [1.0, 0.0, 0.0]),
+        (256.0, [0.0, -1.0, 0.0]),
+        (384.0, [-1.0, 0.0, 0.0]),
+        (100.0, [-1.0, 0.0, 0.0]),
+    ] {
+        slide.position.heading = heading;
+        assert_eq!(Slide::of(&slide).unwrap().direction, direction);
+    }
+    let quick = Slide::of(&slide).unwrap();
+    assert!(near(quick.open_speed, 15.0) && near(quick.close_speed, 7.0));
 }
 
 #[test]
