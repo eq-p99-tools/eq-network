@@ -53,8 +53,11 @@ transport the client runs live (behind its `replay` feature): CRCs,
 compression, combined datagrams, ordering and fragments are undone exactly as
 they are in play, and a datagram the live session would refuse is refused
 here too. A capture can hold several datagrams that arrived together as one
-record; `eq-clip` takes those apart by their CRCs first, and `list` counts the
-records it could not read.
+record; `eq-clip` takes those apart by their CRCs first. That needs a session
+with a CRC, and with a one-byte CRC a damaged record can pass for a joined one.
+`list` says what of a session is missing: records it could not read, and
+reliable packets it could not read because one before them is not in the
+capture. `packets` and `cut` warn about such a session.
 
 ## What a clip never holds
 
