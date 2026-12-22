@@ -67,7 +67,8 @@ every landing without a slot in one call, and answers as the program's buff
 cache would: a record's type and bard modifier count, and an SPA the program
 keeps the strongest of (such as the stun resist 0xc3) isn't added up. Worn
 items aren't counted and count 0. A host that knows a spell's SPA values
-should implement it.
+should implement it with `buffs::Carried`, which holds the cache's rule, and
+`buffs::total_with`, which adds one amount to a total.
 A hit that kills the player rolls too: the session can't yet tell one. `EQMac` and RoF2 roll nothing.
 
 ## Manual Titanium ranged attacks

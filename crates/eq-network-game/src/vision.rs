@@ -58,7 +58,11 @@ pub const fn can_see(spawn: &SpawnState, sees_invisible: bool) -> bool {
             && matches!(spawn.appearance.titanium_gm, Some(0)))
 }
 
-/// A spell on the player, as the server told of it.
+/// A spell on the player, as the server told of it. [`Carried`] says how its
+/// amounts count.
+///
+/// [`Carried`]: crate::buffs::Carried
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Application<'a> {
     /// The record in a buff slot. The same spell may hold two.
@@ -97,9 +101,16 @@ pub trait SightCatalog: std::fmt::Debug + Send + Sync {
     /// saves (0x125, 0xc3; read R49-50b). 0, the default, where the host does
     /// not know.
     ///
-    /// The host gets every application at once, because the cache doesn't add
+    /// The host supplies only each effect's amount from its spell data.
+    /// [`Carried::amount`] and [`total_with`] hold the rest of the cache's
+    /// rule, and a host must not write its own.
+    ///
+    /// It gets every application at once, because the cache doesn't add
     /// every SPA up: it keeps the strongest value of some (0xc3 is one), and a
     /// record's type and bard modifier change what it adds to the others.
+    ///
+    /// [`Carried::amount`]: crate::buffs::Carried::amount
+    /// [`total_with`]: crate::buffs::total_with
     fn effect_total(&self, _carried: &[Application<'_>], _spa: u16) -> i32 {
         0
     }
