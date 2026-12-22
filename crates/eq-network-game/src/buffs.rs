@@ -5,7 +5,7 @@
 //! The effect cache evaluates the signed level/cap magnitude at 0x410200.
 //! At 0x4102a6 it reads the modifier, bypasses scaling for 10 or values above
 //! 45, and otherwise multiplies the magnitude by the modifier in tenths
-//! (0.1 at 0x640e38, integer conversion at 0x60e98c). Movement effect 3
+//! (0.1 at 0x640e38, which 0x60e98c cuts toward zero). Movement effect 3
 //! reaches the comparison at 0x410619 with the scaled value, including
 //! negative snares. A stored zero reaches that multiply and contributes zero
 //! in the unpatched executable. The host still treats a received zero as a
