@@ -3,8 +3,9 @@
 //! work on it starts by answering each.
 
 use super::{
-    unused, AfterYes, AnonymityChange, BuffCancel, CoinSplit, CorpseConsent, GroupRequests,
-    PeerClose, PetOrders, Questions, Server, ServerRules, Worlds,
+    unused, AfterYes, AnonymityChange, AssistAnswer, BandageStock, BuffCancel, CoinSplit,
+    CombineClear, CorpseConsent, EmoteText, GroupRequests, PeerClose, PetOrders, Questions,
+    RollEnds, Server, ServerRules, SkillTraining, StationItems, Worlds,
 };
 use crate::{inventory::ItemRules, spell_tables::ProviderPolicy};
 use std::time::Duration;
@@ -55,4 +56,12 @@ pub(super) const RULES: ServerRules = ServerRules {
     anonymity_change: unused(AnonymityChange::AtOnce, PLACEHOLDER),
     group_requests: unused(GroupRequests::Stock, PLACEHOLDER),
     pet_orders: unused(PetOrders::Classic, PLACEHOLDER),
+    station_items: unused(StationItems::All, PLACEHOLDER),
+    combine_clear: unused(CombineClear::AfterReset, PLACEHOLDER),
+    bandage_stock: unused(BandageStock::Unwatched, PLACEHOLDER),
+    skill_training: unused(SkillTraining::OnSkillUp, PLACEHOLDER),
+    assist_answer: unused(AssistAnswer::Applied, PLACEHOLDER),
+    roll_ends: unused(RollEnds::Open, PLACEHOLDER),
+    emote_text: unused(EmoteText::AsTyped, PLACEHOLDER),
+    surname_limits: unused(None, PLACEHOLDER),
 };

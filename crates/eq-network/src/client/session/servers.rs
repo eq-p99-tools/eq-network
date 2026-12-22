@@ -704,8 +704,8 @@ mod shared {
         Combat, Corpses, Doors, Edits, Entities, Exchanges, Feature, GameDialect, GroundObjects,
         Groups, Hazard, Hazards, Helm, HideAnswer, Home, ItemCount, Listing, Looking, Looting, Map,
         Marks, MerchantOffers, Motion, Pets, Provided, Quotes, Raids, Reading, Resurrection,
-        Sacrifice, ServerRules, Setup, Socials, Spellbook, Talk, Targeting, Ticks, Tradeskills,
-        Training, Transfers, Translocate, Who,
+        Sacrifice, ServerRules, Setup, Socials, Spellbook, Surnames, Talk, Targeting, Ticks,
+        Tradeskills, Training, Transfers, Translocate, Who,
     };
 
     pub(super) fn spellbook(edits: Edits) -> Box<dyn Feature> {
@@ -768,12 +768,8 @@ mod shared {
         Box::new(Exchanges::titanium())
     }
 
-    pub(super) fn abilities(listed: &'static [Ability]) -> Box<dyn Feature> {
-        Box::new(Abilities::new(listed))
-    }
-
-    pub(super) fn abilities_with_self_bandage(listed: &'static [Ability]) -> Box<dyn Feature> {
-        Box::new(Abilities::with_self_bandage(listed))
+    pub(super) fn abilities(rules: &ServerRules, listed: &'static [Ability]) -> Box<dyn Feature> {
+        Box::new(Abilities::new(listed, rules.bandage_stock.value))
     }
 
     pub(super) fn hide_answer() -> Box<dyn Feature> {
@@ -851,8 +847,8 @@ mod shared {
         Box::new(Pets::new(rules.pet_orders.value))
     }
 
-    pub(super) fn training() -> Box<dyn Feature> {
-        Box::<Training>::default()
+    pub(super) fn training(rules: &ServerRules) -> Box<dyn Feature> {
+        Box::new(Training::new(rules.skill_training.value))
     }
 
     pub(super) fn resurrection(rules: &ServerRules) -> Box<dyn Feature> {
@@ -871,18 +867,8 @@ mod shared {
         Box::new(Reading)
     }
 
-    pub(super) fn tradeskills() -> Box<dyn Feature> {
-        Box::<Tradeskills>::default()
-    }
-
-    pub(super) fn ordinary_station_combines() -> Box<dyn Feature> {
-        Box::new(Tradeskills::ordinary())
-    }
-
-    /// TAKP's and Quarm's combines and world containers, from both servers'
-    /// `Object::HandleCombine` and `Object::HandleClick` (6.598).
-    pub(super) fn eqmac_tradeskills() -> Box<dyn Feature> {
-        Box::new(Tradeskills::eqmac())
+    pub(super) fn tradeskills(program: GameDialect, rules: &ServerRules) -> Box<dyn Feature> {
+        Box::new(Tradeskills::new(program, rules))
     }
 
     pub(super) fn map() -> Box<dyn Feature> {
@@ -902,8 +888,12 @@ mod shared {
         Box::new(Listing::new(rules, away_known))
     }
 
-    pub(super) fn socials() -> Box<dyn Feature> {
-        Box::<Socials>::default()
+    pub(super) fn socials(program: GameDialect, rules: &ServerRules) -> Box<dyn Feature> {
+        Box::new(Socials::new(program, rules))
+    }
+
+    pub(super) fn surnames(rules: &ServerRules) -> Box<dyn Feature> {
+        Box::new(Surnames::new(rules.surname_limits.value))
     }
 
     pub(super) fn helm() -> Box<dyn Feature> {
@@ -1043,7 +1033,7 @@ impl ServerType for Project1999 {
     }
 
     fn training(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::new(Training::project1999()))
+        offer(shared::training(self.rules()))
     }
 
     /// The native fade and clear are a single explicit player action.
@@ -1065,7 +1055,7 @@ impl ServerType for Project1999 {
     }
 
     fn tradeskills(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::ordinary_station_combines())
+        offer(shared::tradeskills(GameDialect::Titanium, self.rules()))
     }
 
     fn posture(&self, _setup: &Setup<'_>) -> Provided {
@@ -1199,7 +1189,7 @@ impl ServerType for Project1999 {
     }
 
     fn abilities(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::abilities_with_self_bandage(&Ability::ALL))
+        offer(shared::abilities(self.rules(), &Ability::ALL))
     }
 
     fn talk(&self, setup: &Setup<'_>) -> Provided {
@@ -1233,7 +1223,7 @@ impl ServerType for Project1999 {
     /// Ordinary Titanium requests and received dice/assist/emote paths
     /// (6.404). The session guards the untagged assist answer.
     fn socials(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::new(Socials::project1999()))
+        offer(shared::socials(GameDialect::Titanium, self.rules()))
     }
 
     /// The Titanium AFK and anonymity appearance types (6.404).
@@ -1388,7 +1378,7 @@ impl ServerType for EqEmu {
     }
 
     fn abilities(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::abilities(&Ability::ALL))
+        offer(shared::abilities(self.rules(), &Ability::ALL))
     }
 
     /// `EQEmu` keeps a player whose hiding it ended hidden until the
@@ -1434,7 +1424,7 @@ impl ServerType for EqEmu {
     }
 
     fn training(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::training())
+        offer(shared::training(self.rules()))
     }
 
     fn resurrection(&self, _setup: &Setup<'_>) -> Provided {
@@ -1463,7 +1453,7 @@ impl ServerType for EqEmu {
     }
 
     fn tradeskills(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::tradeskills())
+        offer(shared::tradeskills(GameDialect::Titanium, self.rules()))
     }
 
     fn map(&self, _setup: &Setup<'_>) -> Provided {
@@ -1528,14 +1518,14 @@ impl ServerType for EqEmu {
 
     /// Checked live on `EQEmu` with two characters.
     fn socials(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::socials())
+        offer(shared::socials(GameDialect::Titanium, self.rules()))
     }
 
     /// Asked and answered as `Client::Handle_OP_Surname` reads it, from
     /// source. P99 also offers it; attended verification remains pending
     /// separately from provider availability.
     fn surnames(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::<Surnames>::default())
+        offer(shared::surnames(self.rules()))
     }
 
     /// Sent as `Client::Handle_OP_Shielding` reads it, from source; not
@@ -1665,12 +1655,12 @@ impl ServerType for Quarm {
     /// 400, and a 2-byte assist, always answered on the same opcode with the
     /// assistee's target, or the player's own spawn when it has none or
     /// stands past 250. Ends of 0 to 32000, in order, and one assist at a
-    /// time for 5 s are the session's own ([`Socials::eqmac`]; 6.585b,
+    /// time for 5 s are the session's own rules (6.585b,
     /// 6.585c), and emotes and yells from their own `Handle_OP_Emote` and
     /// `Handle_OP_YellForHelp` (6.604 E1, E2). Source-derived, not live
     /// (6.585, 6.604).
     fn socials(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::new(Socials::eqmac()))
+        offer(shared::socials(GameDialect::EqMac, self.rules()))
     }
 
     /// Cancelling a beneficial buff in the 20-byte `OP_Buff` its own
@@ -1682,7 +1672,7 @@ impl ServerType for Quarm {
     /// Asked and answered as its own `Handle_OP_Surname` reads it
     /// (6.604 E5), source-derived, not live.
     fn surnames(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::new(Surnames::eqmac()))
+        offer(shared::surnames(self.rules()))
     }
 
     /// Petitions and bug reports as its own `Handle_OP_Petition` and
@@ -1756,7 +1746,7 @@ impl ServerType for Quarm {
     /// without the installed program's language table it stays shut.
     /// Source-derived, not live (6.597); the first public use is attended.
     fn training(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::new(Training::eqmac()))
+        offer(shared::training(self.rules()))
     }
 
     /// Combines in a carried kit or an open world container, and opening and
@@ -1767,7 +1757,7 @@ impl ServerType for Quarm {
     /// Quarm's `SwapItem`: in from the cursor, out onto the empty cursor.
     /// Source-derived, not live (6.598).
     fn tradeskills(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::eqmac_tradeskills())
+        offer(shared::tradeskills(GameDialect::EqMac, self.rules()))
     }
 
     /// Quarm's source-derived corpse flow uses the existing inventory owner
@@ -1812,6 +1802,7 @@ impl ServerType for Quarm {
     /// Source-backed `EQMac` abilities, with Frenzy and unfinished exchanges excluded.
     fn abilities(&self, _setup: &Setup<'_>) -> Provided {
         offer(shared::abilities(
+            self.rules(),
             &eq_network_game::abilities::eqmac::SUPPORTED,
         ))
     }
@@ -2002,6 +1993,7 @@ impl ServerType for Takp {
     /// The same verified packets and eligibility as Quarm; no blanket ALL grant.
     fn abilities(&self, _setup: &Setup<'_>) -> Provided {
         offer(shared::abilities(
+            self.rules(),
             &eq_network_game::abilities::eqmac::SUPPORTED,
         ))
     }
@@ -2155,12 +2147,12 @@ impl ServerType for Takp {
     /// 400, and a 2-byte assist, always answered on the same opcode with the
     /// assistee's target, or the player's own spawn when it has none or
     /// stands past 250. Ends of 0 to 32000, in order, and one assist at a
-    /// time for 5 s are the session's own ([`Socials::eqmac`]; 6.585b,
+    /// time for 5 s are the session's own rules (6.585b,
     /// 6.585c), and emotes and yells from their own `Handle_OP_Emote` and
     /// `Handle_OP_YellForHelp` (6.604 E1, E2). Source-derived, not live
     /// (6.585, 6.604).
     fn socials(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::new(Socials::eqmac()))
+        offer(shared::socials(GameDialect::EqMac, self.rules()))
     }
 
     /// Cancelling a beneficial buff in the 20-byte `OP_Buff` its own
@@ -2172,7 +2164,7 @@ impl ServerType for Takp {
     /// Asked and answered as its own `Handle_OP_Surname` reads it
     /// (6.604 E5), source-derived, not live.
     fn surnames(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::new(Surnames::eqmac()))
+        offer(shared::surnames(self.rules()))
     }
 
     /// Petitions and bug reports as its own `Handle_OP_Petition` and
@@ -2239,7 +2231,7 @@ impl ServerType for Takp {
     /// `IncreaseLanguageSkill`). Source-derived, not live (6.597); the first
     /// public use is attended.
     fn training(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::new(Training::eqmac()))
+        offer(shared::training(self.rules()))
     }
 
     /// Combines in a carried kit or an open world container, and opening and
@@ -2249,7 +2241,7 @@ impl ServerType for Takp {
     /// leaves the container's items in it. Moves keep to Quarm's stricter
     /// rule, which TAKP also accepts. Source-derived, not live (6.598).
     fn tradeskills(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::eqmac_tradeskills())
+        offer(shared::tradeskills(GameDialect::EqMac, self.rules()))
     }
 
     /// Corpse looting in the `EQMac` program's packets

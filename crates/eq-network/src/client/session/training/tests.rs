@@ -42,7 +42,7 @@ fn warrior() -> (Training, World) {
         };
         world.spawns.insert(guildmaster);
     }
-    let mut training = Training::default();
+    let mut training = Training::new(SkillTraining::OnSkillUp);
     testing::run(|out| training.admitted(&mut world, out))
         .result
         .unwrap();
@@ -884,7 +884,7 @@ fn practices_stop_at_the_points_and_coins_the_player_has() {
 fn p99() -> (Training, World) {
     let (_, mut world) = warrior();
     *world.admitted = Some(Instant::now());
-    let mut training = Training::project1999();
+    let mut training = Training::new(SkillTraining::AtPress);
     testing::run(|out| training.admitted(&mut world, out))
         .result
         .unwrap();
@@ -1169,7 +1169,7 @@ fn mac_warrior() -> (Training, World) {
     let skills = player.skills.as_mut().unwrap();
     skills[30] = 50;
     skills[53] = 254;
-    let mut training = Training::eqmac();
+    let mut training = Training::new(SkillTraining::OnSkillUpMac);
     testing::run(|out| training.admitted(&mut world, out))
         .result
         .unwrap();

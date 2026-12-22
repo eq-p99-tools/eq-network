@@ -385,6 +385,182 @@ server_rules! {
     group_requests: GroupRequests,
     /// Which pet orders are taken
     pet_orders: PetOrders,
+    /// Which items may go into a world container
+    station_items: StationItems,
+    /// When a combine clears its container
+    combine_clear: CombineClear,
+    /// Whether the inventory waits for the bandage to leave it
+    bandage_stock: BandageStock,
+    /// When a practice is paid for
+    skill_training: SkillTraining,
+    /// How the answer to an assist is taken
+    assist_answer: AssistAnswer,
+    /// Which ends a roll may have
+    roll_ends: RollEnds,
+    /// How an emote's text is sent
+    emote_text: EmoteText,
+    /// What the client checks of a surname before asking
+    ///
+    /// None where every plain surname is asked for.
+    surname_limits: Option<SurnameLimits>,
+}
+
+/// The world containers and items the session combines with.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum StationItems {
+    /// Every container, with whatever it takes.
+    #[default]
+    All,
+    /// Ordinary stations, opened by a reply that matches their placement,
+    /// with loose items whose every effect on the inventory is known.
+    Ordinary,
+}
+
+impl StationItems {
+    /// Whether only ordinary stations and ingredients are used.
+    #[must_use]
+    pub const fn ordinary_only(self) -> bool {
+        match self {
+            Self::Ordinary => true,
+            Self::All => false,
+        }
+    }
+}
+
+/// When the server empties a world container it combined in, beside the reset
+/// that ends the combine.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CombineClear {
+    /// After the reset, so one may still come once the combine has ended.
+    AfterReset,
+    /// Before the reset, which leaves none to come.
+    BeforeReset,
+}
+
+impl CombineClear {
+    /// Whether the reset is the combine's last news.
+    #[must_use]
+    pub const fn reset_is_last(self) -> bool {
+        match self {
+            Self::BeforeReset => true,
+            Self::AfterReset => false,
+        }
+    }
+}
+
+/// Whether the session follows the bandage out of the inventory.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BandageStock {
+    /// The inventory waits until the bandage is seen to leave it, and a
+    /// bandage must be known to be there.
+    Followed,
+    /// The server's own inventory updates say all there is to know.
+    Unwatched,
+}
+
+impl BandageStock {
+    /// Whether the inventory waits.
+    #[must_use]
+    pub const fn followed(self) -> bool {
+        match self {
+            Self::Followed => true,
+            Self::Unwatched => false,
+        }
+    }
+}
+
+/// When a practice takes its point and its coins, and under whose checks.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SkillTraining {
+    /// As the player asks, under the Titanium program's own checks.
+    AtPress,
+    /// Once the server reports the higher skill.
+    OnSkillUp,
+    /// The same, priced by the guildmaster's scale, with languages under the
+    /// Mac program's checks and paid as the player asks.
+    OnSkillUpMac,
+}
+
+impl SkillTraining {
+    /// Whether a skill's practice is paid as the player asks.
+    #[must_use]
+    pub const fn at_press(self) -> bool {
+        match self {
+            Self::AtPress => true,
+            Self::OnSkillUp | Self::OnSkillUpMac => false,
+        }
+    }
+
+    /// Whether the guildmaster's scale and the Mac program's checks apply.
+    #[must_use]
+    pub const fn mac(self) -> bool {
+        match self {
+            Self::OnSkillUpMac => true,
+            Self::AtPress | Self::OnSkillUp => false,
+        }
+    }
+}
+
+/// How the session takes the answer to an assist, which names only the
+/// target.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AssistAnswer {
+    /// Any number of assists at a time, each answer taken as it comes.
+    Applied,
+    /// One assist at a time, and an answer only for one that waits.
+    OneAtATime,
+    /// The same, and only while the player's target, the one assisted and
+    /// the target named are all still as they were.
+    Guarded,
+}
+
+/// The numbers a player may roll between.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RollEnds {
+    /// Any two, as given.
+    Open,
+    /// From 0 to 32000, the lower first.
+    UpTo32000,
+}
+
+impl RollEnds {
+    /// The highest number, where there is one.
+    #[must_use]
+    pub const fn highest(self) -> Option<u32> {
+        match self {
+            Self::Open => None,
+            Self::UpTo32000 => Some(32_000),
+        }
+    }
+}
+
+/// How the text of an emote goes to the server.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EmoteText {
+    /// As the player typed it.
+    AsTyped,
+    /// With the escapes of ordinary chat.
+    Escaped,
+}
+
+impl EmoteText {
+    /// Whether the text takes the escapes of ordinary chat.
+    #[must_use]
+    pub const fn escaped(self) -> bool {
+        match self {
+            Self::Escaped => true,
+            Self::AsTyped => false,
+        }
+    }
+}
+
+/// What the client checks of a surname, beside its characters.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SurnameLimits {
+    /// The lowest level that may take one.
+    pub level: u8,
+    /// The most characters it may have.
+    pub longest: usize,
 }
 
 /// What the player's request to end a buff is.

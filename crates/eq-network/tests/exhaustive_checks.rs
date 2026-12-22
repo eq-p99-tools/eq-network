@@ -178,14 +178,6 @@ const NAMES: &[&str] = &[
     "rof2",
 ];
 
-/// Yes/no fields named after a server or a generation that are still to be
-/// moved, by file. Take a file out with its last one; add none.
-const NAMED_FIELDS: &[&str] = &[
-    "eq-network/src/client/session/socials.rs",
-    "eq-network/src/client/session/tradeskills.rs",
-    "eq-network/src/client/session/training.rs",
-];
-
 /// Whether a line declares a yes/no field or argument that is nothing but a
 /// server's or a generation's name.
 fn named_field(line: &str) -> bool {
@@ -210,13 +202,11 @@ fn no_field_only_says_which_server_it_is() {
     let mut found = Vec::new();
     for file in files {
         let text = fs::read_to_string(&file).unwrap();
-        if text.lines().any(named_field) {
-            let relative = file.strip_prefix(&crates).unwrap();
-            found.push(relative.display().to_string().replace('\\', "/"));
+        for line in text.lines().filter(|line| named_field(line)) {
+            found.push(format!("{}: {}", file.display(), line.trim()));
         }
     }
-    found.sort();
-    assert_eq!(found, NAMED_FIELDS);
+    assert!(found.is_empty(), "{}", found.join("\n"));
     assert!(named_field("    p99: bool,"));
     assert!(named_field("fn new(eqmac: bool) -> Self {"));
     assert!(!named_field("    stock_uncertain: bool,"));

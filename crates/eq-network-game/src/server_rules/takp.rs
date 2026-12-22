@@ -1,9 +1,10 @@
 //! Stock TAKP (`EQMacEmu`), from its source at 44afcbf.
 
 use super::{
-    assumed, decided, program, source, unused, watched, AfterYes, AnonymityChange, BuffCancel,
-    CoinSplit, CorpseConsent, GroupRequests, PeerClose, PetOrders, Questions, Server, ServerRules,
-    Worlds,
+    assumed, decided, program, source, unused, watched, AfterYes, AnonymityChange, AssistAnswer,
+    BandageStock, BuffCancel, CoinSplit, CombineClear, CorpseConsent, EmoteText, GroupRequests,
+    PeerClose, PetOrders, Questions, RollEnds, Server, ServerRules, SkillTraining, StationItems,
+    SurnameLimits, Worlds,
 };
 use crate::{
     inventory::{ItemRules, MoveRules},
@@ -133,4 +134,36 @@ pub(super) const RULES: ServerRules = ServerRules {
         "checked on a local server with two characters",
     ),
     pet_orders: source(PetOrders::EqMac, "Handle_OP_PetCommands and zone/pets.h"),
+    station_items: source(
+        StationItems::All,
+        "Object::HandleCombine takes what the container holds",
+    ),
+    combine_clear: source(
+        CombineClear::BeforeReset,
+        "Object::HandleCombine sends the clear and then the reset",
+    ),
+    bandage_stock: assumed(
+        BandageStock::Unwatched,
+        "the server's own inventory updates are taken to be enough",
+    ),
+    skill_training: source(
+        SkillTraining::OnSkillUpMac,
+        "Client::OPGMTraining and Client::OPGMTrainSkill",
+    ),
+    assist_answer: assumed(
+        AssistAnswer::OneAtATime,
+        "this client's own pace; the Mac program's is not read (6.585c)",
+    ),
+    roll_ends: assumed(
+        RollEnds::UpTo32000,
+        "this client's own bounds; the Mac program's are not read (6.585b)",
+    ),
+    emote_text: source(EmoteText::AsTyped, "Client::Handle_OP_Emote"),
+    surname_limits: source(
+        Some(SurnameLimits {
+            level: 20,
+            longest: 19,
+        }),
+        "Client::Handle_OP_Surname refuses the rest, and says the client does so first",
+    ),
 };

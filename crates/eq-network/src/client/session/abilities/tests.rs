@@ -100,7 +100,7 @@ fn try_ability(
 #[test]
 fn an_ability_the_server_type_does_not_list_is_refused_and_the_host_hears_the_list() {
     const LISTED: [Ability; 2] = [Ability::Kick, Ability::Taunt];
-    let mut abilities = Abilities::new(&LISTED);
+    let mut abilities = Abilities::new(&LISTED, BandageStock::Unwatched);
     let mut world = warrior();
     let outcome = testing::run(|out| abilities.admitted(&mut world, out));
     assert!(matches!(
@@ -117,7 +117,7 @@ fn an_ability_the_server_type_does_not_list_is_refused_and_the_host_hears_the_li
 /// 12 bytes; a press while lying sends the request alone (read R19 a).
 #[test]
 fn titanium_feign_death_lies_down_first_then_feigns() {
-    let mut abilities = Abilities::default();
+    let mut abilities = Abilities::new(&Ability::ALL, BandageStock::Unwatched);
     let mut world = warrior();
     world.player.corrected().unwrap().skills.as_mut().unwrap()[25] = 50;
     let now = Instant::now();
@@ -162,7 +162,7 @@ fn titanium_feign_death_lies_down_first_then_feigns() {
 /// player standing; the next stand is owed to the server.
 #[test]
 fn a_player_who_feigns_standing_sends_no_lying_posture() {
-    let mut abilities = Abilities::default();
+    let mut abilities = Abilities::new(&Ability::ALL, BandageStock::Unwatched);
     let mut world = warrior();
     world.player.corrected().unwrap().skills.as_mut().unwrap()[25] = 50;
     let now = Instant::now();
@@ -212,7 +212,7 @@ fn a_player_who_feigns_standing_sends_no_lying_posture() {
 
 #[test]
 fn a_strike_needs_the_skill_and_a_target_in_reach() {
-    let mut abilities = Abilities::default();
+    let mut abilities = Abilities::new(&Ability::ALL, BandageStock::Unwatched);
     let mut world = warrior();
     let now = Instant::now();
     let outcome = try_ability(&mut abilities, &mut world, Ability::Kick, now);
@@ -257,23 +257,48 @@ fn reach_counts_the_players_size_and_taunt_wants_an_npc() {
     near.size = 6.0;
     world.spawns.insert(near);
     *world.target = super::super::targeting::Target::from(45);
-    let outcome = try_ability(&mut Abilities::default(), &mut world, Ability::Kick, now);
+    let outcome = try_ability(
+        &mut Abilities::new(&Ability::ALL, BandageStock::Unwatched),
+        &mut world,
+        Ability::Kick,
+        now,
+    );
     assert_eq!(refused(&outcome.events), ["Your target is out of reach"]);
     world.player.corrected().unwrap().race = 12;
-    let outcome = try_ability(&mut Abilities::default(), &mut world, Ability::Kick, now);
+    let outcome = try_ability(
+        &mut Abilities::new(&Ability::ALL, BandageStock::Unwatched),
+        &mut world,
+        Ability::Kick,
+        now,
+    );
     assert_eq!(outcome.sent, [Ability::Kick.encode(45).unwrap()]);
     // Taunt reaches past melee range, but never another player.
     *world.target = super::super::targeting::Target::from(43);
-    let outcome = try_ability(&mut Abilities::default(), &mut world, Ability::Taunt, now);
+    let outcome = try_ability(
+        &mut Abilities::new(&Ability::ALL, BandageStock::Unwatched),
+        &mut world,
+        Ability::Taunt,
+        now,
+    );
     assert_eq!(outcome.sent, [Ability::Taunt.encode(43).unwrap()]);
     world.spawns.insert(testing::spawn(46, SpawnKind::Player));
     *world.target = super::super::targeting::Target::from(46);
-    let outcome = try_ability(&mut Abilities::default(), &mut world, Ability::Taunt, now);
+    let outcome = try_ability(
+        &mut Abilities::new(&Ability::ALL, BandageStock::Unwatched),
+        &mut world,
+        Ability::Taunt,
+        now,
+    );
     assert_eq!(
         refused(&outcome.events),
         ["You cannot use that on your target"]
     );
-    let outcome = try_ability(&mut Abilities::default(), &mut world, Ability::Kick, now);
+    let outcome = try_ability(
+        &mut Abilities::new(&Ability::ALL, BandageStock::Unwatched),
+        &mut world,
+        Ability::Kick,
+        now,
+    );
     assert_eq!(outcome.sent, [Ability::Kick.encode(46).unwrap()]);
 }
 
@@ -282,7 +307,7 @@ fn bandaging_needs_a_bandage_and_another_player_close_by() {
     let now = Instant::now();
     // Without a bandage the server would answer as if the player moved.
     let outcome = try_ability(
-        &mut Abilities::default(),
+        &mut Abilities::new(&Ability::ALL, BandageStock::Unwatched),
         &mut warrior(),
         Ability::BindWound,
         now,
@@ -295,7 +320,7 @@ fn bandaging_needs_a_bandage_and_another_player_close_by() {
     // With one and no target, the player bandages themselves.
     let mut world = bandager();
     let outcome = try_ability(
-        &mut Abilities::default(),
+        &mut Abilities::new(&Ability::ALL, BandageStock::Unwatched),
         &mut world,
         Ability::BindWound,
         now,
@@ -319,7 +344,7 @@ fn bandaging_needs_a_bandage_and_another_player_close_by() {
     // An NPC is not for bandaging, nor a player out of reach.
     *world.target = Target::from(42);
     let outcome = try_ability(
-        &mut Abilities::default(),
+        &mut Abilities::new(&Ability::ALL, BandageStock::Unwatched),
         &mut world,
         Ability::BindWound,
         now,
@@ -330,7 +355,7 @@ fn bandaging_needs_a_bandage_and_another_player_close_by() {
     );
     *world.target = Target::from(47);
     let outcome = try_ability(
-        &mut Abilities::default(),
+        &mut Abilities::new(&Ability::ALL, BandageStock::Unwatched),
         &mut world,
         Ability::BindWound,
         now,
@@ -343,7 +368,7 @@ fn bandaging_needs_a_bandage_and_another_player_close_by() {
     );
     *world.target = Target::from(46);
     let outcome = try_ability(
-        &mut Abilities::default(),
+        &mut Abilities::new(&Ability::ALL, BandageStock::Unwatched),
         &mut world,
         Ability::BindWound,
         now,
@@ -359,7 +384,7 @@ fn bandaging_needs_a_bandage_and_another_player_close_by() {
 
 #[test]
 fn a_bandaging_holds_the_next_until_it_ends() {
-    let mut abilities = Abilities::default();
+    let mut abilities = Abilities::new(&Ability::ALL, BandageStock::Unwatched);
     let mut world = bandager();
     let now = Instant::now();
     try_ability(&mut abilities, &mut world, Ability::BindWound, now)
@@ -406,7 +431,7 @@ fn titanium_bandages_then_kneels_and_stands_once_on_each_terminal_reply() {
         BindWoundUpdate::Ended(BindWoundEnd::YouMoved),
         BindWoundUpdate::Released,
     ] {
-        let mut abilities = Abilities::default();
+        let mut abilities = Abilities::new(&Ability::ALL, BandageStock::Unwatched);
         let mut world = bandager();
         world.posture.observed(PostureState::Standing);
         *world.target = Target::from(46);
@@ -467,7 +492,7 @@ fn a_seated_bandager_stays_seated_with_other_posture_departures() {
             world.body.admit(motion);
             world.posture.observed(PostureState::Sitting);
             *world.target = Target::from(target);
-            let mut abilities = Abilities::default();
+            let mut abilities = Abilities::new(&Ability::ALL, BandageStock::Unwatched);
             let start = try_ability(&mut abilities, &mut world, Ability::BindWound, now);
             start.result.unwrap();
             assert_eq!(start.sent, [bind_wound::encode(target)]);
@@ -486,7 +511,7 @@ fn a_bandage_kneel_survives_damage_and_expires_after_twelve_seconds() {
     let mut world = bandager();
     world.posture.observed(PostureState::Standing);
     let now = Instant::now();
-    let mut abilities = Abilities::default();
+    let mut abilities = Abilities::new(&Ability::ALL, BandageStock::Unwatched);
     let start = try_ability(&mut abilities, &mut world, Ability::BindWound, now);
     start.result.unwrap();
     assert_eq!(
@@ -511,7 +536,7 @@ fn a_bandage_kneel_survives_damage_and_expires_after_twelve_seconds() {
 #[test]
 fn a_bandage_reply_does_not_stand_a_new_posture_or_another_player() {
     for replaced in [false, true] {
-        let mut abilities = Abilities::default();
+        let mut abilities = Abilities::new(&Ability::ALL, BandageStock::Unwatched);
         let mut world = bandager();
         world.posture.observed(PostureState::Standing);
         let start = try_ability(
@@ -544,7 +569,7 @@ fn self_bandage_waits_eleven_seconds_after_a_terminal_reply() {
         .posture
         .observed(eq_network_game::world::PostureState::Standing);
     *world.target = Target::from(7);
-    let mut abilities = Abilities::with_self_bandage(&Ability::ALL);
+    let mut abilities = Abilities::new(&Ability::ALL, BandageStock::Followed);
     let attempt = try_ability(&mut abilities, &mut world, Ability::BindWound, now);
     attempt.result.unwrap();
     assert_eq!(
@@ -600,7 +625,7 @@ fn self_bandage_expiry_keeps_result_ownership_after_stock_recovers() {
     *world.admitted = Some(now);
     world.posture.observed(PostureState::Standing);
     *world.target = Target::from(7);
-    let mut abilities = Abilities::with_self_bandage(&Ability::ALL);
+    let mut abilities = Abilities::new(&Ability::ALL, BandageStock::Followed);
     let attempt = try_ability(&mut abilities, &mut world, Ability::BindWound, now);
     attempt.result.unwrap();
     assert_eq!(
@@ -670,7 +695,7 @@ fn a_silent_move_of_possible_stock_cannot_authorize_self_bandaging() {
         inventory.apply(InventoryUpdate::Settled);
         assert!(!inventory.predicted());
         *world.inventory = inventory.into();
-        let mut abilities = Abilities::with_self_bandage(&Ability::ALL);
+        let mut abilities = Abilities::new(&Ability::ALL, BandageStock::Followed);
         let refused = try_ability(&mut abilities, &mut world, Ability::BindWound, now);
         assert_eq!(refused.sent, []);
         assert_eq!(official(&refused.events), [(None, vec![])]);
@@ -684,7 +709,7 @@ fn a_silent_move_of_possible_stock_cannot_authorize_self_bandaging() {
 
 #[test]
 fn strikes_share_a_timer_and_other_abilities_keep_their_own() {
-    let mut abilities = Abilities::default();
+    let mut abilities = Abilities::new(&Ability::ALL, BandageStock::Unwatched);
     let mut world = warrior();
     *world.target = super::super::targeting::Target::from(42);
     let now = Instant::now();
@@ -716,9 +741,19 @@ fn strikes_share_a_timer_and_other_abilities_keep_their_own() {
     let mut world = warrior();
     world.player.corrected().unwrap().race = 2;
     *world.target = super::super::targeting::Target::from(42);
-    let outcome = try_ability(&mut Abilities::default(), &mut world, Ability::Bash, now);
+    let outcome = try_ability(
+        &mut Abilities::new(&Ability::ALL, BandageStock::Unwatched),
+        &mut world,
+        Ability::Bash,
+        now,
+    );
     assert_eq!(outcome.sent, [Ability::Bash.encode(42).unwrap()]);
-    let outcome = try_ability(&mut Abilities::default(), &mut world, Ability::Hide, now);
+    let outcome = try_ability(
+        &mut Abilities::new(&Ability::ALL, BandageStock::Unwatched),
+        &mut world,
+        Ability::Hide,
+        now,
+    );
     assert_eq!(refused(&outcome.events), ["You do not have that ability"]);
 }
 
@@ -747,7 +782,7 @@ fn standing_bandage_kneel_is_independent_of_other_posture_departures() {
             world.body.admit(motion);
             world.posture.observed(PostureState::Standing);
             *world.target = Target::from(target);
-            let mut abilities = Abilities::default();
+            let mut abilities = Abilities::new(&Ability::ALL, BandageStock::Unwatched);
             let start = try_ability(&mut abilities, &mut world, Ability::BindWound, now);
             start.result.unwrap();
             assert_eq!(
@@ -786,7 +821,7 @@ fn received_zero_hider() -> World {
 fn zero_hide_does_not_bypass_the_existing_server_provider() {
     let mut world = received_zero_hider();
     let outcome = try_ability(
-        &mut Abilities::new(&[]),
+        &mut Abilities::new(&[], BandageStock::Unwatched),
         &mut world,
         Ability::Hide,
         Instant::now(),
@@ -798,7 +833,7 @@ fn zero_hide_does_not_bypass_the_existing_server_provider() {
     );
     assert_eq!(refused(&outcome.events), ["Not available on this server"]);
     let outcome = try_ability(
-        &mut Abilities::default(),
+        &mut Abilities::new(&Ability::ALL, BandageStock::Unwatched),
         &mut world,
         Ability::Hide,
         Instant::now(),
@@ -829,7 +864,7 @@ impl super::super::feature::Sink for FailedHide {
 #[test]
 fn zero_hide_failed_wire_submission_never_publishes_used_or_starts_recovery() {
     let mut world = received_zero_hider();
-    let mut abilities = Abilities::default();
+    let mut abilities = Abilities::new(&Ability::ALL, BandageStock::Unwatched);
     let mut failure = FailedHide(0);
     let before = world.player.as_ref().unwrap().clone();
     let outcome = testing::run(|out| {

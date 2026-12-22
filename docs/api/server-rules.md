@@ -112,6 +112,14 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `anonymity_change` | client program | the Titanium program's slash commands (0x472546, 0x46a302) |
 | `group_requests` | client program | the Titanium program's senders (0x49d3cc, 0x49d654, 0x49d7b6, 0x49d8bd) |
 | `pet_orders` | assumed | the classic orders; whether hold, feign, no cast and focus work there is not checked |
+| `station_items` | assumed | stricter than EQEmu until a combine in a station is seen there |
+| `combine_clear` | assumed | as on EQEmu |
+| `bandage_stock` | assumed | stricter than EQEmu until a bandage is seen to leave the inventory there |
+| `skill_training` | client program | the Titanium program pays at the press (0x56b48e) |
+| `assist_answer` | assumed | stricter than EQEmu until an answer is seen there |
+| `roll_ends` | client program | the Titanium program's random command (0x4669ab) |
+| `emote_text` | assumed | from the escapes of ordinary chat there; whether an emote takes them is not checked |
+| `surname_limits` | assumed | as on EQEmu |
 
 ### EQEmu
 
@@ -158,6 +166,14 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `anonymity_change` | watched there | checked on a local server with two characters |
 | `group_requests` | watched there | checked on a local server with two characters |
 | `pet_orders` | server source | Client::Handle_OP_PetCommands |
+| `station_items` | server source | Object::HandleCombine takes what the container holds |
+| `combine_clear` | server source | Object::HandleCombine |
+| `bandage_stock` | assumed | the server's own inventory updates are taken to be enough |
+| `skill_training` | server source | Client::OPGMTrainSkill |
+| `assist_answer` | watched there | checked on a local server with two characters |
+| `roll_ends` | watched there | checked on a local server with two characters |
+| `emote_text` | watched there | checked on a local server with two characters |
+| `surname_limits` | server source | Client::Handle_OP_Surname answers every refusal itself |
 
 ### TAKP
 
@@ -204,6 +220,14 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `anonymity_change` | server source | Client::Handle_OP_SpawnAppearance |
 | `group_requests` | watched there | checked on a local server with two characters |
 | `pet_orders` | server source | Handle_OP_PetCommands and zone/pets.h |
+| `station_items` | server source | Object::HandleCombine takes what the container holds |
+| `combine_clear` | server source | Object::HandleCombine sends the clear and then the reset |
+| `bandage_stock` | assumed | the server's own inventory updates are taken to be enough |
+| `skill_training` | server source | Client::OPGMTraining and Client::OPGMTrainSkill |
+| `assist_answer` | assumed | this client's own pace; the Mac program's is not read (6.585c) |
+| `roll_ends` | assumed | this client's own bounds; the Mac program's are not read (6.585b) |
+| `emote_text` | server source | Client::Handle_OP_Emote |
+| `surname_limits` | server source | Client::Handle_OP_Surname refuses the rest, and says the client does so first |
 
 ### Quarm
 
@@ -250,5 +274,13 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `anonymity_change` | server source | Client::Handle_OP_SpawnAppearance |
 | `group_requests` | server source | Client::Handle_OP_GroupInvite2 and its neighbours |
 | `pet_orders` | server source | Handle_OP_PetCommands and zone/pets.h |
+| `station_items` | server source | Object::HandleCombine takes what the container holds |
+| `combine_clear` | server source | Object::HandleCombine sends the clear and then the reset |
+| `bandage_stock` | assumed | the server's own inventory updates are taken to be enough |
+| `skill_training` | server source | Client::OPGMTraining and Client::OPGMTrainSkill |
+| `assist_answer` | assumed | this client's own pace; the Mac program's is not read (6.585c) |
+| `roll_ends` | assumed | this client's own bounds; the Mac program's are not read (6.585b) |
+| `emote_text` | server source | Client::Handle_OP_Emote |
+| `surname_limits` | server source | Client::Handle_OP_Surname refuses the rest, and says the client does so first |
 
 <!-- end of evidence -->

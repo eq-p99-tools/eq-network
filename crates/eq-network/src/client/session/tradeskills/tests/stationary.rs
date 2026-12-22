@@ -14,7 +14,7 @@ fn at(start: Instant, millis: u64) -> Instant {
 fn fixture(ordinary: bool) -> (Features, World, Instant) {
     let (mut features, mut world) = at_forge();
     if ordinary {
-        features.tradeskills.scope = Scope::Ordinary;
+        features.tradeskills.scope = StationItems::Ordinary;
     }
     let mut inventory = Inventory::default();
     inventory.apply(InventoryUpdate::Snapshot(Vec::new()));

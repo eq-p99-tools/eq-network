@@ -3,8 +3,9 @@
 //! there, or on a choice; what is only borrowed from stock `EQEmu` says so.
 
 use super::{
-    assumed, decided, eqemu, program, unused, watched, AfterYes, AnonymityChange, BuffCancel,
-    GroupRequests, PeerClose, PetOrders, Questions, RangedRank, Server, ServerRules, Worlds,
+    assumed, decided, eqemu, program, unused, watched, AfterYes, AnonymityChange, AssistAnswer,
+    BandageStock, BuffCancel, EmoteText, GroupRequests, PeerClose, PetOrders, Questions,
+    RangedRank, RollEnds, Server, ServerRules, SkillTraining, StationItems, Worlds,
 };
 use crate::{inventory::ItemRules, spell_tables::ProviderPolicy};
 use std::time::Duration;
@@ -126,4 +127,30 @@ pub(super) const RULES: ServerRules = ServerRules {
         PetOrders::Classic,
         "the classic orders; whether hold, feign, no cast and focus work there is not checked",
     ),
+    station_items: assumed(
+        StationItems::Ordinary,
+        "stricter than EQEmu until a combine in a station is seen there",
+    ),
+    combine_clear: assumed(EQEMU.combine_clear.value, "as on EQEmu"),
+    bandage_stock: assumed(
+        BandageStock::Followed,
+        "stricter than EQEmu until a bandage is seen to leave the inventory there",
+    ),
+    skill_training: program(
+        SkillTraining::AtPress,
+        "the Titanium program pays at the press (0x56b48e)",
+    ),
+    assist_answer: assumed(
+        AssistAnswer::Guarded,
+        "stricter than EQEmu until an answer is seen there",
+    ),
+    roll_ends: program(
+        RollEnds::UpTo32000,
+        "the Titanium program's random command (0x4669ab)",
+    ),
+    emote_text: assumed(
+        EmoteText::Escaped,
+        "from the escapes of ordinary chat there; whether an emote takes them is not checked",
+    ),
+    surname_limits: assumed(EQEMU.surname_limits.value, "as on EQEmu"),
 };

@@ -2,9 +2,10 @@
 //! server's own.
 
 use super::{
-    assumed, decided, program, source, unused, watched, AfterYes, AnonymityChange, BuffCancel,
-    CoinSplit, CorpseConsent, GroupRequests, PeerClose, PetOrders, Questions, RangedRank, Server,
-    ServerRules, Worlds,
+    assumed, decided, program, source, unused, watched, AfterYes, AnonymityChange, AssistAnswer,
+    BandageStock, BuffCancel, CoinSplit, CombineClear, CorpseConsent, EmoteText, GroupRequests,
+    PeerClose, PetOrders, Questions, RangedRank, RollEnds, Server, ServerRules, SkillTraining,
+    StationItems, Worlds,
 };
 use crate::{
     chat::LinkExpansion,
@@ -89,4 +90,12 @@ pub(super) const RULES: ServerRules = ServerRules {
         "checked on a local server with two characters",
     ),
     pet_orders: source(PetOrders::Expanded, "Client::Handle_OP_PetCommands"),
+    station_items: source(StationItems::All, "Object::HandleCombine takes what the container holds"),
+    combine_clear: source(CombineClear::AfterReset, "Object::HandleCombine"),
+    bandage_stock: assumed(BandageStock::Unwatched, "the server's own inventory updates are taken to be enough"),
+    skill_training: source(SkillTraining::OnSkillUp, "Client::OPGMTrainSkill"),
+    assist_answer: watched(AssistAnswer::Applied, "checked on a local server with two characters"),
+    roll_ends: watched(RollEnds::Open, "checked on a local server with two characters"),
+    emote_text: watched(EmoteText::AsTyped, "checked on a local server with two characters"),
+    surname_limits: source(None, "Client::Handle_OP_Surname answers every refusal itself"),
 };
