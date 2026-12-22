@@ -27,8 +27,10 @@ pub(crate) fn read_from(
 
 /// Reads after a look. A failure other than time running out, such as a
 /// reset from a closed port, stays with the socket on Windows until a read
-/// meets it, and every look fails until then. Elsewhere the look may have
-/// used it up, so where the read finds nothing the look's failure stands.
+/// meets it, and every look fails until then. Linux forgets it once the look
+/// has told it, so where the read finds nothing the look's failure stands,
+/// up to one read timeout late. A datagram that arrives in that time is taken
+/// instead: whoever sent it is there after all.
 fn take<T>(looked: io::Result<T>, read: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
     let failed = match looked {
         Ok(_) => return read(),
