@@ -248,6 +248,10 @@ impl Feature for Buffs {
         vec![crate::world::Capability::CancellingBuffs]
     }
 
+    fn hears(&self, message: &Message, _world: &World) -> bool {
+        matches!(message, Message::Event(WorldEvent::BuffSnapshot(_)))
+    }
+
     fn admit(&mut self, message: &Message, _world: &mut World, _now: Instant) -> Result<()> {
         if let Message::Event(WorldEvent::BuffSnapshot(buffs)) = message {
             self.snapshot(buffs);

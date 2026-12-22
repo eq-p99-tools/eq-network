@@ -218,6 +218,10 @@ impl Stuns {
 }
 
 impl Feature for Stuns {
+    fn hears(&self, message: &Message, _world: &World) -> bool {
+        matches!(message, Message::Event(WorldEvent::Stun(_)))
+    }
+
     fn admit(&mut self, message: &Message, world: &mut World, now: Instant) -> Result<()> {
         world.control.write(&OWNER).expire(now);
         if let Message::Event(WorldEvent::Stun(duration)) = message {

@@ -238,7 +238,7 @@ fn a_late_assist_answer_releases_the_wait_without_selecting_a_target() {
     assert_eq!(held.sent, []);
     let mut answer = Message::Event(WorldEvent::Assisted(socials::Assisted { target: Some(7) }));
     feature.explain(&mut answer, &world, Instant::now());
-    assert!(matches!(answer, Message::Withheld));
+    assert!(matches!(answer, Message::Dropped(_)));
     let next = testing::run(|out| feature.handle(&command, &mut world, out));
     assert_eq!(next.sent, [socials::assist(8)]);
 }

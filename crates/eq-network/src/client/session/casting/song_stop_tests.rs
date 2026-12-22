@@ -180,7 +180,7 @@ fn stop_before_begin_preserves_order_and_withholds_an_abandoned_late_start() {
     let deadline = bard.stop();
     bard.expect_unconfirmed_press(deadline);
     assert!(matches!(bard.hear(began(8, 202)).0, Message::Event(_)));
-    assert!(matches!(bard.hear(began(7, 202)).0, Message::Withheld));
+    assert!(matches!(bard.hear(began(7, 202)).0, Message::Dropped(_)));
     assert!(!bard.casting.guard.active());
     bard.cast(0, 202);
     assert!(matches!(bard.hear(began(7, 202)).0, Message::Event(_)));
@@ -200,7 +200,7 @@ fn a_late_stopped_start_cannot_take_over_a_different_spell_retry() {
             assert!(matches!(bard.hear(began(7, 203)).0, Message::Event(_)));
         }
         let (old_start, events) = bard.hear(began(7, 202));
-        assert!(matches!(old_start, Message::Withheld));
+        assert!(matches!(old_start, Message::Dropped(_)));
         assert!(events.is_empty());
         assert_eq!(
             bard.casting.guard.pending(),
@@ -253,7 +253,7 @@ fn a_different_start_discards_the_stopped_hold_before_forwarding_the_start() {
         assert_eq!(bard.casting.guard.pending(), None);
         assert!(bard.tick(deadline).is_empty());
         if !old_began {
-            assert!(matches!(bard.hear(began(7, 202)).0, Message::Withheld));
+            assert!(matches!(bard.hear(began(7, 202)).0, Message::Dropped(_)));
         }
 
         bard.hear(mana_ended(202));

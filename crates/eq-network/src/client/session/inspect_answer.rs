@@ -78,12 +78,14 @@ impl MacInspectAnswer {
             .last
             .is_some_and(|last| now.saturating_duration_since(last) < ANSWER_EVERY)
         {
-            return out.log.diagnostic(format!(
-                "Inspect request from {inspector} dropped: answered within the second"
-            ));
+            return out
+                .log
+                .dropped("an inspect request within a second of the last answer");
         }
         let Some(own) = *world.own_spawn else {
-            return Ok(());
+            return out
+                .log
+                .dropped("an inspect request before the player's own spawn");
         };
         let answer = match inspection::eqmac::answer(
             inspector,
@@ -93,9 +95,9 @@ impl MacInspectAnswer {
         ) {
             Ok(answer) => answer,
             Err(error) => {
-                return out.log.diagnostic(format!(
-                    "Inspect request from {inspector} not answered: {error}"
-                ))
+                out.log
+                    .diagnostic(format!("Inspect request not answered: {error}"))?;
+                return out.log.dropped("an inspect request that has no answer");
             }
         };
         out.send(&answer)?;
@@ -270,9 +272,15 @@ mod tests {
             (1500, 12, false),
             (2000, 12, true),
         ] {
-            let outcome = testing::run(|out| feature.answer_at(inspector, at(millis), &world, out));
+            let outcome =
+                testing::run_reading(|out| feature.answer_at(inspector, at(millis), &world, out));
             outcome.result.unwrap();
             assert_eq!(outcome.sent.len(), usize::from(answered), "{millis} ms");
+            assert_eq!(
+                testing::gaps(&outcome.events).is_empty(),
+                answered,
+                "{millis} ms"
+            );
         }
     }
 

@@ -146,6 +146,14 @@ impl Feature for Resurrection {
         )?)
     }
 
+    fn hears(&self, message: &Message, world: &World) -> bool {
+        world.ready()
+            && matches!(
+                message,
+                Message::Resurrection(_) | Message::ResurrectionCompleted(_)
+            )
+    }
+
     fn observe(
         &mut self,
         message: &Message,
@@ -163,26 +171,29 @@ impl Feature for Resurrection {
             return Ok(());
         };
         if self.p99 && !offer.valid_p99_question() {
-            return Ok(());
+            return out
+                .log
+                .dropped("a resurrection offer whose fields ask no question");
         }
         if world
             .player
             .as_ref()
             .is_none_or(|player| !player.name.eq_ignore_ascii_case(&offer.recipient))
         {
-            return Ok(());
+            return out.log.dropped("a resurrection offer to another player");
         }
-        if let Some(question) = self.pending.open(
+        match self.pending.open(
             offer,
             world,
             ConsentKind::Resurrection,
             out.now + self.timeout,
             self.p99.then(|| offer.wire_identity()),
         ) {
-            out.log
-                .send(ClientEvent::World(WorldEvent::Resurrection(question)))?;
+            Ok(question) => out
+                .log
+                .send(ClientEvent::World(WorldEvent::Resurrection(question))),
+            Err(why) => out.log.dropped(why),
         }
-        Ok(())
     }
 
     fn tick(&mut self, now: Instant, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {

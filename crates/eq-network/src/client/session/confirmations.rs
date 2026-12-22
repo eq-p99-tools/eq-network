@@ -58,6 +58,9 @@ impl<T: Clone + PartialEq> Pending<T> {
     /// Registers a new question. A duplicate of the pending packet retains
     /// its identity and deadline. P99 supplies an exact wire identity because
     /// no established nonce distinguishes a replay from a fresh identical offer.
+    ///
+    /// # Errors
+    /// Returns why the offer is no new question, in fixed words for its gap.
     pub(super) fn open(
         &mut self,
         offer: &T,
@@ -65,20 +68,25 @@ impl<T: Clone + PartialEq> Pending<T> {
         kind: ConsentKind,
         deadline: Instant,
         wire_identity: Option<&[u8]>,
-    ) -> Option<ConsentOffer<T>> {
-        if !world.ready()
-            || world.lifecycle.blocks_motion()
-            || self
-                .current
-                .as_ref()
-                .is_some_and(|current| current.offer == *offer)
-        {
-            return None;
+    ) -> Result<ConsentOffer<T>, &'static str> {
+        if !world.ready() || world.lifecycle.blocks_motion() {
+            return Err("an offer during death or a zone transfer");
         }
-        let next_sequence = self.sequence.checked_add(1)?;
+        if self
+            .current
+            .as_ref()
+            .is_some_and(|current| current.offer == *offer)
+        {
+            return Err("an offer already open, sent again");
+        }
+        let past_the_most = "an offer past the most one zone visit asks";
+        let next_sequence = self.sequence.checked_add(1).ok_or(past_the_most)?;
         if let Some(bytes) = wire_identity {
-            if self.issued_wire.len() >= MAX_ISSUED_CONSENT || self.issued_wire.contains(bytes) {
-                return None;
+            if self.issued_wire.contains(bytes) {
+                return Err("an offer like one already asked in this zone visit");
+            }
+            if self.issued_wire.len() >= MAX_ISSUED_CONSENT {
+                return Err(past_the_most);
             }
             self.issued_wire.insert(bytes.into());
         }
@@ -93,7 +101,7 @@ impl<T: Clone + PartialEq> Pending<T> {
             expires_at: deadline,
         };
         self.current = Some(question.clone());
-        Some(question)
+        Ok(question)
     }
 
     /// Consumes the exact offer once. A stale answer leaves its replacement.
@@ -244,19 +252,23 @@ impl Feature for Sacrifice {
         // Reliable transport duplicate suppression is not consent identity.
         // Do not decline the replaced offer: the server may await the new one.
         let previous = self.pending.current.take();
-        if let Some(question) = self.pending.open(
+        match self.pending.open(
             offer,
             world,
             ConsentKind::Sacrifice,
             out.now + self.timeout,
             None,
         ) {
-            out.log
-                .send(ClientEvent::World(WorldEvent::SacrificeQuestion(question)))?;
-        } else if let Some(previous) = previous {
-            closed(out, previous.id, ConsentClosure::Interrupted)?;
+            Ok(question) => out
+                .log
+                .send(ClientEvent::World(WorldEvent::SacrificeQuestion(question))),
+            Err(why) => {
+                if let Some(previous) = previous {
+                    closed(out, previous.id, ConsentClosure::Interrupted)?;
+                }
+                out.log.dropped(why)
+            }
         }
-        Ok(())
     }
 
     fn connection_ended(&mut self, _world: &mut World) {
@@ -321,25 +333,29 @@ impl Translocate {
     }
 
     /// Follows one received completion for a still-current acceptance.
-    fn complete(&mut self, completed: &TranslocateOffer, world: &mut World, now: Instant) {
-        let Some(accepted) = self.accepted.as_ref() else {
-            return;
-        };
-        let Some((_, position)) = world.player_at() else {
-            return;
-        };
+    ///
+    /// # Errors
+    /// Returns why the completion moves nobody, in fixed words for its gap.
+    fn complete(
+        &mut self,
+        completed: &TranslocateOffer,
+        world: &mut World,
+        now: Instant,
+    ) -> Result<(), &'static str> {
+        let nothing_accepted = "a translocate completion with no offer accepted";
+        let accepted = self.accepted.as_ref().ok_or(nothing_accepted)?;
+        let (_, position) = world.player_at().ok_or(nothing_accepted)?;
         if now >= accepted.expires_at || accepted.id.session_id != world.session_id() {
             self.accepted = None;
-            return;
+            return Err(nothing_accepted);
         }
-        if let Some(move_offer) =
-            accepted
-                .offer
-                .p99_completion(completed, *world.zone, position.heading)
-        {
-            self.accepted = None;
-            world.happened(Message::ZoneOffer(move_offer));
-        }
+        let move_offer = accepted
+            .offer
+            .p99_completion(completed, *world.zone, position.heading)
+            .ok_or("a translocate completion unlike the offer accepted")?;
+        self.accepted = None;
+        world.happened(Message::ZoneOffer(move_offer));
+        Ok(())
     }
 }
 
@@ -393,6 +409,14 @@ impl Feature for Translocate {
         )?)
     }
 
+    fn hears(&self, message: &Message, world: &World) -> bool {
+        world.ready()
+            && matches!(
+                message,
+                Message::TranslocateOffer(_) | Message::TranslocateCompleted(_)
+            )
+    }
+
     fn observe(
         &mut self,
         message: &Message,
@@ -404,28 +428,38 @@ impl Feature for Translocate {
             self.accepted = None;
         }
         if let Message::TranslocateCompleted(completed) = message {
-            if self.p99 {
-                self.complete(completed, world, out.now);
-            }
-            return Ok(());
+            let completed = if self.p99 {
+                self.complete(completed, world, out.now)
+            } else {
+                Err("a translocate completion this server is not known to send")
+            };
+            return completed.or_else(|why| out.log.dropped(why));
         }
         let Message::TranslocateOffer(offer) = message else {
             return Ok(());
         };
-        if self.p99 && (self.accepted.is_some() || !offer.valid_p99_question()) {
-            return Ok(());
+        if self.p99 && self.accepted.is_some() {
+            return out
+                .log
+                .dropped("a translocate offer while an accepted one is under way");
         }
-        if let Some(question) = self.pending.open(
+        if self.p99 && !offer.valid_p99_question() {
+            return out
+                .log
+                .dropped("a translocate offer whose fields ask no question");
+        }
+        match self.pending.open(
             offer,
             world,
             ConsentKind::Translocate,
             out.now + self.timeout,
             self.p99.then(|| offer.wire_identity()),
         ) {
-            out.log
-                .send(ClientEvent::World(WorldEvent::TranslocateOffer(question)))?;
+            Ok(question) => out
+                .log
+                .send(ClientEvent::World(WorldEvent::TranslocateOffer(question))),
+            Err(why) => out.log.dropped(why),
         }
-        Ok(())
     }
 
     fn tick(&mut self, now: Instant, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {

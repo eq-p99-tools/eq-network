@@ -1204,6 +1204,8 @@ struct Events<'a> {
     liquid_inputs: session::hazards::Observations,
     /// The stage under way, and what it has left unread.
     gaps: gaps::Tally,
+    /// The packet being read, until it is known what became of it.
+    packet: Option<gaps::OpenPacket>,
     /// When this run's zone admitted the player, if it did.
     ready: Option<Instant>,
     /// Whether this attempt already sampled Titanium's unread rules tail.
@@ -1228,6 +1230,7 @@ impl<'a> Events<'a> {
             spell_tables: session::spell_tables::Sequence::new(rand::random()),
             liquid_inputs: session::hazards::Observations::default(),
             gaps: gaps::Tally::default(),
+            packet: None,
             ready: None,
             rules_tail_sampled: false,
             freshness: transport_freshness::Projection::default(),
@@ -1254,6 +1257,7 @@ impl<'a> Events<'a> {
         self.spell_tables = session::spell_tables::Sequence::new(run_id);
         self.liquid_inputs = session::hazards::Observations::default();
         self.gaps = gaps::Tally::default();
+        self.packet = None;
         self.ready = None;
         self.rules_tail_sampled = false;
         self.zone.clear();
@@ -1290,6 +1294,7 @@ impl<'a> Events<'a> {
     /// until a zone stage's zone has named itself ([`Self::name_zone`]).
     fn begin_stage(&mut self, stage: GapStage) -> Result<()> {
         self.end_stage()?;
+        self.packet = None;
         self.gaps.stage = stage;
         self.gaps.zone_named = false;
         Ok(())
@@ -1367,6 +1372,62 @@ impl<'a> Events<'a> {
             self.send(ClientEvent::Gap(Box::new(gap)))?;
         }
         Ok(())
+    }
+
+    /// Starts reading a packet, which [`session::coverage::Unheard::tell`]
+    /// judges once everything has had its chance to take it.
+    fn open_packet(&mut self, opcode: u16, name: Option<&'static str>, length: usize) {
+        self.packet = Some(gaps::OpenPacket {
+            opcode,
+            name,
+            length,
+            taken: false,
+        });
+    }
+
+    /// Something took the packet being read, or accounted for it.
+    fn take_packet(&mut self) {
+        if let Some(packet) = &mut self.packet {
+            packet.taken = true;
+        }
+    }
+
+    /// Ends the reading of a packet; whether anything took it.
+    fn close_packet(&mut self) -> bool {
+        self.packet.take().is_some_and(|packet| packet.taken)
+    }
+
+    /// Counts what the packet being read says as left unused, by the
+    /// packet's opcode and length only. Does nothing between packets, as for
+    /// what the session itself made happen.
+    fn leave(&mut self, kind: GapKind) -> Result<()> {
+        let Some(packet) = &mut self.packet else {
+            return Ok(());
+        };
+        packet.taken = true;
+        let gaps::OpenPacket {
+            opcode,
+            name,
+            length,
+            ..
+        } = *packet;
+        self.gap_unsampled(opcode, name, length, kind)
+    }
+
+    /// Counts what the packet being read says as dropped, for this reason:
+    /// fixed words, which hold nothing of what it says.
+    fn dropped(&mut self, reason: &'static str) -> Result<()> {
+        self.leave(GapKind::Dropped {
+            reason: reason.to_owned(),
+        })
+    }
+
+    /// Counts what the packet being read says as holding nothing to use, for
+    /// this reason, which is no gap.
+    fn skipped(&mut self, reason: &'static str) -> Result<()> {
+        self.leave(GapKind::Skipped {
+            reason: reason.to_owned(),
+        })
     }
 
     /// Tells of the repeats that are due.

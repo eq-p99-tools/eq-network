@@ -300,7 +300,7 @@ fn one_world() -> Vec<u8> {
 /// The login server says each thing twice and its answers early: the client
 /// sends its credentials, its list request and its play request once each.
 #[test]
-fn a_repeated_or_early_login_message_is_left_unread() {
+fn a_repeated_or_early_login_message_is_counted_as_dropped() {
     use std::{net::UdpSocket, sync::mpsc, thread};
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
     socket
@@ -317,18 +317,19 @@ fn a_repeated_or_early_login_message_is_left_unread() {
     config.port = socket.local_addr().unwrap().port();
     let (done, result) = mpsc::channel();
     let client = thread::spawn(move || {
-        let mut diagnostics = Vec::new();
+        let mut gaps = Vec::new();
         let mut handler = |event| {
-            if let ClientEvent::Diagnostic(message) = event {
-                diagnostics.push(message);
+            if let ClientEvent::Gap(gap) = event {
+                gaps.push(gap);
             }
             Ok(())
         };
         let mut log = Events::new(&config, &mut handler);
         let outcome = titanium(&config, &CancellationToken::default(), None, &mut log)
             .map(|(credentials, ip)| (credentials.account.clone(), ip));
+        log.end_stage().unwrap();
         drop(log);
-        done.send((outcome.map_err(|error| error.to_string()), diagnostics))
+        done.send((outcome.map_err(|error| error.to_string()), gaps))
             .unwrap();
     });
     let (address, _) = peer::negotiate(&socket);
@@ -356,19 +357,21 @@ fn a_repeated_or_early_login_message_is_left_unread() {
     for (sequence, opcode) in (0..).zip([1, 2, 4, 0x0d, 3]) {
         peer::next_starting(&socket, &[0, 9, 0, sequence, opcode, 0]);
     }
-    let (outcome, diagnostics) = result.recv_timeout(Duration::from_secs(3)).unwrap();
+    let (outcome, gaps) = result.recv_timeout(Duration::from_secs(3)).unwrap();
     client.join().unwrap();
     assert_eq!(
         outcome.unwrap(),
         ("12345".to_owned(), "127.0.0.1".to_owned())
     );
-    for (opcode, times) in [("0x0016", 2), ("0x0017", 2), ("0x0018", 1)] {
-        let unread = diagnostics
+    for (opcode, times) in [(0x16, 2), (0x17, 2), (0x18, 1)] {
+        let dropped: u64 = gaps
             .iter()
-            .filter(|line| line.contains(opcode) && line.ends_with("out of turn, left unread"))
-            .count();
-        assert_eq!(unread, times, "{opcode} in {diagnostics:?}");
+            .filter(|gap| gap.opcode == opcode && matches!(gap.kind, GapKind::Dropped { .. }))
+            .map(|gap| gap.count)
+            .sum();
+        assert_eq!(dropped, times, "0x{opcode:04x} in {gaps:?}");
     }
+    assert!(gaps.iter().all(|gap| gap.sample.is_none()));
 }
 
 #[cfg(feature = "rof2")]

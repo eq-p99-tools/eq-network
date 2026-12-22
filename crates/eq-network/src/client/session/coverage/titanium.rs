@@ -7,10 +7,10 @@ use super::{
     Reason::{Needless, Planned, Unmapped},
     ServerMessage,
     Step::{AlternateAdvancement, Bazaar, LaterSystems, Raids, Social},
-    BAZAAR_SEARCH, BECOME_NPC, DISCIPLINE_TIMER, DUEL_REQUEST, EQEMU, ILLUSION, INVITE, KICK,
-    MARQUEE, MEMBER_ADD, MEMBER_LIST, MEMBER_RANK, MEMBER_UPDATE, NIMBUS, P99, POPUP, PROJECTILE,
-    RENAME, REWARD, SACRIFICE, TASK_ACTIVITY, TASK_DESCRIPTION, TASK_HISTORY, TASK_OFFERS,
-    TITANIUM_DESCRIPTION, TITANIUM_PROFILE, TRADER_SHOP, TRANSLOCATE, VOICE_MACRO,
+    BECOME_NPC, DISCIPLINE_TIMER, DUEL_REQUEST, EQEMU, ILLUSION, INVITE, KICK, MARQUEE, MEMBER_ADD,
+    MEMBER_LIST, MEMBER_RANK, MEMBER_UPDATE, NIMBUS, P99, POPUP, PROJECTILE, RENAME, REWARD,
+    SACRIFICE, TASK_ACTIVITY, TASK_DESCRIPTION, TASK_HISTORY, TASK_OFFERS, TITANIUM_DESCRIPTION,
+    TITANIUM_PROFILE, TRANSLOCATE, VOICE_MACRO,
 };
 
 /// What the session does with a known Titanium server message or a named
@@ -48,8 +48,6 @@ pub(in crate::client) fn titanium(opcode: u16) -> Option<ServerMessage> {
         0x0557 => sent("OP_VetRewardsAvaliable", EQEMU, planned(LaterSystems)),
         0x0587 => sent("OP_SendExpZonein", EQEMU, Read(&[Admission])),
         0x0677 => sent("OP_AdventureData", EQEMU, planned(LaterSystems)),
-        // Read on a local session; off one, dropped until the AA offer lifts
-        // (6.547 follow-up row).
         0x0681 => sent("OP_AAAction", EQEMU, Read(&[Zone])),
         0x0695 => sent("OP_MobHealth", EQEMU, Read(&[Zone])),
         0x06c5 => sent("OP_LFPGetMatchesResponse", EQEMU, unasked(LaterSystems)),
@@ -141,17 +139,13 @@ pub(in crate::client) fn titanium(opcode: u16) -> Option<ServerMessage> {
         0x1dde => sent("OP_OnLevelMessage", EQEMU, Partly(&[Zone], POPUP)),
         0x1e51 => sent("OP_Stun", EQEMU, Read(&[Zone])),
         // The search's results, end and welcome (6.550); P99 has no Bazaar.
-        0x1ee9 => sent_private("OP_BazaarSearch", EQEMU, Partly(&[Zone], BAZAAR_SEARCH)),
-        0x1f21 => sent(
+        0x1ee9 => sent_private("OP_BazaarSearch", EQEMU, Read(&[Zone])),
+        // Private: it carries the raid's message of the day and the notes
+        // players write.
+        0x1f21 => sent_private(
             "OP_RaidUpdate",
             EQEMU,
-            Partly(
-                &[Zone],
-                &[Part(
-                    "the MOTD, notes, loot rules and the rest",
-                    Planned(Raids),
-                )],
-            ),
+            Read(&[Zone]),
         ),
         0x1f27 => sent("OP_GroupCancelInvite", EQEMU, Read(&[Zone])),
         0x20b2 => sent("OP_ShopEndConfirm", EQEMU, Read(&[Zone])),
@@ -195,20 +189,12 @@ pub(in crate::client) fn titanium(opcode: u16) -> Option<ServerMessage> {
         0x3397 => sent(
             "OP_ItemPacket",
             EQEMU,
-            Partly(
-                &[Zone],
-                &[Part(
-                    "tribute, charm, recovery and parcel items",
-                    Planned(LaterSystems),
-                )],
-            ),
+            Read(&[Zone]),
         ),
         0x34c1 => sent("OP_TradeCoins", EQEMU, Read(&[Zone])),
         0x358e => sent("OP_LevelAppearance", EQEMU, Read(&[Zone])),
         // The admission to browse a trader (6.558).
-        0x35e8 => sent_private("OP_TraderShop", EQEMU, Partly(&[Zone], TRADER_SHOP)),
-        // Read on a local session; off one, dropped until the AA offer lifts
-        // (6.547 follow-up row).
+        0x35e8 => sent_private("OP_TraderShop", EQEMU, Read(&[Zone])),
         0x367d => sent("OP_SendAATable", EQEMU, Read(&[Zone])),
         0x372f => sent("OP_TradeRequest", EQEMU, Read(&[Zone])),
         0x3817 => sent("OP_DzExpeditionInvite", EQEMU, planned(LaterSystems)),
@@ -328,8 +314,6 @@ pub(in crate::client) fn titanium(opcode: u16) -> Option<ServerMessage> {
             EQEMU,
             Partly(&[Zone], TASK_DESCRIPTION),
         ),
-        // Read on a local session; off one, dropped until the AA offer lifts
-        // (6.547 follow-up row).
         0x5f58 => sent("OP_AAExpUpdate", EQEMU, Read(&[Zone])),
         0x6014 => sent("OP_FinishTrade", EQEMU, Read(&[Zone])),
         0x601d => sent("OP_Bind_Wound", EQEMU, Read(&[Zone])),

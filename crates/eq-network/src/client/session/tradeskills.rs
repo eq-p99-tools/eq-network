@@ -858,8 +858,17 @@ impl Feature for Tradeskills {
             _ => false,
         };
         if withheld {
-            *message = Message::Withheld;
+            *message = Message::Dropped("world container news with none open");
         }
+    }
+
+    fn hears(&self, message: &Message, world: &World) -> bool {
+        world.ready()
+            && match message {
+                Message::ContainerReleased => self.eqmac,
+                Message::TradeskillNoRecipe => true,
+                _ => false,
+            }
     }
 
     fn admit(&mut self, message: &Message, _world: &mut World, now: Instant) -> Result<()> {

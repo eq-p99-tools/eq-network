@@ -580,7 +580,7 @@ fn an_admitted_rof2_session_sends_nothing_past_its_entry_and_reads_no_other_gene
         "{diagnostics:?}"
     );
     // What the entry reads is not told as unread (6.508).
-    for opcode in ["0x6506", "0x5089", "0x1795", "0x5ae2"] {
+    for opcode in ["0x6506", "0x1795", "0x5ae2"] {
         assert!(
             !diagnostics
                 .iter()
@@ -591,7 +591,15 @@ fn an_admitted_rof2_session_sends_nothing_past_its_entry_and_reads_no_other_gene
     // The zone's spawns are read (6.510), and the other player's after the
     // entry reaches the host. The creature that came during the entry is
     // read too, but nothing stages it for the admission: `EqEmuRof2` offers
-    // no feature yet, the spawn table among them. The player's own spawn is
+    // no feature yet, the spawn table among them, so it is told as dropped.
+    assert!(
+        diagnostics
+            .iter()
+            .any(|line| line.starts_with("Zone sent OP_ZoneEntry (0x5089,")
+                && line.contains("dropped")),
+        "{diagnostics:?}"
+    );
+    // The player's own spawn is
     // never another spawn, at the entry or when a later record carries its
     // id.
     let spawns: Vec<Vec<u16>> = events
@@ -1025,9 +1033,16 @@ fn an_admitted_rof2_session_hands_the_host_its_doors_objects_and_weather() {
             _ => None,
         })
         .collect();
-    // The zone-in form gives nothing, as on Titanium.
+    // The zone-in form gives nothing, as on Titanium, and since this entry
+    // does not take it as a step either, it is told as dropped.
+    assert!(
+        diagnostics
+            .iter()
+            .any(|line| line.starts_with("Zone sent OP_Weather (0x661e, 12 bytes), dropped")),
+        "{diagnostics:?}"
+    );
     assert_eq!(world, ["doors", "move", "object", "click", "weather"]);
-    for opcode in ["0x7291", "0x08e8", "0x6fca", "0x4aa1", "0x661e"] {
+    for opcode in ["0x7291", "0x08e8", "0x6fca", "0x4aa1"] {
         assert!(
             !diagnostics.iter().any(|line| line.contains(opcode)),
             "{opcode}: {diagnostics:?}"
