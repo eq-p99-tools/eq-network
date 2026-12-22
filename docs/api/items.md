@@ -109,8 +109,8 @@ session tells of the packet's unreadable items in one `Part::Item` gap.
   there. The slot becomes unreadable. The next `Set`, `Remove` or `Snapshot`
   for a slot replaces an unreadable item. A `Consume`, `Used` or `Deduct` does
   not: how much is left of it is not known.
-- A bag that holds an unreadable item can be moved, but not traded, to an NPC
-  either.
+- A bag that holds an unreadable item can still be moved between the player's
+  own slots. It cannot be traded, neither to a player nor to an NPC.
 
 The whole inventory is still untrusted (`Invalidated`, or a `Part::Inventory`
 gap) when what did not read cannot be tied to one slot: a packet that is cut
