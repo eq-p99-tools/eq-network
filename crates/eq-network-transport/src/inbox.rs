@@ -5,6 +5,7 @@
 //! datagram, a deadline or a [`Waker`], whichever comes first, so a command
 //! from another thread or a due timer never sits behind a quiet socket.
 
+use crate::socket::{read, timed_out};
 use std::{
     collections::VecDeque,
     fmt, io,
@@ -88,7 +89,7 @@ impl Inbox {
     fn read(&self, socket: &UdpSocket) {
         let mut buffer = vec![0; 65_536];
         loop {
-            let read = socket.recv(&mut buffer);
+            let read = read(socket, &mut buffer);
             let mut state = self.lock();
             if state.closed {
                 return;
@@ -196,32 +197,10 @@ impl fmt::Debug for Waker {
     }
 }
 
-/// Whether a read only ran out of time. On Windows, std's sockets are
-/// overlapped and the read timeout is `SO_RCVTIMEO`, which leaves a socket
-/// whose read timed out in an indeterminate state: the cancelled read can
-/// come back as `ERROR_IO_PENDING` (997) or `ERROR_OPERATION_ABORTED` (995)
-/// instead of `WSAETIMEDOUT`, and it is still only a timeout.
-pub(crate) fn timed_out(error: &io::Error) -> bool {
-    matches!(
-        error.kind(),
-        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-    ) || (cfg!(windows) && matches!(error.raw_os_error(), Some(997 | 995)))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::Duration;
-
-    #[test]
-    #[cfg(windows)]
-    fn a_cancelled_overlapped_read_is_a_timeout() {
-        for code in [997, 995] {
-            assert!(timed_out(&io::Error::from_raw_os_error(code)));
-        }
-        // A reset connection is not.
-        assert!(!timed_out(&io::Error::from_raw_os_error(10054)));
-    }
 
     /// A connected pair on the loopback: the session's socket and its peer.
     fn pair() -> (UdpSocket, UdpSocket) {

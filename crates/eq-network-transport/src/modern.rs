@@ -1,4 +1,5 @@
-use crate::inbox::{timed_out, Arrival, Inbox, Waker};
+use crate::inbox::{Arrival, Inbox, Waker};
+use crate::socket::{read, timed_out};
 use crate::{clock, combined};
 use anyhow::{bail, ensure, Result};
 use std::{
@@ -319,7 +320,7 @@ impl Session {
                 socket.send(&request)?;
                 last_send = Some(Instant::now());
             }
-            let n = match socket.recv(&mut buffer) {
+            let n = match read(&socket, &mut buffer) {
                 Ok(n) => n,
                 Err(e) if timed_out(&e) => continue,
                 Err(e) => return Err(e.into()),
@@ -750,7 +751,7 @@ impl Session {
 
     /// Reads at most one datagram into `packet` and handles it.
     fn receive_into(&mut self, packet: &mut [u8]) -> Result<Option<Application>> {
-        match self.socket.recv(packet) {
+        match read(&self.socket, packet) {
             Ok(n) => self.accept(&packet[..n]),
             Err(e) if timed_out(&e) => self.received(),
             Err(e) => Err(e.into()),

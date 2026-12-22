@@ -1,8 +1,9 @@
 //! Reliable UDP framing used by the 2001-era EQMac/TAKP client.
 
 use crate::clock;
-use crate::inbox::{timed_out, Arrival, Inbox, Waker};
+use crate::inbox::{Arrival, Inbox, Waker};
 use crate::modern::Application;
+use crate::socket::{read, timed_out};
 use anyhow::{ensure, Context, Result};
 use std::{
     collections::{HashMap, VecDeque},
@@ -333,7 +334,7 @@ impl OldSession {
                 Arrival::Nothing => None,
             }
         } else {
-            match self.socket.recv(&mut self.receive_buffer) {
+            match read(&self.socket, &mut self.receive_buffer) {
                 Ok(length) => Some(decode(&self.receive_buffer[..length])?),
                 Err(error) if timed_out(&error) => None,
                 Err(error) => return Err(error.into()),
