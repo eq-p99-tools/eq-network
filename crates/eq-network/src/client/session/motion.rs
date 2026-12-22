@@ -1139,7 +1139,7 @@ impl Motion {
             !request.mode.is_water_motion() && motion.options().walk_while_stunned;
         let passive = motion.is_passive(stamped)
             && ground.is_none_or(|state| {
-                !state.forward() && state.velocity().iter().all(|value| *value == 0.0)
+                !state.held() && state.velocity().iter().all(|value| *value == 0.0)
             });
         if let Some(reason) = world
             .control
@@ -1181,7 +1181,7 @@ impl Motion {
         // water and vehicle paths never do (0x48b6c5, 0x48bb83, 0x4bfe0f,
         // 0x4aba14), however far they move the player; damage has its own
         // stand (0x4a56e3).
-        let asked = ground.map_or(request.asked, GroundState::forward);
+        let asked = ground.map_or(request.asked, GroundState::held);
         if let (true, Some(player)) = (
             asked && (!world.control.stunned() || motion.options().walk_while_stunned),
             world.player.as_ref(),
@@ -1222,7 +1222,7 @@ impl Motion {
             Some(state) => match motion.try_send_ground_sample(stamped, state, now, send) {
                 Ok(GroundSampleResult::Accepted) => Ok(true),
                 Ok(GroundSampleResult::WaitingForInterval) => motion
-                    .observe_ground_input(stamp.session_id, stamp.created, state.forward(), now)
+                    .observe_ground_input(stamp, request.mode, state.held(), now)
                     .map(|()| false),
                 Ok(_) => Err(anyhow::anyhow!("Unknown ground sample result")),
                 Err(error) => Err(error),

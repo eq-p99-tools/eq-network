@@ -196,30 +196,33 @@ impl Flags {
         rule: &FlagRule,
         strafing: bool,
     ) {
-        self.observe_tick(now, rule);
         let heading = sample.position.heading;
         let turned = (heading - self.heading + 256.0).rem_euclid(512.0) - 256.0;
         if turned.abs() >= rule.heading_step {
             self.heading = heading;
             self.pending = true;
         }
-        self.observe_speed(sample.animation, rule);
+        self.observe_input(sample.animation, now, rule, strafing);
         // A turn rate stands for the `EQMac` program's held turn key
         // (inferred, checklist 6.310): the host sends one only while the
         // player turns.
         if rule.held_turn && sample.delta_heading != 0 {
             self.pending = true;
         }
-        if rule.strafing && strafing {
-            self.pending = true;
-        }
     }
 
     /// An observed input can request a report before its position is eligible.
     /// This changes no movement position and never releases a packet.
-    pub(super) fn observe_forward_input(&mut self, animation: i16, now: Instant, rule: &FlagRule) {
+    pub(super) fn observe_input(
+        &mut self,
+        animation: i16,
+        now: Instant,
+        rule: &FlagRule,
+        strafing: bool,
+    ) {
         self.observe_tick(now, rule);
         self.observe_speed(animation, rule);
+        self.pending |= rule.strafing && strafing;
     }
 
     fn observe_speed(&mut self, animation: i16, rule: &FlagRule) {

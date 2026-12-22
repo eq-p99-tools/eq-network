@@ -263,7 +263,7 @@ fn current_ground_glide_finishes_camping_without_a_special_endpoint_report() {
     .0
     .unwrap();
     assert!(matches!(camp.phase, Phase::WaitingForStop { .. }));
-    for (ms, x, speed) in [(350, 0.52, 2.), (400, 0.53, 0.), (416, 0.53, 0.)] {
+    for (ms, x, speed) in [(350, 0.52, 1.), (400, 0.53, 0.), (416, 0.53, 0.)] {
         let request = eq_network_game::stamp::Stamp {
             session_id: 5,
             created: at(start, ms),
@@ -292,8 +292,8 @@ fn current_ground_glide_finishes_camping_without_a_special_endpoint_report() {
             )?;
             if admitted == GroundSampleResult::WaitingForInterval {
                 owner.observe_ground_input(
-                    5,
-                    request.stamp.created,
+                    request.stamp,
+                    request.command.mode,
                     false,
                     request.stamp.created,
                 )?;

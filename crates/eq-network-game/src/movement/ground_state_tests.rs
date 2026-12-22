@@ -11,8 +11,8 @@ use super::{
 #[test]
 fn ground_state_separates_travel_velocity_and_forward_input() {
     let start = Instant::now();
-    let mut owner = setup(start);
-    for (ms, x, velocity) in [(100, 0.5, 2.), (200, 0.7, 0.)] {
+    let mut owner = running(setup(start));
+    for (ms, x, velocity) in [(100, 0.35, 2.), (200, 0.45, 0.)] {
         let sample = request(start + Duration::from_millis(ms), x);
         owner
             .try_send_ground_sample(
@@ -38,7 +38,7 @@ fn ground_state_separates_travel_velocity_and_forward_input() {
 fn ground_state_keeps_merged_history_recording_inside_the_same_transaction() {
     use crate::movement::{MovementPath, MovementPoint, TITANIUM_UPDATE_COUNTER};
     let start = Instant::now();
-    let mut owner = setup(start)
+    let mut owner = running(setup(start))
         .with_counter(TITANIUM_UPDATE_COUNTER)
         .with_history(true);
     let mut sample = request(start + Duration::from_millis(100), 0.3);
@@ -131,7 +131,7 @@ fn ground_state_waits_for_a_new_genuine_stamp_without_owner_changes() {
 fn ground_state_preserves_caps_and_transport_rollback() {
     let start = Instant::now();
     for velocity in [[6.01, 0.], [0., 6.01], [4.3, 4.3]] {
-        let mut owner = setup(start);
+        let mut owner = running(setup(start));
         let sample = request(start + Duration::from_millis(100), 0.5);
         assert!(owner
             .try_send_ground_sample(
@@ -146,7 +146,7 @@ fn ground_state_preserves_caps_and_transport_rollback() {
             (Position::default(), start)
         );
     }
-    let mut owner = setup(start);
+    let mut owner = running(setup(start));
     let sample = request(start + Duration::from_millis(100), 1.0);
     assert!(owner
         .try_send_ground_sample(
@@ -156,7 +156,7 @@ fn ground_state_preserves_caps_and_transport_rollback() {
             |_| panic!("excess position")
         )
         .is_err());
-    let valid = request(start + Duration::from_millis(100), 0.5);
+    let valid = request(start + Duration::from_millis(100), 0.37);
     let state = GroundState::new([0.; 2], false).unwrap();
     assert!(owner
         .try_send_ground_sample(
@@ -179,8 +179,14 @@ fn ground_state_preserves_caps_and_transport_rollback() {
     assert!(GroundState::new([0., f32::INFINITY], false).is_err());
 }
 
+/// A player whose last accepted step ran at the granted 6 units a second.
+fn running(mut owner: MotionSession) -> MotionSession {
+    owner.ground_frames = GroundFrames::after_step(6.);
+    owner
+}
+
 fn native_owner(start: Instant) -> MotionSession {
-    setup(start).with_gate(Some(UpdateGate::Flagged {
+    running(setup(start)).with_gate(Some(UpdateGate::Flagged {
         pack: |p| p.packet(),
         rule: super::super::TITANIUM_FLAGS,
     }))
@@ -189,7 +195,7 @@ fn native_owner(start: Instant) -> MotionSession {
 #[test]
 fn ground_state_coalesces_a_gated_start_stop_into_one_native_report() {
     let start = Instant::now();
-    let mut owner = native_owner(start);
+    let mut owner = running(native_owner(start));
     for (ms, x, velocity, input) in [(100, 0.4, 6., true), (200, 0.6, 0., false)] {
         let sample = request(start + Duration::from_millis(ms), x);
         owner
@@ -222,7 +228,7 @@ fn ground_state_coalesces_a_gated_start_stop_into_one_native_report() {
 #[test]
 fn ground_state_separate_start_stop_have_two_reports_without_a_third() {
     let start = Instant::now();
-    let mut owner = native_owner(start);
+    let mut owner = running(native_owner(start));
     let mut reports = Vec::new();
     for (ms, x, velocity, input) in [
         (300, 0.5, 6., true),
@@ -325,79 +331,101 @@ fn ground(
 }
 
 #[test]
-fn ground_state_keeps_moving_across_a_speed_change_at_each_grant_s_own_speed() {
+fn ground_state_keeps_moving_across_a_speed_change_in_place() {
     // A speed buff (6 to 12 units a second) granted in place halfway into
     // the sample under way. The ground frames after it once all failed the
     // same way, so no sample was ever accepted again and the player froze.
     let start = Instant::now();
     let at = |ms| start + Duration::from_millis(ms);
-    let mut owner = setup(start);
+    let mut owner = running(setup(start));
     let mut faster = owner.calibration().unwrap();
     faster.units_per_second = 12.;
     owner.calibrate(faster, at(50)).unwrap();
-    // 50 ms at 6 and 50 ms at 12: 0.9 at most, not 1.2 at the new speed.
-    assert!(ground(&mut owner, at(100), 0.95, 12.).is_err());
-    // The new grant caps the frame's own velocity.
-    assert!(ground(&mut owner, at(100), 0.9, 12.5).is_err());
-    let packet = ground(&mut owner, at(100), 0.9, 12.).unwrap().unwrap();
-    assert_eq!(packet.delta, [12. * 0.05, 0., 0.]);
+    // The first frame that knows of it: 0.625 of 6 and 0.375 of 12, 8.25.
+    assert!(ground(&mut owner, at(100), 0.8, 8.3).is_err());
+    assert!(ground(&mut owner, at(100), 0.85, 8.25).is_err());
+    let packet = ground(&mut owner, at(100), 0.825, 8.25).unwrap().unwrap();
+    assert_eq!(packet.delta, [8.25 * 0.05, 0., 0.]);
     assert_eq!(packet.animation, 12);
-    // Every later frame runs at the new speed alone, and no more.
-    let mut x = 0.9;
+    // Every later frame nears the new speed, and goes no further than that.
+    let (mut x, mut speed) = (0.825, 8.25_f32);
     for ms in (150..=1000).step_by(50) {
-        assert!(ground(&mut owner, at(ms), x + 0.65, 12.).is_err());
-        x += 0.6;
-        ground(&mut owner, at(ms), x, 12.).unwrap();
+        speed = speed.mul_add(0.625, 12. * 0.375);
+        assert!(ground(&mut owner, at(ms), x + speed * 0.05 + 0.02, speed).is_err());
+        x += speed * 0.05;
+        ground(&mut owner, at(ms), x, speed).unwrap();
     }
-    // The buff fades: back to 6, measured the same way.
-    owner
-        .calibrate(setup(start).calibration().unwrap(), at(1020))
-        .unwrap();
-    // 20 ms more at 12 and 30 ms at 6.
-    assert!(ground(&mut owner, at(1050), x + 0.45, 6.).is_err());
-    assert!(ground(&mut owner, at(1050), x + 0.42, 6.5).is_err());
-    ground(&mut owner, at(1050), x + 0.42, 6.).unwrap();
-    assert!(ground(&mut owner, at(1100), x + 0.75, 6.).is_err());
-    ground(&mut owner, at(1100), x + 0.72, 6.).unwrap();
+    assert!((speed - 12.).abs() < 0.01);
 }
 
 #[test]
-fn ground_state_slowed_in_place_caps_the_frame_at_the_slower_grant() {
+fn ground_state_slowed_in_place_slides_down_from_when_the_host_can_have_heard() {
     let start = Instant::now();
     let at = |ms| start + Duration::from_millis(ms);
-    let mut owner = setup(start);
+    let mut owner = running(setup(start));
     let mut snared = owner.calibration().unwrap();
     snared.units_per_second = 3.;
     owner.calibrate(snared, at(50)).unwrap();
-    // The frame is made under the snare: its velocity can't be the old one.
-    assert!(ground(&mut owner, at(100), 0.45, 6.).is_err());
-    // 50 ms at 6 and 50 ms at 3.
-    assert!(ground(&mut owner, at(100), 0.47, 3.).is_err());
-    ground(&mut owner, at(100), 0.45, 3.).unwrap();
-    assert!(ground(&mut owner, at(150), 0.62, 3.).is_err());
-    ground(&mut owner, at(150), 0.6, 3.).unwrap();
+    // The host may not have heard of the snare for 250 ms.
+    for ms in [100_u64, 200, 300] {
+        #[allow(clippy::cast_precision_loss, reason = "Small test times")]
+        let x = ms as f32 * 0.006;
+        assert!(ground(&mut owner, at(ms), x, 6.01).is_err());
+        ground(&mut owner, at(ms), x, 6.).unwrap();
+    }
+    // Then its frames go by the program's step toward the slower speed.
+    let first = 6. * 0.625 + 3. * 0.375;
+    assert!(ground(&mut owner, at(350), 1.8 + 0.2, 6.).is_err());
+    assert!(ground(&mut owner, at(350), 1.8 + first * 0.05 + 0.02, first).is_err());
+    ground(&mut owner, at(350), 1.8 + first * 0.05, first).unwrap();
 }
 
 #[test]
 fn ground_state_rooted_and_freed_in_place_earns_nothing_while_rooted() {
     let start = Instant::now();
     let at = |ms| start + Duration::from_millis(ms);
-    let mut owner = setup(start);
-    owner.root(at(50)).unwrap();
-    // What the 50 ms before the root earned, at no velocity.
-    assert!(ground(&mut owner, at(100), 0.3, 1.).is_err());
-    assert!(ground(&mut owner, at(100), 0.32, 0.).is_err());
-    ground(&mut owner, at(100), 0.3, 0.).unwrap();
-    // Rooted, a frame that stays put is taken; one that moves is not.
-    assert!(ground(&mut owner, at(150), 0.32, 0.).is_err());
-    ground(&mut owner, at(150), 0.3, 0.).unwrap();
-    // Freed 30 ms before the next frame: only those 30 ms earn.
+    let mut owner = running(setup(start));
+    ground(&mut owner, at(60), 0.36, 6.).unwrap();
+    ground_waits(&mut owner, at(90), 0.54, 6.);
+    owner.root(at(95)).unwrap();
+    // What the frames before the root earned stays; no frame earns more.
+    assert!(ground(&mut owner, at(120), 0.56, 0.1).is_err());
+    assert!(ground(&mut owner, at(120), 0.56, 0.).is_err());
+    ground(&mut owner, at(120), 0.54, 0.).unwrap();
+    assert!(ground(&mut owner, at(170), 0.56, 0.).is_err());
+    ground(&mut owner, at(170), 0.54, 0.).unwrap();
+    // Freed, the player starts from rest.
     owner
-        .calibrate(setup(start).calibration().unwrap(), at(170))
+        .calibrate(setup(start).calibration().unwrap(), at(180))
         .unwrap();
-    assert!(ground(&mut owner, at(200), 0.3 + 0.22, 6.).is_err());
-    ground(&mut owner, at(200), 0.3 + 0.18, 6.).unwrap();
-    ground(&mut owner, at(250), 0.48 + 0.3, 6.).unwrap();
+    assert!(ground(&mut owner, at(230), 0.54 + 0.05, 2.3).is_err());
+    ground(&mut owner, at(230), 0.54 + 0.11, 2.25).unwrap();
+}
+
+/// A frame inside the shortest interval, seen and not taken.
+fn ground_waits(owner: &mut MotionSession, created: Instant, x: f32, velocity: f32) {
+    let sample = request(created, x);
+    let state = GroundState::new([velocity, 0.], true).unwrap();
+    assert_eq!(
+        owner
+            .try_send_ground_sample(sample.as_ref(), state, created, |_| panic!("early"))
+            .unwrap(),
+        GroundSampleResult::WaitingForInterval
+    );
+}
+
+#[test]
+fn ground_state_a_wait_passes_after_a_root_whatever_velocity_it_holds() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let mut owner = running(setup(start));
+    ground(&mut owner, at(60), 0.36, 6.).unwrap();
+    owner.root(at(70)).unwrap();
+    // The host's simulation stands still, holding what it had.
+    ground(&mut owner, at(120), 0.36, 6.).unwrap();
+    // It goes nowhere, and no wait earned travel for later.
+    assert!(ground(&mut owner, at(180), 0.38, 6.).is_err());
+    assert!(ground(&mut owner, at(180), 0.38, 0.).is_err());
 }
 
 #[test]
@@ -443,7 +471,12 @@ fn ground_state_input_request_survives_a_tap_inside_the_minimum_interval() {
     for (ms, x, velocity, input) in [(316, 0.03, 2., true), (333, 0.05, 1., false)] {
         let sample = request(at(ms), x);
         owner
-            .observe_ground_input(11, sample.stamp.created, input, sample.stamp.created)
+            .observe_ground_input(
+                sample.stamp,
+                MovementMode::Forward,
+                input,
+                sample.stamp.created,
+            )
             .unwrap();
         assert_eq!(
             owner
@@ -461,8 +494,8 @@ fn ground_state_input_request_survives_a_tap_inside_the_minimum_interval() {
     let final_state = request(at(350), 0.06);
     owner
         .observe_ground_input(
-            11,
-            final_state.stamp.created,
+            final_state.stamp,
+            MovementMode::Forward,
             false,
             final_state.stamp.created,
         )
@@ -494,7 +527,7 @@ fn ground_state_input_request_survives_a_tap_inside_the_minimum_interval() {
 fn ground_state_waits_instead_of_sending_a_stale_current_state() {
     let start = Instant::now();
     let at = |ms| start + Duration::from_millis(ms);
-    let mut owner = native_owner(start);
+    let mut owner = running(native_owner(start));
     let mut sent = Vec::new();
     let first = request(at(300), 0.4);
     owner
@@ -517,7 +550,7 @@ fn ground_state_waits_instead_of_sending_a_stale_current_state() {
         GroundSampleResult::WaitingForInterval
     );
     owner
-        .observe_ground_input(11, early.stamp.created, false, at(316))
+        .observe_ground_input(early.stamp, MovementMode::Forward, false, at(316))
         .unwrap();
     assert!(!owner
         .tick_sample(at(581), |_| panic!("stale running snapshot"))
@@ -544,7 +577,7 @@ fn ground_state_waits_instead_of_sending_a_stale_current_state() {
 fn ground_state_redundant_idle_observations_do_not_strand_the_pending_report() {
     let start = Instant::now();
     let at = |ms| start + Duration::from_millis(ms);
-    let mut owner = native_owner(start);
+    let mut owner = running(native_owner(start));
     for (ms, x, state) in [
         (300, 0.4, GroundState::new([6., 0.], true).unwrap()),
         (400, 0.5, GroundState::new([0.; 2], false).unwrap()),
@@ -581,7 +614,7 @@ fn ground_state_redundant_idle_observations_do_not_strand_the_pending_report() {
 fn ground_state_refusals_preserve_waiting_and_correction_root_clear_it() {
     let start = Instant::now();
     let at = |ms| start + Duration::from_millis(ms);
-    let mut owner = native_owner(start);
+    let mut owner = running(native_owner(start));
     let first = request(at(300), 0.4);
     owner
         .try_send_ground_sample(
@@ -656,7 +689,7 @@ fn ground_state_stopped_producer_releases_accepted_report_at_the_next_eligible_t
         GroundSampleResult::WaitingForInterval
     );
     owner
-        .observe_ground_input(11, waiting.stamp.created, true, at(276))
+        .observe_ground_input(waiting.stamp, MovementMode::Forward, true, at(276))
         .unwrap();
     for ms in [281, 309] {
         assert!(!owner

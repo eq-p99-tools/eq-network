@@ -138,10 +138,17 @@ fn ground_frame_uses_identical_ordinary_reporting_when_the_observed_fields_match
     let start = Instant::now();
     for wire in [&Titanium as &dyn Wire, &EqMac] {
         let (mut old, mut current) = (world(start, wire), world(start, wire));
+        let (mut x, mut speed) = (0.0_f32, 0.0_f32);
         for step in 1_u8..=11 {
             let ms = u64::from(step) * 100;
             let released = step == 11;
-            let x = f32::from(step.min(10)) * 0.5;
+            // The program's own build-up to a pace of 5.
+            speed = if released {
+                0.
+            } else {
+                speed.mul_add(0.625, 5. * 0.375)
+            };
+            x += speed * 0.1;
             let request = request(start, ms, x);
             let legacy = testing::run_on(wire, |out| {
                 Motion::step_at(request.as_ref(), request.stamp.created, &mut old, out)
@@ -149,9 +156,7 @@ fn ground_frame_uses_identical_ordinary_reporting_when_the_observed_fields_match
             let framed = testing::run_on(wire, |out| {
                 Motion::step_with_ground(
                     request.as_ref(),
-                    Some(
-                        GroundState::new([if released { 0. } else { 5. }, 0.], !released).unwrap(),
-                    ),
+                    Some(GroundState::new([speed, 0.], !released).unwrap()),
                     request.stamp.created,
                     &mut current,
                     out,
@@ -259,7 +264,7 @@ fn ground_frame_is_owned_by_the_normal_feature_entry_without_a_new_packet_type()
         ClientCommand::Step(
             request(start, 1000, 0.1).map(|request| StepCommand::Ground {
                 request,
-                state: GroundState::new([0.; 2], false).unwrap(),
+                state: GroundState::new([1., 0.], true).unwrap(),
             }),
         );
     assert!(motion.owns(&command));
@@ -479,49 +484,46 @@ fn ground_frames_keep_moving_after_a_speed_change_mid_session() {
         output.result.unwrap();
         received(&output.events)
     };
-    assert!(step(&mut world, 100, 0.6, 6.)[0].2);
-    let mut faster = world.body.motion_mut().unwrap().calibration().unwrap();
-    faster.units_per_second = 9.;
-    world
-        .body
-        .motion_mut()
-        .unwrap()
-        .calibrate(faster, start + Duration::from_millis(125))
-        .unwrap();
-    // 25 ms at 6 and 25 ms at 9.
-    let mut x = 0.6 + 0.375;
-    assert!(step(&mut world, 150, x, 9.)[0].2);
-    for ms in (200..=3000).step_by(50) {
-        x += 0.45;
-        assert_eq!(
-            step(&mut world, ms, x, 9.),
-            [(
-                start + Duration::from_millis(ms),
-                Position {
-                    x,
-                    ..Position::default()
+    let (mut x, mut speed) = (0., 0.);
+    let mut run = |world: &mut World, grant: f32, from: u64, to: u64| {
+        for ms in (from..=to).step_by(50) {
+            speed = f32::mul_add(speed, 0.625, grant * 0.375);
+            x += speed * 0.05;
+            assert_eq!(
+                step(world, ms, x, speed),
+                [(
+                    start + Duration::from_millis(ms),
+                    Position {
+                        x,
+                        ..Position::default()
+                    },
+                    true
+                )]
+            );
+        }
+        speed
+    };
+    assert!((run(&mut world, 6., 100, 1000) - 6.).abs() < 0.01);
+    let slow = world.body.motion_mut().unwrap().calibration().unwrap();
+    let grant = |world: &mut World, units_per_second: f32, ms: u64| {
+        world
+            .body
+            .motion_mut()
+            .unwrap()
+            .calibrate(
+                MotionCalibration {
+                    units_per_second,
+                    ..slow
                 },
-                true
-            )]
-        );
-    }
+                start + Duration::from_millis(ms),
+            )
+            .unwrap();
+    };
+    grant(&mut world, 9., 1025);
+    assert!((run(&mut world, 9., 1050, 3000) - 9.).abs() < 0.01);
     // The buff fading is another change, measured the same way.
-    world
-        .body
-        .motion_mut()
-        .unwrap()
-        .calibrate(
-            MotionCalibration {
-                units_per_second: 6.,
-                ..faster
-            },
-            start + Duration::from_millis(3025),
-        )
-        .unwrap();
-    x += 0.225 + 0.15;
-    assert!(step(&mut world, 3050, x, 6.)[0].2);
-    x += 0.3;
-    assert!(step(&mut world, 3100, x, 6.)[0].2);
+    grant(&mut world, 6., 3025);
+    assert!((run(&mut world, 6., 3050, 5000) - 6.).abs() < 0.01);
 }
 
 /// A seated player at the session's first point.

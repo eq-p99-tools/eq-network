@@ -174,6 +174,35 @@ has completed, the snapshot may carry a grounded diagonal step. The same signed
 longitudinal and lateral limits apply in the snapshot heading. A rate sample
 keeps the prior accepted heading when it uses those limits.
 
+## Ground frames (`StepCommand::Ground`)
+
+A host that runs the program's own per-frame ground step reports each frame
+with its velocity and held input apart from its position. **Breaking:**
+
+- `MotionSession::try_send_ground_sample` takes `Forward`, `Walk`, `Backward`,
+  `Strafe` and `GroundedDiagonal` requests; it took `Forward` alone. The mode
+  names the movement whose keys are down.
+- `GroundState::forward` is `GroundState::held`: whether a key of that movement
+  is down. The session's grant for the movement gives the forward field sent,
+  and nothing held sends 0. After a release any of the modes may be named.
+- `MotionSession::observe_ground_input` takes the frame's `Stamp`, its mode and
+  whether it is held.
+- A frame is held to the program's step (`eqgame.exe` 0x4bfe0f): at most 0.625
+  of the last frame's speed plus 0.375 of the speed its held movement leads to,
+  nothing with no key down. A sample goes no further than the frames since the
+  last accepted one could, each at that speed for its own time. Before, any
+  frame could go at the granted run speed, also with no key down.
+
+So a host gives the session **every** frame it simulates, in order, those
+inside the shortest interval too. Its first frame after a step of another kind
+starts from that step's own speed, and from rest after a correction, a new
+admission or a root. A frame that repeats the last one's place and velocity is
+a wait: it always passes, and earns no travel. The speed a movement leads to
+comes from the session's grant, never from the frame; for a diagonal it is both
+granted parts together. A slower grant made in place starts to hold 250 ms
+later, since a host goes on at the old speed until it hears of the new one. A
+root holds at once.
+
 ## Own-player update gates
 
 `UpdateGate::Flagged` applies the generation's `FlagRule` and packet packing.

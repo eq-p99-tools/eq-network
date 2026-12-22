@@ -3,8 +3,9 @@ use super::{
     counter::{Counter, UpdateCounter},
     gate::{FlagRule, Flags, Hold, UpdateGate},
     history::{causes, Recorder},
-    DiagonalRates, GroundSampleResult, GroundState, HeadingUpdate, MovementGuard, MovementMode,
-    MovementRequest, PositionPacket, JUMP_OPCODE,
+    state::GroundFrames,
+    Across, DiagonalRates, GroundSampleResult, GroundState, HeadingUpdate, MovementGuard,
+    MovementMode, MovementRequest, PositionPacket, JUMP_OPCODE,
 };
 use crate::{
     command::EncodedCommand,
@@ -264,6 +265,12 @@ struct Rates {
 }
 
 impl Rates {
+    /// The fastest over the ground plane: a sidestep's rate goes with the
+    /// speed along the heading, at a right angle to it.
+    fn across(self, run: super::RunSpeedMultiplier) -> f32 {
+        (self.speed * run.factor()).hypot(self.lateral.unwrap_or(0.0))
+    }
+
     /// Rooted, or nothing granted: no distance at all.
     const ROOTED: Self = Self {
         speed: 0.0,
@@ -383,11 +390,12 @@ pub struct MotionSession {
     /// Whether a rooted player may jump, as the client generation's program
     /// lets them ([`crate::movement::RootRules::jumps`]).
     rooted_jumps: bool,
-    /// The speeds in force before each change made in place since the last
-    /// accepted sample, oldest first, each with the instant it ended: None
-    /// while rooted. The next sample's allowance runs at each in its own
-    /// span, so a change neither refuses the sample under way nor lets
-    /// time at the slower speed cover more ([`Self::calibrate`]).
+    /// The speeds in force before each change made in place that the next
+    /// sample may still count ([`GRANT_NOTICE`]), oldest first, each with the
+    /// instant it ended: None while rooted. The next sample's allowance runs
+    /// at each in its own span, so a change neither refuses the sample under
+    /// way nor lets time at the slower speed cover more ([`Self::calibrate`]);
+    /// ground frames take the fastest ([`Self::steady_speed`]).
     earlier: Vec<(Instant, Option<MotionCalibration>)>,
     options: super::MovementOptions,
     last_sent: Instant,
@@ -420,6 +428,8 @@ pub struct MotionSession {
     /// this stamp still preserves observation ordering afterwards.
     ground_waiting: Option<Instant>,
     current_ground: Option<GroundState>,
+    /// How fast and how far the next ground frame may go.
+    ground_frames: GroundFrames,
     /// The server's hold on the player ([`Self::set_hold`]).
     hold: Hold,
     /// The player's movement history, where this admission reports it
@@ -434,6 +444,13 @@ pub struct MotionSession {
 /// the history records them where the player is (inferred: the host's
 /// longest movement cycle).
 const FRAMES_WAIT: Duration = super::MAX_SAMPLE_INTERVAL;
+
+/// How long a grant replaced in place still counts for ground frames, where
+/// it is the faster one. A host moves by the grant it has heard of, and hears
+/// of a new one some frames after the session takes it; this is the host's
+/// longest movement cycle, as for [`FRAMES_WAIT`]. The server sees no more of
+/// it than of the same delay on the way.
+const GRANT_NOTICE: Duration = super::MAX_SAMPLE_INTERVAL;
 
 /// The movement history one admission keeps: every entry the counter
 /// counts is offered to its recorder, so a record's sequence is the
@@ -480,6 +497,7 @@ struct PreparedMove<'a> {
     /// Trace validation is independent of the already accepted movement.
     history: Result<Option<(super::MovementPath, Instant)>>,
     ground: Option<GroundState>,
+    ground_frames: GroundFrames,
     wet: Option<super::swim_scene::Trial>,
 }
 
@@ -500,6 +518,7 @@ impl PreparedMove<'_> {
             travelling,
             history,
             ground,
+            ground_frames,
             wet,
         } = self;
         let (history, discarded) = match history {
@@ -531,7 +550,9 @@ impl PreparedMove<'_> {
         owner.guard = guard;
         let sampled = owner.guard.sampled;
         owner.wet.accepted(wet, sampled);
-        owner.earlier.retain(|(until, _)| *until > sampled);
+        owner
+            .earlier
+            .retain(|(until, _)| *until + GRANT_NOTICE > sampled);
         owner.previous_position = Some(owner.position);
         if let Some(history) = owner.history.as_mut() {
             let (from, to) = (owner.position, sample.position);
@@ -541,6 +562,7 @@ impl PreparedMove<'_> {
         owner.moving = moving;
         owner.travelling = travelling;
         owner.current_ground = ground;
+        owner.ground_frames = ground_frames;
         owner.ground_waiting = None;
         Ok(())
     }
@@ -825,6 +847,7 @@ impl MotionSession {
             flags: Flags::default(),
             ground_waiting: None,
             current_ground: None,
+            ground_frames: GroundFrames::default(),
             hold: Hold::None,
             history: None,
             history_path_discards: 0,
@@ -930,6 +953,7 @@ impl MotionSession {
         self.rooted_water = self.calibration.and_then(|c| c.swim);
         self.calibration = None;
         self.rooted = true;
+        self.ground_frames = self.ground_frames.stopped();
         self.hold_stop();
         Ok(())
     }
@@ -975,6 +999,7 @@ impl MotionSession {
         self.wet.recalibrate();
         self.ground_waiting = None;
         self.current_ground = None;
+        self.ground_frames = GroundFrames::default();
         self.calibration = None;
         self.rooted = false;
         self.earlier.clear();
@@ -1425,8 +1450,9 @@ impl MotionSession {
             .submit(send)
     }
 
-    /// Retains a genuinely observed Forward input transition as a request for
-    /// the next ordinary report, independently of position admission.
+    /// Retains a genuinely observed change of input as a request for the next
+    /// ordinary report, independently of position admission: `held` says
+    /// whether the keys of `mode` are down.
     ///
     /// A short press/release inside the minimum movement interval must not lose
     /// its real request when the latest state is already stopped. This observes
@@ -1439,11 +1465,15 @@ impl MotionSession {
     /// Rejects withdrawn, suspended, foreign or stale input.
     pub fn observe_ground_input(
         &mut self,
-        session_id: u64,
-        created: Instant,
-        forward: bool,
+        stamp: Stamp,
+        mode: MovementMode,
+        held: bool,
         now: Instant,
     ) -> Result<()> {
+        let Stamp {
+            session_id,
+            created,
+        } = stamp;
         ensure!(
             !self.suspended
                 && self.pad_arrival.is_none()
@@ -1466,23 +1496,34 @@ impl MotionSession {
         // A change made in place since the last accepted sample is not a
         // reason to refuse: the input is read against the grant in force
         // when it was made, as the sample it leads to is.
-        let animation = if forward {
-            self.in_force_at(created).map_or(0, |grant| grant.animation)
-        } else {
-            0
-        };
+        let (along, diagonal) = mode.parts();
+        let animation = self
+            .in_force_at(created)
+            .filter(|_| held)
+            .and_then(|grant| Rates::of(grant, along, diagonal).ok())
+            .map_or(0, |rates| rates.animation);
         if let Some(UpdateGate::Flagged { rule, .. }) = self.gate {
-            self.flags.observe_forward_input(animation, now, &rule);
+            self.flags
+                .observe_input(animation, now, &rule, held && mode.strafes());
         }
         Ok(())
     }
 
-    /// Samples a geometry-owning host's current ordinary Forward ground state.
+    /// Samples a geometry-owning host's current ordinary ground state, whichever
+    /// way the player walks: the request's mode names the movement whose keys
+    /// are down, or were last, and the state says whether they are.
     ///
-    /// Position passes the existing movement guard and transaction. Velocity
-    /// is independently capped by the stable current calibration, then packed
-    /// with its existing generation-specific conversion. Forward input chooses
-    /// the calibrated forward field even when interval travel differs.
+    /// The host gives every frame it simulates, in order. Each is held to the
+    /// program's own step (`eqgame.exe` 0x4bfe0f): 0.625 of the last frame's
+    /// speed and 0.375 of what the session's grant lets the held movement
+    /// reach, nothing with no key down. A sample goes no further than the
+    /// frames since the last accepted one could, each at that speed for its
+    /// own time. The first frame after a step of another kind starts from that
+    /// step's own speed; after a correction, a new admission or a root, from
+    /// rest. A frame that repeats the last one's place and velocity is a wait
+    /// and passes. Velocity is packed with the existing generation-specific
+    /// conversion, and the held movement chooses the calibrated forward field
+    /// even when interval travel differs.
     ///
     /// A too-early genuine observation waits without changing accepted state; the
     /// host must supply a fresh current observation, not relabel this one's time.
@@ -1492,9 +1533,9 @@ impl MotionSession {
     /// # Errors
     /// Rejects stale, unsupported or excessive state, and failed transport.
     /// Known carrier, jump and water intervals retain the existing request
-    /// path. An interval across a speed changed in place is measured as the
-    /// request path measures it, each grant over its own span: the host keeps
-    /// sending its frames, which the change neither refuses nor speeds up.
+    /// path. A frame goes by the grant in force when it was made, or by a
+    /// faster one replaced in place up to 250 ms before it, which the host may
+    /// not have heard of yet; a root counts at once.
     /// This method certifies no geometry.
     pub fn try_send_ground_sample(
         &mut self,
@@ -1512,13 +1553,13 @@ impl MotionSession {
         ensure!(self.granted(), "player input is withdrawn");
         ensure!(self.hold == Hold::None, "current ground input is held");
         ensure!(
-            request.mode == MovementMode::Forward
+            request.mode.walks()
                 && request.support.is_none()
                 && request.vertical_speed.is_none()
                 && !self.options.fly
                 && self.guard.jumped_at.is_none()
                 && !self.guard.previous_swim,
-            "current ground state requires ordinary Forward without moving support"
+            "current ground state requires ordinary walking without moving support"
         );
         self.guard.check_current(stamp, request, now)?;
         ensure!(
@@ -1530,18 +1571,19 @@ impl MotionSession {
                 .is_none_or(|waiting| stamp.created >= waiting),
             "ground frame predates a newer observation"
         );
-        // The velocity is the frame's own, so the grant in force when it was
-        // made caps it: rooted, none. The interval's travel is measured over
-        // every grant in force in it ([`Self::over_interval`]), so a speed
-        // changed in place since the last accepted sample neither refuses
-        // the frames after it nor lets them cover more than each grant
-        // allows.
-        let maximum = self
-            .in_force_at(stamp.created)
-            .map_or(0.0, |grant| grant.units_per_second)
-            * self.options.run_speed_multiplier.factor();
-        state.check(maximum)?;
+        let steady = if state.held() {
+            self.steady_speed(stamp.created, request.mode)
+        } else {
+            0.0
+        };
+        let frames = self.ground_frames.step(
+            [request.position.x, request.position.y, request.position.z],
+            state,
+            steady,
+            self.guard.interval(stamp.created),
+        )?;
         if !self.guard.sample_interval_ready(stamp.created) {
+            self.ground_frames = frames;
             // Equal facts do not strand an admitted rest state behind
             // redundant observations inside the minimum interval.
             self.ground_waiting = (self.position != request.position
@@ -1549,9 +1591,43 @@ impl MotionSession {
             .then_some(stamp.created);
             return Ok(GroundSampleResult::WaitingForInterval);
         }
-        self.prepare_move_sample_with_state(stamp, request, now, Some(state))?
+        self.prepare_move_sample_with_state(stamp, request, now, Some((state, frames)))?
             .submit(send)?;
         Ok(GroundSampleResult::Accepted)
+    }
+
+    /// The speed a held `mode` leads to in the end for a ground frame made at
+    /// `created`: by the grant in force then, or a faster one that ended at
+    /// most [`GRANT_NOTICE`] before. No grant from before a root counts, and
+    /// none counts during one.
+    fn steady_speed(&self, created: Instant, mode: MovementMode) -> f32 {
+        let (along, diagonal) = mode.parts();
+        let mut fastest = 0.0_f32;
+        let current = std::iter::once((created, self.calibration));
+        for (until, grant) in self.earlier.iter().copied().chain(current) {
+            if until + GRANT_NOTICE >= created {
+                fastest = grant.map_or(0.0, |grant| {
+                    let rates = Rates::of(grant, along, diagonal).ok();
+                    fastest.max(rates.map_or(0.0, |r| r.across(self.run_multiplier(along))))
+                });
+            }
+            if until >= created {
+                break;
+            }
+        }
+        fastest
+    }
+
+    /// The host's run speed option, where a mode takes it.
+    fn run_multiplier(&self, along: MovementMode) -> super::RunSpeedMultiplier {
+        // The host can integrate a boosted forward step before collision
+        // reclassifies it as Fall. Keep the same horizontal budget for the
+        // transition and its bounded drift.
+        if matches!(along, MovementMode::Forward | MovementMode::Fall) {
+            self.options.run_speed_multiplier
+        } else {
+            super::RunSpeedMultiplier::NORMAL
+        }
     }
 
     /// The latest owned horizontal swim basis, not an assertion that the host
@@ -1723,7 +1799,7 @@ impl MotionSession {
         stamp: Stamp,
         request: &MovementRequest,
         now: Instant,
-        state: Option<GroundState>,
+        state: Option<(GroundState, GroundFrames)>,
     ) -> Result<PreparedMove<'_>> {
         self.prepare_move_sample_with_wet(stamp, request, now, state, None)
     }
@@ -1738,7 +1814,7 @@ impl MotionSession {
         stamp: Stamp,
         request: &MovementRequest,
         now: Instant,
-        state: Option<GroundState>,
+        state: Option<(GroundState, GroundFrames)>,
         wet: Option<super::swim_scene::Trial>,
     ) -> Result<PreparedMove<'_>> {
         ensure!(!self.suspended, "movement session is suspended");
@@ -1784,10 +1860,7 @@ impl MotionSession {
             );
         }
         let mut guard = self.guard.clone();
-        let diagonal = match request.mode {
-            MovementMode::GroundedDiagonal(value) => Some(value),
-            _ => None,
-        };
+        let (along, diagonal) = request.mode.parts();
         let snapshot = request.heading == HeadingUpdate::Snapshot;
         ensure!(
             !snapshot || self.heading_snapshots,
@@ -1797,7 +1870,6 @@ impl MotionSession {
             !snapshot || (0.0..512.0).contains(&request.position.heading),
             "heading snapshot is outside the canonical turn"
         );
-        let along = diagonal.map_or(request.mode, |diagonal| diagonal.along.mode());
         if diagonal.is_some() {
             ensure!(
                 !self.options.fly,
@@ -1821,8 +1893,7 @@ impl MotionSession {
         // interval. A current ground-state sample supplies its owned velocity
         // below, while retaining the same position/heading budget.
         let elapsed = guard.interval(stamp.created);
-        let (rates, at_created) =
-            self.over_interval(current, stamp.created, elapsed, along, diagonal);
+        let rates = self.over_interval(current, stamp.created, elapsed, along, diagonal);
         let Rates {
             speed,
             velocity_scale,
@@ -1833,13 +1904,10 @@ impl MotionSession {
         } = rates;
         // Switching mode changes the per-sample limit without resetting input expiry
         // or granting a new time budget. The clone is committed only after send succeeds.
-        // The host can integrate a boosted forward step before collision
-        // reclassifies it as Fall. Keep the same horizontal budget for the
-        // transition and its bounded drift.
-        let run_speed_multiplier = if matches!(along, MovementMode::Forward | MovementMode::Fall) {
-            self.options.run_speed_multiplier
-        } else {
-            super::RunSpeedMultiplier::NORMAL
+        let run_speed_multiplier = self.run_multiplier(along);
+        let across = Across {
+            lateral: lateral_rate,
+            frames: state.map(|(_, frames)| frames.reach()),
         };
         guard.speed = Some(speed);
         let swimming = request.mode.is_water_motion();
@@ -1862,7 +1930,7 @@ impl MotionSession {
             request,
             now,
             run_speed_multiplier,
-            lateral_rate,
+            across,
             (
                 self.swimming,
                 if wet.is_some() { None } else { swim_backward },
@@ -1892,9 +1960,17 @@ impl MotionSession {
             .iter()
             .take(if swimming { 3 } else { 2 })
             .any(|d| d.abs() > f32::EPSILON);
-        let (delta, animation, moving) = if let Some(state) = state {
-            state.check(at_created.speed * run_speed_multiplier.factor())?;
-            let animation = if state.forward() { animation } else { 0 };
+        let ground_frames = if let Some((_, frames)) = state {
+            frames.accepted()
+        } else {
+            // Only rounding makes an accepted step faster than its grant.
+            GroundFrames::after_step(
+                (displacement[0].hypot(displacement[1]) / elapsed)
+                    .min(rates.across(run_speed_multiplier)),
+            )
+        };
+        let (delta, animation, moving) = if let Some((state, _)) = state {
+            let animation = if state.held() { animation } else { 0 };
             (
                 state.wire(velocity_scale),
                 animation,
@@ -1923,7 +1999,7 @@ impl MotionSession {
             super::carriers::heading_arc(self.position.heading, request.position.heading);
         let own_turn = super::carriers::heading_arc(from_heading, to_heading);
         flags.carried_turn(world_turn - own_turn);
-        let strafing = diagonal.is_some() || matches!(along, MovementMode::Strafe(_));
+        let strafing = request.mode.strafes() && state.is_none_or(|(state, _)| state.held());
         let release = self.release(&sample, &mut flags, now, strafing)?;
         let history = request
             .history
@@ -1964,20 +2040,23 @@ impl MotionSession {
                             &vertex,
                             now,
                             run_speed_multiplier,
-                            lateral_rate,
+                            across,
                             (self.swimming, swim_backward, swim_caps),
                         )
                         .map_err(|reason| anyhow::anyhow!("movement history vertex: {reason}"))?;
                 }
-                let across: f32 = points
+                let travel: f32 = points
                     .iter()
                     .zip(points.iter().skip(1))
                     .map(|(from, to)| {
                         (to.position.x - from.position.x).hypot(to.position.y - from.position.y)
                     })
                     .sum();
+                let budget = across
+                    .frames
+                    .unwrap_or(speed * run_speed_multiplier.factor() * elapsed);
                 ensure!(
-                    across <= speed * run_speed_multiplier.factor() * elapsed + 0.01,
+                    travel <= budget + 0.01,
                     "movement history path exceeds horizontal time budget"
                 );
                 let start = stamp
@@ -1997,7 +2076,8 @@ impl MotionSession {
             moving: moving || turn != 0,
             travelling: moving,
             history,
-            ground: state,
+            ground: state.map(|(state, _)| state),
+            ground_frames,
             wet,
         })
     }
@@ -2006,8 +2086,7 @@ impl MotionSession {
     /// `created`: each grant in force in it counts for its own span, so the
     /// allowance is exact across changes made in place. A mode an earlier
     /// grant did not take counts as rooted there, the slower side. The
-    /// update carries what the grant in force at `created` sends, and the
-    /// second rates are that grant's own.
+    /// update carries what the grant in force at `created` sends.
     fn over_interval(
         &self,
         current: Rates,
@@ -2015,14 +2094,14 @@ impl MotionSession {
         elapsed: f32,
         along: MovementMode,
         diagonal: Option<super::GroundedDiagonal>,
-    ) -> (Rates, Rates) {
+    ) -> Rates {
         if self
             .earlier
             .iter()
             .all(|(until, _)| *until <= self.guard.sampled)
             || elapsed <= 0.0
         {
-            return (current, current);
+            return current;
         }
         let start = created
             .checked_sub(Duration::from_secs_f32(elapsed))
@@ -2070,17 +2149,14 @@ impl MotionSession {
                 break;
             }
         }
-        (
-            Rates {
-                speed,
-                velocity_scale: at_created.velocity_scale,
-                animation: at_created.animation,
-                lateral: diagonal.map(|_| lateral),
-                swim_backward: backing_bound.then_some(backing),
-                swim_caps: at_created.swim_caps.map(|_| caps),
-            },
-            at_created,
-        )
+        Rates {
+            speed,
+            velocity_scale: at_created.velocity_scale,
+            animation: at_created.animation,
+            lateral: diagonal.map(|_| lateral),
+            swim_backward: backing_bound.then_some(backing),
+            swim_caps: at_created.swim_caps.map(|_| caps),
+        }
     }
 
     /// The grant in force at `created`, None while rooted: the first
@@ -2501,6 +2577,9 @@ mod carrier_tests;
 #[cfg(test)]
 #[path = "ground_state_tests.rs"]
 mod ground_state_tests;
+#[cfg(test)]
+#[path = "ground_walk_tests.rs"]
+mod ground_walk_tests;
 #[cfg(test)]
 #[path = "history_tests.rs"]
 mod history_tests;

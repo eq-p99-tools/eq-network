@@ -225,6 +225,42 @@ impl MovementMode {
     pub const fn is_water_motion(self) -> bool {
         matches!(self, Self::Swim | Self::Shoreline(_))
     }
+
+    /// Whether the player walks this way on the ground.
+    pub(crate) const fn walks(self) -> bool {
+        matches!(
+            self,
+            Self::Forward
+                | Self::Backward
+                | Self::Walk
+                | Self::Strafe(_)
+                | Self::GroundedDiagonal(_)
+        )
+    }
+
+    /// Whether the player sidesteps, alone or with a forward or back key.
+    pub(crate) const fn strafes(self) -> bool {
+        matches!(self, Self::Strafe(_) | Self::GroundedDiagonal(_))
+    }
+
+    /// The mode along the heading, and the sidestep beside it.
+    const fn parts(self) -> (Self, Option<GroundedDiagonal>) {
+        match self {
+            Self::GroundedDiagonal(diagonal) => (diagonal.along.mode(), Some(diagonal)),
+            mode => (mode, None),
+        }
+    }
+}
+
+/// What bounds a step's travel over the ground plane besides the mode's own
+/// rate.
+#[derive(Clone, Copy, Debug, Default)]
+struct Across {
+    /// A combined step's sideways rate.
+    lateral: Option<f32>,
+    /// How far the player's ground frames may have gone in all, whichever
+    /// way: it stands in for the rates.
+    frames: Option<f32>,
 }
 
 /// Conservative three-dimensional swim budget, where the generation's water
@@ -1168,7 +1204,7 @@ impl MovementGuard {
             request.command,
             now,
             RunSpeedMultiplier::NORMAL,
-            None,
+            Across::default(),
             (false, None, None),
         )
     }
@@ -1184,7 +1220,7 @@ impl MovementGuard {
         request: &MovementRequest,
         now: Instant,
         run_speed_multiplier: RunSpeedMultiplier,
-        lateral_rate: Option<f32>,
+        across: Across,
         (swimming, swim_backward, swim_caps): (bool, Option<f32>, Option<water::WetCaps>),
     ) -> Result<[f32; 3]> {
         self.check_current(stamp, request, now)?;
@@ -1265,34 +1301,8 @@ impl MovementGuard {
                     backward.mul_add(elapsed, carried + pushed),
                 )?;
             }
-        } else if let MovementMode::GroundedDiagonal(diagonal) = request.mode {
-            // A known jump excludes fresh grounded diagonal input. The
-            // ascent tracker does not establish where the player lands.
-            ensure!(
-                self.jumped_at.is_none(),
-                "grounded diagonal movement is unavailable during a tracked jump"
-            );
-            ensure!(
-                !self.flying
-                    && lateral_rate.is_some_and(|lateral| {
-                        diagonal.admits_with_heading(
-                            from,
-                            to,
-                            request.heading,
-                            horizontal_speed,
-                            lateral,
-                            elapsed,
-                        )
-                    }),
-                "diagonal movement exceeds its grounded component budgets"
-            );
         } else {
-            // The tolerance covers f32 rounding in the distance and the
-            // stamps' conversion to seconds; it grants no extra time.
-            ensure!(
-                delta[0].hypot(delta[1]) <= horizontal_speed * elapsed + 0.01,
-                "movement exceeds elapsed-time budget"
-            );
+            self.check_across(request, across, (from, to), horizontal_speed, elapsed)?;
         }
         let since_jump = self.check_vertical(stamp, request, delta, speed, elapsed)?;
         let delta = self.world_delta(request, delta);
@@ -1302,6 +1312,54 @@ impl MovementGuard {
         }
         self.update_jump_after_move(request.mode, stamp.created, since_jump);
         Ok(delta)
+    }
+
+    /// Checks a step's travel over the ground plane, on land and in the air:
+    /// a run of ground frames against what they add up to, a combined step
+    /// against both its rates, any other against its one.
+    fn check_across(
+        &self,
+        request: &MovementRequest,
+        across: Across,
+        (from, to): (Position, Position),
+        speed: f32,
+        elapsed: f32,
+    ) -> Result<()> {
+        // The tolerance covers f32 rounding in the distance and the stamps'
+        // conversion to seconds; it grants no extra time.
+        let travel = |most: f32| (to.x - from.x).hypot(to.y - from.y) <= most + 0.01;
+        if let Some(reach) = across.frames {
+            // A slide points along the heading it began at, so no budget of
+            // one axis or the other holds for it.
+            ensure!(travel(reach), "ground frames go further than their speed");
+        } else if let MovementMode::GroundedDiagonal(diagonal) = request.mode {
+            // A known jump excludes fresh grounded diagonal input. The
+            // ascent tracker does not establish where the player lands.
+            ensure!(
+                self.jumped_at.is_none(),
+                "grounded diagonal movement is unavailable during a tracked jump"
+            );
+            ensure!(
+                !self.flying
+                    && across.lateral.is_some_and(|lateral| {
+                        diagonal.admits_with_heading(
+                            from,
+                            to,
+                            request.heading,
+                            speed,
+                            lateral,
+                            elapsed,
+                        )
+                    }),
+                "diagonal movement exceeds its grounded component budgets"
+            );
+        } else {
+            ensure!(
+                travel(speed * elapsed),
+                "movement exceeds elapsed-time budget"
+            );
+        }
+        Ok(())
     }
 
     /// Checks vertical travel and returns the tracked jump's elapsed time.
@@ -1536,8 +1594,11 @@ pub enum StepCommand {
         /// Complete applied controls, never a path fitted to the endpoint.
         controls: Box<SwimControls>,
     },
-    /// A host's completed ordinary Forward ground frame, before its next input.
-    /// Position, current velocity and observed Forward input are separate facts.
+    /// A host's completed ordinary ground frame, before its next input: a run,
+    /// a walk, backing up, a sidestep or two of them together, and the slide
+    /// after any. The request's mode names the movement whose keys are down.
+    /// Position, current velocity and observed input are separate facts.
+    /// Every frame the host simulates goes to the session, in order.
     /// The ordinary guard, transaction, packing and report gate remain in force.
     /// A frame inside the minimum interval waits for a fresh observation;
     /// only admitted/refused frames publish `MotionAnswer::Sent`, never a false acceptance.
@@ -1566,13 +1627,13 @@ pub enum StepCommand {
 
 impl StepCommand {
     /// Whether the player asked for the step ([`MovementRequest::asked`]). A
-    /// ground frame's observed Forward input answers for it, and a turn asks
+    /// ground frame's observed input answers for it, and a turn asks
     /// nothing of the legs.
     #[must_use]
     pub const fn asked(&self) -> bool {
         match self {
             Self::Move(request) | Self::Swim { request, .. } => request.asked,
-            Self::Ground { state, .. } => state.forward(),
+            Self::Ground { state, .. } => state.held(),
             Self::Turn { .. } => false,
         }
     }
