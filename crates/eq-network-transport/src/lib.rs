@@ -16,6 +16,7 @@ mod inbox;
 pub mod legacy;
 /// Reliable UDP used by later SOE client generations.
 pub mod modern;
+mod socket;
 /// Primitive SOE session and transport packet codecs.
 pub mod soe;
 

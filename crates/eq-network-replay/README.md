@@ -73,14 +73,21 @@ capture. `packets` and `cut` warn about such a session.
   every other generation until the scrub learns its packets, and it refuses a
   cut with a name-carrying packet that doesn't read, such as Project 1999's
   while they are still encoded.
-- Client packets the scrub doesn't know. It reads the names in the client's
-  own zone entry, zone change, world entry and chat, and keeps a short list of
-  packets that hold none (`NAMELESS_CLIENT_OPCODES`). A cut with any other
-  stops: use `--server-only`, or add the packet once its layout is checked.
+- Client packets the scrub doesn't know. Besides chat it takes those listed in
+  `CLIENT_PACKETS`, each at its one length, and reads the names that some of
+  them carry. A cut with any other stops: use `--server-only`, or add the
+  packet once its layout is checked.
+- Leftover memory: the original client sends some in packets such as its
+  saves. The bytes no layout accounts for, and what follows the end of a chat
+  line's texts, become zero, and so does a save's boat name.
 - What else a player profile tells of its player: weapon set names, when the
   character was made and last played and for how long, the account's age and
   the player-against-player record all become zero.
-- What players say: a player's chat text becomes same-length filler.
+- What players say: a player's chat text, and every emote's, becomes
+  same-length filler, whatever its characters, also where another packet
+  repeats it. A text under four bytes is replaced only in the packets that show
+  text, because elsewhere it could be a number. Chat that doesn't read stops
+  the cut.
 - Network addresses: a dotted address becomes `127.0.0.1`, padded.
 - Item serial numbers: the seventh `|` field of every Titanium item record,
   the server's number for that one item, becomes zeros of the same length.
@@ -88,8 +95,8 @@ capture. `packets` and `cut` warn about such a session.
   `0x736b`) and of a player profile (`0x75df`) become zero.
 
 `eq-clip rescrub <file.clip>...` applies the rules that need no names
-(addresses, item serials, checksums) to kept clips again, so a new rule
-reaches old clips.
+(addresses, item serials, checksums, leftover bytes, and what else a profile
+tells) to kept clips again, so a new rule reaches old clips.
 
 `cut` prints the names it replaced and every capitalized word still in the
 bodies. Read that list before committing the clip: NPC and zone names are

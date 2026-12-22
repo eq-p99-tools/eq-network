@@ -1,5 +1,6 @@
 //! The actor's received appearance and the observer's ordinary See Invisible effect.
 use crate::{
+    buffs::{Buff, SpellEffect},
     world::{SpawnKind, SpawnState},
     GameDialect,
 };
@@ -57,6 +58,16 @@ pub const fn can_see(spawn: &SpawnState, sees_invisible: bool) -> bool {
             && matches!(spawn.appearance.titanium_gm, Some(0)))
 }
 
+/// A spell on the player, as the server told of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Application<'a> {
+    /// The record in a buff slot. The same spell may hold two.
+    Record(&'a Buff),
+    /// An action whose spell took hold and that no slot was given for yet. It
+    /// may be of a spell that doesn't last, which adds nothing.
+    Landing(&'a SpellEffect),
+}
+
 /// Look up the See Invisible property of an observed buff using the host's
 /// installed and server-selected spell definitions. A landing has an icon
 /// observation but no slot, so the catalog must also resolve it as lasting.
@@ -80,11 +91,16 @@ pub trait SightCatalog: std::fmt::Debug + Send + Sync {
         None
     }
 
-    /// The total of a Titanium SPA's values that the known application
-    /// grants, as the program's buff sum (0x417b9c) counts them: the hit
-    /// roll's stun-bash chance (0xe7) and its two stun saves (0x125, 0xc3;
-    /// read R49-50b). 0, the default, where the host does not know.
-    fn effect_total(&self, _spell_id: u32, _caster_level: u16, _landed: bool, _spa: u16) -> i32 {
+    /// The total of a Titanium SPA over everything the player carries, as
+    /// the program's buff cache holds it (built at 0x41002f, read at
+    /// 0x417b9c): the hit roll's stun-bash chance (0xe7) and its two stun
+    /// saves (0x125, 0xc3; read R49-50b). 0, the default, where the host does
+    /// not know.
+    ///
+    /// The host gets every application at once, because the cache doesn't add
+    /// every SPA up: it keeps the strongest value of some (0xc3 is one), and a
+    /// record's type and bard modifier change what it adds to the others.
+    fn effect_total(&self, _carried: &[Application<'_>], _spa: u16) -> i32 {
         0
     }
 

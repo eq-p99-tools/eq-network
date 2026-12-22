@@ -2028,8 +2028,7 @@ fn every_titanium_server_takes_liquid_damage_and_the_mac_era_ones_do_not() {
         world.body.place(position);
         world.player.admit(player.clone());
         *world.admitted.write(&OWNER) = Some(Instant::now());
-        let mut setup = servers::Setup::new("Tester", config.auto_eat);
-        setup.local_only = local_only;
+        let setup = servers::Setup::new("Tester", config.auto_eat);
         let server = servers::server_type(protocol);
         let mut features = Features::from_setup(server, &setup);
         let capabilities = features.capabilities();
@@ -2097,8 +2096,7 @@ fn liquid_ticks_follow_current_worker_inputs_and_completed_falls_survive_correct
     world.body.place(origin);
     world.player.admit(player.clone());
     *world.admitted.write(&OWNER) = Some(Instant::now());
-    let mut setup = servers::Setup::new("Tester", config.auto_eat);
-    setup.local_only = true;
+    let setup = servers::Setup::new("Tester", config.auto_eat);
     let mut features = Features::from_setup(servers::server_type(config.protocol), &setup);
 
     let outcome = testing::run(|out| -> Result<bool> {
@@ -2314,9 +2312,10 @@ fn exactly_one_feature_owns_each_command_a_zone_takes() {
     .into_iter()
     .map(|protocol| {
         let mut setup = servers::Setup::new("Tester", eq_network_game::food::AutoEat::default());
-        setup.local_only = protocol == crate::client::ServerProtocol::EqEmu;
+        setup.zone_crash_risk = true;
         // A zone offers chat channels only while the world opened a link.
-        setup.chat = setup.local_only.then(std::sync::Arc::default);
+        setup.chat =
+            (protocol == crate::client::ServerProtocol::EqEmu).then(std::sync::Arc::default);
         Features::from_setup(servers::server_type(protocol), &setup)
     })
     .collect();
@@ -2327,7 +2326,7 @@ fn exactly_one_feature_owns_each_command_a_zone_takes() {
         // Built and tested, and listed by no server type until each
         // one's own live check: browsing a trader
         // (6.558a), and the bandolier's sets and belt (6.564), its swap
-        // (6.566) and belt use (6.568). AAs are listed on local EQEmu
+        // (6.566) and belt use (6.568). AAs are listed on EQEmu
         // (6.581), so they take the owner check below, as does the
         // Mac-era Bazaar search, offered on TAKP and Quarm (6.580).
         if let Some(unlisted) = command.capability().filter(|capability| {
@@ -3488,7 +3487,6 @@ fn a_titanium_zone_reports_everything_its_features_offer() {
     assert!(p99.contains(&Capability::Jumping));
     assert!(p99.contains(&Capability::GroundDropping));
     let eqemu = features(crate::client::ServerProtocol::EqEmu).capabilities();
-    assert!(!eqemu.contains(&Capability::GroundDropping));
     assert!(eqemu.contains(&Capability::Falling));
     assert!(eqemu.contains(&Capability::WorldContainers));
     assert!(p99.contains(&Capability::WorldContainers));
@@ -3532,14 +3530,7 @@ fn a_titanium_zone_reports_everything_its_features_offer() {
         assert!(eqemu.contains(&capability), "{capability:?}");
     }
     assert!(p99.contains(&Capability::EnvironmentalDamage));
-    let mut setup = servers::Setup::new("Tester", eq_network_game::food::AutoEat::default());
-    setup.local_only = true;
-    let local = Features::from_setup(
-        servers::server_type(crate::client::ServerProtocol::EqEmu),
-        &setup,
-    )
-    .capabilities();
-    assert!(local.contains(&Capability::GroundDropping));
+    assert!(eqemu.contains(&Capability::GroundDropping));
     for liquid in [
         Capability::Drowning,
         Capability::LavaHeat,
@@ -3547,7 +3538,6 @@ fn a_titanium_zone_reports_everything_its_features_offer() {
     ] {
         assert!(p99.contains(&liquid));
         assert!(eqemu.contains(&liquid));
-        assert!(local.contains(&liquid));
     }
     assert!(p99.contains(&Capability::AnsweringListPolls));
     assert!(!eqemu.contains(&Capability::AnsweringListPolls));
@@ -3593,7 +3583,7 @@ fn an_eqmac_zone_reports_everything_its_features_offer() {
     // Both EQMac policies move, jump, fall, zone, camp, cast spells and
     // move inventory, read, shop, eat, give, group, list and answer a
     // translocate (Quarm from its own handlers, 6.576). TAKP also offers
-    // the bleed-out report checked there.
+    // the bleed-out report checked there, and its AAs.
     assert_eq!(
         features(crate::client::ServerProtocol::Quarm),
         [
@@ -3659,6 +3649,11 @@ fn an_eqmac_zone_reports_everything_its_features_offer() {
         .position(|offered| *offered == Capability::EnvironmentalDamage)
         .unwrap();
     expected.insert(at + 1, Capability::BleedingOut);
+    let at = expected
+        .iter()
+        .position(|offered| *offered == Capability::DisciplineReuse)
+        .unwrap();
+    expected.insert(at, Capability::AlternateAdvancement);
     assert_eq!(features(crate::client::ServerProtocol::Takp), expected);
 }
 

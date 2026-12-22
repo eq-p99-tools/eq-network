@@ -82,10 +82,11 @@ These are the types it is built from:
 - **`Out`** carries the way out: the connection, the event log and the generation's
   packets.
 
-Decoders never guess. A message that cannot be read, or that no table lists, is told
-to the host as a `ClientEvent::Gap` (`client/gaps.rs`). `session/coverage/` has one
-table for each generation, with a row for every message its servers are known to send
-and what the session does with it. A test holds the tables to the decoders.
+Decoders never guess. A message that cannot be read, that no table lists, or that
+nothing took is told to the host as a `ClientEvent::Gap` (`client/gaps.rs`); the
+[kinds of gap](docs/api/world.md#server-message-gaps) say which. `session/coverage/`
+has one table for each generation, with a row for every message its servers are known
+to send and what the session does with it. A test holds the tables to the decoders.
 
 ## Generations and server types
 
@@ -93,7 +94,9 @@ Three kinds of difference have three places:
 
 - **`GameDialect`** and **`Wire`** (`session/wire.rs`): what the player's client program
   does. Titanium for P99 and stock EQEmu, EQMac for Quarm and TAKP. Packet layouts,
-  opcodes and the program's own limits.
+  opcodes and the program's own limits. RoF2 is a third, unfinished one: its code is
+  behind the `rof2` build feature, off by default, and no session starts with it
+  ([RoF2 status](docs/adding-a-generation.md#rof2-status-placeholder)).
 - **`ServerType`** (`session/servers.rs`): what one server software does. Which features
   it offers and with which rules. A default of "none" means the server type does not
   have the feature.

@@ -31,8 +31,7 @@ fn setup_on(
     let mut config = crate::client::ClientConfig::new("Example", "Fixture", "Local", "Synthetic");
     config.local_only = local_only;
     config.protocol = protocol;
-    let mut setup = servers::Setup::new("Synthetic", AutoEat::Anything);
-    setup.local_only = local_only;
+    let setup = servers::Setup::new("Synthetic", AutoEat::Anything);
     let mut features = Features::from_setup(server, &setup);
     let mut world = World::for_zone(5, &config);
     if local_only {
@@ -978,8 +977,7 @@ fn an_equip_invalidates_a_liquid_sample_at_the_same_position() {
     config.local_only = true;
     config.protocol = ServerProtocol::EqEmu;
     let mut world = World::for_zone(5, &config);
-    let mut setup = servers::Setup::new("Tester", config.auto_eat);
-    setup.local_only = true;
+    let setup = servers::Setup::new("Tester", config.auto_eat);
     let mut features = Features::from_setup(servers::server_type(config.protocol), &setup);
     let mut player = testing::player(7);
     player.class = Some(1);
@@ -1319,11 +1317,7 @@ fn p99_ground_drop_requires_a_verified_instance_and_known_coins() {
 fn direct_drop_command_is_refused_on_unoffered_providers() {
     use eq_network_game::inventory::InventoryDrop;
 
-    for protocol in [
-        ServerProtocol::EqEmu,
-        ServerProtocol::Quarm,
-        ServerProtocol::Takp,
-    ] {
+    for protocol in [ServerProtocol::Quarm, ServerProtocol::Takp] {
         let mut cursor = stack(30, 7);
         cursor.rules.ground_drop_serial = NonZeroU32::new(17);
         let (mut features, mut world) = setup(protocol, vec![cursor.clone()]);

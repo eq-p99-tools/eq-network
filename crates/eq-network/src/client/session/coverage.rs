@@ -285,7 +285,7 @@ const EQMAC_PROFILE: &[Part] = &[
         Reason::Planned(Step::EqMacWorld),
     ),
     Part(
-        "alternate advancement on Quarm and on a remote TAKP session",
+        "alternate advancement on Quarm",
         Reason::Planned(Step::AlternateAdvancement),
     ),
 ];

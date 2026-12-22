@@ -9,6 +9,7 @@
 //! Nothing here touches the computer's network settings, and a [`Relay`]
 //! refuses any server that is not on the loopback.
 
+use crate::socket::read_from;
 use anyhow::{ensure, Result};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -335,7 +336,7 @@ fn carry(
     while !stop.load(Ordering::Relaxed) {
         // A read that fails, for a timeout or because the far socket is
         // gone, leaves only what is under way to hand over.
-        let read = from.recv_from(&mut buffer);
+        let read = read_from(from, &mut buffer);
         let mut link = lock(link);
         if let Ok((length, sender)) = read {
             if accepts(sender) {
