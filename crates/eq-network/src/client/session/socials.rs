@@ -29,6 +29,8 @@ use std::time::{Duration, Instant};
 
 /// The official client's string for assisting oneself (`eqstr_us.txt`).
 const ASSIST_SELF: u32 = 1403;
+/// Why an assist's answer is dropped.
+const STALE_ASSIST: &str = "an assist answer to nothing current";
 /// The Titanium random command's inclusive upper endpoint (0x4669ab).
 const P99_ROLL_MAX: u32 = 32_000;
 
@@ -231,7 +233,7 @@ impl Feature for Socials {
             if matches!(message, Message::Event(WorldEvent::Assisted(_)))
                 && self.assists.answered(|_| true).is_none()
             {
-                *message = Message::Withheld;
+                *message = Message::Dropped(STALE_ASSIST);
             }
             return;
         }
@@ -249,7 +251,7 @@ impl Feature for Socials {
             *message = answer
                 .target
                 .filter(|id| current && world.visible(*id))
-                .map_or(Message::Withheld, Message::AssistSelection);
+                .map_or(Message::Dropped(STALE_ASSIST), Message::AssistSelection);
             return;
         }
         for assist in self.assists.remembered_mut() {

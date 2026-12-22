@@ -2,8 +2,8 @@
   edits, merchant trades, crafting stations, combines, assists, bandages,
   poisons, begging and picking pockets each wait a limited time, then let the
   player go on. Before, one unanswered request could lock its feature until the
-  next zone. The same request goes again only once the server can no longer
-  carry the first one out, and a late answer still counts. No limit passes while
+  next zone. A request that could act twice goes again only once the
+  server was heard from after the limit, 10 seconds later at the soonest, and a late answer still counts. No limit passes while
   the server leaves what was sent unacknowledged, so an outage is not taken for
   a missing answer; a server that is only quiet does not hold it up.
   - Every such request that goes unanswered is recorded as a gap, once.
@@ -14,8 +14,7 @@
   - Begging and picking pockets hold what the Titanium program holds, for
     10 seconds at most. The program has no such limit.
   - **Breaking:** `WorldEvent::RequestWait(Admitted<waits::RequestWait>)` tells
-    how each kind of request stands. `GapKind` gained `Unanswered` and
-    `AnsweredTooLate`.
+    how each kind of request stands. `GapKind` gained `Unanswered`.
   - **Breaking:** `TrainingUpdate::Practice` and `training::PracticeUpdate` are
     gone: nothing hides the practice points any more while a practice is under
     way. `TrainingUpdate::PointsUncertain` says when they are unknown.

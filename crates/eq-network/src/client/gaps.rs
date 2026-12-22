@@ -125,11 +125,12 @@ pub enum GapKind {
         reason: String,
     },
     /// It is read, all but these parts, which still wait for work to come.
+    /// Counted once a stage, since every arrival leaves the same parts.
     PartlyRead {
         /// The parts left unread.
         parts: Vec<&'static str>,
     },
-    /// A kind of the message no server is known to send.
+    /// A kind of the message nothing reads.
     UnknownKind {
         /// The kind, or [`MORE_KINDS`] for those past [`MOST_KINDS`] in a
         /// stage.
@@ -148,10 +149,12 @@ pub enum GapKind {
     ///
     /// [`WaitedRequest::name`]: eq_network_game::waits::WaitedRequest::name
     Unanswered,
-    /// The answer to such a request came after that, when nothing could be
-    /// done with it any more. The record's opcode, name and length are the
-    /// request's too.
-    AnsweredTooLate,
+    /// This stage reads it, but nothing took this one: no part of the
+    /// session wanted it, or the part that reads it turned it away.
+    Dropped {
+        /// Why, in fixed words that hold nothing of the message.
+        reason: String,
+    },
 }
 
 impl GapKind {
@@ -167,7 +170,7 @@ impl GapKind {
             | Self::UnknownKind { .. }
             | Self::Unreadable { .. }
             | Self::Unanswered
-            | Self::AnsweredTooLate => true,
+            | Self::Dropped { .. } => true,
         }
     }
 
@@ -184,9 +187,21 @@ impl GapKind {
             Self::UnknownKind { kind } => format!("unknown_kind:{kind}"),
             Self::Unreadable { part, .. } => format!("unreadable:{part}"),
             Self::Unanswered => "unanswered".to_owned(),
-            Self::AnsweredTooLate => "answered_too_late".to_owned(),
+            Self::Dropped { reason } => format!("dropped:{reason}"),
         }
     }
+}
+
+/// The packet the session is reading, and whether anything has taken it.
+/// Whatever takes it, reads it into something the host hears or accounts
+/// for it itself says so ([`super::Events::take_packet`]); a packet nothing
+/// took by the end of its turn is a gap.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct OpenPacket {
+    pub(super) opcode: u16,
+    pub(super) name: Option<&'static str>,
+    pub(super) length: usize,
+    pub(super) taken: bool,
 }
 
 /// What a session has counted of the gaps in the stage under way.
@@ -466,6 +481,7 @@ mod tests {
         assert!(!GapKind::Skipped { reason: "x".into() }.is_gap());
         assert!(GapKind::Unlisted.is_gap());
         assert!(GapKind::PartlyRead { parts: vec!["x"] }.is_gap());
+        assert!(GapKind::Dropped { reason: "x".into() }.is_gap());
     }
 
     #[test]

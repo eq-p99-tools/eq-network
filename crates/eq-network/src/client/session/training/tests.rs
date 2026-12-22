@@ -113,6 +113,13 @@ fn wait(training: &mut Training, world: &mut World, time: Duration) -> Vec<Clien
     outcome.events
 }
 
+/// The server never answers what was asked, though it is heard from.
+fn never_answered(training: &mut Training, world: &mut World) {
+    for time in [LIMIT, LIMIT * 3 / 2, GIVEN_UP] {
+        wait(training, world, time);
+    }
+}
+
 fn offered(message: &Message) -> bool {
     matches!(
         message,
@@ -492,7 +499,7 @@ fn an_unanswered_language_can_be_practiced_again_once_it_is_given_up() {
     );
     // Its point and its cost are kept back, and the balance stays known.
     assert_eq!((training.points, training.owed()), (Some(3), (1, 10)));
-    wait(&mut training, &mut world, GIVEN_UP);
+    never_answered(&mut training, &mut world);
     assert_eq!((training.points, training.owed()), (Some(3), (0, 0)));
     assert_eq!(handle(&mut training, &mut world, request).sent.len(), 1);
 }
@@ -505,7 +512,7 @@ fn a_late_practice_answer_spends_its_point_and_cost_once() {
             value: 21,
         })
     };
-    for (after, trained) in [(LIMIT, true), (GIVEN_UP, false)] {
+    for trained in [true, false] {
         let (mut training, mut world) = language_warrior();
         world.player.corrected().unwrap().languages = Some(vec![20; 28]);
         open(&mut training, &mut world, 42).result.unwrap();
@@ -516,7 +523,9 @@ fn a_late_practice_answer_spends_its_point_and_cost_once() {
         };
         handle(&mut training, &mut world, request).result.unwrap();
         wait(&mut training, &mut world, LIMIT);
-        wait(&mut training, &mut world, after);
+        if !trained {
+            never_answered(&mut training, &mut world);
+        }
         let (answer, _) = hear(&mut training, &mut world, rise());
         assert_eq!(
             matches!(
@@ -855,7 +864,7 @@ fn practices_stop_at_the_points_and_coins_the_player_has() {
     // Unanswered practices are forgotten after a while.
     wait(&mut training, &mut world, LIMIT);
     assert_eq!(practices(&training).len(), 3);
-    wait(&mut training, &mut world, GIVEN_UP);
+    never_answered(&mut training, &mut world);
     assert!(practices(&training).is_empty());
     // A skill of 110 costs a hundred platinum, more than 10 gold.
     if let Some(player) = world.player.corrected() {
@@ -1562,7 +1571,6 @@ fn an_unanswered_mac_practice_keeps_its_cost_back_until_it_is_given_up() {
     ));
     assert_eq!((training.points, training.owed()), (Some(2), (0, 0)));
     mac_handle(&mut training, &mut world, kick).result.unwrap();
-    wait(&mut training, &mut world, LIMIT);
-    wait(&mut training, &mut world, GIVEN_UP);
+    never_answered(&mut training, &mut world);
     assert_eq!((training.points, training.owed()), (Some(2), (0, 0)));
 }

@@ -1392,7 +1392,7 @@ fn an_edit_the_server_never_answered_can_go_again_without_zoning() {
     };
     let mut sent = Vec::new();
     let start = Instant::now();
-    for (after, goes) in [(0, true), (31, false), (42, true)] {
+    for (after, goes) in [(0, true), (31, false), (34, false), (42, true)] {
         let now = start + Duration::from_secs(after);
         testing::run(|out| spellbook.tick(now, &mut world, out))
             .result

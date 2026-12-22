@@ -17,10 +17,12 @@ use eq_network_game::{
 use eq_network_transport::{Application, Transport};
 
 mod eqmac;
+#[cfg(feature = "rof2")]
 mod rof2;
 pub(in crate::client) use eqmac::EqMacAdmission;
+#[cfg(feature = "rof2")]
 pub(in crate::client) use rof2::Rof2Admission;
-#[cfg(test)]
+#[cfg(all(test, feature = "rof2"))]
 pub(super) use rof2::READS as ROF2_READS;
 
 /// What lets this feature, and no other, write its part of the shared world.
@@ -90,10 +92,6 @@ pub(in crate::client) trait Admission {
     /// Whether the handshake used the packet [`Admission::read`] took last:
     /// false for one it does not read, and for one it reads only at another
     /// step or has already.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the zone's gap records are its first reader")
-    )]
     fn took(&self) -> bool;
 }
 

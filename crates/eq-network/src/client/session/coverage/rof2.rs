@@ -16,8 +16,12 @@ use super::{
     Reason::{Needless, Planned},
     ServerMessage,
     Step::Rof2,
-    NIMBUS, RENAME, REWARD, ROF2,
+    NIMBUS, RENAME, REWARD,
 };
+use crate::client::ServerProtocol;
+
+/// Stock `EQEmu`'s, to the `RoF2` client.
+const ROF2: &[ServerProtocol] = &[ServerProtocol::EqEmuRof2];
 
 /// What the entry leaves unread of `RoF2`'s zone description (6.501).
 const DESCRIPTION: &[Part] = &[
@@ -310,9 +314,9 @@ mod tests {
 
     #[test]
     fn the_corpse_money_leaves_the_loot_all_marker_as_a_gap() {
-        // Each arrival of RoF2's corpse money is a gap until the loot
-        // listing batch reads the Loot All marker (6.552).
-        let gap = super::super::gap_at(rof2(0x5f44).as_ref(), super::super::Stage::Zone, 20);
+        // RoF2's corpse money is a gap until the loot listing batch reads
+        // the Loot All marker (6.552).
+        let gap = super::super::parts_left(rof2(0x5f44).as_ref());
         assert!(
             matches!(
                 &gap,

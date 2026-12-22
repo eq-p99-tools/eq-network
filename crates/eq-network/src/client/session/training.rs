@@ -25,6 +25,9 @@ use eq_network_game::{
 use eq_network_game::{stamp::Admitted, training::TrainingAnswer, waits::WaitedRequest};
 use std::time::Instant;
 
+/// Why a guildmaster's answer is dropped.
+const UNASKED_TRAINING: &str = "a guildmaster's answer to no current request";
+
 /// Practice points each level brings.
 const POINTS_PER_LEVEL: u32 = 5;
 
@@ -449,6 +452,7 @@ impl Training {
                         },
                     })))?;
             }
+            Message::TrainingReply(_) => out.log.dropped(UNASKED_TRAINING)?,
             Message::Event(WorldEvent::Level {
                 current, previous, ..
             }) if current != previous && self.points.take().is_some() => {
@@ -793,6 +797,10 @@ impl Feature for Training {
         }
     }
 
+    fn hears(&self, message: &Message, world: &World) -> bool {
+        world.ready() && matches!(message, Message::TrainingReply(_))
+    }
+
     fn observe(
         &mut self,
         message: &Message,
@@ -817,6 +825,10 @@ impl Feature for Training {
             };
             if invalidated {
                 self.invalidate_trainer(out)?;
+            }
+            // `explain` made an offer of a current one.
+            if matches!(message, Message::TrainingReply(_)) {
+                out.log.dropped(UNASKED_TRAINING)?;
             }
         }
         let Message::Event(event) = message else {

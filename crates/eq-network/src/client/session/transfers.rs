@@ -497,6 +497,17 @@ impl Feature for Transfers {
         Ok(())
     }
 
+    fn hears(&self, message: &Message, world: &World) -> bool {
+        match message {
+            Message::ZonePoints(_) | Message::Bind(_) => true,
+            Message::ZoneOffer(_)
+            | Message::ZoneAnswer(_)
+            | Message::Handoff(_)
+            | Message::LoggedOut => world.ready(),
+            _ => false,
+        }
+    }
+
     /// The zone points arrive while the zone admits the player; the server
     /// moves no one before then.
     fn admit(&mut self, message: &Message, _world: &mut World, _now: Instant) -> Result<()> {
@@ -532,9 +543,9 @@ impl Feature for Transfers {
             return Ok(());
         }
         match message {
-            Message::ZoneOffer(_) if world.lifecycle.departing() => out
-                .log
-                .diagnostic("Zoning: ignored another offer while the player departs".into()),
+            Message::ZoneOffer(_) if world.lifecycle.departing() => {
+                out.log.dropped("a zone offer while the player departs")
+            }
             Message::ZoneOffer(offer)
                 if self.same_zone_bind_reply.is_some()
                     && offer.to_bind
@@ -559,10 +570,11 @@ impl Feature for Transfers {
             // EQEmu answers a move to another zone twice, as the world's
             // reply reaches the zone twice (`zone/worldserver.cpp`), and
             // TAKP answers any repeat of the request again (`zone/zoning.cpp`
-            // `Handle_OP_ZoneChange`); the player has already departed.
+            // `Handle_OP_ZoneChange`); the player has already departed, so the
+            // repeat holds nothing to use.
             Message::ZoneAnswer(_) if world.lifecycle.departing() => out
                 .log
-                .diagnostic("Zoning: the zone answered again while the player departs".into()),
+                .skipped("the zone's answer again while the player departs"),
             Message::ZoneAnswer(answer) => self.answered(answer, world, out),
             // The zone's answer to the player's departure.
             Message::LoggedOut if world.lifecycle.departing() => {

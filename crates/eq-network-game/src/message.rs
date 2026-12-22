@@ -6,6 +6,12 @@ use std::fmt;
 
 #[cfg(test)]
 mod eqmac_level_tests;
+#[cfg(feature = "rof2")]
+mod rof2;
+#[cfg(not(feature = "rof2"))]
+pub use crate::rof2_off::read as rof2;
+#[cfg(feature = "rof2")]
+pub use rof2::{read as rof2, READS as ROF2_READS};
 
 /// `OP_LogoutReply`: the server ends the session after a logout. Sent by
 /// `EQEmu` (`zone/client_process.cpp`, `zone/client_packet.cpp`
@@ -146,9 +152,15 @@ pub enum Message {
     /// as what the next one shows it to be; no other feature hears it, and
     /// the host hears nothing of it.
     Withheld,
-    /// A message of a kind no server is known to send: the kind, which
-    /// nothing reads. The zone session tells of each kind of a message once
-    /// and drops it.
+    /// A message a session feature turned away, for this reason: fixed
+    /// words that hold nothing of the message. No other feature hears it,
+    /// the host hears nothing of it, and the session counts it as a gap.
+    Dropped(&'static str),
+    /// A message that was read and holds nothing worth telling, for this
+    /// reason: counted, though it is no gap.
+    Skipped(&'static str),
+    /// A message of a kind nothing reads: the kind. The zone session tells
+    /// of each kind of a message once and drops it.
     UnknownKind(u32),
     /// A packet that could not be read.
     Unreadable {
@@ -191,151 +203,6 @@ impl fmt::Display for Part {
             Self::ZoneAnswer => "Zone transfer answer",
             Self::World => "World update",
         })
-    }
-}
-
-/// The numbers [`rof2`] reads, for the session's coverage table.
-pub const ROF2_READS: [u16; 67] = [
-    crate::rof2_player::SPAWN_OPCODE,
-    crate::rof2_player::POSITION_OPCODE,
-    crate::rof2_player::DESPAWN_OPCODE,
-    crate::rof2_looks::APPEARANCE_OPCODE,
-    crate::rof2_looks::SIZE_OPCODE,
-    crate::rof2_looks::HIT_POINTS_OPCODE,
-    crate::rof2_looks::HEALTH_OPCODE,
-    crate::rof2_looks::WEAR_CHANGE_OPCODE,
-    crate::rof2_looks::ANIMATION_OPCODE,
-    crate::rof2_looks::STATES_ADDED_OPCODE,
-    crate::rof2_looks::STATES_REMOVED_OPCODE,
-    crate::rof2_news::DEATH_OPCODE,
-    crate::rof2_news::LEVEL_OPCODE,
-    crate::rof2_news::EXPERIENCE_OPCODE,
-    crate::rof2_news::STAMINA_OPCODE,
-    crate::rof2_news::MONEY_OPCODE,
-    crate::rof2_news::TIME_OPCODE,
-    crate::rof2_news::MANA_OPCODE,
-    crate::rof2_news::DAMAGE_OPCODE,
-    crate::rof2_news::CONSIDER_OPCODE,
-    crate::rof2_news::SKILL_OPCODE,
-    crate::rof2_casting::BEGIN_CAST_OPCODE,
-    crate::rof2_casting::ACTION_OPCODE,
-    crate::rof2_casting::INTERRUPT_OPCODE,
-    crate::rof2_casting::STUN_OPCODE,
-    crate::rof2_casting::ILLUSION_OPCODE,
-    crate::rof2_casting::FACE_OPCODE,
-    crate::rof2_buffs::UPDATE_OPCODE,
-    crate::rof2_buffs::ICONS_OPCODE,
-    crate::rof2_buffs::TARGET_ICONS_OPCODE,
-    crate::rof2_buffs::PET_OPCODE,
-    crate::rof2_spellbook::MEMORIZE_OPCODE,
-    crate::rof2_spellbook::SWAP_OPCODE,
-    crate::rof2_spellbook::DELETE_OPCODE,
-    crate::rof2_pools::MANA_OPCODE,
-    crate::rof2_pools::ENDURANCE_OPCODE,
-    crate::rof2_pools::MANA_PERCENT_OPCODE,
-    crate::rof2_pools::ENDURANCE_PERCENT_OPCODE,
-    crate::rof2_world::SPAWN_DOOR_OPCODE,
-    crate::rof2_world::MOVE_DOOR_OPCODE,
-    crate::rof2_world::GROUND_SPAWN_OPCODE,
-    crate::rof2_world::CLICK_OBJECT_OPCODE,
-    crate::rof2_world::WEATHER_OPCODE,
-    crate::rof2_socials::ROLL_OPCODE,
-    crate::rof2_socials::ASSIST_OPCODE,
-    crate::rof2_socials::YELL_OPCODE,
-    crate::rof2_socials::LEVEL_APPEARANCE_OPCODE,
-    crate::rof2_socials::CAMERA_EFFECT_OPCODE,
-    crate::rof2_socials::PLAY_MP3_OPCODE,
-    crate::rof2_socials::SPELL_EFFECT_OPCODE,
-    crate::rof2_answers::TARGET_OPCODE,
-    crate::rof2_answers::TARGET_OF_TARGET_OPCODE,
-    crate::rof2_answers::CHARM_OPCODE,
-    crate::rof2_answers::CASH_REWARD_OPCODE,
-    crate::rof2_answers::LINKED_REUSE_OPCODE,
-    crate::rof2_answers::BEGGING_OPCODE,
-    crate::rof2_answers::PICK_POCKET_OPCODE,
-    crate::rof2_answers::BIND_WOUND_OPCODE,
-    crate::rof2_notices::SOUND_OPCODE,
-    crate::rof2_notices::RENAME_OPCODE,
-    crate::rof2_notices::NEW_TITLES_OPCODE,
-    crate::rof2_notices::BANKER_CHANGE_OPCODE,
-    crate::rof2_loot_titles::MONEY_OPCODE,
-    crate::rof2_loot_titles::LOOT_COMPLETE_OPCODE,
-    crate::rof2_loot_titles::SURNAME_OPCODE,
-    crate::rof2_loot_titles::TITLE_LIST_OPCODE,
-    crate::rof2_loot_titles::TITLE_OPCODE,
-];
-
-/// What one `RoF2` zone packet says. Only its spawn records (6.510), its
-/// spawns' movement and removal (6.514), how they look and how hurt they
-/// are (6.518), the player's own news and the combat records (6.519), and
-/// casting, stuns and illusions (6.522), buffs (6.527), the spell book and
-/// gems (6.532), the mana and endurance pools (6.538), doors, ground objects
-/// and the weather (6.539), rolls, assists, yells and effects (6.541), and
-/// targets, charms, rewards, reuse and skill answers (6.544), and quest
-/// rewards, renames, new titles and the banker's change (6.549), and corpse
-/// money and the loot close, the surname answer and titles (6.552) are read
-/// yet; a body a reader refuses is unreadable, told by its opcode and length
-/// only.
-#[must_use]
-pub fn rof2(opcode: u16, body: &[u8]) -> Vec<Message> {
-    match opcode {
-        crate::rof2_player::SPAWN_OPCODE => vec![crate::rof2_player::spawn(body).map_or_else(
-            |error| unreadable(Part::World, &error),
-            |spawn| Message::Event(WorldEvent::Spawns(vec![spawn])),
-        )],
-        crate::rof2_player::POSITION_OPCODE => vec![crate::rof2_player::position(body)
-            .map_or_else(|error| unreadable(Part::World, &error), Message::Event)],
-        crate::rof2_player::DESPAWN_OPCODE => vec![crate::rof2_player::despawn(body)
-            .map_or_else(|error| unreadable(Part::World, &error), Message::Event)],
-        _ => rof2_readers(opcode, body).unwrap_or_default(),
-    }
-}
-
-/// What `RoF2`'s readers past the spawn records say of a packet, each with
-/// Titanium's part for its message; None when no reader takes its opcode.
-fn rof2_readers(opcode: u16, body: &[u8]) -> Option<Vec<Message>> {
-    let events = |read: anyhow::Result<Option<Vec<WorldEvent>>>, part| match read {
-        Ok(Some(events)) => Some(events.into_iter().map(Message::Event).collect()),
-        Ok(None) => None,
-        Err(error) => Some(vec![unreadable(part, &error)]),
-    };
-    let one = |read: anyhow::Result<Option<WorldEvent>>, part| {
-        events(read.map(|event| event.map(|event| vec![event])), part)
-    };
-    let spell = |read: anyhow::Result<Option<crate::spells::SpellUpdate>>| {
-        one(
-            read.map(|update| update.map(WorldEvent::Spell)),
-            Part::Spells,
-        )
-    };
-    events(crate::rof2_news::read(opcode, body), Part::World)
-        .or_else(|| one(crate::rof2_looks::read(opcode, body), Part::World))
-        .or_else(|| one(crate::rof2_buffs::read(opcode, body), Part::World))
-        .or_else(|| one(crate::rof2_pools::read(opcode, body), Part::World))
-        .or_else(|| one(crate::rof2_world::read(opcode, body), Part::World))
-        .or_else(|| one(crate::rof2_socials::read(opcode, body), Part::World))
-        .or_else(|| one(crate::rof2_answers::read(opcode, body), Part::World))
-        .or_else(|| one(crate::rof2_notices::read(opcode, body), Part::World))
-        .or_else(|| one(crate::rof2_loot_titles::read(opcode, body), Part::World))
-        .or_else(|| spell(crate::rof2_spellbook::read(opcode, body)))
-        .or_else(|| rof2_casting(opcode, body).map(|message| vec![message]))
-}
-
-/// What one of `RoF2`'s casting messages says, with Titanium's parts: a
-/// spell's beginning or interruption is the spells part's, the rest the
-/// world's. None for another opcode.
-fn rof2_casting(opcode: u16, body: &[u8]) -> Option<Message> {
-    let part = match opcode {
-        crate::rof2_casting::BEGIN_CAST_OPCODE | crate::rof2_casting::INTERRUPT_OPCODE => {
-            Part::Spells
-        }
-        _ => Part::World,
-    };
-    match crate::rof2_casting::read(opcode, body) {
-        Ok(None) => None,
-        Ok(Some(crate::rof2_casting::Casting::Event(event))) => Some(Message::Event(event)),
-        Ok(Some(crate::rof2_casting::Casting::Action(read))) => Some(action(Ok(read))),
-        Err(error) => Some(unreadable(part, &error)),
     }
 }
 
@@ -445,10 +312,34 @@ pub fn titanium(opcode: u16, body: &[u8]) -> Vec<Message> {
         }
         _ => match titanium_other(opcode, body, &mut messages) {
             Some(message) => message,
-            None => return messages,
+            None => return titanium_unread_kind(opcode, body, messages),
         },
     };
     titanium_raid_news(opcode, body, message, &mut messages);
+    messages
+}
+
+/// The item packet kinds some reader takes: a looked-at item, a merchant's,
+/// a trade's, a corpse's, and the inventory's four.
+const READ_ITEM_KINDS: [u32; 8] = [0, 0x64, 0x65, 0x66, 0x67, 0x69, 0x6a, 0x6b];
+
+/// Adds, where nothing read a Titanium packet, its kind where that has no
+/// reader: the opcode stands for many messages and the first word says
+/// which, as an item packet's place (tribute, charm, recovery and parcel
+/// items have none) or a raid update's action.
+fn titanium_unread_kind(opcode: u16, body: &[u8], mut messages: Vec<Message>) -> Vec<Message> {
+    if let (Ok(kind), true) = (crate::read::word(body, 0), messages.is_empty()) {
+        let unread = match opcode {
+            crate::merchant::ITEM_PACKET_OPCODE => !READ_ITEM_KINDS.contains(&kind),
+            crate::raid::UPDATE_OPCODE => true,
+            _ => false,
+        };
+        if opcode == crate::raid::UPDATE_OPCODE && kind == crate::raid::ZONE_IN {
+            messages.push(Message::Skipped("the raid update of every zone-in"));
+        } else if unread {
+            messages.push(Message::UnknownKind(kind));
+        }
+    }
     messages
 }
 
@@ -943,13 +834,15 @@ fn eqmac_profile(body: &[u8]) -> Vec<Message> {
 }
 
 /// What the server's `OP_BazaarSearch` adds to the packet's messages: an
-/// event; nothing for the parcel costs `EQEmu` sends after a search's
-/// results, which only `RoF` and later use (the coverage table's needless
-/// part); or a kind no server is known to send Titanium.
+/// event; word of the parcel costs `EQEmu` sends after a search's results,
+/// which only `RoF` and later use; or a kind no server is known to send
+/// Titanium.
 fn bazaar(body: &[u8], mut messages: Vec<Message>) -> Vec<Message> {
     messages.extend(match crate::bazaar::answer(body) {
         Ok(crate::bazaar::Answer::Event(event)) => Some(Message::Event(WorldEvent::Bazaar(event))),
-        Ok(crate::bazaar::Answer::DeliveryCosts) => None,
+        Ok(crate::bazaar::Answer::DeliveryCosts) => Some(Message::Skipped(
+            "parcel delivery costs, which only RoF and later clients use",
+        )),
         Ok(crate::bazaar::Answer::Other(kind)) => Some(Message::UnknownKind(kind)),
         Err(error) => Some(unreadable(Part::World, &error)),
     });

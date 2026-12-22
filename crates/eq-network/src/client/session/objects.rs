@@ -275,6 +275,10 @@ impl Feature for GroundObjects {
         vec![Capability::GroundItems]
     }
 
+    fn hears(&self, message: &Message, _world: &World) -> bool {
+        matches!(message, Message::Event(WorldEvent::Objects(_)))
+    }
+
     fn admit(&mut self, message: &Message, world: &mut World, now: Instant) -> Result<()> {
         if let Message::Event(WorldEvent::Objects(update)) = message {
             world.objects.write(&OWNER).apply(update, now);

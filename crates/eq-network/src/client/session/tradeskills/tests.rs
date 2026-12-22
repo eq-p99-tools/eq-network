@@ -283,6 +283,7 @@ fn a_combine_the_server_never_answers_ends_on_every_server_and_is_not_sent_twice
         assert_eq!(refused_yet.sent, []);
         assert!(refused(&refused_yet));
         assert_eq!(tradeskills.holds(&world, now), []);
+        assert_eq!(press(&mut tradeskills, &mut world, 13).sent, []);
         assert_eq!(press(&mut tradeskills, &mut world, 20).sent.len(), 1);
     }
 }
@@ -429,7 +430,7 @@ fn world_only_inventory_needs_an_open_or_retiring_lease() {
     let check = |tradeskills: &mut Tradeskills, world: &World| {
         let mut news = message();
         tradeskills.explain(&mut news, world, Instant::now());
-        !matches!(news, Message::Withheld)
+        !matches!(news, Message::Dropped(_))
     };
     assert!(!check(&mut features.tradeskills, &world));
     assert_eq!(command(&open_forge(), &mut features, &mut world), 1);

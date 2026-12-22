@@ -1,4 +1,4 @@
-use super::{Answered, Late, Packet, Repeat, Rules, Waiting, MOST_KEPT, SETTLED};
+use super::{Answered, Late, Repeat, Rules, Waiting, MOST_KEPT, SETTLED};
 use crate::client::{
     session::feature::{testing, Out, Sink},
     ClientEvent, GapKind,
@@ -439,13 +439,18 @@ fn the_host_hears_how_the_requests_stand_and_gets_one_record_of_the_silence() {
     assert_eq!(states(&told), [Unanswered]);
     assert_eq!(gaps(&told), [unanswered]);
     let heard = start + LIMIT + SETTLED;
-    turn(&mut waiting, heard, 0);
-    let (_, told) = events(&mut waiting, heard + SETTLED, 2);
+    let (_, told) = events(&mut waiting, heard, 0);
+    assert_eq!(states(&told), []);
+    let quiet = Link {
+        unheard: SETTLED.as_secs(),
+        unacknowledged: 0,
+    };
+    let (_, told) = events(&mut waiting, heard + SETTLED, quiet);
     assert_eq!(states(&told), [Settled]);
 }
 
 #[test]
-fn an_answer_too_late_to_use_is_dropped_and_recorded() {
+fn an_answer_too_late_to_use_settles_its_request_and_is_not_taken() {
     let start = Instant::now();
     let mut waiting = waits(Rules {
         late: Late::Dropped,
@@ -457,15 +462,8 @@ fn an_answer_too_late_to_use_is_dropped_and_recorded() {
     sent(&mut waiting, 7, start);
     turn(&mut waiting, start + LIMIT, 0);
     assert_eq!(waiting.answered(|asked| *asked == 7), None);
-    let (_, told) = events(&mut waiting, start + LIMIT, 0);
-    assert_eq!(
-        gaps(&told),
-        [(0x11d2, Some("practice"), 12, GapKind::AnsweredTooLate)]
-    );
-    // It settled the request: nothing is left to hold or to record.
     assert!(waiting.check(|asked| *asked == 7).is_ok());
-    let (_, told) = events(&mut waiting, start + LIMIT * 9, 0);
-    assert_eq!(gaps(&told), []);
+    assert_eq!(waiting.open().count(), 0);
 }
 
 #[test]
@@ -482,7 +480,6 @@ fn an_answer_that_names_no_request_is_taken_only_until_that_is_given_up() {
         turn(&mut waiting, start + LIMIT + SETTLED, 0);
         turn(&mut waiting, start + LIMIT + after, 0);
         assert_eq!(waiting.answered(|asked| *asked == 7).is_some(), taken);
-        assert!(waiting.dropped.is_empty());
     }
 }
 
@@ -493,8 +490,7 @@ fn a_request_the_player_took_back_may_have_its_answer_dropped() {
     sent(&mut waiting, 7, start);
     waiting.release(start, Late::Dropped, |asked| *asked == 7);
     assert_eq!(waiting.answered(|asked| *asked == 7), None);
-    let Packet { opcode, length } = waiting.dropped[0];
-    assert_eq!((opcode, length), (0x11d2, 12));
+    assert_eq!(waiting.open().count(), 0);
 }
 
 #[test]

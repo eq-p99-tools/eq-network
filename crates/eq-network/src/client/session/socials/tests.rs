@@ -238,7 +238,7 @@ fn an_unanswered_assist_can_be_asked_again_and_its_late_answer_selects_nothing()
             let mut answer =
                 Message::Event(WorldEvent::Assisted(socials::Assisted { target: Some(7) }));
             feature.explain(&mut answer, world, Instant::now());
-            !matches!(answer, Message::Withheld)
+            !matches!(answer, Message::Dropped(_))
         };
         let wait = |feature: &mut Socials, world: &mut World, seconds| {
             testing::run(|out| {
@@ -259,6 +259,7 @@ fn an_unanswered_assist_can_be_asked_again_and_its_late_answer_selects_nothing()
         // Never answered, the next goes without zoning, and has its own answer.
         assert_eq!(assists(&mut feature, &mut world), 1);
         wait(&mut feature, &mut world, 6);
+        wait(&mut feature, &mut world, 9);
         wait(&mut feature, &mut world, 17);
         assert_eq!(assists(&mut feature, &mut world), 1);
         assert!(answer(&mut feature, &world));

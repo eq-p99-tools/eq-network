@@ -723,10 +723,28 @@ impl Feature for Raids {
         ) && self.raid.is_none()
             && world.ready()
         {
-            *message = Message::Withheld;
+            *message = Message::Dropped("raid roles with no raid known");
             return;
         }
         self.list(update);
+    }
+
+    fn hears(&self, message: &Message, world: &World) -> bool {
+        match message {
+            Message::FindGeometry(_) => world.ready(),
+            Message::Event(WorldEvent::Raid(
+                RaidUpdate::DelegationExpansion { .. }
+                | RaidUpdate::FindPcRank { .. }
+                | RaidUpdate::Leadership { .. }
+                | RaidUpdate::Delegation(_)
+                | RaidUpdate::Created { .. }
+                | RaidUpdate::Added(_)
+                | RaidUpdate::Leader { .. }
+                | RaidUpdate::Removed { .. }
+                | RaidUpdate::Disbanded,
+            )) => true,
+            _ => false,
+        }
     }
 
     fn admit(&mut self, message: &Message, _world: &mut World, now: Instant) -> Result<()> {

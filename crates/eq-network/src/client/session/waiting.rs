@@ -80,9 +80,8 @@ pub(super) enum Late {
     /// As much as one in time until the request is given up, which then
     /// forgets it: later, it could not be told from other news.
     AppliesUntilGivenUp,
-    /// Nothing: what it is about has moved on. A
-    /// [`GapKind::AnsweredTooLate`] record tells of one that comes before
-    /// the request is given up.
+    /// Nothing: what it is about has moved on. It settles the request, and
+    /// its feature drops it as it drops one nobody asked for.
     Dropped,
 }
 
@@ -271,8 +270,6 @@ pub(super) struct Waiting<T> {
     undelivered: Option<Instant>,
     /// How the requests stood when the host was last told.
     told: WaitState,
-    /// The dropped answers still to record, by their requests.
-    dropped: Vec<Packet>,
 }
 
 impl<T> Waiting<T> {
@@ -288,7 +285,6 @@ impl<T> Waiting<T> {
             entries: VecDeque::new(),
             undelivered: None,
             told: WaitState::Settled,
-            dropped: Vec::new(),
         }
     }
 
@@ -425,7 +421,6 @@ impl<T> Waiting<T> {
         let entry = self.entries.remove(index)?;
         let in_time = entry.stage == Stage::Waiting;
         if !in_time && entry.late == Late::Dropped {
-            self.dropped.extend(entry.packet);
             return None;
         }
         Some(Answered {
@@ -454,6 +449,28 @@ impl<T> Waiting<T> {
     /// come, and are then worth what `late` says. True when one was waited
     /// for.
     pub(super) fn release(&mut self, now: Instant, late: Late, ended: impl Fn(&T) -> bool) -> bool {
+        self.end(now, late, None, ended)
+    }
+
+    /// Stops waiting for the requests that `answered` tells the server has
+    /// just answered, but for news that may follow. That news is worth taking
+    /// until they are given up, and the answer proves the link for that. True
+    /// when one was waited for.
+    pub(super) fn answered_but_for_more(
+        &mut self,
+        now: Instant,
+        answered: impl Fn(&T) -> bool,
+    ) -> bool {
+        self.end(now, Late::AppliesUntilGivenUp, Some(now), answered)
+    }
+
+    fn end(
+        &mut self,
+        now: Instant,
+        late: Late,
+        heard: Option<Instant>,
+        ended: impl Fn(&T) -> bool,
+    ) -> bool {
         let mut any = false;
         for entry in &mut self.entries {
             if ended(&entry.asked) {
@@ -462,6 +479,9 @@ impl<T> Waiting<T> {
                     entry.stage = Stage::Late;
                     entry.ended = Some(now);
                     any = true;
+                }
+                if entry.heard.is_none() {
+                    entry.heard = heard;
                 }
             }
         }
@@ -486,9 +506,6 @@ impl<T> Waiting<T> {
         session_id: u64,
         out: &mut Out<'_, '_>,
     ) -> Result<bool> {
-        for packet in std::mem::take(&mut self.dropped) {
-            self.record(packet, GapKind::AnsweredTooLate, out)?;
-        }
         let expired = self.expire(now, out)?;
         self.tell(session_id, out)?;
         Ok(expired)
@@ -540,18 +557,14 @@ impl<T> Waiting<T> {
                 self.request.name(),
                 waited.as_millis()
             ))?;
-            self.record(*packet, GapKind::Unanswered, out)?;
+            out.log.gap_unsampled(
+                packet.opcode,
+                Some(self.request.name()),
+                packet.length,
+                GapKind::Unanswered,
+            )?;
         }
         Ok(expired)
-    }
-
-    fn record(&self, packet: Packet, kind: GapKind, out: &mut Out<'_, '_>) -> Result<()> {
-        out.log.gap_unsampled(
-            packet.opcode,
-            Some(self.request.name()),
-            packet.length,
-            kind,
-        )
     }
 
     /// Tells the host how the requests stand, when that changed.

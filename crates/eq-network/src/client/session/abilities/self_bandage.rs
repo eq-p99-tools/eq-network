@@ -2,10 +2,7 @@
 //! holds until the server says how it ended. The reply names neither the
 //! bandager nor the one bandaged.
 use super::{bind_wound, strings, BindWoundUpdate, Refusal, World};
-use crate::client::session::{
-    feature::Out,
-    waiting::{Late, Waiting},
-};
+use crate::client::session::{feature::Out, waiting::Waiting};
 use anyhow::Result;
 use eq_network_game::{
     inventory::{Inventory, InventorySlot, InventoryUpdate},
@@ -201,7 +198,7 @@ impl Bandages {
         // send the stock record of.
         let waited = if ended.stock.is_some() {
             self.waiting
-                .release(now, Late::AppliesUntilGivenUp, |attempt| attempt.replied)
+                .answered_but_for_more(now, |attempt| attempt.replied)
         } else {
             self.waiting
                 .answered(|attempt| attempt.replied)

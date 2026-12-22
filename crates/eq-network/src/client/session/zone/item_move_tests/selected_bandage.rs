@@ -431,7 +431,8 @@ fn p99_a_bandage_without_its_reply_or_stock_record_can_go_again_without_zoning()
         assert!(world.inventory.bandage_stock_uncertain(InventorySlot(22)));
         let command = bind(&world, later);
         assert_eq!(press(&mut features, &mut world, command, later).sent, []);
-        // Heard from all along, the server took none.
+        // The server was heard from and never said so: it took none.
+        tick(&mut features, &mut world, limit + 3);
         let later = tick(&mut features, &mut world, given_up);
         assert!(!world.inventory.bandage_placement_unconfirmed());
         assert_eq!(

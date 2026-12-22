@@ -647,6 +647,7 @@ fn a_poison_the_server_never_answers_can_be_put_on_again() {
         Some(PoisoningAnswer::Refused { reason, .. })
             if reason == "No answer from the server about that poison yet. Try again in a moment"
     ));
+    assert_eq!(tick(&mut belongings, &mut world, 25), 0);
     assert_eq!(tick(&mut belongings, &mut world, 33), 0);
     assert!(started(click(&mut belongings, &mut world)));
     assert_eq!(tick(&mut belongings, &mut world, 11), 1);
@@ -1735,9 +1736,13 @@ fn a_list_with_no_window_open_is_dropped() {
         quantity: 0,
         item: item(3),
     }]);
-    let outcome = testing::run(|out| belongings.observe(&list, &mut world, out));
+    let outcome = testing::run(|out| {
+        out.log.open_packet(0x3140, None, 1);
+        belongings.observe(&list, &mut world, out)
+    });
     outcome.result.unwrap();
-    assert!(matches!(outcome.events[..], [ClientEvent::Diagnostic(_)]));
+    assert!(matches!(&outcome.events[..], [ClientEvent::Gap(gap)]
+        if matches!(gap.kind, crate::client::GapKind::Dropped { .. })));
 }
 
 #[test]

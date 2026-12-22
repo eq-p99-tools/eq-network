@@ -24,6 +24,8 @@ zeroize.workspace = true
 [features]
 # Bodies built from the field list, for the session's own tests only.
 test-bodies = []
+# The unfinished RoF2 client's packets (docs/adding-a-generation.md).
+rof2 = []
 
 [dev-dependencies]
 serde_json.workspace = true

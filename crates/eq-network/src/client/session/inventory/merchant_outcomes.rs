@@ -70,6 +70,14 @@ fn expire(belongings: &mut Belongings, world: &mut World) -> Outcome<Result<()>>
 
 /// The time passes in which a trade that ran out of time may yet be made.
 fn give_up(belongings: &mut Belongings, world: &mut World) -> Outcome<Result<()>> {
+    // The server is heard from meanwhile.
+    for seconds in [6, 9] {
+        testing::run(|out| {
+            belongings.tick(Instant::now() + Duration::from_secs(seconds), world, out)
+        })
+        .result
+        .unwrap();
+    }
     testing::run(|out| belongings.tick(Instant::now() + Duration::from_secs(14), world, out))
 }
 
@@ -697,7 +705,7 @@ fn titanium_results_and_removals_keep_their_wire_merchant_identity() {
     removal[8..].copy_from_slice(&3_u32.to_le_bytes());
     let mut news = message::titanium(merchant::DELETE_OPCODE, &removal).remove(0);
     belongings.explain(&mut news, &world, Instant::now());
-    assert!(matches!(news, Message::Withheld));
+    assert!(matches!(news, Message::Dropped(_)));
 
     sent(&mut belongings, &mut world, &buy(3));
     let accepted = |merchant_id| {
@@ -707,7 +715,7 @@ fn titanium_results_and_removals_keep_their_wire_merchant_identity() {
     };
     let mut stale = accepted(8);
     belongings.explain(&mut stale, &world, Instant::now());
-    assert!(matches!(stale, Message::Withheld));
+    assert!(matches!(stale, Message::Dropped(_)));
     assert!(belongings.trades.active());
     assert_eq!(world.coins.purse, Some(Coins::from_copper(1000)));
 
