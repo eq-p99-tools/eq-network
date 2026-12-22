@@ -83,6 +83,8 @@ fn seconds(count: u64) -> Duration {
 #[derive(Clone, Copy)]
 struct Link {
     unheard: u64,
+    /// When it was last heard, on a connection that keeps the time.
+    heard_at: Option<Instant>,
     unacknowledged: u64,
 }
 
@@ -91,6 +93,7 @@ impl From<u64> for Link {
     fn from(broken: u64) -> Self {
         Self {
             unheard: broken,
+            heard_at: None,
             unacknowledged: broken,
         }
     }
@@ -105,6 +108,9 @@ impl Sink for Link {
     }
     fn last_received_seconds(&self) -> u64 {
         self.unheard
+    }
+    fn last_received_at(&self) -> Option<Instant> {
+        self.heard_at
     }
     fn unacknowledged_seconds(&self) -> u64 {
         self.unacknowledged
@@ -303,6 +309,7 @@ fn a_quiet_server_ends_the_hold_but_the_same_waits_until_it_is_heard() {
     let start = Instant::now();
     let quiet = |second| Link {
         unheard: second,
+        heard_at: None,
         unacknowledged: 0,
     };
     let mut waiting = waits(SPENDS);
@@ -328,10 +335,11 @@ fn one_datagram_after_the_limit_is_enough_wherever_it_falls_between_the_turns() 
     let start = Instant::now();
     let ended = start + LIMIT;
     let tick = Duration::from_millis(50);
-    for early in [true, false] {
+    // Whole seconds tell a datagram within a second of the limit from none only
+    // if the server is heard again; the exact time always does.
+    for (after, exact) in [(0, true), (3, true), (20, true), (3, false), (20, false)] {
         for phase in 1..50 {
-            let datagram = if early { seconds(3) } else { seconds(20) };
-            let heard = ended + datagram + Duration::from_millis(phase);
+            let heard = ended + seconds(after) + Duration::from_millis(phase);
             let mut waiting = waits(SPENDS);
             sent(&mut waiting, 7, start);
             let mut now = ended;
@@ -339,19 +347,22 @@ fn one_datagram_after_the_limit_is_enough_wherever_it_falls_between_the_turns() 
                 let last = if now < heard { start } else { heard };
                 let quiet = Link {
                     unheard: now.duration_since(last).as_secs(),
+                    heard_at: exact.then_some(last),
                     unacknowledged: 0,
                 };
                 turn(&mut waiting, now, quiet);
                 if waiting.late().next().is_none() {
                     break now;
                 }
-                assert!(now < heard + AGAIN, "phase {phase} ms");
+                assert!(now < heard + AGAIN * 2, "{after} s and {phase} ms");
                 now += tick;
             };
             let due = (ended + AGAIN).max(heard + SETTLED);
+            // Whole seconds count from the earliest it can have come.
+            let early = if exact { Duration::ZERO } else { seconds(1) };
             assert!(
-                given_up >= due && given_up <= due + tick * 2,
-                "phase {phase} ms"
+                given_up + early >= due && given_up <= due + tick * 2,
+                "{after} s and {phase} ms"
             );
         }
     }
@@ -367,6 +378,7 @@ fn a_datagram_from_before_the_limit_is_no_reason_to_give_up() {
         let now = start + seconds(second);
         let quiet = Link {
             unheard: now.saturating_duration_since(heard).as_secs(),
+            heard_at: None,
             unacknowledged: 0,
         };
         turn(&mut waiting, now, quiet);
@@ -443,6 +455,7 @@ fn the_host_hears_how_the_requests_stand_and_gets_one_record_of_the_silence() {
     assert_eq!(states(&told), []);
     let quiet = Link {
         unheard: SETTLED.as_secs(),
+        heard_at: None,
         unacknowledged: 0,
     };
     let (_, told) = events(&mut waiting, heard + SETTLED, quiet);
