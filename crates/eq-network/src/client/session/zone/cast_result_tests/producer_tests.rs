@@ -1,6 +1,7 @@
 //! Keyed producer settlement through the real admitted dispatcher and receive loop.
 use super::*;
 use eq_network_game::{
+    bandolier::{BeltItem, BeltUse, BELT_SLOTS},
     knights::KnightAbility,
     spells::{self, CastProducerKey, CastProducerOutcome},
 };
@@ -271,14 +272,12 @@ fn producer_manual_item_belt_knight_and_discipline_refusals_keep_exact_identity(
                 (command, CastProducerKey::ItemUse { request_id: 1 })
             }
             1 => (
-                ClientCommand::Inventory(Stamp::now(5).on(InventoryCommand::UseBelt(
-                    eq_network_game::bandolier::BeltUse {
-                        request_id: 11,
-                        belt_slot: 0,
-                        target_id: OWN,
-                        installed_class_spell: None,
-                    },
-                ))),
+                ClientCommand::Inventory(Stamp::now(5).on(InventoryCommand::UseBelt(BeltUse {
+                    request_id: 11,
+                    belt_slot: 0,
+                    target_id: OWN,
+                    installed_class_spell: None,
+                }))),
                 CastProducerKey::BeltUse { request_id: 11 },
             ),
             2 => {
@@ -351,7 +350,16 @@ fn producer_wrong_refresh_and_unmatched_mana_never_settle() {
     );
 }
 
+/// An item's own song, then a belt item whose cast starts while the song is
+/// kept.
 fn song_clicks(stream: &mut CastStream) -> (ClientCommand, ClientCommand) {
+    stream.features.provided[0] = Box::new(
+        crate::client::session::casting::Casting::with_titanium_combat(
+            true,
+            Duration::from_secs(4300),
+        )
+        .with_belt_use(),
+    );
     stream.world.player.corrected().unwrap().class = Some(8);
     let mut first = stream.click();
     let ClientCommand::Inventory(Stamped {
@@ -362,15 +370,20 @@ fn song_clicks(stream: &mut CastStream) -> (ClientCommand, ClientCommand) {
         unreachable!()
     };
     request.installed_class_spell = Some(true);
-    let mut second = first.clone();
-    let ClientCommand::Inventory(Stamped {
-        command: InventoryCommand::Use(request),
-        ..
-    }) = &mut second
-    else {
-        unreachable!()
-    };
-    request.request_id = 2;
+    let item_id = stream.world.inventory.items()[&request.slot].details.id;
+    let mut belt: [Option<BeltItem>; BELT_SLOTS] = Default::default();
+    belt[0] = Some(BeltItem {
+        item_id,
+        icon: 1,
+        name: "Belt item".into(),
+    });
+    *stream.world.belt = Some(Box::new(belt));
+    let second = ClientCommand::Inventory(Stamp::now(5).on(InventoryCommand::UseBelt(BeltUse {
+        request_id: 2,
+        belt_slot: 0,
+        target_id: OWN,
+        installed_class_spell: Some(true),
+    })));
     (first, second)
 }
 
@@ -410,7 +423,7 @@ fn producer_song_replacement_settles_displaced_same_spell_key_after_new_pending(
     result.result.unwrap();
     settlement(
         &result.events,
-        CastProducerKey::ItemUse { request_id: 2 },
+        CastProducerKey::BeltUse { request_id: 2 },
         &CastProducerOutcome::StatePublished,
     );
 }
@@ -825,7 +838,7 @@ fn producer_belt_reuses_its_id_and_only_its_refresh_slot_settles() {
         .contains(&Capability::UsingPotionBelt));
     let _item = stream.click();
     *stream.world.belt = Some(Box::new([
-        Some(eq_network_game::bandolier::BeltItem {
+        Some(BeltItem {
             item_id: 42,
             icon: 1,
             name: "Synthetic item".into(),
@@ -834,14 +847,12 @@ fn producer_belt_reuses_its_id_and_only_its_refresh_slot_settles() {
         None,
         None,
     ]));
-    let command = ClientCommand::Inventory(Stamp::now(5).on(InventoryCommand::UseBelt(
-        eq_network_game::bandolier::BeltUse {
-            request_id: 1,
-            belt_slot: 0,
-            target_id: OWN,
-            installed_class_spell: None,
-        },
-    )));
+    let command = ClientCommand::Inventory(Stamp::now(5).on(InventoryCommand::UseBelt(BeltUse {
+        request_id: 1,
+        belt_slot: 0,
+        target_id: OWN,
+        installed_class_spell: None,
+    })));
     let sent = submit(&mut stream, command);
     sent.result.unwrap();
     assert_eq!(sent.sent.len(), 1);

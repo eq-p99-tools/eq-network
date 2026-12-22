@@ -29,7 +29,12 @@ use eq_network_game::{
     waits::WaitedRequest,
     world::WorldEvent,
 };
-use eq_network_game::{objects::ObjectAnswer, stamp::Admitted};
+use eq_network_game::{
+    objects::ObjectAnswer,
+    server_rules::{CombineClear, ServerRules, StationItems},
+    stamp::Admitted,
+    GameDialect,
+};
 use eq_network_game::{stamp::Stamp, stamp::Stamped, tradeskills::ContainerCommand};
 use std::time::{Duration, Instant};
 
@@ -75,7 +80,7 @@ enum Container {
         view: ContainerView,
         placement: Instant,
         received: Instant,
-        scope: Scope,
+        scope: StationItems,
         rearm: Option<Rearm>,
     },
     /// The close was sent. Its station-only inventory stream is retiring.
@@ -216,7 +221,7 @@ impl OpenContainer {
         if !matches!(
             self.0,
             Some(Container::Open {
-                scope: Scope::Ordinary,
+                scope: StationItems::Ordinary,
                 ..
             })
         ) {
@@ -287,11 +292,19 @@ pub(super) struct Tradeskills {
     combines: Waiting<Combine>,
     /// When the open container's reach was last checked.
     reach_checked: Option<Instant>,
-    scope: Scope,
+    scope: StationItems,
     inventory_changed: Option<Instant>,
-    /// TAKP and Quarm (6.598): the clear comes before the reset, and a close
-    /// leaves the container's items in it.
-    eqmac: bool,
+    clear: CombineClear,
+    program: GameDialect,
+}
+
+/// The tests' own: as on `EQEmu`.
+#[cfg(test)]
+impl Default for Tradeskills {
+    fn default() -> Self {
+        let server = eq_network_game::server_rules::Server::EqEmu;
+        Self::new(server.dialect(), server.rules())
+    }
 }
 
 /// A combine sent.
@@ -305,28 +318,30 @@ struct Combine {
     clear: bool,
 }
 
-impl Default for Tradeskills {
-    fn default() -> Self {
+impl Tradeskills {
+    /// Combines with the client program played, under the server's rules.
+    pub(super) const fn new(program: GameDialect, rules: &ServerRules) -> Self {
         Self {
             openings: Waiting::new(WaitedRequest::StationOpening),
             closings: Waiting::new(WaitedRequest::StationClosing),
             combines: Waiting::new(WaitedRequest::Combine),
             reach_checked: None,
-            scope: Scope::default(),
+            scope: rules.station_items.value,
             inventory_changed: None,
-            eqmac: false,
+            clear: rules.combine_clear.value,
+            program,
         }
     }
-}
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Scope {
-    #[default]
-    All,
-    Ordinary,
-}
+    /// Whether the server lets go of a container as TAKP and Quarm do with
+    /// the Mac program (6.598): a close leaves the container's items in it.
+    const fn eqmac(&self) -> bool {
+        match self.program {
+            GameDialect::EqMac => true,
+            GameDialect::Titanium | GameDialect::Rof2 => false,
+        }
+    }
 
-impl Tradeskills {
     /// The container whose combine holds the inventory.
     fn combining(&self) -> Option<InventorySlot> {
         self.combines
@@ -366,9 +381,7 @@ impl Tradeskills {
         {
             combine.reset = true;
         }
-        if self.eqmac {
-            // Both Mac servers send `OP_ClearObject` before the reset, so
-            // no clear follows it.
+        if self.clear.reset_is_last() {
             self.take_clear();
         }
         self.combines
@@ -395,11 +408,11 @@ impl Tradeskills {
             world.inventory.received() && !world.inventory.stale(),
             "The world container inventory is unavailable.",
         )?;
-        if self.scope == Scope::Ordinary
+        if self.scope.ordinary_only()
             || matches!(
                 world.container.0,
                 Some(Container::Open {
-                    scope: Scope::Ordinary,
+                    scope: StationItems::Ordinary,
                     ..
                 })
             )
@@ -407,14 +420,6 @@ impl Tradeskills {
             station_ingredients(&world.inventory)?;
         }
         Ok(())
-    }
-
-    /// TAKP's and Quarm's combines and world containers (6.598).
-    pub(super) fn eqmac() -> Self {
-        Self {
-            eqmac: true,
-            ..Self::default()
-        }
     }
 
     /// The server no longer counts the player as the user of a world
@@ -459,14 +464,6 @@ impl Tradeskills {
             .map_err(|refused| NotDone::from(refused).ends_session())?;
         self.closings
             .sent(view.drop_id, &close, world.session_id(), out)
-    }
-
-    /// Native carried combines and ordinary stations opened by the server.
-    pub(super) fn ordinary() -> Self {
-        Self {
-            scope: Scope::Ordinary,
-            ..Self::default()
-        }
     }
 
     fn carried_refusal(
@@ -597,7 +594,7 @@ impl Tradeskills {
                 .is_some_and(|object| {
                     if let Some(kind) = reply_kind {
                         kind == view.object_type
-                    } else if self.scope == Scope::Ordinary {
+                    } else if self.scope.ordinary_only() {
                         object.ordinary_station_kind().map(u32::from) == Some(view.object_type)
                     } else {
                         object.object_type == view.object_type
@@ -616,7 +613,7 @@ impl Tradeskills {
                 received: out.now,
                 rearm,
                 scope: if reply_kind.is_some() {
-                    Scope::Ordinary
+                    StationItems::Ordinary
                 } else {
                     self.scope
                 },
@@ -679,10 +676,10 @@ impl Tradeskills {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Handled {
-        let ordered_reopen = self.scope == Scope::All && !self.combine_open();
+        let ordered_reopen = !self.scope.ordinary_only() && !self.combine_open();
         let error = match check_open(
             (drop_id, created),
-            self.scope == Scope::Ordinary,
+            self.scope.ordinary_only(),
             ordered_reopen,
             world,
             out,
@@ -815,6 +812,14 @@ fn detach_items(world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
 }
 
 impl Feature for Tradeskills {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("station_items", format!("{:?}", self.scope)),
+            ("combine_clear", format!("{:?}", self.clear)),
+        ]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         use crate::world::Capability;
         vec![Capability::Tradeskills, Capability::WorldContainers]
@@ -886,7 +891,7 @@ impl Feature for Tradeskills {
             );
         }
         self.combines.check(|combine| !combine.reset)?;
-        if self.scope == Scope::Ordinary && container != WORLD_CONTAINER {
+        if self.scope.ordinary_only() && container != WORLD_CONTAINER {
             if let Some(refusal) = self.carried_refusal(container, created, world) {
                 return Ok(out.log.send(ClientEvent::World(WorldEvent::CombineAnswer(
                     Admitted {
@@ -956,9 +961,9 @@ impl Feature for Tradeskills {
             Message::Event(WorldEvent::Combine(CombineUpdate::Answered)) => {
                 self.combine_reset(out.now);
             }
-            Message::ContainerReleased if self.eqmac => self.released(world, out)?,
+            Message::ContainerReleased if self.eqmac() => self.released(world, out)?,
             Message::Event(WorldEvent::Death(death))
-                if self.eqmac && world.is_player(death.spawn_id) && world.container.is_open() =>
+                if self.eqmac() && world.is_player(death.spawn_id) && world.container.is_open() =>
             {
                 // Neither Mac server closes a dead player's container until
                 // they leave the zone; the session closes it as it does out
@@ -1055,7 +1060,7 @@ impl Feature for Tradeskills {
     fn hears(&self, message: &Message, world: &World) -> bool {
         world.ready()
             && match message {
-                Message::ContainerReleased => self.eqmac,
+                Message::ContainerReleased => self.eqmac(),
                 Message::TradeskillNoRecipe => true,
                 _ => false,
             }

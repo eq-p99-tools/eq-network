@@ -83,6 +83,12 @@ impl Reuse {
         }
     }
 
+    /// The estimate, for the rule table.
+    #[cfg(test)]
+    pub(super) const fn estimate(&self) -> Duration {
+        self.estimate
+    }
+
     /// Record remaining server reuse at receipt so admission delay cannot
     /// extend the timer.
     pub(super) fn received(&mut self, remaining: Duration, now: Instant) {

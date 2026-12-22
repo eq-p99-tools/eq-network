@@ -1,7 +1,7 @@
 use super::super::super::feature::testing;
 use super::*;
 use crate::client::session::{feature::Feature, ClientEvent};
-use eq_network_game::{abilities::AbilityAnswer, stamp::Admitted};
+use eq_network_game::{abilities::AbilityAnswer, server_rules::BandageStock, stamp::Admitted};
 use eq_network_game::{
     inventory::{Inventory, InventoryUpdate},
     message::Message,
@@ -89,7 +89,7 @@ fn pick_notifications_and_short_replies_leave_the_cast_and_split_hold_in_place()
     use eq_network_game::{abilities::PICK_POCKET_OPCODE, money::CoinCommand, spells::CastCommand};
 
     let now = Instant::now();
-    let mut abilities = Abilities::new(&Ability::ALL);
+    let mut abilities = Abilities::new(&Ability::ALL, BandageStock::Unwatched);
     let mut world = player(&[(67, 5)]);
     *world.target = crate::client::session::targeting::Target::from(42);
     let sent = press(&mut abilities, &world, (Ability::Begging, false), now);
@@ -132,7 +132,7 @@ fn pick_notifications_and_short_replies_leave_the_cast_and_split_hold_in_place()
 fn two_sent_asks_need_two_answers_and_admission_clears_any_remaining_hold() {
     use eq_network_game::abilities::{AskAnswer, AskOutcome};
 
-    let mut abilities = Abilities::new(&Ability::ALL);
+    let mut abilities = Abilities::new(&Ability::ALL, BandageStock::Unwatched);
     let mut world = player(&[(67, 5)]);
     *world.target = crate::client::session::targeting::Target::from(42);
     let beg = (Ability::Begging, false);
@@ -183,7 +183,7 @@ fn an_ask_the_server_never_answers_holds_spells_only_for_so_long() {
             .collect::<Vec<_>>()
     };
     for ability in [Ability::Begging, Ability::PickPockets] {
-        let mut abilities = Abilities::new(&Ability::ALL);
+        let mut abilities = Abilities::new(&Ability::ALL, BandageStock::Unwatched);
         let mut world = player(&[(67, 5), (48, 5)]);
         world.player.corrected().unwrap().class = Some(9);
         *world.target = crate::client::session::targeting::Target::from(42);
@@ -227,7 +227,7 @@ fn an_ask_the_server_never_answers_holds_spells_only_for_so_long() {
 
 #[test]
 fn fishing_checks_run_in_the_programs_order_and_a_standing_cast_shows_the_pole() {
-    let mut abilities = Abilities::new(&Ability::ALL);
+    let mut abilities = Abilities::new(&Ability::ALL, BandageStock::Unwatched);
     let mut world = player(&[]);
     let now = Instant::now();
     // Everything wrong at once: each fix shows the next line.
@@ -294,7 +294,7 @@ fn fishing_checks_run_in_the_programs_order_and_a_standing_cast_shows_the_pole()
 
 #[test]
 fn a_frozen_player_uses_none_of_them() {
-    let mut abilities = Abilities::new(&Ability::ALL);
+    let mut abilities = Abilities::new(&Ability::ALL, BandageStock::Unwatched);
     let mut world = player(&[(48, 20), (62, 20)]);
     world.posture.observed(PostureState::Frozen);
     for ability in [Ability::Fishing, Ability::PickPockets, Ability::SenseTraps] {
@@ -306,7 +306,7 @@ fn a_frozen_player_uses_none_of_them() {
 
 #[test]
 fn pick_pockets_asks_of_an_npc_close_by_with_the_players_own_skill() {
-    let mut abilities = Abilities::new(&Ability::ALL);
+    let mut abilities = Abilities::new(&Ability::ALL, BandageStock::Unwatched);
     let mut world = player(&[(48, 37)]);
     let pick = (Ability::PickPockets, false);
     let now = Instant::now();
@@ -356,7 +356,7 @@ fn pick_pockets_asks_of_an_npc_close_by_with_the_players_own_skill() {
     assert_eq!(line(&press(&mut abilities, &world, pick, now)), None);
     assert_eq!(press(&mut abilities, &world, pick, now).sent, []);
     set(&mut world, 46, Some(own_level + 5));
-    let mut fresh = Abilities::new(&Ability::ALL);
+    let mut fresh = Abilities::new(&Ability::ALL, BandageStock::Unwatched);
     let player_picked = press(&mut fresh, &world, pick, now);
     assert_eq!(line(&player_picked), None);
     assert_eq!(opcodes(&player_picked), [0x2ad8]);
@@ -401,8 +401,14 @@ fn under_the_worlds_ruleset_four_a_players_pockets_ask_eligibility_and_levels() 
         spawn.level = level;
         world.spawns.insert(spawn);
     };
-    let refusal =
-        |world: &World| line(&press(&mut Abilities::new(&Ability::ALL), world, pick, now));
+    let refusal = |world: &World| {
+        line(&press(
+            &mut Abilities::new(&Ability::ALL, BandageStock::Unwatched),
+            world,
+            pick,
+            now,
+        ))
+    };
     let mut world = player(&[(48, 37)]);
     *world.target = crate::client::session::targeting::Target::from(46);
     *world.ruleset = Some(4);
@@ -436,14 +442,19 @@ fn under_the_worlds_ruleset_four_a_players_pockets_ask_eligibility_and_levels() 
     set(&mut world, 7, false, 4);
     assert_eq!(refusal(&world), Some(0x307b));
     set(&mut world, 7, true, 4);
-    let picked = press(&mut Abilities::new(&Ability::ALL), &world, pick, now);
+    let picked = press(
+        &mut Abilities::new(&Ability::ALL, BandageStock::Unwatched),
+        &world,
+        pick,
+        now,
+    );
     assert_eq!(line(&picked), None);
     assert_eq!(opcodes(&picked), [0x2ad8]);
 }
 
 #[test]
 fn begging_wants_an_npc_close_by_and_the_player_seen() {
-    let mut abilities = Abilities::new(&Ability::ALL);
+    let mut abilities = Abilities::new(&Ability::ALL, BandageStock::Unwatched);
     let mut world = player(&[(67, 12)]);
     let beg = (Ability::Begging, false);
     let now = Instant::now();
@@ -471,7 +482,7 @@ fn begging_wants_an_npc_close_by_and_the_player_seen() {
 #[test]
 fn begging_and_pick_pockets_reach_flat_from_origin_to_origin_and_refuse_a_corpse() {
     // Read R49-31 b: the flat (x, y) distance, height ignored, at most 15.
-    let mut abilities = Abilities::new(&Ability::ALL);
+    let mut abilities = Abilities::new(&Ability::ALL, BandageStock::Unwatched);
     let mut world = player(&[(48, 20), (67, 20)]);
     let now = Instant::now();
     let place = |world: &mut World, id, kind, (x, z): (f32, f32)| {
@@ -505,7 +516,7 @@ fn begging_and_pick_pockets_reach_flat_from_origin_to_origin_and_refuse_a_corpse
         [0x2ad8]
     );
     // Just past 15 flat: out of reach, whatever the height.
-    let mut fresh = Abilities::new(&Ability::ALL);
+    let mut fresh = Abilities::new(&Ability::ALL, BandageStock::Unwatched);
     place(&mut world, 44, SpawnKind::Npc, (15.1, 0.0));
     assert_eq!(
         line(&press(&mut fresh, &world, (Ability::Begging, false), now)),
@@ -532,7 +543,7 @@ fn begging_and_pick_pockets_reach_flat_from_origin_to_origin_and_refuse_a_corpse
 
 #[test]
 fn the_trap_skills_send_their_treasure_messages_only_at_a_treasure() {
-    let mut abilities = Abilities::new(&Ability::ALL);
+    let mut abilities = Abilities::new(&Ability::ALL, BandageStock::Unwatched);
     let mut world = player(&[(17, 5), (62, 5)]);
     let now = Instant::now();
     // No target is needed.
@@ -560,7 +571,7 @@ fn the_trap_skills_send_their_treasure_messages_only_at_a_treasure() {
 
 #[test]
 fn pick_lock_acts_only_on_a_treasure_and_otherwise_says_nothing() {
-    let mut abilities = Abilities::new(&Ability::ALL);
+    let mut abilities = Abilities::new(&Ability::ALL, BandageStock::Unwatched);
     let mut world = player(&[(35, 5)]);
     let pick = (Ability::PickLock, false);
     let now = Instant::now();
@@ -583,7 +594,7 @@ fn pick_lock_acts_only_on_a_treasure_and_otherwise_says_nothing() {
 
 #[test]
 fn tracking_asks_for_the_list_then_sends_its_second_message() {
-    let mut abilities = Abilities::new(&Ability::ALL);
+    let mut abilities = Abilities::new(&Ability::ALL, BandageStock::Unwatched);
     let world = player(&[(53, 5)]);
     let pressed = press(
         &mut abilities,

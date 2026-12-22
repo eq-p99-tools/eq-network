@@ -3,6 +3,8 @@ use super::*;
 use eq_network_game::confirmations::{sacrifice, titanium_sacrifice_answer, OfferAnswer};
 use eq_network_game::{stamp::Admitted, stamp::Stamp, zoning::ZoningAnswer};
 
+const WAIT: Duration = Duration::from_secs(3600);
+
 fn ready(session_id: u64) -> World {
     let mut world = World::new(session_id);
     *world.admitted = Some(Instant::now());
@@ -66,7 +68,7 @@ fn refused(events: &[ClientEvent], expected: ConsentId) {
 #[test]
 fn sacrifice_yes_and_no_require_an_exact_question_and_answer_only_once() {
     for accept in [false, true] {
-        let mut feature = Sacrifice::new(TITANIUM_SACRIFICE_TIMEOUT);
+        let mut feature = Sacrifice::new(WAIT);
         let mut world = ready(5);
         let absent = ConsentId {
             session_id: 5,
@@ -113,7 +115,7 @@ fn sacrifice_yes_and_no_require_an_exact_question_and_answer_only_once() {
 #[test]
 fn sacrifice_replacement_even_identical_rejects_old_and_foreign_question_answers() {
     for caster in [581, 582] {
-        let mut feature = Sacrifice::new(TITANIUM_SACRIFICE_TIMEOUT);
+        let mut feature = Sacrifice::new(WAIT);
         let mut world = ready(5);
         let now = Instant::now();
         let old = ask(&mut feature, &mut world, &offer(581), now);
@@ -158,7 +160,7 @@ fn sacrifice_replacement_even_identical_rejects_old_and_foreign_question_answers
 
 #[test]
 fn sacrifice_raw_offer_before_admission_never_becomes_an_answerable_question() {
-    let mut feature = Sacrifice::new(TITANIUM_SACRIFICE_TIMEOUT);
+    let mut feature = Sacrifice::new(WAIT);
     let mut world = World::new(5);
     let observed = testing::run(|out| {
         feature.observe(
@@ -187,7 +189,7 @@ fn sacrifice_raw_offer_before_admission_never_becomes_an_answerable_question() {
 #[test]
 fn sacrifice_admission_reset_cannot_answer_or_expire_the_previous_sessions_offer() {
     for admitted in [false, true] {
-        let mut feature = Sacrifice::new(TITANIUM_SACRIFICE_TIMEOUT);
+        let mut feature = Sacrifice::new(WAIT);
         let mut world = ready(5);
         let now = Instant::now();
         let old = ask(&mut feature, &mut world, &offer(581), now);
@@ -252,7 +254,7 @@ fn sacrifice_death_transfer_and_logout_interrupt_without_sending_an_answer() {
         Message::ZoneOffer(transfer),
         Message::LoggedOut,
     ] {
-        let mut feature = Sacrifice::new(TITANIUM_SACRIFICE_TIMEOUT);
+        let mut feature = Sacrifice::new(WAIT);
         let mut world = ready(5);
         let question = ask(&mut feature, &mut world, &offer(581), Instant::now());
         let interrupted = testing::run(|out| feature.observe(&message, &mut world, out));
@@ -277,7 +279,7 @@ fn sacrifice_death_transfer_and_logout_interrupt_without_sending_an_answer() {
 
 #[test]
 fn sacrifice_native_hour_deadline_is_strict_and_declines_once() {
-    let mut feature = Sacrifice::new(TITANIUM_SACRIFICE_TIMEOUT);
+    let mut feature = Sacrifice::new(WAIT);
     let mut world = ready(5);
     let now = Instant::now();
     let question = ask(&mut feature, &mut world, &offer(581), now);
@@ -334,7 +336,7 @@ fn sacrifice_native_hour_deadline_is_strict_and_declines_once() {
 
 #[test]
 fn sacrifice_replacement_does_not_decline_the_old_offer_into_the_new_question() {
-    let mut feature = Sacrifice::new(TITANIUM_SACRIFICE_TIMEOUT);
+    let mut feature = Sacrifice::new(WAIT);
     let mut world = ready(5);
     let now = Instant::now();
     let old = ask(&mut feature, &mut world, &offer(581), now);
@@ -358,7 +360,7 @@ fn sacrifice_replacement_does_not_decline_the_old_offer_into_the_new_question() 
 
 #[test]
 fn sacrifice_transport_end_discards_consent_before_any_later_answer_or_timeout() {
-    let mut feature = Sacrifice::new(TITANIUM_SACRIFICE_TIMEOUT);
+    let mut feature = Sacrifice::new(WAIT);
     let mut world = ready(5);
     let question = ask(&mut feature, &mut world, &offer(581), Instant::now());
     feature.connection_ended(&mut world);

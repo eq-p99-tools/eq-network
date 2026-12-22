@@ -200,7 +200,7 @@ fn world_owned(
                         .creation()
                         .map(super::super::creation::Creation::rules),
                     deletion.connection_id(),
-                    server.deletion(),
+                    server.rules().deletion.value,
                     log,
                 )?;
                 deletion.observe(&list, log)?;

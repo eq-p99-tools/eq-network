@@ -47,7 +47,7 @@ fn enter(feature: &Hazards, world: &World, out: &mut Out<'_, '_>) -> Result<()> 
         zone: "example".into(),
         player: Box::new(world.player.as_ref().unwrap().clone()),
         far_clip: None,
-        spell_landing_flag: None,
+        server: eq_network_game::server_rules::Server::EqEmu,
         zone_id: 0,
     }))
 }

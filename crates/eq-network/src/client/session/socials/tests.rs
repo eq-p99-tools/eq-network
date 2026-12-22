@@ -1,7 +1,15 @@
 use super::super::{feature::testing, ClientEvent};
 use super::*;
 use eq_network_game::stamp::Stamp;
-use eq_network_game::{socials::SocialAnswer, stamp::Admitted};
+use eq_network_game::{server_rules::Server, socials::SocialAnswer, stamp::Admitted};
+
+fn socials(server: Server) -> Socials {
+    Socials::new(server.dialect(), server.rules())
+}
+
+fn surnames(server: Server) -> Surnames {
+    Surnames::new(server.rules().surname_limits.value)
+}
 
 #[test]
 fn titles_are_asked_for_once_and_chosen_only_from_the_latest_list() {
@@ -109,7 +117,7 @@ fn titles_are_asked_for_once_and_chosen_only_from_the_latest_list() {
 fn a_surname_goes_to_the_server_as_given() {
     let mut world = World::new(5);
     *world.own_spawn = Some(7);
-    let mut feature = Surnames::default();
+    let mut feature = surnames(Server::EqEmu);
     let mut run = |world: &mut World, surname: &str| {
         let command = ClientCommand::Name(Stamp::now(5).on(NameCommand::SetSurname {
             surname: surname.into(),
@@ -178,17 +186,17 @@ fn a_mac_surname_is_100_bytes_and_refused_first_only_where_the_servers_say_the_c
     };
     // Under level 20, and over 19 characters: refused before sending.
     assert!(refused(&ask(
-        &mut Surnames::eqmac(),
+        &mut surnames(Server::Takp),
         &mut at_level(19),
         "Exemplum"
     )));
     assert!(refused(&ask(
-        &mut Surnames::eqmac(),
+        &mut surnames(Server::Takp),
         &mut at_level(20),
         &"a".repeat(20)
     )));
     // 19 characters at level 20 go, in the 100-byte record.
-    let mut feature = Surnames::eqmac();
+    let mut feature = surnames(Server::Takp);
     let outcome = ask(&mut feature, &mut at_level(20), &"a".repeat(19));
     assert_eq!(outcome.sent.len(), 1);
     assert_eq!(outcome.sent[0].opcode, 0xc441);
@@ -196,7 +204,7 @@ fn a_mac_surname_is_100_bytes_and_refused_first_only_where_the_servers_say_the_c
     assert_eq!(&outcome.sent[0].body[68..87], "a".repeat(19).as_bytes());
     // Titanium keeps its own bounds.
     let outcome = testing::run(|out| {
-        Surnames::default().handle(
+        surnames(Server::EqEmu).handle(
             &ClientCommand::Name(Stamp::now(5).on(NameCommand::SetSurname {
                 surname: "a".repeat(25),
             })),
@@ -210,7 +218,7 @@ fn a_mac_surname_is_100_bytes_and_refused_first_only_where_the_servers_say_the_c
 #[test]
 fn every_surname_answer_reaches_the_host_asked_or_not() {
     let world = World::new(5);
-    let mut feature = Surnames::default();
+    let mut feature = surnames(Server::EqEmu);
     let mut unasked = Message::Event(WorldEvent::SurnameAnswer {
         accepted: true,
         last_name: "Exemplum".into(),
@@ -221,7 +229,7 @@ fn every_surname_answer_reaches_the_host_asked_or_not() {
 
 #[test]
 fn an_unanswered_assist_can_be_asked_again_and_its_late_answer_selects_nothing() {
-    for mut feature in [Socials::project1999(), Socials::eqmac()] {
+    for mut feature in [socials(Server::Project1999), socials(Server::Takp)] {
         let mut world = World::new(5);
         *world.own_spawn = Some(7);
         world
@@ -271,7 +279,7 @@ fn an_unanswered_assist_can_be_asked_again_and_its_late_answer_selects_nothing()
 fn eqmac_socials_roll_assist_emote_and_yell_in_the_mac_packets() {
     use crate::world::Capability;
     let wire = &super::super::wire::EqMac;
-    let mut feature = Socials::eqmac();
+    let mut feature = socials(Server::Takp);
     assert_eq!(
         feature.capabilities(),
         [
@@ -324,14 +332,14 @@ fn eqmac_socials_roll_assist_emote_and_yell_in_the_mac_packets() {
         [socials::eqmac_assist(301)]
     );
     // Never oneself.
-    let mut feature = Socials::eqmac();
+    let mut feature = socials(Server::Takp);
     assert_eq!(run(&mut feature, &assist(7), &mut world).sent, []);
 }
 
 #[test]
 fn a_mac_emote_is_1026_bytes_and_heard_as_the_others_hear_it() {
     let wire = &super::super::wire::EqMac;
-    let mut feature = Socials::eqmac();
+    let mut feature = socials(Server::Takp);
     let mut world = World::new(5);
     let emote = ClientCommand::Social(Stamp::now(5).on(SocialCommand::Emote {
         text: "waves.".into(),
@@ -391,7 +399,7 @@ fn sheathe_and_aggressive_flip_their_bit_in_two_opcodes_and_say_nothing() {
     let mut own = testing::spawn(7, eq_network_game::world::SpawnKind::Player);
     own.appearance.states = SpawnStates::WEAPON_SHEATHED;
     world.spawns.insert(own);
-    let mut feature = Socials::default();
+    let mut feature = socials(Server::EqEmu);
     let toggle = |feature: &mut Socials, world: &mut World, stance| {
         let command = ClientCommand::Social(
             Stamp {
@@ -455,13 +463,13 @@ fn sheathe_and_aggressive_flip_their_bit_in_two_opcodes_and_say_nothing() {
             stance: Stance::Sheathed,
         }),
     );
-    assert!(Socials::default().owns(&command));
-    assert!(Socials::project1999().owns(&command));
-    assert!(!Socials::eqmac().owns(&command));
-    assert!(Socials::default()
+    assert!(socials(Server::EqEmu).owns(&command));
+    assert!(socials(Server::Project1999).owns(&command));
+    assert!(!socials(Server::Takp).owns(&command));
+    assert!(socials(Server::EqEmu)
         .capabilities()
         .contains(&crate::world::Capability::WeaponStances));
-    assert!(Socials::project1999()
+    assert!(socials(Server::Project1999)
         .capabilities()
         .contains(&crate::world::Capability::WeaponStances));
 }
@@ -475,11 +483,11 @@ fn rewind_sends_an_empty_message_on_eqemu_and_p99_and_says_nothing() {
         }
         .on(SocialCommand::Rewind),
     );
-    assert!(!Socials::eqmac().owns(&command));
-    assert!(!Socials::eqmac()
+    assert!(!socials(Server::Takp).owns(&command));
+    assert!(!socials(Server::Takp)
         .capabilities()
         .contains(&crate::world::Capability::Rewinding));
-    for mut feature in [Socials::default(), Socials::project1999()] {
+    for mut feature in [socials(Server::EqEmu), socials(Server::Project1999)] {
         assert!(feature.owns(&command));
         assert!(feature
             .capabilities()
@@ -507,13 +515,13 @@ fn movelog_and_webupdate_go_on_both_titanium_policies_and_say_nothing() {
             .on(social),
         )
     };
-    let mac = Socials::eqmac();
+    let mac = socials(Server::Takp);
     assert!(!mac.owns(&command(SocialCommand::MoveLog)));
     assert!(!mac.owns(&command(SocialCommand::WebUpdate)));
     assert!(!mac
         .capabilities()
         .contains(&crate::world::Capability::ServerReports));
-    for mut feature in [Socials::default(), Socials::project1999()] {
+    for mut feature in [socials(Server::EqEmu), socials(Server::Project1999)] {
         assert!(feature
             .capabilities()
             .contains(&crate::world::Capability::ServerReports));
@@ -547,7 +555,7 @@ fn dice_emotes_and_assists_go_to_the_server() {
     let mut world = World::new(5);
     *world.own_spawn = Some(7);
     let run = |world: &mut World, command: ClientCommand| {
-        testing::run(|out| Socials::default().handle(&command, world, out))
+        testing::run(|out| socials(Server::EqEmu).handle(&command, world, out))
     };
     let rolled = run(
         &mut world,
@@ -621,7 +629,7 @@ fn an_emote_animation_goes_out_only_for_a_spawned_player_not_known_to_sit() {
         }
         .on(SocialCommand::Animate { animation: 0x4d }),
     );
-    let mut feature = Socials::default();
+    let mut feature = socials(Server::EqEmu);
     assert!(feature.owns(&animate));
     let mut world = World::new(5);
     let report = testing::run(|out| feature.handle(&animate, &mut world, out));
@@ -650,7 +658,7 @@ fn a_yell_sends_the_empty_yell_for_help_with_no_target_or_posture_test() {
         }
         .on(SocialCommand::YellForHelp),
     );
-    for mut feature in [Socials::default(), Socials::project1999()] {
+    for mut feature in [socials(Server::EqEmu), socials(Server::Project1999)] {
         // No target, no own spawn, sitting or not: the handler tests none.
         let mut world = World::new(5);
         let yelled = testing::run(|out| feature.handle(&yell, &mut world, out));
@@ -666,7 +674,7 @@ fn a_yell_sends_the_empty_yell_for_help_with_no_target_or_posture_test() {
 
 #[test]
 fn a_project1999_social_emote_drops_one_leading_space_and_echoes_nothing() {
-    let mut feature = Socials::project1999();
+    let mut feature = socials(Server::Project1999);
     let mut world = World::new(5);
     *world.own_spawn = Some(7);
     let social = |text: &str| {
@@ -689,7 +697,7 @@ fn a_project1999_social_emote_drops_one_leading_space_and_echoes_nothing() {
 
 #[test]
 fn p99_weapon_stance_sends_the_existing_titanium_state_request() {
-    let mut feature = Socials::project1999();
+    let mut feature = socials(Server::Project1999);
     let mut world = World::new(5);
     *world.own_spawn = Some(7);
     world

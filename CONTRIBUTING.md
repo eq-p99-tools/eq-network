@@ -34,6 +34,7 @@ cargo +1.99.0 check --manifest-path fuzz/Cargo.toml
 Remove-Item Env:CUSTOM_LIBFUZZER_PATH  # or `cargo fuzz` can't link
 $env:RUSTDOCFLAGS = '-D warnings'
 cargo +1.99.0 doc --workspace --all-features --no-deps
+cargo +1.99.0 doc --workspace --no-deps
 ```
 
 `contrib/check.ps1` runs the same rustfmt, Clippy and rustdoc commands and

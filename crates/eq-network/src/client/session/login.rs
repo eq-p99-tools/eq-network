@@ -7,7 +7,6 @@
 use super::{
     coverage::{Stage, Unheard},
     cstr, le32,
-    servers::server_type,
     wire::{Titanium, Wire},
 };
 use crate::{
@@ -20,6 +19,7 @@ use crate::{
 };
 use anyhow::{bail, ensure, Context, Result};
 use eq_network_game::{
+    server_rules::Server,
     servers::{ServerChoice, ServerRefusal, ServerStatus},
     GameDialect,
 };
@@ -411,13 +411,30 @@ impl<T> WorldChoice<T> {
         config: &ClientConfig,
         log: &mut Events<'_>,
     ) -> Result<Option<&T>> {
-        let server_type = server_type(config.protocol);
+        let server = config.protocol.server();
         let (kept, hidden): (Vec<_>, Vec<_>) = servers
             .into_iter()
-            .partition(|(_, shown)| server_type.plays_on(&shown.name));
+            .partition(|(_, shown)| server.shows(&shown.name));
         let (listed, servers): (Vec<T>, Vec<ServerChoice>) = kept.into_iter().unzip();
         let listed = self.listed.insert(listed);
         let configured = config.server.as_str();
+        // A world known to be another server's would be played under the
+        // wrong rules, so it is refused and never left out in silence.
+        for (_, shown) in &hidden {
+            let Some(owner) = Server::owning(&shown.name).filter(|owner| *owner != server) else {
+                continue;
+            };
+            let (owner, chosen) = (owner.name(), server.name());
+            let wrong = format!(
+                "\"{}\" is a {owner} world, and {chosen} was chosen: log in with {owner} instead",
+                shown.name
+            );
+            let nothing_else = configured.is_empty() && servers.is_empty();
+            if nothing_else || shown.name.eq_ignore_ascii_case(configured) {
+                bail!(wrong);
+            }
+            log.diagnostic(format!("World left out of the list: {wrong}"))?;
+        }
         if configured.is_empty() {
             self.worlds = Some(Worlds::publish(servers, log)?);
             return Ok(None);

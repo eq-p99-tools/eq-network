@@ -2,6 +2,7 @@ use super::super::feature::testing;
 use super::*;
 use eq_network_game::{
     inventory::{Inventory, InventoryUpdate},
+    server_rules::Server,
     tradeskills::titanium_combine,
 };
 
@@ -262,7 +263,7 @@ fn a_station_whose_last_news_never_comes_leaves_the_next_one_free() {
 fn a_combine_the_server_never_answers_ends_on_every_server_and_is_not_sent_twice() {
     for eqmac in [false, true] {
         let mut tradeskills = if eqmac {
-            Tradeskills::eqmac()
+            Tradeskills::new(GameDialect::EqMac, Server::Takp.rules())
         } else {
             Tradeskills::default()
         };

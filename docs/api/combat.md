@@ -33,8 +33,9 @@ has since selected. Unknown con/damage values remain observable. Neither target
 range nor weapon eligibility is recalculated by the normal toggle owner.
 See [combat evidence and limits](../quarm-combat.md).
 
-Hosts can read `Client::consider_npcs_by_level` before connecting. Every
-current server policy prefers the reply's color. The policy affects display
+`considers_by_level` in the [server's rules](../../API-CONTRACT.md#server-rules) says
+whether the color is worked out from the level instead. On every server today
+the reply's color is preferred. The rule affects display
 only and leaves the received color and faction available separately. The
 `combat::Consideration::faction` docs give the wire order and cite the pinned
 server swaps.

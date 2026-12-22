@@ -14,7 +14,7 @@ fn entered(out: &mut Out<'_, '_>) -> Result<()> {
         zone_id: 1,
         player: Box::new(testing::player(7)),
         far_clip: None,
-        spell_landing_flag: Some(4),
+        server: eq_network_game::server_rules::Server::EqEmu,
     }))
 }
 

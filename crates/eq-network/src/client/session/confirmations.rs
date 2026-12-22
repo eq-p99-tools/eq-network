@@ -8,6 +8,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::server_rules::{AfterYes, Questions, ServerRules};
 use eq_network_game::{confirmations::ConsentCommand, stamp::Stamped};
 use eq_network_game::{
     confirmations::{
@@ -22,16 +23,6 @@ use std::{
     collections::BTreeSet,
     time::{Duration, Instant},
 };
-
-/// Titanium's five-minute consent window. `eqgame.exe` opens translocate at
-/// 0x4561bd and resurrection at 0x459b61. The timer at 0x547f0a dismisses
-/// with result 2 (0x547eff). Both callback branches send a decline
-/// (translocate at 0x499ef3 and resurrection at 0x499f3a).
-pub(super) const TITANIUM_TIMEOUT: Duration = Duration::from_secs(300);
-
-/// Sacrifice's distinct hour-long question (`eqgame.exe` 0x453062 passes
-/// 3,600,000 to the confirmation manager, with callback 0x499a49 case 0x65).
-pub(super) const TITANIUM_SACRIFICE_TIMEOUT: Duration = Duration::from_secs(3600);
 
 /// Bound the replay history without ever evicting an identity that could replay.
 const MAX_ISSUED_CONSENT: usize = 1024;
@@ -195,6 +186,11 @@ impl Sacrifice {
 }
 
 impl Feature for Sacrifice {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![("sacrifice_wait", format!("{:?}", Some(self.timeout)))]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         vec![crate::world::Capability::Sacrifice]
     }
@@ -309,26 +305,23 @@ impl Feature for Sacrifice {
 pub(super) struct Translocate {
     pending: Pending<TranslocateOffer>,
     timeout: Duration,
-    p99: bool,
+    shown: Questions,
+    /// Who moves the player: the client follows a completion of the offer it
+    /// accepted, and of no other.
+    after_yes: AfterYes,
     /// One explicit Yes awaiting a matching received continuation.
     accepted: Option<ConsentOffer<TranslocateOffer>>,
 }
 
 impl Translocate {
-    pub(super) fn new(timeout: Duration) -> Self {
+    /// Translocates under the server's rules.
+    pub(super) fn new(rules: &ServerRules) -> Self {
         Self {
             pending: Pending::default(),
-            timeout,
-            p99: false,
+            timeout: rules.translocate_wait.value,
+            shown: rules.translocate_question.value,
+            after_yes: rules.translocate_yes.value,
             accepted: None,
-        }
-    }
-
-    /// P99's Titanium continuation requires the same accepted offer.
-    pub(super) fn project1999() -> Self {
-        Self {
-            p99: true,
-            ..Self::new(TITANIUM_TIMEOUT)
         }
     }
 
@@ -360,6 +353,15 @@ impl Translocate {
 }
 
 impl Feature for Translocate {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("translocate_question", format!("{:?}", self.shown)),
+            ("translocate_yes", format!("{:?}", self.after_yes)),
+            ("translocate_wait", format!("{:?}", self.timeout)),
+        ]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         vec![crate::world::Capability::Translocate]
     }
@@ -399,7 +401,7 @@ impl Feature for Translocate {
             offer: question.offer.clone(),
             accept,
         })?;
-        if self.p99 && accept {
+        if self.after_yes.client_follows() && accept {
             self.accepted = Some(question);
         }
         Ok(closed(
@@ -428,7 +430,7 @@ impl Feature for Translocate {
             self.accepted = None;
         }
         if let Message::TranslocateCompleted(completed) = message {
-            let completed = if self.p99 {
+            let completed = if self.after_yes.client_follows() {
                 self.complete(completed, world, out.now)
             } else {
                 Err("a translocate completion this server is not known to send")
@@ -438,12 +440,12 @@ impl Feature for Translocate {
         let Message::TranslocateOffer(offer) = message else {
             return Ok(());
         };
-        if self.p99 && self.accepted.is_some() {
+        if self.shown.addressed() && self.accepted.is_some() {
             return out
                 .log
                 .dropped("a translocate offer while an accepted one is under way");
         }
-        if self.p99 && !offer.valid_p99_question() {
+        if self.shown.addressed() && !offer.valid_p99_question() {
             return out
                 .log
                 .dropped("a translocate offer whose fields ask no question");
@@ -453,7 +455,7 @@ impl Feature for Translocate {
             world,
             ConsentKind::Translocate,
             out.now + self.timeout,
-            self.p99.then(|| offer.wire_identity()),
+            self.shown.addressed().then(|| offer.wire_identity()),
         ) {
             Ok(question) => out
                 .log

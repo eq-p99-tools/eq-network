@@ -3,9 +3,10 @@ mod ranged;
 
 use super::{
     feature::{Feature, Handled, Out, Refused, World},
-    ClientCommand, ClientEvent, ServerProtocol,
+    ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::server_rules::ServerRules;
 use eq_network_game::GameDialect;
 use eq_network_game::{combat::CombatAnswer, stamp::Admitted};
 use eq_network_game::{combat::CombatCommand, stamp::Stamp, stamp::Stamped};
@@ -73,28 +74,28 @@ impl Combat {
         clippy::match_same_arms,
         reason = "each RoF2 arm stays its own until a read of its program replaces it (6.489)"
     )]
-    pub(super) fn new(protocol: ServerProtocol) -> Self {
-        use ranged::SkillAdmission;
+    pub(super) fn new(rules: &ServerRules) -> Self {
         Self {
-            attack_notice: match GameDialect::from(protocol) {
+            attack_notice: match rules.server.dialect() {
                 GameDialect::Titanium => false,
                 // Titanium's, inferred for RoF2 (6.489).
                 GameDialect::Rof2 => false,
                 GameDialect::EqMac => true,
             },
-            shots: match protocol {
-                ServerProtocol::EqEmu => Some(ranged::Shots::new(SkillAdmission::ServerCap)),
-                ServerProtocol::Project1999 => {
-                    Some(ranged::Shots::new(SkillAdmission::ReportedRank))
-                }
-                // RoF2's server type offers no features yet.
-                ServerProtocol::Quarm | ServerProtocol::Takp | ServerProtocol::EqEmuRof2 => None,
-            },
+            shots: rules.ranged_rank.value.map(ranged::Shots::new),
         }
     }
 }
 
 impl Feature for Combat {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![(
+            "ranged_rank",
+            format!("{:?}", self.shots.as_ref().map(ranged::Shots::rank_rule)),
+        )]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         use crate::world::Capability;
         let mut capabilities = vec![Capability::Combat];
@@ -258,6 +259,7 @@ pub(super) fn test_ranged_inventory(
 mod tests {
     use super::super::feature::testing;
     use super::*;
+    use eq_network_game::server_rules::Server;
     use eq_network_game::world::SpawnKind;
     use eq_network_game::{stamp::Admitted, zoning::ZoningAnswer};
     use std::time::Instant;
@@ -266,7 +268,7 @@ mod tests {
     fn a_local_death_clears_the_ranged_wait() {
         use eq_network_game::combat::ranged::{RangedAttack, RangedKind, RangedLoadout};
 
-        let mut combat = Combat::new(ServerProtocol::EqEmu);
+        let mut combat = Combat::new(Server::EqEmu.rules());
         let mut world = World::new(5);
         *world.own_spawn = Some(7);
         let mut player = testing::player(7);
@@ -305,7 +307,7 @@ mod tests {
 
     #[test]
     fn the_eqmac_program_sends_its_notice_before_the_toggle() {
-        let mut combat = Combat::new(ServerProtocol::Takp);
+        let mut combat = Combat::new(Server::Takp.rules());
         let mut world = World::new(5);
         *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));
@@ -338,7 +340,7 @@ mod tests {
 
     #[test]
     fn the_player_considers_only_a_spawn_they_can_see() {
-        let mut combat = Combat::new(ServerProtocol::Project1999);
+        let mut combat = Combat::new(Server::Project1999.rules());
         let mut world = World::new(5);
         *world.own_spawn = Some(7);
         world.player.admit(testing::player(7));

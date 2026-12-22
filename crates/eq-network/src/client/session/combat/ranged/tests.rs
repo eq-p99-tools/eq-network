@@ -81,7 +81,7 @@ fn first_eligible_quiver_shortens_only_bow_recovery_at_the_native_boundary() {
             inventory.apply(InventoryUpdate::Set(vec![item]));
         }
         *world.inventory = inventory.into();
-        let mut shots = Shots::new(SkillAdmission::ReportedRank);
+        let mut shots = Shots::new(RangedRank::ReportedRank);
         let now = Instant::now();
         let attack = attack(&world);
         let before = (*world.inventory).clone();
@@ -107,7 +107,7 @@ fn first_eligible_quiver_shortens_only_bow_recovery_at_the_native_boundary() {
 #[test]
 fn a_new_loadout_uses_the_last_submission_time_and_rejects_the_old_intent() {
     let mut world = setup(RangedKind::Archery);
-    let mut shots = Shots::new(SkillAdmission::ServerCap);
+    let mut shots = Shots::new(RangedRank::ServerCap);
     let first = Instant::now();
     let old = attack(&world);
     attempt(&mut shots, &world, old, first, true);
@@ -168,7 +168,7 @@ fn unconfirmed_or_unreadable_earlier_slots_do_not_authorize_a_shorter_reuse() {
     inventory.apply(InventoryUpdate::Settled);
     assert!(!inventory.custody_known(InventorySlot(22)));
     *world.inventory = inventory.clone().into();
-    let mut shots = Shots::new(SkillAdmission::ServerCap);
+    let mut shots = Shots::new(RangedRank::ServerCap);
     let uncertain = attack(&world);
     let retry = now + Duration::from_millis(2125);
     attempt(&mut shots, &world, uncertain, now, true);
@@ -222,7 +222,7 @@ fn a_failed_submission_does_not_start_the_ranged_wait() {
     }
 
     let world = setup(RangedKind::Archery);
-    let mut shots = Shots::new(SkillAdmission::ServerCap);
+    let mut shots = Shots::new(RangedRank::ServerCap);
     let now = Instant::now();
     let attack = attack(&world);
     let command = asked(&world, attack, now);

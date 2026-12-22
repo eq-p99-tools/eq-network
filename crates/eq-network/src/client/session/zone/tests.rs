@@ -2043,7 +2043,7 @@ fn every_titanium_server_takes_liquid_damage_and_the_mac_era_ones_do_not() {
                 zone: "example".to_owned(),
                 player: Box::new(player),
                 far_clip: None,
-                spell_landing_flag: None,
+                server: eq_network_game::server_rules::Server::EqEmu,
                 zone_id: 0,
             }))?;
             let commands = [LiquidHazard::Drowning, LiquidHazard::Lava].map(|hazard| {
@@ -2107,7 +2107,7 @@ fn liquid_ticks_follow_current_worker_inputs_and_completed_falls_survive_correct
             zone: "example".to_owned(),
             player: Box::new(player),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_network_game::server_rules::Server::EqEmu,
             zone_id: 0,
         }))?;
         let liquid = |hazard, revision, position, sampled_at| {
@@ -2722,7 +2722,7 @@ fn a_bleed_out_report_is_the_players_death_to_every_feature_and_the_host() {
             Box::new(BleedingOut::new(-11, Some(naked))),
         ],
         choices: Vec::new(),
-        spell_landing_flag: None,
+        server: eq_network_game::server_rules::Server::EqEmu,
         answers_list_polls: false,
         dialect: eq_network_game::GameDialect::Titanium,
         server_filters_at_once: false,
@@ -2780,7 +2780,7 @@ fn a_forget_waits_only_on_a_pending_cast_request_as_the_programs_right_click() {
     let mut features = Features {
         provided: vec![Box::new(Casting::default())],
         choices: Vec::new(),
-        spell_landing_flag: None,
+        server: eq_network_game::server_rules::Server::EqEmu,
         answers_list_polls: false,
         dialect: eq_network_game::GameDialect::Titanium,
         server_filters_at_once: false,
@@ -2871,7 +2871,7 @@ fn an_unconfirmed_cast_precedes_the_same_spell_retry_and_its_begin() {
     let mut features = Features {
         provided: vec![Box::new(Casting::default())],
         choices: Vec::new(),
-        spell_landing_flag: None,
+        server: eq_network_game::server_rules::Server::EqEmu,
         answers_list_polls: false,
         dialect: eq_network_game::GameDialect::Titanium,
         server_filters_at_once: false,
@@ -2956,7 +2956,7 @@ fn a_late_begin_keeps_its_request_and_gem_through_the_zone_stream() {
     let mut features = Features {
         provided: vec![Box::new(Casting::default())],
         choices: Vec::new(),
-        spell_landing_flag: None,
+        server: eq_network_game::server_rules::Server::EqEmu,
         answers_list_polls: false,
         dialect: eq_network_game::GameDialect::Titanium,
         server_filters_at_once: false,
@@ -3105,7 +3105,7 @@ fn news_that_never_settles_ends_the_session() {
     let mut features = Features {
         provided: vec![Box::new(Echo)],
         choices: Vec::new(),
-        spell_landing_flag: None,
+        server: eq_network_game::server_rules::Server::EqEmu,
         answers_list_polls: false,
         dialect: eq_network_game::GameDialect::Titanium,
         server_filters_at_once: false,
@@ -3288,7 +3288,7 @@ fn a_command_no_feature_takes_is_refused_as_unavailable() {
     let mut features = Features {
         provided: Vec::new(),
         choices: Vec::new(),
-        spell_landing_flag: None,
+        server: eq_network_game::server_rules::Server::EqEmu,
         answers_list_polls: false,
         dialect: eq_network_game::GameDialect::Titanium,
         server_filters_at_once: false,
@@ -3975,7 +3975,7 @@ fn movement_counter_snapshot_is_not_a_gameplay_notice_or_after_command() {
             Box::new(super::super::motion::Motion::new(true, false, None)),
         ],
         choices: vec![],
-        spell_landing_flag: None,
+        server: eq_network_game::server_rules::Server::EqEmu,
         answers_list_polls: false,
         dialect: eq_network_game::GameDialect::Titanium,
         server_filters_at_once: false,

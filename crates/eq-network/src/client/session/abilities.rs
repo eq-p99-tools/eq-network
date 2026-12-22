@@ -26,6 +26,7 @@ use eq_network_game::{
     inventory::InventoryUpdate,
     message::Message,
     request::Request,
+    server_rules::BandageStock,
     waits::WaitedRequest,
     world::{PlayerState, Position, PostureState, SpawnKind, WorldEvent},
     GameDialect,
@@ -55,13 +56,6 @@ struct CheckedBandage {
     receiver: u16,
     /// The receiver's name, unless it is the player.
     target: Option<String>,
-}
-
-impl Default for Abilities {
-    /// Every ability listed.
-    fn default() -> Self {
-        Self::new(&Ability::ALL)
-    }
 }
 
 /// Why the player cannot use an ability now: this library's words, and the
@@ -227,22 +221,14 @@ fn bandage_receiver(
 
 impl Abilities {
     /// The abilities a server type lists.
-    pub(super) fn new(listed: &'static [Ability]) -> Self {
+    pub(super) const fn new(listed: &'static [Ability], stock: BandageStock) -> Self {
         Self {
             listed,
             ready: BTreeMap::new(),
             sneaking: false,
-            bandages: self_bandage::Bandages::new(false),
+            bandages: self_bandage::Bandages::new(stock),
             fishing_until: None,
             asks: Waiting::new(WaitedRequest::Ask),
-        }
-    }
-
-    /// The bandager waits independently for result and stock evidence, for either receiver.
-    pub(super) fn with_self_bandage(listed: &'static [Ability]) -> Self {
-        Self {
-            bandages: self_bandage::Bandages::new(true),
-            ..Self::new(listed)
         }
     }
 
@@ -383,7 +369,7 @@ impl Abilities {
         } else {
             Ok(())
         };
-        let (stock, (receiver, target)) = if self.bandages.follows_stock {
+        let (stock, (receiver, target)) = if self.bandages.stock.followed() {
             let stock = self_bandage::check(world, actor)?;
             let receiver = bandage_receiver(world, (actor, position), reaches)?;
             recovered?;
@@ -441,7 +427,7 @@ impl Abilities {
             GameDialect::Titanium => world.posture.current() == Some(PostureState::Standing),
             GameDialect::EqMac | GameDialect::Rof2 => false,
         };
-        let follows_stock = self.bandages.follows_stock;
+        let follows_stock = self.bandages.stock.followed();
         if kneel || follows_stock {
             self.bandages
                 .waiting()
@@ -620,6 +606,11 @@ impl Abilities {
 }
 
 impl Feature for Abilities {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![("bandage_stock", format!("{:?}", self.bandages.stock))]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         vec![crate::world::Capability::Abilities]
     }
@@ -666,7 +657,7 @@ impl Feature for Abilities {
         if let Some(ended) = ended {
             let stock_uncertain = ended.stock.is_some();
             Self::finish_bandage(ended, world, out)?;
-            if self.bandages.follows_stock {
+            if self.bandages.stock.followed() {
                 out.log.send(ClientEvent::World(WorldEvent::BindWound(
                     BindWoundUpdate::Unconfirmed { stock_uncertain },
                 )))?;

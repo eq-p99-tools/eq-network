@@ -79,6 +79,15 @@ impl Creation for EqMac {
     }
 }
 
+/// How a server that creates characters by these rules is asked for one.
+pub(super) fn by(rules: creation::Rules) -> &'static dyn Creation {
+    match rules {
+        creation::Rules::Classic => &Classic,
+        creation::Rules::Titanium => &Titanium,
+        creation::Rules::EqMac => &EqMac,
+    }
+}
+
 /// A character the player asked for, as far as the world has taken it.
 pub(super) struct Creating {
     creation: &'static dyn Creation,

@@ -178,7 +178,7 @@ pub fn scrub(clip: &mut Clip, names: &[String]) -> Result<Report> {
                         whole.copy_from_slice(&filler);
                     }
                 }
-            } else if text.len() >= 4 && is_text(text) {
+            } else if text.len() >= 8 || (text.len() >= 4 && is_text(text)) {
                 // Anything else could be a number here.
                 replace_all(&mut packet.body, text, &filler);
             }
@@ -867,10 +867,12 @@ mod tests {
             (0x1004, player_said(b"a")),
             (0x5a48, formatted),
             // No text packet: only what can't be a number goes.
-            (0x9999, b"a hi there caf\xe9".to_vec()),
+            (0x9999, b"a hi there caf\xe9 cr\xe8me br\xfbl\xe9e".to_vec()),
+            (0x1004, player_said(b"cr\xe8me br\xfbl\xe9e")),
             // An emote, which names no sender.
             (0x547a, b"abc\xffSomeone waves\0".to_vec()),
-            (0x475a, guild_motd),
+            (0x475a, guild_motd.clone()),
+            (0x3246, guild_motd),
         ] {
             let mut packet = clip.packets[0].clone();
             packet.opcode = opcode;
@@ -878,13 +880,14 @@ mod tests {
             clip.packets.push(packet);
         }
         let report = scrub(&mut clip, &[]).unwrap();
-        assert_eq!(report.texts, 6);
+        assert_eq!(report.texts, 8);
         assert_eq!(clip.packets[1].body[148..], *b"lorem ip\0");
         assert_eq!(clip.packets[4].body[..12], b"abc\xff".repeat(3));
         assert_eq!(clip.packets[4].body[12..], *b"lore of which\0l\0lo\0");
-        assert_eq!(clip.packets[5].body, b"a lorem ip caf\xe9");
-        assert_eq!(clip.packets[6].body, b"abc\xfflorem ipsum d\0");
-        assert_eq!(clip.packets[7].body[136..], *b"lorem ipsum \0");
+        assert_eq!(clip.packets[5].body, b"a lorem ip caf\xe9 lorem ipsum ");
+        assert_eq!(clip.packets[7].body, b"abc\xfflorem ipsum d\0");
+        assert_eq!(clip.packets[8].body[136..], *b"lorem ipsum \0");
+        assert_eq!(clip.packets[9].body[136..], *b"lorem ipsum \0");
     }
 
     #[test]

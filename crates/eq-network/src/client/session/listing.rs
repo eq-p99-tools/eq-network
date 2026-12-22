@@ -12,6 +12,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::server_rules::{AnonymityChange, ServerRules};
 use eq_network_game::settings::SettingCommand;
 use eq_network_game::{listing::ListingAnswer, stamp::Admitted};
 use eq_network_game::{listing::ListingCommand, stamp::Stamped};
@@ -29,13 +30,11 @@ use std::time::{Duration, Instant};
 pub(super) const SETTLING: Duration = Duration::from_millis(500);
 
 /// Away, anonymous and roleplaying, as the player turns them.
-#[derive(Default)]
 pub(super) struct Listing {
     /// Whether the generation's away update is known, so `/afk` is sent.
     away_known: bool,
-    /// Use the native P99 toggle rules and keep sent values separate from
-    /// received listing state.
-    project1999: bool,
+    /// When a change counts, and so which of the program's own rules hold.
+    counts: AnonymityChange,
     /// Whether the player is away, once a change says; until then, as the
     /// admission listed them.
     away: Option<bool>,
@@ -47,19 +46,24 @@ pub(super) struct Listing {
 }
 
 impl Listing {
-    /// The listing, with or without the away update.
-    pub(super) fn new(away_known: bool) -> Self {
+    /// The listing under the server's rules, with or without the away update.
+    pub(super) const fn new(rules: &ServerRules, away_known: bool) -> Self {
         Self {
             away_known,
-            ..Self::default()
+            counts: rules.anonymity_change.value,
+            away: None,
+            anonymity: None,
+            away_sent: None,
+            anonymity_sent: None,
         }
     }
 
-    pub(super) fn project1999() -> Self {
-        Self {
-            away_known: true,
-            project1999: true,
-            ..Self::default()
+    /// Whether what was sent stays apart from what the server reported, with
+    /// the Titanium program's own refusals.
+    const fn waits_for_report(&self) -> bool {
+        match self.counts {
+            AnonymityChange::WhenReported => true,
+            AnonymityChange::AtOnce => false,
         }
     }
 }
@@ -80,7 +84,7 @@ impl Listing {
         now: Instant,
     ) -> Result<ListingChange, (&'static str, Option<u32>)> {
         let player = world.player.as_ref();
-        if self.project1999 && player.is_none_or(|player| player.spawn_id == 0) {
+        if self.waits_for_report() && player.is_none_or(|player| player.spawn_id == 0) {
             return Err(("Your listing is not ready yet.", None));
         }
         let listed = player.map(|player| player.listing).unwrap_or_default();
@@ -116,7 +120,7 @@ impl Listing {
                     ) {
                         // Titanium refuses /anonymous during roleplay with 13235
                         // at 0x472546..0x472573, before the toggle at 0x472578.
-                        if self.project1999
+                        if self.waits_for_report()
                             && matches!(
                                 anonymity,
                                 Anonymity::Roleplaying | Anonymity::AnonymousRoleplaying
@@ -128,7 +132,7 @@ impl Listing {
                             ));
                         }
                         anonymity.anonymous_toggled()
-                    } else if self.project1999 && anonymity == Anonymity::Anonymous {
+                    } else if self.waits_for_report() && anonymity == Anonymity::Anonymous {
                         // The Titanium slash command refuses enabling roleplay
                         // from anonymous (0x46a302).
                         return Err(("Turn off anonymity before enabling roleplay.", Some(8873)));
@@ -151,7 +155,7 @@ impl Listing {
             ListingChange::Anonymity(anonymity) => {
                 // P99 submission starts the pacing interval. Only the player's
                 // received listing can change the basis for the next toggle.
-                if !self.project1999 || sent.is_none() {
+                if !self.waits_for_report() || sent.is_none() {
                     self.anonymity = Some(anonymity);
                 }
                 self.anonymity_sent = sent.or(self.anonymity_sent);
@@ -162,6 +166,11 @@ impl Listing {
 }
 
 impl Feature for Listing {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![("anonymity_change", format!("{:?}", self.counts))]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         vec![crate::world::Capability::Listing]
     }
@@ -192,17 +201,18 @@ impl Feature for Listing {
             _ => return Ok(()),
         })?;
         self.note(change, Some(now));
-        out.log.send(ClientEvent::World(if self.project1999 {
-            WorldEvent::ListingAnswer(Admitted {
-                session_id: world.session_id(),
-                event: ListingAnswer::Requested { change },
-            })
-        } else {
-            WorldEvent::ListingAnswer(Admitted {
-                session_id: world.session_id(),
-                event: ListingAnswer::Set { change },
-            })
-        }))?;
+        out.log
+            .send(ClientEvent::World(if self.waits_for_report() {
+                WorldEvent::ListingAnswer(Admitted {
+                    session_id: world.session_id(),
+                    event: ListingAnswer::Requested { change },
+                })
+            } else {
+                WorldEvent::ListingAnswer(Admitted {
+                    session_id: world.session_id(),
+                    event: ListingAnswer::Set { change },
+                })
+            }))?;
         // The Titanium program's `/roleplay` and `/anonymous` handlers save
         // (0x46a3fa, 0x4726f1; read R49-22g, 6.615). That the save follows
         // the appearance update is inferred.
@@ -377,6 +387,7 @@ mod tests {
     use super::super::{feature::testing, ClientEvent};
     use super::*;
     use eq_network_game::listing;
+    use eq_network_game::server_rules::Server;
     use eq_network_game::stamp::Stamp;
 
     /// What a command sent or, refused, the official string it named.
@@ -519,7 +530,7 @@ mod tests {
 
     #[test]
     fn away_turns_on_and_off_and_waits_for_the_server_between() {
-        let mut feature = Listing::new(true);
+        let mut feature = Listing::new(Server::EqEmu.rules(), true);
         let mut world = World::new(5);
         let away = ClientCommand::Listing(Stamp::now(5).on(ListingCommand::ToggleAway));
         let outcome = testing::run(|out| feature.handle(&away, &mut world, out));
@@ -549,7 +560,7 @@ mod tests {
             (ListingCommand::ToggleAnonymous, Anonymity::Anonymous),
             (ListingCommand::ToggleRoleplay, Anonymity::Roleplaying),
         ] {
-            let mut feature = Listing::project1999();
+            let mut feature = Listing::new(Server::Project1999.rules(), true);
             let mut world = World::new(5);
             world.player.admit(testing::player(7));
             *world.own_spawn = Some(7);
@@ -582,7 +593,7 @@ mod tests {
 
     #[test]
     fn p99_an_unconfirmed_anonymous_request_cannot_veto_roleplay() {
-        let mut feature = Listing::project1999();
+        let mut feature = Listing::new(Server::Project1999.rules(), true);
         let mut world = World::new(5);
         world.player.admit(testing::player(7));
         let anonymous = ClientCommand::Listing(Stamp::now(5).on(ListingCommand::ToggleAnonymous));
@@ -604,7 +615,7 @@ mod tests {
 
     #[test]
     fn p99_slash_toggles_follow_the_native_anonymity_transitions() {
-        let mut feature = Listing::project1999();
+        let mut feature = Listing::new(Server::Project1999.rules(), true);
         let mut world = World::new(5);
         world.player.admit(testing::player(7));
         let anonymous = ClientCommand::Listing(Stamp::now(5).on(ListingCommand::ToggleAnonymous));
@@ -625,7 +636,7 @@ mod tests {
 
     #[test]
     fn roleplay_flips_its_bit_and_anonymous_sets_or_clears_both() {
-        let mut feature = Listing::new(true);
+        let mut feature = Listing::new(Server::EqEmu.rules(), true);
         let mut world = World::new(5);
         let anonymous = ClientCommand::Listing(Stamp::now(5).on(ListingCommand::ToggleAnonymous));
         let roleplay = ClientCommand::Listing(Stamp::now(5).on(ListingCommand::ToggleRoleplay));
@@ -710,7 +721,7 @@ mod tests {
 
     #[test]
     fn a_generation_without_the_away_update_refuses_afk_and_lists_the_rest() {
-        let mut feature = Listing::new(false);
+        let mut feature = Listing::new(Server::EqEmu.rules(), false);
         let mut world = World::new(5);
         assert_eq!(
             run(

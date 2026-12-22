@@ -2,6 +2,7 @@ use super::super::feature::testing;
 use super::*;
 use eq_network_game::movement::MotionAnswer;
 use eq_network_game::movement::{DiagonalRates, MotionSession};
+use eq_network_game::server_rules::Server;
 
 #[test]
 fn a_server_move_within_the_zone_keeps_its_wire_values() {
@@ -396,7 +397,7 @@ fn quarm_same_zone_bind_alias_is_narrow_and_duplicate_approval_is_quiet() {
         *world.admitted = Some(Instant::now());
         let mut transfers = Transfers::new("Tester", Home::Asked);
         if invalid != 1 {
-            transfers = transfers.with_same_zone_bind_reply(185);
+            transfers = transfers.under(Server::Quarm.rules());
         }
         let mut offer = zoning::BindPoint {
             zone_id: 2,

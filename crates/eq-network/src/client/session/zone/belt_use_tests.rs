@@ -44,7 +44,7 @@ impl Belt {
                 Casting::with_titanium_combat(true, Duration::from_secs(4300)).with_belt_use(),
             )],
             choices: Vec::new(),
-            spell_landing_flag: None,
+            server: eq_network_game::server_rules::Server::EqEmu,
             answers_list_polls: false,
             dialect: eq_network_game::GameDialect::Titanium,
             server_filters_at_once: false,
