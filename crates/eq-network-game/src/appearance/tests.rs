@@ -233,6 +233,33 @@ fn wear_changes_update_one_slot() {
 }
 
 #[test]
+fn a_told_wear_change_reads_back() {
+    let look = WornLook {
+        material: 3,
+        color: 0xff10_2030,
+    };
+    let told = titanium_wear(9, TextureSlot::Legs, look).unwrap();
+    assert_eq!(told.opcode, WEAR_CHANGE_OPCODE);
+    assert_eq!(told.body, [9, 0, 3, 0, 0x30, 0x20, 0x10, 0xff, 5]);
+    for slot in TextureSlot::ALL {
+        for look in [look, WornLook::default()] {
+            let told = titanium_wear(9, slot, look).unwrap();
+            assert_eq!(titanium_wear_change(&told.body).unwrap(), look.on(9, slot));
+        }
+    }
+    assert!(titanium_wear(0, TextureSlot::Legs, look).is_err());
+}
+
+#[test]
+fn only_the_playable_races_draw_armor() {
+    let drawn: Vec<_> = (1..=1000).filter(|race| draws_armor(*race)).collect();
+    assert_eq!(
+        drawn,
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 128, 130, 330]
+    );
+}
+
+#[test]
 fn eqmac_wear_changes_preserve_every_slot_material_and_tint_without_reading_padding() {
     for (wire_slot, slot) in (0_u8..9).zip(TextureSlot::ALL) {
         let body = [

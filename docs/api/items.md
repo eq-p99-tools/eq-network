@@ -9,6 +9,7 @@
 - [Augments](#augments)
 - [EQMac inventory decoding policy](#eqmac-inventory-decoding-policy)
 - [Retained base held models](#retained-base-held-models)
+- [What the player wears](#what-the-player-wears)
 - [EQMac wear updates](#eqmac-wear-updates)
 - [Ordinary cursor drops](#ordinary-cursor-drops)
 - [Local loot request disposition](#local-loot-request-disposition)
@@ -163,6 +164,41 @@ or reconciliation. Existing move rules remain responsible for validation.
 a Titanium item definition. A later item packet for the same slot with an
 empty model field replaces it with `None`; the received wear appearance stays
 separate and takes precedence in hosts.
+
+## What the player wears
+
+A Titanium server names a texture slot to others only when an item lands in
+it: never one an item left, nor a change in the hands (`EQEmu`'s
+`Client::SwapItem` and `SlotConvert2`). The Titanium client works out what a
+worn slot shows from the item, redraws its own character and tells the zone.
+Where `Capability::TellingGear` is offered, on both Titanium server types, the
+session does the same:
+
+- Any change of what a worn slot shows reaches the host as
+  `WorldEvent::WearChange` for the player's own spawn, whatever changed it: a
+  move, its refusal, a destroyed item, a bandolier set. A host that applies
+  wear changes to the player needs no estimate of its own. What the server
+  says of a slot stands until that slot's item changes again.
+- `inventory::Inventory::titanium_worn` is what one worn slot shows: a held
+  item's model, armor's material with its color or the profile's dye, and the
+  model of a helm that has one of its own (240 and up). Both wrists show on
+  one texture slot, where the last change stands.
+- The zone hears of the hands always, of both when either changes, of the head while the helm shows, and
+  of the other armor only after `SettingCommand::TellArmor { on: true }`.
+  Under an illusion that draws no armor (`appearance::draws_armor`) it hears
+  of the hands alone.
+
+The Titanium client tells of armor below the neck where its character draws
+with one of the newer models (Luclin's), and never with a classic one, so a
+host that matches it sends `TellArmor` with that fact after each admission.
+Without it, other players keep seeing armor that came off until they meet the
+player anew.
+
+`SettingCommand::ShowHelm` tells of the head too, in the client's order: bare
+before the option goes off, and the helm after it comes on.
+
+The program also tells the zone of the player's face and of what its slots show
+at every zone-in. The session does not: the server has both already.
 
 ## EQMac wear updates
 

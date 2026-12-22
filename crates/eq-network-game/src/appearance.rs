@@ -14,6 +14,7 @@
 //! (`common/eq_packet_structs.h`) and Titanium `Illusion_Struct`
 //! (`common/patches/titanium_structs.h`); and TAKP's `Illusion_Struct` and
 //! `FaceChange_Struct` (`common/eq_packet_structs.h`).
+use crate::inventory::WornLook;
 use crate::read::{array, byte, each, half, signed_half, signed_word, word, Short};
 use crate::{command::EncodedCommand, world::WorldEvent};
 use anyhow::{ensure, Context, Result};
@@ -94,6 +95,14 @@ impl TextureSlot {
     pub const fn held(self) -> bool {
         matches!(self, Self::Primary | Self::Secondary)
     }
+}
+
+/// Whether a race draws the armor it wears, slot by slot: the playable ones
+/// (program read of 0x479e02). Any other shows one body texture, whatever
+/// it wears, and holds items all the same.
+#[must_use]
+pub const fn draws_armor(race: u32) -> bool {
+    matches!(race, 0..=12 | 128 | 130 | 330)
 }
 
 /// How a spawn's gear and features look.
@@ -451,6 +460,26 @@ pub fn titanium_wear_change(body: &[u8]) -> Result<WearChange> {
         slot,
         material: u32::from(half(body, 2)?),
         tint: tint(array(body, 4)?),
+    })
+}
+
+/// Tells the zone what one of the player's texture slots shows now, in the
+/// 9 bytes [`titanium_wear_change`] reads. `EQEmu` passes it on to every
+/// other client (`Client::Handle_OP_WearChange`), and tells them nothing of
+/// its own when an item comes off or a held one changes
+/// (`Client::SwapItem`, `SlotConvert2`).
+///
+/// # Errors
+/// Rejects a zero spawn ID.
+pub fn titanium_wear(spawn_id: u16, slot: TextureSlot, look: WornLook) -> Result<EncodedCommand> {
+    ensure!(spawn_id != 0, "a wear change needs the player's spawn ID");
+    let mut body = spawn_id.to_le_bytes().to_vec();
+    body.extend(look.material.to_le_bytes());
+    body.extend(look.color.to_le_bytes());
+    body.push(u8::try_from(slot.index())?);
+    Ok(EncodedCommand {
+        opcode: WEAR_CHANGE_OPCODE,
+        body,
     })
 }
 

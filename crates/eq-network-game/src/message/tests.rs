@@ -272,6 +272,7 @@ fn the_profile_says_what_is_in_the_spellbook() {
             Message::PointPurchases(crate::purchases::Message::Update(crate::purchases::Update::AdventurePoints(_))),
             Message::PointPurchases(crate::purchases::Message::Update(crate::purchases::Update::LeadershipPoints(_))),
             Message::PointPurchases(crate::purchases::Message::Update(crate::purchases::Update::LeadershipRanks(_))),
+            Message::Dyes(_),
             Message::VehicleName(None),
             Message::Event(WorldEvent::Group(crate::group::GroupUpdate::Disbanded)),
             Message::Event(WorldEvent::GuildBank(
@@ -311,6 +312,10 @@ fn the_profile_says_what_is_in_the_spellbook() {
             Message::PointPurchases(crate::purchases::Message::Update(
                 crate::purchases::Update::LeadershipRanks(_)
             )),
+            Message::Unreadable {
+                part: Part::World,
+                ..
+            },
             Message::VehicleName(None),
             Message::Unreadable {
                 part: Part::World,

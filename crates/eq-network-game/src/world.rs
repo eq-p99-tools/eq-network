@@ -890,12 +890,16 @@ pub enum Capability {
     /// Handling Titanium's guarded `/spellscribe` utility. This describes
     /// local guard/encoding support, not server acceptance of the request.
     SpellScribeUtility,
+    /// Telling other players what the player puts on and takes off, where
+    /// the client generation does (Titanium). The player's own look follows
+    /// every such change too ([`WorldEvent::WearChange`]).
+    TellingGear,
 }
 
 impl Capability {
     /// Every capability, in order: what a session offers when its server and
     /// client generation support everything.
-    pub const ALL: [Self; 102] = [
+    pub const ALL: [Self; 103] = [
         Self::Casting,
         Self::Spellbook,
         Self::Inventory,
@@ -998,6 +1002,7 @@ impl Capability {
         Self::PetitionQueue,
         Self::ServerReports,
         Self::SpellScribeUtility,
+        Self::TellingGear,
     ];
 }
 

@@ -836,6 +836,10 @@ impl GameCommand {
                 command: SettingCommand::ShowHelm { .. },
                 ..
             }) => Capability::ShowingHelm,
+            Self::Setting(Stamped {
+                command: SettingCommand::TellArmor { .. },
+                ..
+            }) => Capability::TellingGear,
             Self::Social(Stamped {
                 command: SocialCommand::Random { .. },
                 ..

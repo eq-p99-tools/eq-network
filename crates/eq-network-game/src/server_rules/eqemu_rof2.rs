@@ -4,8 +4,8 @@
 
 use super::{
     unused, AfterYes, AnonymityChange, AssistAnswer, BandageStock, BuffCancel, CoinSplit,
-    CombineClear, CorpseConsent, EmoteText, GemPress, GroupRequests, HeldItemLook, PeerClose,
-    PetOrders, Questions, RollEnds, Server, ServerRules, SkillTraining, StationItems, Worlds,
+    CombineClear, CorpseConsent, EmoteText, GemPress, GroupRequests, PeerClose, PetOrders,
+    Questions, RollEnds, Server, ServerRules, SkillTraining, StationItems, Worlds,
 };
 use crate::{inventory::ItemRules, spell_tables::ProviderPolicy};
 use std::time::Duration;
@@ -67,5 +67,4 @@ pub(super) const RULES: ServerRules = ServerRules {
     emote_text: unused(EmoteText::AsTyped, PLACEHOLDER),
     surname_limits: unused(None, PLACEHOLDER),
     gem_press: unused(GemPress::WhenRefreshed, PLACEHOLDER),
-    held_item_look: unused(HeldItemLook::WhenReported, PLACEHOLDER),
 };

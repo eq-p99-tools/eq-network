@@ -3,8 +3,8 @@
 use super::{
     assumed, decided, program, source, takp, unused, AfterYes, AnonymityChange, AssistAnswer,
     BandageStock, BuffCancel, CoinSplit, CombineClear, CorpseConsent, EmoteText, GemPress,
-    GroupRequests, HeldItemLook, PeerClose, PetOrders, Questions, RollEnds, Server, ServerRules,
-    SkillTraining, StationItems, SurnameLimits, Worlds,
+    GroupRequests, PeerClose, PetOrders, Questions, RollEnds, Server, ServerRules, SkillTraining,
+    StationItems, SurnameLimits, Worlds,
 };
 use crate::{
     inventory::{ItemRules, MoveRules},
@@ -141,5 +141,4 @@ pub(super) const RULES: ServerRules = ServerRules {
         "Client::Handle_OP_Surname refuses the rest, and says the client does so first",
     ),
     gem_press: assumed(GemPress::WhenRefreshed, "this client's own clocks; the Mac program's are not read"),
-    held_item_look: assumed(HeldItemLook::WhenReported, "drawing it earlier was not tried there"),
 };

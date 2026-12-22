@@ -152,6 +152,7 @@ each.
 | `BleedingOut` | Reporting a death the server leaves to the client | – | – | – | Yes |
 | `ServerTicks` | Showing when the regeneration tick lands | Yes | Yes | – | – |
 | `ShowingHelm` | Showing or hiding your helm to others | Yes | Yes | – | – |
+| `TellingGear` | Telling others what you put on and take off | Yes | Yes | – | – |
 | `ServerFilters` | Keeping the server filters for every zone-in | Yes | Yes | Yes | Yes |
 | `ServerFiltersAtOnce` | Sending a change of the server filters at once | Yes | Yes | – | – |
 | `Rewinding` | `/rewind` | Yes | Yes | – | – |

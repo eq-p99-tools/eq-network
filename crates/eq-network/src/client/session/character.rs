@@ -29,6 +29,20 @@ impl super::feature::Owned<PlayerRecord, Owner> {
     pub(super) fn admit(&mut self, player: PlayerState) {
         self.write(&OWNER).admit(player);
     }
+
+    /// The player now shows this on one texture slot.
+    pub(super) fn wears(&mut self, change: &WearChange) {
+        if let Some(player) = self.write(&OWNER).0.as_mut() {
+            player.appearance.apply(change);
+        }
+    }
+
+    /// The player shows their helm to others, or hides it.
+    pub(super) fn shows_helm(&mut self, show: bool) {
+        if let Some(player) = self.write(&OWNER).0.as_mut() {
+            player.appearance.show_helm = show;
+        }
+    }
 }
 
 /// The admitted player as the session knows them. Every feature reads it;

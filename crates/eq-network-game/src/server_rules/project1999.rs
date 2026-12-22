@@ -162,5 +162,4 @@ pub(super) const RULES: ServerRules = ServerRules {
         GemPress::WithinCastTime,
         "a press goes out early; whether the server always takes it is not checked",
     ),
-    held_item_look: assumed(EQEMU.held_item_look.value, "as on EQEmu"),
 };
