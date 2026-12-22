@@ -86,7 +86,9 @@ holds nothing, is unread (recording checklist 6.437). With
 no message either, so the empty snapshot wrongly says the bank is empty too
 (an open follow-up). An
 unreadable or partial inventory at admission is news and stays unavailable; a
-later snapshot replaces the empty one.
+later snapshot replaces the empty one. One item in it that does not read costs
+only its own slot: the inventory is available, and its carried weight is too
+unless that item's weight is what did not read.
 
 ## Weight and fatigue data
 
@@ -99,7 +101,8 @@ An absent cursor/bank profile projection is not published as empty coins; a
 purse-only update cannot make the host's complete carried coin state ready.
 
 Titanium reduces each bag child separately; EQMac reduces the aggregate bag
-contents. EQMac coin-purse items 17201..17230 reduce coin weight only in general
+contents. An unreadable bag's reduction is not known, so its contents count in
+full. EQMac coin-purse items 17201..17230 reduce coin weight only in general
 root slots; the strongest reduction wins. Titanium omits coin-purse and Packrat
 reductions, conservatively retaining more weight. Malformed/orphaned bag contents
 are unavailable. Pending item moves are usable only if reconstructing the

@@ -208,7 +208,12 @@ mod tests {
         }
 
         let malformed = wire(&fields, &"|".repeat(9));
-        assert!(crate::inventory::decode(0x5394, malformed.as_bytes()).is_err());
+        let Some(crate::inventory::InventoryUpdate::Snapshot(items)) =
+            crate::inventory::decode(0x5394, malformed.as_bytes()).unwrap()
+        else {
+            panic!("snapshot");
+        };
+        assert!(items.iter().all(InventoryItem::is_unreadable));
 
         let mut child = record("0", "0");
         child[4] = "292";

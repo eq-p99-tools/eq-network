@@ -87,6 +87,9 @@ pub struct Conversation {
     /// Why reading stopped early, if it did: what a live session would
     /// have failed with.
     pub ended: Option<String>,
+    /// Captured records that no session datagram could be read from, whole
+    /// or split: damaged, or cut short by the capture.
+    pub unreadable: usize,
 }
 
 impl Conversation {
@@ -138,6 +141,7 @@ pub fn conversations(datagrams: &[Datagram]) -> Vec<Conversation> {
                     started: datagram.micros,
                     packets: Vec::new(),
                     ended: None,
+                    unreadable: 0,
                 },
                 from_server: None,
                 from_client: None,
@@ -181,26 +185,49 @@ pub fn conversations(datagrams: &[Datagram]) -> Vec<Conversation> {
         let Some(reader) = reader else {
             continue;
         };
-        match reader.replay_datagram(payload) {
-            Ok(applications) => {
-                session
-                    .conversation
-                    .packets
-                    .extend(applications.into_iter().map(|application| Packet {
-                        micros: datagram.micros,
-                        direction,
-                        opcode: application.opcode,
-                        body: application.body,
-                    }));
-            }
-            Err(error) => {
-                session.conversation.ended = Some(format!("{direction:?} datagram: {error:#}"));
+        let Some(parts) = split(reader, payload) else {
+            session.conversation.unreadable += 1;
+            continue;
+        };
+        for part in parts {
+            match reader.replay_datagram(part) {
+                Ok(applications) => {
+                    session
+                        .conversation
+                        .packets
+                        .extend(applications.into_iter().map(|application| Packet {
+                            micros: datagram.micros,
+                            direction,
+                            opcode: application.opcode,
+                            body: application.body,
+                        }));
+                }
+                Err(error) => {
+                    session.conversation.ended = Some(format!("{direction:?} datagram: {error:#}"));
+                    break;
+                }
             }
         }
     }
     done.extend(open.into_iter().map(|o| o.conversation));
     done.sort_by_key(|c| c.started);
     done
+}
+
+/// The datagrams one captured record holds: usually the record itself, but a
+/// receiving computer can join datagrams that arrive together, all of one
+/// size but for a shorter last one, before its capture sees them. The program
+/// that owns the socket still gets them one by one. `None` when neither the
+/// record nor any such split of it carries the session's CRC.
+fn split<'a>(session: &Session, record: &'a [u8]) -> Option<Vec<&'a [u8]>> {
+    // An out-of-session notice and the negotiation response, which the client
+    // sends back, carry no CRC.
+    if matches!(record, [0, 0x02 | 0x1d, ..]) || session.sealed(record) {
+        return Some(vec![record]);
+    }
+    (1..record.len())
+        .find(|&size| record.chunks(size).all(|part| session.sealed(part)))
+        .map(|size| record.chunks(size).collect())
 }
 
 /// Reads a capture file into its sessions.

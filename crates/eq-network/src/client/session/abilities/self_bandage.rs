@@ -260,7 +260,8 @@ fn taken(
             slot,
             charge: false,
         }
-        | InventoryUpdate::Remove(slot) => *slot,
+        | InventoryUpdate::Remove(slot)
+        | InventoryUpdate::Unknown(slot) => *slot,
         _ => return false,
     };
     // A bandaging takes one bandage from one place, so one observed

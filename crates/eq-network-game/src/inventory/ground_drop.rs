@@ -71,6 +71,7 @@ pub(super) fn unidentified_cursor_mutation(update: &InventoryUpdate) -> bool {
     match update {
         InventoryUpdate::Remove(slot)
         | InventoryUpdate::Used(slot)
+        | InventoryUpdate::Unknown(slot)
         | InventoryUpdate::Consume { slot, .. }
         | InventoryUpdate::Deduct { slot, .. } => {
             *slot == InventorySlot::CURSOR || slot.is_in_cursor_bag()
@@ -256,6 +257,7 @@ impl Inventory {
             }
             InventoryUpdate::Consume { slot, .. }
             | InventoryUpdate::Used(slot)
+            | InventoryUpdate::Unknown(slot)
             | InventoryUpdate::Deduct { slot, .. }
                 if *slot == cursor =>
             {

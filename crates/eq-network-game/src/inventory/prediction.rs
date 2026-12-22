@@ -203,6 +203,7 @@ impl Inventory {
             }),
             InventoryUpdate::Remove(root)
             | InventoryUpdate::Used(root)
+            | InventoryUpdate::Unknown(root)
             | InventoryUpdate::Deduct { slot: root, .. } => {
                 !covers(*root, *slot) && !covers(*root, *origin)
             }

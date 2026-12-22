@@ -3,7 +3,7 @@
 //! of order, a fragmented packet and a corrupted datagram all on the way.
 
 use eq_network_game::GameDialect;
-use eq_network_replay::capture::{conversations, Direction, Stage};
+use eq_network_replay::capture::{conversations, Conversation, Direction, Stage};
 use eq_network_replay::clip::{Clip, ClipPacket};
 use eq_network_replay::{decode, pcap, scrub};
 use eq_network_transport::{crc::append_crc, fragment::build_fragments};
@@ -93,7 +93,9 @@ fn pcapng(frames: &[Vec<u8>]) -> Vec<u8> {
     file
 }
 
-fn capture() -> Vec<u8> {
+/// The negotiation every capture here starts with: the client sends the
+/// server's response back.
+fn negotiation() -> Vec<Vec<u8>> {
     let mut request = vec![0, 1, 0, 0, 0, 2];
     request.extend_from_slice(&0xabcd_0001u32.to_be_bytes());
     request.extend_from_slice(&512u32.to_be_bytes());
@@ -102,7 +104,14 @@ fn capture() -> Vec<u8> {
     response.extend_from_slice(&KEY.to_be_bytes());
     response.extend_from_slice(&[2, 1, 0]);
     response.extend_from_slice(&512u32.to_be_bytes());
+    vec![
+        frame(CLIENT, SERVER, &request),
+        frame(SERVER, CLIENT, &response),
+        frame(CLIENT, SERVER, &response),
+    ]
+}
 
+fn capture() -> Vec<u8> {
     let said = chat("Examplar", "meet me at 192.168.1.20 tonight");
     let mut combined = vec![0, 3];
     // The combined datagram carries sequence 2 before sequence 1.
@@ -119,14 +128,13 @@ fn capture() -> Vec<u8> {
     let mut corrupt = seal(&reliable(9, 0x6666, &[1]), false);
     *corrupt.last_mut().unwrap() ^= 0xff;
 
-    let mut frames = vec![
-        frame(CLIENT, SERVER, &request),
-        frame(SERVER, CLIENT, &response),
+    let mut frames = negotiation();
+    frames.extend([
         frame(SERVER, CLIENT, &seal(&reliable(0, 0x1004, &said), true)),
         frame(SERVER, CLIENT, &seal(&combined, true)),
         frame(CLIENT, SERVER, &seal(&reliable(0, 0x4dd0, &[9; 8]), false)),
         frame(SERVER, CLIENT, &corrupt),
-    ];
+    ]);
     frames.extend(
         fragments
             .iter()
@@ -143,6 +151,7 @@ fn a_capture_reads_back_into_its_packets() {
     assert_eq!(sessions.len(), 1);
     let session = &sessions[0];
     assert_eq!(session.ended, None);
+    assert_eq!(session.unreadable, 1, "the corrupted datagram");
     assert_eq!(session.stage(), Stage::Zone);
     let read: Vec<_> = session
         .packets
@@ -163,6 +172,48 @@ fn a_capture_reads_back_into_its_packets() {
         session.packets[4].body[1499],
         u8::try_from(1499 % 251).unwrap()
     );
+}
+
+/// The session a capture of these records from the server reads as.
+fn session_of(records: &[Vec<u8>]) -> Conversation {
+    let mut frames = negotiation();
+    frames.extend(records.iter().map(|r| frame(SERVER, CLIENT, r)));
+    conversations(&pcap::datagrams(&pcapng(&frames)).unwrap()).remove(0)
+}
+
+#[test]
+fn datagrams_joined_into_one_record_are_read_one_by_one() {
+    // One packet too long for a datagram, then a short one: equal datagrams
+    // and a shorter last, as a capture joins them.
+    let mut large = 0x5555u16.to_le_bytes().to_vec();
+    large.extend((0..3000u32).map(|i| u8::try_from(i % 251).unwrap()));
+    let mut datagrams: Vec<_> = build_fragments(&large, 0, 500)
+        .unwrap()
+        .iter()
+        .map(|fragment| seal(fragment, false))
+        .collect();
+    let next = u16::try_from(datagrams.len()).unwrap();
+    let after = seal(&reliable(next, 0x0920, &[7; 4]), false);
+
+    let mut apart = datagrams.clone();
+    apart.push(after.clone());
+    let joined = [datagrams.concat(), after.clone()];
+    let read = |session: &Conversation| {
+        let packets = session.packets.iter();
+        packets
+            .map(|p| (p.opcode, p.body.clone()))
+            .collect::<Vec<_>>()
+    };
+    let whole = session_of(&joined);
+    assert_eq!((whole.unreadable, &whole.ended), (0, &None));
+    assert_eq!(whole.packets.len(), 2);
+    assert_eq!(read(&whole), read(&session_of(&apart)));
+
+    // One byte wrong anywhere in the record, and none of it is trusted.
+    *datagrams[1].last_mut().unwrap() ^= 0xff;
+    let damaged = session_of(&[datagrams.concat(), after]);
+    assert_eq!(damaged.unreadable, 1);
+    assert_eq!(damaged.packets, []);
 }
 
 #[test]
