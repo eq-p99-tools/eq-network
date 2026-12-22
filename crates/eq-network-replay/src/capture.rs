@@ -91,7 +91,8 @@ pub struct Conversation {
     /// or split: damaged, or cut short by the capture.
     pub unreadable: usize,
     /// Reliable packets left out of `packets`, because one before them is
-    /// not in the capture. Nothing reliable after such a gap can be read.
+    /// not in the capture. Nothing reliable after such a gap can be read, and
+    /// past the transport's budget for held packets it is not counted either.
     pub held: usize,
 }
 
