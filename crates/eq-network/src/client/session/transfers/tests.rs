@@ -727,9 +727,10 @@ fn an_approved_transfer_saves_and_departs_before_the_world() {
     again[84..88].copy_from_slice(&1i32.to_le_bytes());
     let again = zoning::ZoneAnswer::titanium(&again).unwrap();
     let outcome =
-        testing::run(|out| transfers.observe(&Message::ZoneAnswer(again), &mut world, out));
+        testing::run_reading(|out| transfers.observe(&Message::ZoneAnswer(again), &mut world, out));
     outcome.result.unwrap();
     assert_eq!(outcome.sent.len(), 0);
+    assert_eq!(testing::gaps(&outcome.events), ["skipped"]);
     assert!(world.exit().is_none() && world.lifecycle.departing());
     // The zone's logout lets the player go.
     let outcome = testing::run(|out| transfers.observe(&Message::LoggedOut, &mut world, out));

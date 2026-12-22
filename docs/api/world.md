@@ -442,19 +442,26 @@ servers read.
 ## Server message gaps
 
 `ClientEvent::Gap(Box<Gap>)` tells of a server message the session dropped
-or could not read. `Gap` names its `stage` (login, world or zone), the
-configured `server`, its `dialect`, the short `zone` (empty at the login
-and the world, and at a zone until that zone has named itself), the `opcode`, the generation's table `name` where one lists it, and
-the `kind`:
+or could not read. A packet is judged once everything has had its chance to
+take it: whatever nothing took is a gap, and the generation's table only says
+why. `Gap` names its `stage` (login, world or zone), the configured `server`,
+its `dialect`, the short `zone` (empty at the login and the world, and at a
+zone until that zone has named itself), the `opcode`, the generation's table
+`name` where one lists it, and the `kind`:
 
 - `Unlisted`: no table row lists the opcode.
 - `Unread { reason }`: listed, and left unread for the row's reason.
 - `ReadElsewhere`: listed as read only at another stage.
 - `PartlyRead { parts }`: read all but these parts, which work to come reads.
-- `UnknownKind { kind }`: a kind of the message no server is known to send.
+  Counted once a stage, since every arrival leaves the same parts.
+- `UnknownKind { kind }`: a kind of the message nothing reads.
   A stage counts at most `MOST_KINDS` (4,096) kinds apart; the rest are
   counted under `MORE_KINDS`.
 - `Unreadable { part, error }`: the decoders could not read it.
+- `Dropped { reason }`: the stage reads it, but nothing took this one, or the
+  part that reads it turned it away: a repeat, an answer to nothing asked, a
+  message in the wrong phase. The reason is fixed words, and the record never
+  carries a sample.
 - `Skipped { reason }`: listed as holding nothing worth reading. Counted, but
   `GapKind::is_gap` is false.
 
@@ -466,8 +473,8 @@ gap in an attempt carries `sample`, the first `SAMPLE_BYTES` (256) of the body
 in hex, at the zone only; login and world records never carry one, and their
 `Unreadable` errors are the decoders' fixed words. A zone sample may hold what
 other players said or their names, so a host keeps it local. No record names
-a host, an address, the account or a character. The diagnostic lines the
-session wrote before are unchanged.
+a host, an address, the account or a character. The first message of an opcode
+that nothing took also writes a diagnostic line.
 
 
 ## Local EQEmu fixture cleanup

@@ -152,9 +152,15 @@ pub enum Message {
     /// as what the next one shows it to be; no other feature hears it, and
     /// the host hears nothing of it.
     Withheld,
-    /// A message of a kind no server is known to send: the kind, which
-    /// nothing reads. The zone session tells of each kind of a message once
-    /// and drops it.
+    /// A message a session feature turned away, for this reason: fixed
+    /// words that hold nothing of the message. No other feature hears it,
+    /// the host hears nothing of it, and the session counts it as a gap.
+    Dropped(&'static str),
+    /// A message that was read and holds nothing worth telling, for this
+    /// reason: counted, though it is no gap.
+    Skipped(&'static str),
+    /// A message of a kind nothing reads: the kind. The zone session tells
+    /// of each kind of a message once and drops it.
     UnknownKind(u32),
     /// A packet that could not be read.
     Unreadable {
@@ -306,10 +312,34 @@ pub fn titanium(opcode: u16, body: &[u8]) -> Vec<Message> {
         }
         _ => match titanium_other(opcode, body, &mut messages) {
             Some(message) => message,
-            None => return messages,
+            None => return titanium_unread_kind(opcode, body, messages),
         },
     };
     titanium_raid_news(opcode, body, message, &mut messages);
+    messages
+}
+
+/// The item packet kinds some reader takes: a looked-at item, a merchant's,
+/// a trade's, a corpse's, and the inventory's four.
+const READ_ITEM_KINDS: [u32; 8] = [0, 0x64, 0x65, 0x66, 0x67, 0x69, 0x6a, 0x6b];
+
+/// Adds, where nothing read a Titanium packet, its kind where that has no
+/// reader: the opcode stands for many messages and the first word says
+/// which, as an item packet's place (tribute, charm, recovery and parcel
+/// items have none) or a raid update's action.
+fn titanium_unread_kind(opcode: u16, body: &[u8], mut messages: Vec<Message>) -> Vec<Message> {
+    if let (Ok(kind), true) = (crate::read::word(body, 0), messages.is_empty()) {
+        let unread = match opcode {
+            crate::merchant::ITEM_PACKET_OPCODE => !READ_ITEM_KINDS.contains(&kind),
+            crate::raid::UPDATE_OPCODE => true,
+            _ => false,
+        };
+        if opcode == crate::raid::UPDATE_OPCODE && kind == crate::raid::ZONE_IN {
+            messages.push(Message::Skipped("the raid update of every zone-in"));
+        } else if unread {
+            messages.push(Message::UnknownKind(kind));
+        }
+    }
     messages
 }
 
@@ -804,13 +834,15 @@ fn eqmac_profile(body: &[u8]) -> Vec<Message> {
 }
 
 /// What the server's `OP_BazaarSearch` adds to the packet's messages: an
-/// event; nothing for the parcel costs `EQEmu` sends after a search's
-/// results, which only `RoF` and later use (the coverage table's needless
-/// part); or a kind no server is known to send Titanium.
+/// event; word of the parcel costs `EQEmu` sends after a search's results,
+/// which only `RoF` and later use; or a kind no server is known to send
+/// Titanium.
 fn bazaar(body: &[u8], mut messages: Vec<Message>) -> Vec<Message> {
     messages.extend(match crate::bazaar::answer(body) {
         Ok(crate::bazaar::Answer::Event(event)) => Some(Message::Event(WorldEvent::Bazaar(event))),
-        Ok(crate::bazaar::Answer::DeliveryCosts) => None,
+        Ok(crate::bazaar::Answer::DeliveryCosts) => Some(Message::Skipped(
+            "parcel delivery costs, which only RoF and later clients use",
+        )),
         Ok(crate::bazaar::Answer::Other(kind)) => Some(Message::UnknownKind(kind)),
         Err(error) => Some(unreadable(Part::World, &error)),
     });

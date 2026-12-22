@@ -246,9 +246,9 @@ impl Entities {
     /// Titanium program's `OP_Charm` handler does nothing for the races in
     /// [`CHARM_IGNORED_RACES`] (read R49-22a). `EQMac`'s and `RoF2`'s are
     /// unread, so they keep applying every charm.
-    fn ignored_charm(&self, event: &WorldEvent, world: &World) -> Option<u32> {
+    fn ignored_charm(&self, event: &WorldEvent, world: &World) -> bool {
         let WorldEvent::Charm(charm) = event else {
-            return None;
+            return false;
         };
         let applies = match self.dialect {
             GameDialect::Titanium => true,
@@ -257,8 +257,7 @@ impl Entities {
         world
             .spawns
             .get(charm.pet_id)
-            .map(|spawn| spawn.race)
-            .filter(|race| applies && CHARM_IGNORED_RACES.contains(race))
+            .is_some_and(|spawn| applies && CHARM_IGNORED_RACES.contains(&spawn.race))
     }
 
     fn name_the_player(&self, event: &mut WorldEvent, world: &World) {
@@ -336,12 +335,38 @@ impl Feature for Entities {
         });
     }
 
+    fn hears(&self, message: &Message, _world: &World) -> bool {
+        // What [`Spawns::apply`] and this feature's staging take.
+        matches!(
+            message,
+            Message::Event(
+                WorldEvent::Spawns(_)
+                    | WorldEvent::Despawn(_)
+                    | WorldEvent::Death(_)
+                    | WorldEvent::Visibility { .. }
+                    | WorldEvent::Position { .. }
+                    | WorldEvent::WearChange(_)
+                    | WorldEvent::Appearance { .. }
+                    | WorldEvent::FaceChanged { .. }
+                    | WorldEvent::Listing { .. }
+                    | WorldEvent::PetOwner { .. }
+                    | WorldEvent::Charm(_)
+                    | WorldEvent::Renamed { .. }
+                    | WorldEvent::CorpseMoved { .. }
+                    | WorldEvent::BecameCorpse { .. }
+                    | WorldEvent::TitleChanged { .. }
+                    | WorldEvent::LastName { .. }
+                    | WorldEvent::Posture { .. }
+            )
+        )
+    }
+
     fn admit(&mut self, message: &Message, world: &mut World, now: Instant) -> Result<()> {
         let Message::Event(event) = message else {
             return Ok(());
         };
         // Before admission there is no log; the charm is ignored all the same.
-        if self.ignored_charm(event, world).is_none() {
+        if !self.ignored_charm(event, world) {
             world.spawns.write(&OWNER).apply(event, *world.own_spawn);
         }
         let carriers = world
@@ -462,10 +487,10 @@ impl Feature for Entities {
         let Message::Event(event) = message else {
             return Ok(());
         };
-        if let Some(race) = self.ignored_charm(event, world) {
-            out.log.diagnostic(format!(
-                "Ignored a charm of a race-{race} spawn, as the program does (0x453d7b)"
-            ))?;
+        if self.ignored_charm(event, world) {
+            // As the program does (0x453d7b).
+            out.log
+                .dropped("a charm of a race the program charms nothing of")?;
         } else {
             world.spawns.write(&OWNER).apply(event, *world.own_spawn);
         }

@@ -314,9 +314,9 @@ mod tests {
 
     #[test]
     fn the_corpse_money_leaves_the_loot_all_marker_as_a_gap() {
-        // Each arrival of RoF2's corpse money is a gap until the loot
-        // listing batch reads the Loot All marker (6.552).
-        let gap = super::super::gap_at(rof2(0x5f44).as_ref(), super::super::Stage::Zone, 20);
+        // RoF2's corpse money is a gap until the loot listing batch reads
+        // the Loot All marker (6.552).
+        let gap = super::super::parts_left(rof2(0x5f44).as_ref());
         assert!(
             matches!(
                 &gap,

@@ -349,6 +349,17 @@ impl Feature for Bandolier {
         .collect()
     }
 
+    fn hears(&self, message: &Message, _world: &World) -> bool {
+        matches!(
+            message,
+            Message::Event(
+                WorldEvent::Bandoliers(_)
+                    | WorldEvent::PotionBelt(_)
+                    | WorldEvent::BandoliersUnknown
+            )
+        )
+    }
+
     fn admit(&mut self, message: &Message, world: &mut World, _now: Instant) -> Result<()> {
         self.hear(message, world);
         Ok(())

@@ -22,7 +22,7 @@ fn replay_history_saturation_never_evicts_an_issued_question() {
                 deadline,
                 Some(&id.to_le_bytes())
             )
-            .is_some());
+            .is_ok());
     }
     let extra = MAX_ISSUED_CONSENT;
     assert!(pending
@@ -33,7 +33,7 @@ fn replay_history_saturation_never_evicts_an_issued_question() {
             deadline,
             Some(&extra.to_le_bytes())
         )
-        .is_none());
+        .is_err());
     assert!(pending
         .issued_wire
         .contains(0usize.to_le_bytes().as_slice()));

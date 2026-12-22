@@ -30,6 +30,9 @@ pub const COMMAND_OPCODE: u16 = 0x5891;
 /// `OP_RaidUpdate` (and `OP_RaidJoin`, the same number): every raid update
 /// the server sends.
 pub const UPDATE_OPCODE: u16 = 0x1f21;
+/// The update `EQEmu` sends at every zone-in (`ZoneInSendName_Struct`,
+/// `common/eq_packet_structs.h`): it names the player and tells of no raid.
+pub(crate) const ZONE_IN: u32 = 10;
 
 /// A command's length: action, two names and a parameter.
 const GENERAL: usize = 136;
@@ -557,7 +560,7 @@ fn received_text(body: &[u8], capacity: usize) -> Result<String> {
 }
 
 /// Decodes a Titanium raid update; None for any other opcode, and for an
-/// update this crate does not read (the zone-in marker). Effective
+/// update this crate does not read (the one of every zone-in). Effective
 /// leadership is separate from purchased ranks and received role updates.
 ///
 /// # Errors

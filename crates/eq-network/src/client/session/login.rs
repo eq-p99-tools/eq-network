@@ -276,14 +276,8 @@ fn exchange(
                 packet.opcode,
                 packet.body.len()
             ))?,
-            (LoginOpcode::Unknown(_), _) => {
-                unheard.tell(wire, packet.opcode, &packet.body, log)?;
-            }
-            _ => log.diagnostic(format!(
-                "Login server sent 0x{:04x} ({} bytes) out of turn, left unread",
-                packet.opcode,
-                packet.body.len()
-            ))?,
+            // One it doesn't know, or one that comes again or out of turn.
+            _ => unheard.tell(wire, packet.opcode, &packet.body, log)?,
         }
     }
 }

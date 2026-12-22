@@ -4,11 +4,12 @@
 //! A row names the message, the server types whose servers send it, and the
 //! parts of the session that read it, or why it is left unread: work still
 //! to come, an answer to a request eq-network never sends, or nothing in it
-//! worth reading. The login and zone sessions tell once of each message
-//! they leave unread, but one with nothing worth reading, and of each the
-//! table does not list ([`Unheard`]); the world session tells of every
-//! message it receives. A test holds each table to its generation's
-//! decoders.
+//! worth reading. The table explains what is left unread; it does not
+//! decide it. The login and zone sessions judge each packet by whether
+//! anything took it, once everything had the chance, and tell once of each
+//! message nothing took, but one with nothing worth reading ([`Unheard`]);
+//! the world session tells of every message it receives. A test holds each
+//! table to its generation's decoders.
 //!
 //! What the servers send comes from the emulators' sources: `EQEmu`'s for
 //! Titanium, TAKP's and Quarm's for `EQMac`. P99's server is closed, so its
@@ -28,7 +29,7 @@ pub(super) use eqmac::eqmac;
 pub(super) use rof2::rof2;
 pub(super) use titanium::titanium;
 
-use super::{wire::Wire, Events, GapKind, ServerProtocol};
+use super::{super::gaps::MOST_KINDS, wire::Wire, Events, GapKind, ServerProtocol};
 use anyhow::Result;
 use eq_network_game::message::Message;
 use std::{collections::HashSet, fmt};
@@ -47,9 +48,9 @@ pub(super) struct ServerMessage {
     pub(super) senders: &'static [ServerProtocol],
     /// What the session does with it.
     pub(super) reading: Reading,
-    /// Whether its body carries the server's task text (a task's title,
-    /// description and step words), so that a gap tells of it by its
-    /// opcode and length alone, with no sample.
+    /// Whether its body carries text a gap should not keep (a task's title,
+    /// description and step words, or what a raid's players wrote), so that
+    /// a gap tells of it by its opcode and length alone, with no sample.
     pub(super) private: bool,
 }
 
@@ -59,17 +60,6 @@ impl ServerMessage {
         match self.reading {
             Reading::Read(readers) | Reading::Partly(readers, _) => readers,
             Reading::Unread(_) => &[],
-        }
-    }
-
-    /// Whether the session tells of it when it arrives at `stage` with a
-    /// body of this length: nothing there reads it, and something in it is
-    /// worth reading.
-    fn told_at(&self, stage: Stage, length: usize) -> bool {
-        match self.reading {
-            Reading::Unread(Reason::Needless(_)) => false,
-            Reading::Unread(Reason::Unmapped) => length > 0,
-            _ => !self.readers().iter().any(|reader| reader.at(stage)),
         }
     }
 }
@@ -94,7 +84,7 @@ const fn native_only(name: &'static str, reading: Reading) -> ServerMessage {
     sent(name, &[], reading)
 }
 
-/// A row whose body carries the server's task text: its gaps keep no
+/// A row whose body carries text a gap should not keep: its gaps keep no
 /// sample.
 const fn sent_private(
     name: &'static str,
@@ -172,6 +162,7 @@ impl Reader {
     const fn at(self, stage: Stage) -> bool {
         match stage {
             Stage::Login => matches!(self, Self::Login),
+            Stage::World => matches!(self, Self::World),
             Stage::Zone => !matches!(self, Self::Login | Self::World),
         }
     }
@@ -287,13 +278,6 @@ const TITANIUM_PROFILE: &[Part] = &[
     Part("leadership", Reason::Planned(Step::AlternateAdvancement)),
     Part("tribute", Reason::Planned(Step::LaterSystems)),
 ];
-/// What the session leaves unread of `EQMac`'s AA packets (6.548): it reads
-/// them on a local TAKP session only, so on Quarm (decoded "assumed as
-/// TAKP") and remote TAKP they are still dropped until their rows.
-const EQMAC_AA: &[Part] = &[Part(
-    "all of it on Quarm and on a remote TAKP session",
-    Reason::Planned(Step::AlternateAdvancement),
-)];
 /// What the session leaves unread of `EQMac`'s profile.
 const EQMAC_PROFILE: &[Part] = &[
     Part(
@@ -316,22 +300,6 @@ const ILLUSION: &[Part] = &[
         Reason::Needless("EQEmu's Titanium encoder leaves them zero"),
     ),
 ];
-/// What the session leaves unread of Titanium's `OP_BazaarSearch`.
-const BAZAAR_SEARCH: &[Part] = &[Part(
-    "the parcel delivery costs (action 29)",
-    Reason::Needless(
-        "EQEmu sends them after each search's results; only RoF and later have parcels \
-         (zone/trading.cpp Client::SendBazaarDeliveryCosts)",
-    ),
-)];
-
-/// What `OP_TraderShop`'s reader leaves (6.558): the admission to browse
-/// a trader is read.
-const TRADER_SHOP: &[Part] = &[Part(
-    "the buy's echo (a TraderBuy_Struct on the same opcode)",
-    Reason::Planned(Step::Bazaar),
-)];
-
 /// What `OP_TaskDescription`'s reader leaves (gap list section 5, 6.546).
 const TASK_DESCRIPTION: &[Part] = &[
     Part(
@@ -642,6 +610,8 @@ const EQMAC_DESCRIPTION: &[Part] = &[
 pub(super) enum Stage {
     /// At the login server.
     Login,
+    /// At the world server.
+    World,
     /// At a zone, its admission of the player included.
     Zone,
 }
@@ -651,6 +621,7 @@ impl Stage {
     const fn elsewhere(self) -> &'static str {
         match self {
             Self::Login => "after the login",
+            Self::World => "at the login server or in a zone",
             Self::Zone => "before the zone",
         }
     }
@@ -660,6 +631,7 @@ impl fmt::Display for Stage {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
             Self::Login => "Login",
+            Self::World => "World",
             Self::Zone => "Zone",
         })
     }
@@ -667,11 +639,14 @@ impl fmt::Display for Stage {
 
 /// The messages a login or zone session leaves unread, each told once a
 /// session but those with nothing worth reading, and the messages of a kind
-/// no server is known to send, each kind told once a session.
+/// nothing reads, each kind told once a session.
 pub(super) struct Unheard {
     stage: Stage,
     told: HashSet<u16>,
-    /// The kinds told of, with their message's opcode.
+    /// The messages read all but some parts, each counted once.
+    partly: HashSet<u16>,
+    /// The kinds told of, with their message's opcode: the first
+    /// [`MOST_KINDS`], as a peer chooses how many there are.
     kinds: HashSet<(u16, u32)>,
 }
 
@@ -681,15 +656,18 @@ impl Unheard {
         Self {
             stage,
             told: HashSet::new(),
+            partly: HashSet::new(),
             kinds: HashSet::new(),
         }
     }
 
-    /// Drops each of a packet's messages of a kind no server is known to
-    /// send ([`Message::UnknownKind`]), telling of it, by its opcode and kind
-    /// alone, the first time they arrive in the session; passes on the rest.
+    /// Drops each of a packet's messages of a kind nothing reads
+    /// ([`Message::UnknownKind`]), telling of it, by its opcode and kind
+    /// alone, the first time they arrive in the session, up to [`MOST_KINDS`]
+    /// of them; passes on the rest.
     /// Each such message, and each the generation's decoders could not read
-    /// ([`Message::Unreadable`]), is counted as a gap.
+    /// ([`Message::Unreadable`]), is counted as a gap here, so the packet
+    /// is accounted for.
     ///
     /// # Errors
     /// Returns an error when the host's event handler fails.
@@ -716,6 +694,7 @@ impl Unheard {
                     } else {
                         log.gap(opcode, name, body, gap)?;
                     }
+                    log.take_packet();
                     kept.push(message);
                     continue;
                 }
@@ -724,17 +703,18 @@ impl Unheard {
                     continue;
                 }
             };
+            log.take_packet();
             let gap = GapKind::UnknownKind { kind };
             if private {
                 log.gap_unsampled(opcode, name, body.len(), gap)?;
             } else {
                 log.gap(opcode, name, body, gap)?;
             }
-            if self.kinds.insert((opcode, kind)) {
+            if self.kinds.len() < MOST_KINDS && self.kinds.insert((opcode, kind)) {
                 let name = name.unwrap_or("an unlisted message");
                 log.diagnostic(format!(
-                    "{} sent {name} (0x{opcode:04x}) of kind {kind}, left unread: no server is \
-                     known to send that kind",
+                    "{} sent {name} (0x{opcode:04x}) of kind {kind}, left unread: nothing reads \
+                     that kind",
                     self.stage
                 ))?;
             }
@@ -742,11 +722,11 @@ impl Unheard {
         Ok(kept)
     }
 
-    /// Tells, the first time one arrives in the session, of a message the
-    /// generation lists but this stage leaves unread, unless nothing in it is
-    /// worth reading, and of one it does not list. Every arrival of such a
-    /// message, of one with nothing worth reading, and of one read all but
-    /// parts still to come, is counted as a gap.
+    /// Ends the reading of a packet: tells of what nothing took, with the
+    /// table's reason where it has one, the first time each message is left
+    /// so in the session, unless nothing in it is worth reading. Every such
+    /// arrival is counted as a gap; a message read all but parts still to
+    /// come is counted once, since every arrival leaves the same.
     ///
     /// # Errors
     /// Returns an error when the host's event handler fails.
@@ -757,68 +737,98 @@ impl Unheard {
         body: &[u8],
         log: &mut Events<'_>,
     ) -> Result<()> {
+        let taken = log.close_packet();
         let length = body.len();
         let message = wire.coverage(opcode);
-        if let Some(gap) = gap_at(message.as_ref(), self.stage, length) {
-            let name = message.map(|message| message.name);
-            if message.is_some_and(|message| message.private) {
-                log.gap_unsampled(opcode, name, length, gap)?;
-            } else {
-                log.gap(opcode, name, body, gap)?;
-            }
-        }
-        if message.is_some_and(|message| !message.told_at(self.stage, length))
-            || !self.told.insert(opcode)
-        {
-            return Ok(());
-        }
-        let why = match message {
-            None => "no server is listed as sending it".to_owned(),
-            Some(ServerMessage {
-                reading: Reading::Unread(reason),
-                ..
-            }) => reason.to_string(),
-            Some(_) => format!("the session reads it only {}", self.stage.elsewhere()),
+        let gap = if taken {
+            parts_left(message.as_ref()).filter(|_| self.partly.insert(opcode))
+        } else {
+            Some(left_at(message.as_ref(), self.stage, length))
         };
-        let name = message.map_or("an unlisted message", |message| message.name);
+        let Some(gap) = gap else {
+            return Ok(());
+        };
+        let why = match &gap {
+            GapKind::Unlisted => Some("left unread: no server is listed as sending it".to_owned()),
+            GapKind::Unread { reason } => Some(format!("left unread: {reason}")),
+            GapKind::ReadElsewhere => Some(format!(
+                "left unread: the session reads it only {}",
+                self.stage.elsewhere()
+            )),
+            GapKind::Dropped { reason } => Some(format!("dropped: {reason}")),
+            GapKind::Skipped { .. }
+            | GapKind::PartlyRead { .. }
+            | GapKind::UnknownKind { .. }
+            | GapKind::Unreadable { .. } => None,
+        };
+        let name = message.map(|message| message.name);
+        if message.is_some_and(|message| message.private) || matches!(gap, GapKind::Dropped { .. })
+        {
+            log.gap_unsampled(opcode, name, length, gap)?;
+        } else {
+            log.gap(opcode, name, body, gap)?;
+        }
+        let Some(why) = why.filter(|_| self.told.insert(opcode)) else {
+            return Ok(());
+        };
+        let name = name.unwrap_or("an unlisted message");
         log.diagnostic(format!(
-            "{} sent {name} (0x{opcode:04x}, {length} bytes), left unread: {why}",
+            "{} sent {name} (0x{opcode:04x}, {length} bytes), {why}",
             self.stage
         ))
     }
 }
 
-/// What a message of this table row, arriving at `stage` with a body of
-/// this length, leaves unread: nothing when the stage reads it whole.
-fn gap_at(message: Option<&ServerMessage>, stage: Stage, length: usize) -> Option<GapKind> {
+/// Why a message the table says this stage reads was dropped, where no part
+/// of the session gave its own reason.
+pub(super) const NOTHING_TOOK_IT: &str = "nothing in the session took it";
+
+/// The gap a message of this table row leaves when nothing at `stage` took
+/// it.
+fn left_at(message: Option<&ServerMessage>, stage: Stage, length: usize) -> GapKind {
     let Some(message) = message else {
-        return Some(GapKind::Unlisted);
+        return GapKind::Unlisted;
     };
     match message.reading {
-        Reading::Unread(Reason::Needless(why)) => Some(GapKind::Skipped {
-            reason: why.to_owned(),
-        }),
-        Reading::Unread(Reason::Unmapped) if length == 0 => Some(GapKind::Skipped {
-            reason: "an empty message under opcode 0 carries nothing".to_owned(),
-        }),
-        Reading::Unread(reason) => Some(GapKind::Unread {
-            reason: reason.to_string(),
-        }),
-        Reading::Read(readers) | Reading::Partly(readers, _)
-            if !readers.iter().any(|reader| reader.at(stage)) =>
+        Reading::Unread(reason) => unread(reason, length),
+        Reading::Read(_) | Reading::Partly(..)
+            if message.readers().iter().any(|reader| reader.at(stage)) =>
         {
-            Some(GapKind::ReadElsewhere)
+            GapKind::Dropped {
+                reason: NOTHING_TOOK_IT.to_owned(),
+            }
         }
-        Reading::Read(_) => None,
-        Reading::Partly(_, parts) => {
-            let parts: Vec<_> = parts
-                .iter()
-                .filter(|part| part.is_gap())
-                .map(|part| part.0)
-                .collect();
-            (!parts.is_empty()).then_some(GapKind::PartlyRead { parts })
-        }
+        Reading::Read(_) | Reading::Partly(..) => GapKind::ReadElsewhere,
     }
+}
+
+/// The gap a message the table leaves unread for this reason leaves.
+fn unread(reason: Reason, length: usize) -> GapKind {
+    match reason {
+        Reason::Needless(why) => GapKind::Skipped {
+            reason: why.to_owned(),
+        },
+        Reason::Unmapped if length == 0 => GapKind::Skipped {
+            reason: "an empty message under opcode 0 carries nothing".to_owned(),
+        },
+        Reason::Planned(_) | Reason::Unasked(_) | Reason::Unmapped => GapKind::Unread {
+            reason: reason.to_string(),
+        },
+    }
+}
+
+/// The parts of a message that was taken which still wait for work to come;
+/// nothing when it is read whole.
+fn parts_left(message: Option<&ServerMessage>) -> Option<GapKind> {
+    let Reading::Partly(_, parts) = message?.reading else {
+        return None;
+    };
+    let parts: Vec<_> = parts
+        .iter()
+        .filter(|part| part.is_gap())
+        .map(|part| part.0)
+        .collect();
+    (!parts.is_empty()).then_some(GapKind::PartlyRead { parts })
 }
 
 /// What the generation's table says of the world's message `opcode`, which
@@ -829,20 +839,7 @@ pub(super) fn world_gap(
     length: usize,
 ) -> (Option<&'static str>, GapKind) {
     let message = wire.coverage(opcode);
-    let gap = match message.map(|message| message.reading) {
-        None => GapKind::Unlisted,
-        Some(Reading::Unread(Reason::Needless(why))) => GapKind::Skipped {
-            reason: why.to_owned(),
-        },
-        Some(Reading::Unread(Reason::Unmapped)) if length == 0 => GapKind::Skipped {
-            reason: "an empty message under opcode 0 carries nothing".to_owned(),
-        },
-        Some(Reading::Unread(reason)) => GapKind::Unread {
-            reason: reason.to_string(),
-        },
-        // Listed as read, but not at the world, which read nothing of it.
-        Some(Reading::Read(_) | Reading::Partly(..)) => GapKind::ReadElsewhere,
-    };
+    let gap = left_at(message.as_ref(), Stage::World, length);
     (message.map(|message| message.name), gap)
 }
 
