@@ -558,3 +558,29 @@ fn each_stop_says_the_programs_line_and_the_mac_rules_say_none() {
     assert_eq!(output.sent.len(), 1);
     assert_eq!(stops(&output), Vec::<u32>::new());
 }
+
+#[test]
+fn an_items_own_cast_end_says_the_line_only_for_a_song_of_the_class() {
+    for (word, line) in [
+        (Some(true), vec![TIMED_ITEM]),
+        (Some(false), vec![]),
+        // Without the host's word the memorized test decides.
+        (None, vec![]),
+    ] {
+        let mut bard = Singer::titanium_bard();
+        let mut click = bard.use_item(23);
+        let ClientCommand::Inventory(Stamped {
+            command: InventoryCommand::Use(item),
+            ..
+        }) = &mut click
+        else {
+            unreachable!()
+        };
+        item.installed_class_spell = word;
+        assert_eq!(bard.run(&click).sent.len(), 1);
+        bard.hear(&began(TIMED_ITEM, 1500));
+        assert!(bard.casting.song.is_some(), "{word:?}");
+        assert_eq!(stops(&bard.hear(&mana_ended(TIMED_ITEM))), line, "{word:?}");
+        assert!(bard.casting.song.is_none(), "{word:?}");
+    }
+}

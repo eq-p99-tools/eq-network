@@ -828,10 +828,15 @@ impl Casting {
             // The program's stop (0x40f06d, mode 3) says its line only for
             // a song; a Bard's non-song, the item cast's end among them,
             // clears it with no line (read R49-21e). A Bard's memorized
-            // spell is taken as a song ([I], 6.442), another spell as not.
+            // spell is taken as a song ([I], 6.442), another spell as not:
+            // an item's own spell is one only where it is the class's.
             // Another class's cast end clears it too, and
             // `report_song_stopped` says no line for it (6.542).
-            let ends_a_song = spell == u32::MAX || song.spell == spell || class_spell || !bard;
+            let ends_a_song = if song.spell == spell {
+                class_song(song, world)
+            } else {
+                spell == u32::MAX || class_spell || !bard
+            };
             return ends_a_song.then_some(song);
         }
         None
