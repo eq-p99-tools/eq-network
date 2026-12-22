@@ -83,11 +83,12 @@ capture. `packets` and `cut` warn about such a session.
 - What else a player profile tells of its player: weapon set names, when the
   character was made and last played and for how long, the account's age and
   the player-against-player record all become zero.
-- What players say: a player's chat text, and every emote's, becomes
-  same-length filler, whatever its characters, also where another packet
-  repeats it. A text under four bytes is replaced only in the packets that show
-  text, because elsewhere it could be a number. Chat that doesn't read stops
-  the cut.
+- What players say: a player's chat text, every emote's and a guild's message
+  of the day become same-length filler, whatever their characters. Another
+  packet that shows text loses them too, where it repeats them; a text under
+  four bytes only where it stands alone, since it can be part of any word. In a
+  packet that shows no text only plain text of four bytes or more goes, because
+  anything else could be a number. Chat that doesn't read stops the cut.
 - Network addresses: a dotted address becomes `127.0.0.1`, padded.
 - Item serial numbers: the seventh `|` field of every Titanium item record,
   the server's number for that one item, becomes zeros of the same length.

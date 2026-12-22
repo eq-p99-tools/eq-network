@@ -133,9 +133,10 @@ pub fn scrub(clip: &mut Clip, names: &[String]) -> Result<Report> {
         if let Some(event) = event {
             let sender = event.sender.clone().unwrap_or_default();
             // The client need not fill in the sender: it is the player. An
-            // emote names its player in its text.
+            // emote names its player in its text, and a guild's message of
+            // the day need not name who set it.
             let said_by_player = packet.direction == Direction::Client
-                || packet.opcode == EMOTE_OPCODE
+                || [EMOTE_OPCODE, GUILD_MOTD_OPCODE, MOTD_REPLY_OPCODE].contains(&packet.opcode)
                 || (!sender.is_empty() && !npcs.contains(&sender));
             if said_by_player {
                 players.insert(sender);
@@ -167,14 +168,19 @@ pub fn scrub(clip: &mut Clip, names: &[String]) -> Result<Report> {
     for packet in &mut clip.packets {
         let text_start = text_start(packet);
         for text in &texts {
-            // Outside a packet's text, a few bytes could be a number.
-            let from = match text_start {
-                Some(at) => at,
-                None if text.len() >= 4 => 0,
-                None => continue,
-            };
-            if let Some(body) = packet.body.get_mut(from..) {
-                replace_all(body, text, &filler(text.len()));
+            let filler = filler(text.len());
+            if let Some(shown) = text_start.and_then(|at| packet.body.get_mut(at..)) {
+                if text.len() >= 4 {
+                    replace_all(shown, text, &filler);
+                } else {
+                    // A few letters are part of other words and links too.
+                    for whole in shown.split_mut(|b| *b == 0).filter(|part| *part == text) {
+                        whole.copy_from_slice(&filler);
+                    }
+                }
+            } else if text.len() >= 4 && is_text(text) {
+                // Anything else could be a number here.
+                replace_all(&mut packet.body, text, &filler);
             }
         }
         for (name, fake) in &report.names {
@@ -360,6 +366,7 @@ fn text_fields(packet: &ClipPacket) -> Vec<(usize, usize)> {
 /// Where a Titanium chat line's text starts.
 const CHAT_TEXT: usize = 148;
 const EMOTE_OPCODE: u16 = 0x547a;
+const GUILD_MOTD_OPCODE: u16 = 0x475a;
 
 /// Where the text of a Titanium packet starts that shows some, as
 /// `chat::parse_for` reads them, or nothing for any other packet.
@@ -374,7 +381,7 @@ fn text_start(packet: &ClipPacket) -> Option<usize> {
             let speaker = packet.body.get(11..)?.iter().position(|b| *b == 0)?;
             Some(11 + speaker + 13)
         }
-        0x475a | MOTD_REPLY_OPCODE => Some(136),
+        GUILD_MOTD_OPCODE | MOTD_REPLY_OPCODE => Some(136),
         _ => None,
     }
 }
@@ -424,9 +431,10 @@ fn name_fields(packet: &ClipPacket) -> Vec<(usize, usize)> {
     }
 }
 
-/// Whether a name's bytes can be a name's: what an encoded packet's are not.
-fn is_text(name: &[u8]) -> bool {
-    name.iter().all(|b| b.is_ascii_graphic() || *b == b' ')
+/// Whether bytes are plain text, as a name's are and an encoded packet's are
+/// not.
+fn is_text(bytes: &[u8]) -> bool {
+    bytes.iter().all(|b| b.is_ascii_graphic() || *b == b' ')
 }
 
 /// A made-up name of `length` letters, different for each `index`.
@@ -843,7 +851,10 @@ mod tests {
             body
         };
         let mut formatted = b"abc\xff".repeat(3);
-        formatted.extend(b"caf\xe9\0a\0hi\0");
+        formatted.extend(b"caf\xe9 of which\0a\0hi\0");
+        // It names no one who set it.
+        let mut guild_motd = vec![0; 136];
+        guild_motd.extend(b"raid at nine\0");
         let mut clip = clip(
             GameDialect::Titanium,
             Stage::Zone,
@@ -855,10 +866,11 @@ mod tests {
             (0x1004, player_said(b"caf\xe9")),
             (0x1004, player_said(b"a")),
             (0x5a48, formatted),
-            // No text packet: only what is too long to be a number goes.
-            (0x9999, b"a hi caf\xe9".to_vec()),
+            // No text packet: only what can't be a number goes.
+            (0x9999, b"a hi there caf\xe9".to_vec()),
             // An emote, which names no sender.
             (0x547a, b"abc\xffSomeone waves\0".to_vec()),
+            (0x475a, guild_motd),
         ] {
             let mut packet = clip.packets[0].clone();
             packet.opcode = opcode;
@@ -866,12 +878,13 @@ mod tests {
             clip.packets.push(packet);
         }
         let report = scrub(&mut clip, &[]).unwrap();
-        assert_eq!(report.texts, 5);
+        assert_eq!(report.texts, 6);
         assert_eq!(clip.packets[1].body[148..], *b"lorem ip\0");
         assert_eq!(clip.packets[4].body[..12], b"abc\xff".repeat(3));
-        assert_eq!(clip.packets[4].body[12..], *b"lore\0l\0lo\0");
-        assert_eq!(clip.packets[5].body, b"a hi lore");
+        assert_eq!(clip.packets[4].body[12..], *b"lore of which\0l\0lo\0");
+        assert_eq!(clip.packets[5].body, b"a lorem ip caf\xe9");
         assert_eq!(clip.packets[6].body, b"abc\xfflorem ipsum d\0");
+        assert_eq!(clip.packets[7].body[136..], *b"lorem ipsum \0");
     }
 
     #[test]
