@@ -403,6 +403,56 @@ server_rules! {
     group_requests: GroupRequests,
     /// Which pet orders are taken
     pet_orders: PetOrders,
+    /// When a spell gem may be pressed again
+    ///
+    /// For the host, which paces its own presses; the session sends each.
+    gem_press: GemPress,
+    /// When an item moved to a hand is drawn there
+    ///
+    /// For the host, which draws the player.
+    held_item_look: HeldItemLook,
+}
+
+/// How early a spell may be cast again after it was cast.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GemPress {
+    /// Once the client program's own gem clocks have run out.
+    WhenRefreshed,
+    /// Earlier by the time the spell takes to cast, so that the cast ends as
+    /// the spell is ready.
+    WithinCastTime,
+}
+
+impl GemPress {
+    /// Whether a press may go out before the spell is ready.
+    #[must_use]
+    pub const fn within_cast_time(self) -> bool {
+        match self {
+            Self::WithinCastTime => true,
+            Self::WhenRefreshed => false,
+        }
+    }
+}
+
+/// When the player's own hands show an item the player moved.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HeldItemLook {
+    /// As the move is sent, with the item's own model until the server
+    /// reports the look.
+    AtOnce,
+    /// Once the server reports the look.
+    WhenReported,
+}
+
+impl HeldItemLook {
+    /// Whether the item is drawn before the server reports it.
+    #[must_use]
+    pub const fn at_once(self) -> bool {
+        match self {
+            Self::AtOnce => true,
+            Self::WhenReported => false,
+        }
+    }
 }
 
 /// The world containers and items the session combines with.
