@@ -16,5 +16,5 @@
     `Looting(Stamped<loot::LootCommand>)`,
     `Social(Stamped<socials::SocialCommand>)`,
     `Task(Stamped<tasks::TaskCommand>)` and
-    `Report(Stamped<reports::ReportCommand>)`. `API-CONTRACT.md` lists each
+    `Report(Stamped<reports::ReportCommand>)`. `docs/api/renamed.md` lists each
     group's sub-commands.
