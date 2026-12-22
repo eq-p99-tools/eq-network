@@ -180,9 +180,10 @@ one. This contract names an answer by its enum, such as
 the session read from the server for that admission, such as the task journal
 and a zone's line table. The envelope says only which admission they belong
 to. `RaidRefused(Admitted<raid::RaidRefusal>)`,
-`FindGeometry(Admitted<raid::find_pc::Geometry>)` and
-`ProfileTypeInvalidated(Admitted<u32>)` ride the same envelope without the
-`Answer` name.
+`FindGeometry(Admitted<raid::find_pc::Geometry>)`,
+`ProfileTypeInvalidated(Admitted<u32>)` and
+[`RequestWait(Admitted<waits::RequestWait>)`](#requests-waiting-for-an-answer)
+ride the same envelope without the `Answer` name.
 
 Three events keep an admission field of their own. `Entered` is the admission
 itself, not an answer within one, and `ServerFiltersKept` and
@@ -243,7 +244,8 @@ must honor the session's offered capabilities and explicit player choices.
 Resource holds cover an operation until its answer settles it. Where a server
 refuses with silence, as `EQEmu` refuses a merchant offer, the hold ends after a
 timeout, and the operation is remembered with what it acted on so that a late
-answer still settles it. A late reply must not mutate an unrelated replacement
+answer still settles it. One unit in the session does this for every feature; see
+[Requests waiting for an answer](#requests-waiting-for-an-answer). A late reply must not mutate an unrelated replacement
 slot or release a newer operation's hold. When the wire cannot distinguish
 outcomes, invalidate and reconcile rather than guess, replay, or invent a server
 request identifier.
@@ -252,6 +254,63 @@ Closing a window, dying, zoning and reconnecting need explicit feature reset
 semantics. A new admission invalidates old commands and proposals; a UI close
 does not by itself prove that a server transaction failed. Tests should cover
 late replies after each reset and successful recovery from authoritative state.
+
+### Requests waiting for an answer
+
+No request holds its feature for the rest of a zone stay. Each kind below waits a
+limited time, and `WorldEvent::RequestWait(Admitted<waits::RequestWait>)` tells the
+host when the state of a kind changes:
+
+- `Waiting`: one waits for its answer, and the feature holds what it holds for one.
+- `Late`: the limit passed. The hold is over, and a `GapKind::Unanswered` record says
+  so once. The request is remembered with what it asked, so an answer that still comes
+  settles that request and no other. While the server may yet carry it out, a request
+  that would spend, use up or do the same thing twice is refused with a sentence that
+  says why.
+- `Settled`: answered or given up. The same request may go again.
+
+| `WaitedRequest` | Limit | The same again after | An answer after the limit |
+| --- | --- | --- | --- |
+| `TrainingOpening` | 5 s | at once | still opens training, unless the player asked elsewhere or left |
+| `Practice` | 5 s | at once for a skill, 10 s more for a language | taken for the practice until then, then plain skill news |
+| `SpellbookEdit` | 30 s | 10 s more | changes the book; the edit stays `Unconfirmed` |
+| `MerchantTrade` | 3 s | 10 s more | counted once, whenever it comes |
+| `StationOpening` | 8 s | at once | still opens the station, unless the player asked for another or closed it |
+| `StationClosing` | 8 s | at once | belongs to the station that closed |
+| `Combine` | 10 s | 10 s more | belongs to that combine until then |
+| `Assist` | 5 s | 10 s more | dropped, as an answer to nothing asked is |
+| `Bandage` | 12 s | 10 s more | settles the bandage until then |
+| `Poison` | 10 s | 10 s more | settles the poison until then |
+| `Ask` (beg, pick pocket) | 10 s | when the skill's own timer allows, answered or not | settles the attempt for 10 s more |
+
+The session never sends a request again by itself. Giving one up rests on the
+server's stream being reliable and ordered: once the server has acknowledged a
+request, an answer it sent is on its way, not lost, so a long silence about that
+request means that the server dealt with it and said nothing.
+
+A broken link must not be taken for that. While the server leaves anything the
+session sent unacknowledged for 2 s, and for 2 s after it acknowledges it, no limit
+passes. A request is given up only once anything at all has arrived from the server
+after the limit, and 2 s after that at the soonest. One datagram is enough. A quiet
+server therefore ends the hold on time and only delays when the same request may go
+again. Quiet is ordinary: a Project 1999 zone has gone 145 s without a word.
+
+Two limits of this are known. A link that breaks just after the server acknowledged a
+request ends the hold during the outage, and a combine then frees its items; the
+answer still counts when it comes. And when a late answer opens one station while the
+player has asked for another, the session cannot tell their contents apart: it blocks
+both for up to 8 s and closes neither, and the player asks again.
+
+What a late request may have taken is not spent on anything else. While a merchant
+trade is late the purse is unknown (`CoinAnswer::PurseUncertain`), and while a bandage
+is, the bandage stock (`InventoryUpdate::BandageStockUncertain`). Each is known again
+when the server states it or answers, or when the request is given up; a purse known
+again is told as `WorldEvent::Coins`. The point and the cost of a practice under way
+or late are kept back from other practices, and the balances shown stay as they are.
+
+The limit on `Ask` is a deliberate departure: the Titanium program holds
+spells, items and more until the answer comes, however long that takes. What the
+session holds before the limit is unchanged.
 
 Use `Instant` for elapsed time and command age, wall time for log records.
 Transport/event callbacks must return promptly. Ordered inventory and lifecycle

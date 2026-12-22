@@ -11,7 +11,7 @@ fn fixture(posture: Option<PostureState>) -> (Features, World) {
     let mut features = Features {
         provided: vec![
             Box::new(Casting::with_titanium_combat(true, Duration::from_secs(60))),
-            Box::new(Spellbook::default()),
+            Box::new(Spellbook::new(super::super::spellbook::Edits::default())),
         ],
         choices: vec![],
         spell_landing_flag: None,

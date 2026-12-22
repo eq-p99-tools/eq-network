@@ -242,6 +242,15 @@ impl Session {
         clock::since(self.last_receive).as_secs()
     }
 
+    /// Whole seconds since the oldest reliable packet that the server has not
+    /// acknowledged was first sent; 0 when it has acknowledged them all.
+    #[must_use]
+    pub fn unacknowledged_seconds(&self) -> u64 {
+        self.pending
+            .front()
+            .map_or(0, |oldest| clock::since(oldest.first_sent).as_secs())
+    }
+
     /// The session's round trip times so far ([`PingTimes`]).
     #[must_use]
     pub fn ping_times(&self) -> PingTimes {
@@ -1318,9 +1327,14 @@ mod tests {
         assert_eq!(session.pending[0].sequence, u16::MAX);
         assert_eq!(session.pending[1].sequence, 1);
 
-        session.pending[0].sent = Instant::now().checked_sub(Duration::from_secs(2)).unwrap();
+        assert_eq!(session.unacknowledged_seconds(), 0);
+        let earlier = Instant::now().checked_sub(Duration::from_secs(2)).unwrap();
+        session.pending[0].first_sent = earlier;
+        session.pending[0].sent = earlier;
         session.receive().unwrap();
         assert_eq!(session.sent_count.get(), 4);
+        // Another send does not make the packet any younger.
+        assert_eq!(session.unacknowledged_seconds(), 2);
         assert_eq!(session.pending[0].attempts, 2);
         assert_eq!(session.pending[1].attempts, 1);
         // An acknowledgment for an unsent packet cannot retire the gap.

@@ -10,6 +10,7 @@
 //! test, and the server passes it on to the players near.
 use super::{
     feature::{Feature, Handled, Out, Refused, World},
+    waiting::Waiting,
     ClientCommand,
 };
 use crate::client::RecordEvent;
@@ -20,6 +21,7 @@ use eq_network_game::{
     message::Message,
     request::Request,
     socials,
+    waits::WaitedRequest,
     world::{PostureState, WorldEvent},
 };
 use eq_network_game::{names::NameCommand, stamp::Stamped};
@@ -27,39 +29,63 @@ use std::time::{Duration, Instant};
 
 /// The official client's string for assisting oneself (`eqstr_us.txt`).
 const ASSIST_SELF: u32 = 1403;
+/// Why an assist's answer is dropped.
+const STALE_ASSIST: &str = "an assist answer to nothing current";
 /// The Titanium random command's inclusive upper endpoint (0x4669ab).
 const P99_ROLL_MAX: u32 = 32_000;
-/// Inferred local lifetime of an assist selection (6.404). The request still
-/// owns the untagged reply after this time, but can no longer change target.
-const ASSIST_SELECTION: Duration = Duration::from_secs(5);
 
-struct PendingAssist {
+/// An assist the server has not answered. P99's also ends as soon as what it
+/// was asked about changes.
+#[derive(Debug)]
+struct Assist {
     assistee: u16,
     target_revision: u64,
-    sent: Instant,
     superseded: bool,
 }
 
-/// How long an assist on TAKP or Quarm waits for its answer before another
-/// may go. Both servers always answer, untagged (6.585, ours: the `EQMac`
-/// program's own pace is unread, 6.585c).
-const EQMAC_ASSIST_WAIT: Duration = Duration::from_secs(5);
+impl Assist {
+    /// Whether this news leaves nobody to take a target from: the player
+    /// died or is leaving, or the one assisted is gone or another now.
+    fn ended_by(&self, message: &Message, world: &World) -> bool {
+        match message {
+            Message::ZoneOffer(_) | Message::ZoneAnswer(_) | Message::Handoff(_) => true,
+            Message::Event(event) if world.owns_death(event) => true,
+            Message::Event(WorldEvent::Despawn(id)) => *id == self.assistee,
+            Message::Event(WorldEvent::Death(death)) => death.spawn_id == u32::from(self.assistee),
+            Message::Event(WorldEvent::Spawns(spawns)) => {
+                spawns.iter().any(|spawn| spawn.spawn_id == self.assistee)
+            }
+            _ => false,
+        }
+    }
+}
 
 /// Rolls, emotes, assists and yells.
-#[derive(Default)]
 pub(super) struct Socials {
     project1999: bool,
-    assist: Option<PendingAssist>,
+    /// On P99, TAKP and Quarm: one assist at a time, whose answer names only
+    /// the target to take (6.404, 6.585; ours: the `EQMac` program's own
+    /// pace is unread, 6.585c).
+    assists: Waiting<Assist>,
     /// TAKP and Quarm: rolls, assists, emotes and yells.
     eqmac: bool,
-    /// There, when the last assist went, while it is unanswered.
-    eqmac_assist: Option<Instant>,
     /// Titanium: the player's own state word as `/sheathe` and
     /// `/aggressive` last set it. The server passes the change to the others
     /// and not back (`EQEmu`'s `Handle_OP_PlayerStateAdd`), so the session
     /// keeps it, as the program keeps its own (R49-6n); a new zone, or the
     /// server's word on the player's states, sends it back to the spawn's.
     stances: Option<SpawnStates>,
+}
+
+impl Default for Socials {
+    fn default() -> Self {
+        Self {
+            project1999: false,
+            assists: Waiting::new(WaitedRequest::Assist),
+            eqmac: false,
+            stances: None,
+        }
+    }
 }
 
 impl Socials {
@@ -127,6 +153,12 @@ impl Socials {
         Ok(())
     }
 
+    /// Whether one assist goes at a time and its answer is matched to it.
+    /// Stock `EQEmu` takes any number, and each answer is taken as it comes.
+    const fn waits_for_assists(&self) -> bool {
+        self.project1999 || self.eqmac
+    }
+
     /// Whether rolls take P99's ends, in order.
     const fn bounded_rolls(&self) -> bool {
         self.project1999 || self.eqmac
@@ -182,7 +214,7 @@ impl Feature for Socials {
         }
     }
 
-    fn explain(&mut self, message: &mut Message, world: &World, now: Instant) {
+    fn explain(&mut self, message: &mut Message, world: &World, _now: Instant) {
         let told = match message {
             Message::ZoneOffer(_) | Message::ZoneAnswer(_) | Message::Handoff(_) => true,
             Message::Event(WorldEvent::Appearance { spawn_id, change }) => {
@@ -198,44 +230,38 @@ impl Feature for Socials {
             self.stances = None;
         }
         if self.eqmac {
-            if matches!(message, Message::Event(WorldEvent::Assisted(_))) {
-                self.eqmac_assist = None;
+            if matches!(message, Message::Event(WorldEvent::Assisted(_)))
+                && self.assists.answered(|_| true).is_none()
+            {
+                *message = Message::Dropped(STALE_ASSIST);
             }
             return;
         }
         if !self.project1999 {
             return;
         }
-        if let Some(pending) = &mut self.assist {
-            pending.superseded |= matches!(
-                message,
-                Message::ZoneOffer(_) | Message::ZoneAnswer(_) | Message::Handoff(_)
-            );
-        }
-        let Message::Event(event) = message else {
-            return;
-        };
-        if let WorldEvent::Assisted(answer) = event {
-            let current = self.assist.take().is_some_and(|pending| {
-                !pending.superseded
-                    && now.saturating_duration_since(pending.sent) < ASSIST_SELECTION
-                    && pending.target_revision == world.target.state().revision
-                    && world.visible(pending.assistee)
+        if let Message::Event(WorldEvent::Assisted(answer)) = message {
+            let current = self.assists.answered(|_| true).is_some_and(|answered| {
+                let assist = answered.asked;
+                !assist.superseded
+                    && assist.target_revision == world.target.state().revision
+                    && world.visible(assist.assistee)
                     && !world.lifecycle.blocks_motion()
             });
             *message = answer
                 .target
                 .filter(|id| current && world.visible(*id))
-                .map_or(
-                    Message::Dropped("an assist answer to nothing current"),
-                    Message::AssistSelection,
-                );
-        } else if let Some(pending) = &mut self.assist {
-            pending.superseded |= world.owns_death(event)
-                || matches!(event, WorldEvent::Despawn(id) if *id == pending.assistee)
-                || matches!(event, WorldEvent::Death(death) if death.spawn_id == u32::from(pending.assistee))
-                || matches!(event, WorldEvent::Spawns(spawns) if spawns.iter().any(|spawn| spawn.spawn_id == pending.assistee));
+                .map_or(Message::Dropped(STALE_ASSIST), Message::AssistSelection);
+            return;
         }
+        for assist in self.assists.remembered_mut() {
+            assist.superseded |= assist.ended_by(message, world);
+        }
+    }
+
+    fn tick(&mut self, now: Instant, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
+        self.assists.tick(now, world.session_id(), out)?;
+        Ok(())
     }
 
     fn carry_out(
@@ -282,40 +308,29 @@ impl Feature for Socials {
                         .officially(ASSIST_SELF)
                         .into());
                 }
-                if self.eqmac {
-                    return self.eqmac_assist(*spawn_id, out);
+                let request = Request::Assist(*spawn_id);
+                if !self.waits_for_assists() {
+                    return out.request(&request);
                 }
-                if !self.project1999 {
-                    return out.request(&Request::Assist(*spawn_id));
-                }
-                if let Some(pending) = &self.assist {
-                    let reason = if out.now.saturating_duration_since(pending.sent)
-                        < ASSIST_SELECTION
-                    {
-                        "Wait for the previous assist reply."
-                    } else {
-                        "The previous assist is unanswered. Wait for its reply or re-enter the zone."
-                    };
-                    return Err(Refused::because(reason).into());
-                }
-                if world.visible_spawn(*spawn_id).is_none_or(|spawn| {
-                    !matches!(
-                        spawn.kind,
-                        crate::world::SpawnKind::Player | crate::world::SpawnKind::Npc
-                    )
-                }) {
+                self.assists.check(|_| true)?;
+                if self.project1999
+                    && world.visible_spawn(*spawn_id).is_none_or(|spawn| {
+                        !matches!(
+                            spawn.kind,
+                            crate::world::SpawnKind::Player | crate::world::SpawnKind::Npc
+                        )
+                    })
+                {
                     return Err(
                         Refused::because("Choose a nearby player or creature to assist.").into(),
                     );
                 }
-                out.request(&Request::Assist(*spawn_id))?;
-                self.assist = Some(PendingAssist {
+                let assist = Assist {
                     assistee: *spawn_id,
                     target_revision: world.target.state().revision,
-                    sent: out.now,
                     superseded: false,
-                });
-                Ok(())
+                };
+                self.assists.ask(assist, &request, world.session_id(), out)
             }
         }
     }
@@ -396,20 +411,6 @@ impl Socials {
             let zone = out.log.zone.clone();
             out.log.record(&zone, RecordEvent::Chat(event))?;
         }
-        Ok(())
-    }
-
-    /// Asks TAKP or Quarm to assist, one assist at a time until its answer
-    /// or [`EQMAC_ASSIST_WAIT`].
-    fn eqmac_assist(&mut self, spawn_id: u16, out: &mut Out<'_, '_>) -> Handled {
-        if self
-            .eqmac_assist
-            .is_some_and(|sent| out.now.saturating_duration_since(sent) < EQMAC_ASSIST_WAIT)
-        {
-            return Err(Refused::because("Wait for the previous assist reply.").into());
-        }
-        out.request(&Request::Assist(spawn_id))?;
-        self.eqmac_assist = Some(out.now);
         Ok(())
     }
 

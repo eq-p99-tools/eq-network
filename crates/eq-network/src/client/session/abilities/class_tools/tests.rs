@@ -63,7 +63,11 @@ fn press(
 /// The program's line for the one refusal, or for the use.
 fn line(outcome: &testing::Outcome<Result<()>>) -> Option<u32> {
     outcome.result.as_ref().unwrap();
-    match &outcome.events[..] {
+    let mut events = &outcome.events[..];
+    if let [ClientEvent::World(WorldEvent::RequestWait(_)), rest @ ..] = events {
+        events = rest;
+    }
+    match events {
         [ClientEvent::World(WorldEvent::AbilityAnswer(Admitted {
             event: AbilityAnswer::Refused { string_id, .. } | AbilityAnswer::Used { string_id, .. },
             ..
@@ -149,7 +153,7 @@ fn two_sent_asks_need_two_answers_and_admission_clears_any_remaining_hold() {
     }));
     for expected in [1, 0, 0] {
         abilities.admit(&answer, &mut world, later).unwrap();
-        assert_eq!(abilities.pending_asks, expected);
+        assert_eq!(abilities.asks_waiting(), expected);
     }
     let later = later + Duration::from_secs(60);
     assert_eq!(
@@ -159,7 +163,66 @@ fn two_sent_asks_need_two_answers_and_admission_clears_any_remaining_hold() {
     testing::run(|out| abilities.admitted(&mut world, out))
         .result
         .unwrap();
-    assert_eq!(abilities.pending_asks, 0);
+    assert_eq!(abilities.asks_waiting(), 0);
+}
+
+#[test]
+fn an_ask_the_server_never_answers_holds_spells_only_for_so_long() {
+    use eq_network_game::abilities::{AskAnswer, AskOutcome};
+
+    let pending = |events: &[ClientEvent]| {
+        events
+            .iter()
+            .filter_map(|event| match event {
+                ClientEvent::World(WorldEvent::AbilityAnswer(Admitted {
+                    event: AbilityAnswer::PendingAsks { count },
+                    ..
+                })) => Some(*count),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    for ability in [Ability::Begging, Ability::PickPockets] {
+        let mut abilities = Abilities::new(&Ability::ALL);
+        let mut world = player(&[(67, 5), (48, 5)]);
+        world.player.corrected().unwrap().class = Some(9);
+        *world.target = crate::client::session::targeting::Target::from(42);
+        let now = Instant::now();
+        let tick = |abilities: &mut Abilities, world: &mut World, seconds| {
+            let outcome = testing::run(|out| {
+                abilities.tick(out.now + Duration::from_secs(seconds), world, out)
+            });
+            outcome.result.unwrap();
+            pending(&outcome.events)
+        };
+        assert_eq!(
+            press(&mut abilities, &world, (ability, false), now)
+                .sent
+                .len(),
+            1
+        );
+        assert_eq!(tick(&mut abilities, &mut world, 5), [0_u32; 0]);
+        assert_eq!(abilities.holds(&world, now).len(), 1);
+        assert_eq!(tick(&mut abilities, &mut world, 11), [0]);
+        assert_eq!(abilities.holds(&world, now), []);
+        // The next one is held and answered on its own account.
+        let later = now + Duration::from_secs(60);
+        assert_eq!(
+            press(&mut abilities, &world, (ability, false), later)
+                .sent
+                .len(),
+            1
+        );
+        assert_eq!(abilities.asks_waiting(), 1);
+        for expected in [0, 0] {
+            let answer = Message::Event(WorldEvent::AskAnswered(AskAnswer {
+                ability,
+                outcome: AskOutcome::Failed,
+            }));
+            abilities.admit(&answer, &mut world, later).unwrap();
+            assert_eq!(abilities.asks_waiting(), expected);
+        }
+    }
 }
 
 #[test]

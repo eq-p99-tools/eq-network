@@ -11,8 +11,8 @@ use std::{io, net::UdpSocket};
 /// socket's read timeout has passed. Every read of a socket with a timeout
 /// goes through here. Only one thread at a time may read a socket this way.
 pub(crate) fn read(socket: &UdpSocket, buffer: &mut [u8]) -> io::Result<usize> {
-    socket.peek(buffer)?;
-    socket.recv(buffer)
+    let looked = socket.peek(buffer);
+    take(looked, || socket.recv(buffer))
 }
 
 /// [`read`] for a socket with no one peer, which also tells the sender.
@@ -21,8 +21,24 @@ pub(crate) fn read_from(
     socket: &UdpSocket,
     buffer: &mut [u8],
 ) -> io::Result<(usize, std::net::SocketAddr)> {
-    socket.peek_from(buffer)?;
-    socket.recv_from(buffer)
+    let looked = socket.peek_from(buffer);
+    take(looked, || socket.recv_from(buffer))
+}
+
+/// Reads after a look. A failure other than time running out, such as a
+/// reset from a closed port, stays with the socket on Windows until a read
+/// meets it, and every look fails until then. Elsewhere the look may have
+/// used it up, so where the read finds nothing the look's failure stands.
+fn take<T>(looked: io::Result<T>, read: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+    let failed = match looked {
+        Ok(_) => return read(),
+        Err(error) if timed_out(&error) => return Err(error),
+        Err(error) => error,
+    };
+    match read() {
+        Err(error) if timed_out(&error) => Err(failed),
+        read => read,
+    }
 }
 
 /// Whether a read only ran out of time. On Windows, std's sockets are
@@ -75,10 +91,10 @@ mod tests {
                         far
                     });
                     let mut buffer = [0; 16];
-                    let mut quiet = 0;
                     let mut heard = Vec::new();
-                    // A lost one never comes: give up after two seconds.
-                    while heard.len() < SENT as usize && quiet < 1000 {
+                    // What was sent is there to read once its sender is done.
+                    loop {
+                        let sent = sender.is_finished();
                         let read = if pair % 8 == 0 {
                             read(&near, &mut buffer)
                         } else {
@@ -86,11 +102,11 @@ mod tests {
                         };
                         match read {
                             Ok(length) => {
-                                quiet = 0;
                                 heard
                                     .push(u32::from_be_bytes(buffer[..length].try_into().unwrap()));
                             }
-                            Err(error) if timed_out(&error) => quiet += 1,
+                            Err(error) if timed_out(&error) && sent => break,
+                            Err(error) if timed_out(&error) => (),
                             Err(error) => panic!("{error}"),
                         }
                     }
@@ -102,5 +118,54 @@ mod tests {
         for pair in pairs {
             assert_eq!(pair.join().unwrap(), (0..SENT).collect::<Vec<_>>());
         }
+    }
+
+    /// Nobody listens here, and unlike a port just given up, no other test's
+    /// socket is given it.
+    const CLOSED: &str = "127.0.0.1:1";
+
+    fn near_and_far() -> (UdpSocket, UdpSocket) {
+        let near = UdpSocket::bind("127.0.0.1:0").unwrap();
+        near.set_read_timeout(Some(Duration::from_millis(50)))
+            .unwrap();
+        (near, UdpSocket::bind("127.0.0.1:0").unwrap())
+    }
+
+    /// Reads on past failures until a datagram comes.
+    fn first(mut read: impl FnMut(&mut [u8]) -> io::Result<usize>) -> Vec<u8> {
+        let mut buffer = [0; 16];
+        let mut failures = Vec::new();
+        loop {
+            assert!(failures.len() < 20, "{failures:?}");
+            match read(&mut buffer) {
+                Ok(length) => return buffer[..length].to_vec(),
+                Err(error) => failures.push(error),
+            }
+        }
+    }
+
+    /// Windows tells a socket with no one peer that what it sent met a
+    /// closed port. A caller that reads on must get past it.
+    #[test]
+    fn a_reset_does_not_stop_the_reads_after_it() {
+        let (near, far) = near_and_far();
+        near.send_to(b"anyone?", CLOSED).unwrap();
+        thread::sleep(Duration::from_millis(50));
+        far.send_to(b"here", near.local_addr().unwrap()).unwrap();
+        let heard = first(|buffer| read_from(&near, buffer).map(|(length, _)| length));
+        assert_eq!(heard, b"here");
+    }
+
+    #[test]
+    fn a_reset_from_the_peer_is_told_and_does_not_stop_the_reads_after_it() {
+        let (near, far) = near_and_far();
+        near.connect(CLOSED).unwrap();
+        near.send(b"anyone?").unwrap();
+        thread::sleep(Duration::from_millis(50));
+        let error = read(&near, &mut [0; 16]).unwrap_err();
+        assert!(!timed_out(&error), "{error}");
+        near.connect(far.local_addr().unwrap()).unwrap();
+        far.send_to(b"here", near.local_addr().unwrap()).unwrap();
+        assert_eq!(first(|buffer| read(&near, buffer)), b"here");
     }
 }

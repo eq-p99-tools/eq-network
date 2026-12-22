@@ -78,6 +78,13 @@ pub trait Transport {
     /// Whole seconds since the server last sent anything.
     fn last_received_seconds(&self) -> u64;
 
+    /// Whole seconds since the oldest reliable packet that the server has not
+    /// acknowledged was first sent: 0 when it has acknowledged them all, or
+    /// where this transport does not say.
+    fn unacknowledged_seconds(&self) -> u64 {
+        0
+    }
+
     /// Exact monotonic time of the owner's last accepted receive processing.
     /// None when this transport does not expose that clock; never a rounded estimate.
     fn last_received_at(&self) -> Option<std::time::Instant> {
@@ -137,6 +144,10 @@ impl Transport for modern::Session {
         Self::last_received_seconds(self)
     }
 
+    fn unacknowledged_seconds(&self) -> u64 {
+        Self::unacknowledged_seconds(self)
+    }
+
     fn ping_times(&self) -> Option<modern::PingTimes> {
         Some(Self::ping_times(self))
     }
@@ -184,6 +195,10 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
         (**self).last_received_seconds()
     }
 
+    fn unacknowledged_seconds(&self) -> u64 {
+        (**self).unacknowledged_seconds()
+    }
+
     fn ping_times(&self) -> Option<modern::PingTimes> {
         (**self).ping_times()
     }
@@ -220,6 +235,10 @@ impl Transport for legacy::OldSession {
 
     fn last_received_seconds(&self) -> u64 {
         Self::last_received_seconds(self)
+    }
+
+    fn unacknowledged_seconds(&self) -> u64 {
+        Self::unacknowledged_seconds(self)
     }
 }
 pub use fragment::FragmentAssembler;
@@ -336,6 +355,9 @@ mod tests {
         fn last_received_seconds(&self) -> u64 {
             42
         }
+        fn unacknowledged_seconds(&self) -> u64 {
+            6
+        }
         fn last_received_at(&self) -> Option<std::time::Instant> {
             Some(self.0)
         }
@@ -345,6 +367,7 @@ mod tests {
         let exact = std::time::Instant::now();
         let boxed: Box<dyn Transport> = Box::new(ExactClock(exact));
         assert_eq!(boxed.last_received_at(), Some(exact));
+        assert_eq!(boxed.unacknowledged_seconds(), 6);
         assert_eq!(Recorder::default().last_received_at(), None);
     }
 }

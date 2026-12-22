@@ -220,27 +220,51 @@ fn every_surname_answer_reaches_the_host_asked_or_not() {
 }
 
 #[test]
-fn a_late_assist_answer_releases_the_wait_without_selecting_a_target() {
-    let mut feature = Socials::project1999();
-    let mut world = World::new(5);
-    *world.own_spawn = Some(7);
-    world
-        .spawns
-        .insert(testing::spawn(8, crate::world::SpawnKind::Player));
-    feature.assist = Some(PendingAssist {
-        assistee: 8,
-        target_revision: world.target.state().revision,
-        sent: Instant::now().checked_sub(ASSIST_SELECTION).unwrap(),
-        superseded: false,
-    });
-    let command = ClientCommand::Social(Stamp::now(5).on(SocialCommand::Assist { spawn_id: 8 }));
-    let held = testing::run(|out| feature.handle(&command, &mut world, out));
-    assert_eq!(held.sent, []);
-    let mut answer = Message::Event(WorldEvent::Assisted(socials::Assisted { target: Some(7) }));
-    feature.explain(&mut answer, &world, Instant::now());
-    assert!(matches!(answer, Message::Dropped(_)));
-    let next = testing::run(|out| feature.handle(&command, &mut world, out));
-    assert_eq!(next.sent, [socials::assist(8)]);
+fn an_unanswered_assist_can_be_asked_again_and_its_late_answer_selects_nothing() {
+    for mut feature in [Socials::project1999(), Socials::eqmac()] {
+        let mut world = World::new(5);
+        *world.own_spawn = Some(7);
+        world
+            .spawns
+            .insert(testing::spawn(8, crate::world::SpawnKind::Player));
+        let command =
+            ClientCommand::Social(Stamp::now(5).on(SocialCommand::Assist { spawn_id: 8 }));
+        let assists = |feature: &mut Socials, world: &mut World| {
+            testing::run(|out| feature.handle(&command, world, out))
+                .sent
+                .len()
+        };
+        let answer = |feature: &mut Socials, world: &World| {
+            let mut answer =
+                Message::Event(WorldEvent::Assisted(socials::Assisted { target: Some(7) }));
+            feature.explain(&mut answer, world, Instant::now());
+            !matches!(answer, Message::Dropped(_))
+        };
+        let wait = |feature: &mut Socials, world: &mut World, seconds| {
+            testing::run(|out| {
+                feature.tick(Instant::now() + Duration::from_secs(seconds), world, out)
+            })
+            .result
+            .unwrap();
+        };
+        // In time, it selects, and the next may go.
+        assert_eq!(assists(&mut feature, &mut world), 1);
+        assert_eq!(assists(&mut feature, &mut world), 0);
+        assert!(answer(&mut feature, &world));
+        // Late, it selects nothing, and the next may go again.
+        assert_eq!(assists(&mut feature, &mut world), 1);
+        wait(&mut feature, &mut world, 6);
+        assert_eq!(assists(&mut feature, &mut world), 0);
+        assert!(!answer(&mut feature, &world));
+        // Never answered, the next goes without zoning, and has its own answer.
+        assert_eq!(assists(&mut feature, &mut world), 1);
+        wait(&mut feature, &mut world, 6);
+        wait(&mut feature, &mut world, 9);
+        wait(&mut feature, &mut world, 17);
+        assert_eq!(assists(&mut feature, &mut world), 1);
+        assert!(answer(&mut feature, &world));
+        assert!(!answer(&mut feature, &world));
+    }
 }
 
 #[test]
@@ -299,11 +323,8 @@ fn eqmac_socials_roll_assist_emote_and_yell_in_the_mac_packets() {
         run(&mut feature, &assist(301), &mut world).sent,
         [socials::eqmac_assist(301)]
     );
-    // Or the wait runs out.
-    feature.eqmac_assist = Instant::now().checked_sub(EQMAC_ASSIST_WAIT);
-    assert_eq!(run(&mut feature, &assist(302), &mut world).sent.len(), 1);
     // Never oneself.
-    feature.eqmac_assist = None;
+    let mut feature = Socials::eqmac();
     assert_eq!(run(&mut feature, &assist(7), &mut world).sent, []);
 }
 

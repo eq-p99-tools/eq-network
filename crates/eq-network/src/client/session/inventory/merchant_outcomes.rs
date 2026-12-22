@@ -63,8 +63,38 @@ fn hear_message(
     testing::run(|out| belongings.observe(&news, world, out))
 }
 
+/// The merchant's time to answer passes.
 fn expire(belongings: &mut Belongings, world: &mut World) -> Outcome<Result<()>> {
     testing::run(|out| belongings.tick(Instant::now() + Duration::from_secs(3), world, out))
+}
+
+/// The time passes in which a trade that ran out of time may yet be made.
+fn give_up(belongings: &mut Belongings, world: &mut World) -> Outcome<Result<()>> {
+    // The server is heard from meanwhile.
+    for seconds in [6, 9] {
+        testing::run(|out| {
+            belongings.tick(Instant::now() + Duration::from_secs(seconds), world, out)
+        })
+        .result
+        .unwrap();
+    }
+    testing::run(|out| belongings.tick(Instant::now() + Duration::from_secs(14), world, out))
+}
+
+/// What the player hears of coins and trades.
+fn news(events: &[ClientEvent]) -> Vec<&WorldEvent> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            ClientEvent::World(
+                event @ (WorldEvent::CoinAnswer(_)
+                | WorldEvent::MerchantAnswer(_)
+                | WorldEvent::Merchant(_)
+                | WorldEvent::Coins(_)),
+            ) => Some(event),
+            _ => None,
+        })
+        .collect()
 }
 
 fn sent(belongings: &mut Belongings, world: &mut World, command: &ClientCommand) {
@@ -82,7 +112,7 @@ fn sold(slot: i32, quantity: u32, price: u32) -> MerchantUpdate {
 }
 
 #[test]
-fn timeout_drops_purse_knowledge_without_changing_items_or_resending() {
+fn a_timeout_holds_the_purse_back_without_changing_items_or_resending() {
     for command in [buy(3), sell(22)] {
         let (mut belongings, mut world) = admitted();
         shopping_at(&mut belongings, &mut world);
@@ -92,8 +122,8 @@ fn timeout_drops_purse_knowledge_without_changing_items_or_resending() {
         let output = expire(&mut belongings, &mut world);
         output.result.unwrap();
         assert!(matches!(
-            &output.events[..],
-            [ClientEvent::World(WorldEvent::CoinAnswer(Admitted { session_id: 5, event: CoinAnswer::PurseUncertain })), ClientEvent::World(WorldEvent::MerchantAnswer(Admitted { session_id: 5, event: MerchantAnswer::Unanswered { reason } })), ClientEvent::Diagnostic(_)]
+            &news(&output.events)[..],
+            [WorldEvent::CoinAnswer(Admitted { session_id: 5, event: CoinAnswer::PurseUncertain }), WorldEvent::MerchantAnswer(Admitted { session_id: 5, event: MerchantAnswer::Unanswered { reason } })]
                 if reason.contains("unknown")
         ));
         assert!(
@@ -131,13 +161,88 @@ fn timeout_drops_purse_knowledge_without_changing_items_or_resending() {
         assert!(matches!(
             &retry.events[..],
             [ClientEvent::World(WorldEvent::MerchantAnswer(Admitted { event: MerchantAnswer::Refused { reason, .. }, .. })), ClientEvent::Diagnostic(_)]
-                if reason.contains("unanswered")
+                if reason == "No answer from the merchant yet. Try again in a moment"
         ));
     }
 }
 
 #[test]
-fn purchase_and_sale_results_use_only_the_original_known_coin_basis() {
+fn a_trade_the_merchant_never_answers_can_go_again_with_the_purse_known() {
+    for purchase in [true, false] {
+        let (mut belongings, mut world) = admitted();
+        shopping_at(&mut belongings, &mut world);
+        let command = if purchase { buy(3) } else { sell(22) };
+        sent(&mut belongings, &mut world, &command);
+        expire(&mut belongings, &mut world).result.unwrap();
+        // Loot meanwhile adds to a purse that nobody is told of.
+        let loot = Message::Event(WorldEvent::Loot(
+            eq_network_game::loot::LootUpdate::Opened {
+                response: eq_network_game::loot::LootResponse::Normal,
+                coins: Coins::from_copper(7),
+            },
+        ));
+        hear_message(&mut belongings, &mut world, loot)
+            .result
+            .unwrap();
+        assert_eq!(world.coins.purse, None);
+
+        let given_up = give_up(&mut belongings, &mut world);
+        given_up.result.unwrap();
+        let [WorldEvent::Coins(told)] = news(&given_up.events)[..] else {
+            panic!("{:?}", given_up.events);
+        };
+        assert_eq!(told.total_copper(), 1007);
+        assert_eq!(world.coins.purse, Some(*told));
+        sent(&mut belongings, &mut world, &command);
+
+        // Were both echoed after all, each counts once.
+        for coins in [40, 80] {
+            let echo = if purchase {
+                MerchantUpdate::Bought {
+                    slot: 3,
+                    quantity: 1,
+                    price: 40,
+                }
+            } else {
+                sold(22, 1, 40)
+            };
+            hear(&mut belongings, &mut world, echo).result.unwrap();
+            assert_eq!(
+                world.coins.purse.map(|purse| purse.total_copper()),
+                Some(if purchase { 1007 - coins } else { 1007 + coins })
+            );
+        }
+    }
+}
+
+#[test]
+fn a_purse_held_back_is_not_guessed_after_the_server_states_it_or_the_player_dies() {
+    let (mut belongings, mut world) = admitted();
+    shopping_at(&mut belongings, &mut world);
+    sent(&mut belongings, &mut world, &buy(3));
+    expire(&mut belongings, &mut world).result.unwrap();
+    let stated = Message::Event(WorldEvent::Coins(Coins::from_copper(500)));
+    hear_message(&mut belongings, &mut world, stated)
+        .result
+        .unwrap();
+    give_up(&mut belongings, &mut world).result.unwrap();
+    assert_eq!(world.coins.purse, Some(Coins::from_copper(500)));
+
+    sent(&mut belongings, &mut world, &sell(22));
+    expire(&mut belongings, &mut world).result.unwrap();
+    let death = Message::Event(WorldEvent::ZoningAnswer(Admitted {
+        session_id: 5,
+        event: eq_network_game::zoning::ZoningAnswer::DeathBind,
+    }));
+    hear_message(&mut belongings, &mut world, death)
+        .result
+        .unwrap();
+    give_up(&mut belongings, &mut world).result.unwrap();
+    assert_eq!(world.coins.purse, None);
+}
+
+#[test]
+fn purchase_and_sale_results_count_once_whether_in_time_or_late() {
     for (purchase, unanswered) in [(false, false), (true, false), (false, true), (true, true)] {
         let (mut belongings, mut world) = admitted();
         shopping_at(&mut belongings, &mut world);
@@ -165,7 +270,7 @@ fn purchase_and_sale_results_use_only_the_original_known_coin_basis() {
         );
         assert_eq!(
             world.coins.purse,
-            (!unanswered).then(|| Coins::from_copper(if purchase { 960 } else { 1040 }))
+            Some(Coins::from_copper(if purchase { 960 } else { 1040 }))
         );
         if purchase {
             assert_eq!(
@@ -246,12 +351,15 @@ fn distinct_unanswered_sales_survive_out_of_order_results_and_an_uncorrelated_re
         assert!(!world.inventory.stale());
     }
     assert!(world.inventory.items().contains_key(&InventorySlot(24)));
-    assert_eq!(world.coins.purse, None);
+    assert_eq!(world.coins.purse, None, "the last sale may yet be made");
     // Only sale 24 remains, so a later refusal now has a unique owner.
     let last = hear(&mut belongings, &mut world, sold(30, 0, 999));
     last.result.unwrap();
-    assert!(matches!(&last.events[..], [ClientEvent::Diagnostic(_)]));
-    assert_eq!(world.coins.purse, None);
+    assert!(matches!(news(&last.events)[..], [WorldEvent::Coins(_)]));
+    assert_eq!(
+        world.coins.purse.map(|purse| purse.total_copper()),
+        Some(1100)
+    );
     assert!(belongings.trades.check(&sell(24)).is_ok());
 }
 
@@ -291,7 +399,7 @@ fn an_uncorrelated_refusal_cannot_reject_a_newer_same_kind_trade() {
             }))
         )));
         assert!(!belongings.trades.active());
-        assert_eq!(world.coins.purse, None);
+        assert_eq!(world.coins.purse, Some(Coins::from_copper(1040)));
         assert!(world.inventory.items().contains_key(&InventorySlot(23)));
     }
 }
@@ -324,7 +432,7 @@ fn a_replacement_cannot_be_sold_again_while_the_old_slot_result_is_unanswered() 
         [&InventoryUpdate::Invalidated]
     );
     assert_eq!(world.inventory.items()[&InventorySlot(22)], replacement);
-    assert_eq!(world.coins.purse, None);
+    assert_eq!(world.coins.purse, Some(Coins::from_copper(1040)));
     assert!(late.sent.is_empty(), "unexpected packets: {:?}", late.sent);
 }
 
@@ -440,7 +548,7 @@ fn a_new_admission_discards_old_waits_and_late_trade_authority() {
     let output = expire(&mut belongings, &mut world);
     output.result.unwrap();
     assert!(
-        output.events.is_empty(),
+        news(&output.events).is_empty(),
         "unexpected events: {:?}",
         output.events
     );
@@ -705,7 +813,7 @@ fn closing_a_shop_reports_unknown_and_preserves_the_late_sale() {
         .result
         .unwrap();
     assert!(!world.inventory.items().contains_key(&InventorySlot(22)));
-    assert_eq!(world.coins.purse, None);
+    assert_eq!(world.coins.purse, Some(Coins::from_copper(1040)));
 }
 
 #[test]

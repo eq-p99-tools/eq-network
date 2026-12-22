@@ -22,7 +22,7 @@ mod sharing;
 
 use super::{
     actions::Resource,
-    feature::{Feature, Handled, Out, Refused, World},
+    feature::{Feature, Handled, NotDone, Out, Refused, World},
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
@@ -86,17 +86,59 @@ impl From<Inventory> for Carried {
 /// The player's coins as the session keeps them. Every feature reads it;
 /// only this module changes it.
 #[derive(Debug, Default)]
-pub(super) struct Ledger(Wallet);
+pub(super) struct Ledger {
+    wallet: Wallet,
+    /// What the purse holds unless a trade the merchant never answered was
+    /// made. The wallet's own purse is not known meanwhile.
+    set_aside: Option<Coins>,
+}
 
 impl std::ops::Deref for Ledger {
     type Target = Wallet;
 
     fn deref(&self) -> &Wallet {
-        &self.0
+        &self.wallet
     }
 }
 
 impl Ledger {
+    /// Holds the purse back until it is known whether a trade was made.
+    /// True when it was known.
+    fn set_purse_aside(&mut self) -> bool {
+        let Some(purse) = self.wallet.purse.take() else {
+            return false;
+        };
+        self.set_aside = Some(purse);
+        true
+    }
+
+    /// The purse set aside is known again. True when one was.
+    fn return_purse(&mut self) -> bool {
+        let Some(purse) = self.set_aside.take() else {
+            return false;
+        };
+        self.wallet.purse = Some(purse);
+        true
+    }
+
+    /// Leaves the purse unknown until the server says what it holds. True
+    /// when it was known.
+    fn forget_purse(&mut self) -> bool {
+        self.set_aside = None;
+        self.wallet.purse.take().is_some()
+    }
+
+    /// Follows what a message says about the coins, in a purse set aside
+    /// too, as [`coins_news`] does.
+    fn follow(&mut self, message: &Message) -> Option<bool> {
+        let hidden = self.return_purse();
+        let news = coins_news(message, &mut self.wallet);
+        if hidden && !states_purse(message) {
+            self.set_purse_aside();
+        }
+        news
+    }
+
     /// The profile supplies bank and cursor balances together. Bank presence
     /// records receipt of the cursor balance, whose default alone is unknown.
     pub(super) fn carried_coin_count(&self) -> Option<u64> {
@@ -114,7 +156,10 @@ impl Ledger {
 #[cfg(test)]
 impl From<Wallet> for Ledger {
     fn from(wallet: Wallet) -> Self {
-        Self(wallet)
+        Self {
+            wallet,
+            set_aside: None,
+        }
     }
 }
 
@@ -157,14 +202,18 @@ fn merchant_refused(world: &World, reason: &str, out: &mut Out<'_, '_>) -> Resul
 /// Drops a stale purse projection without inventing a new balance. Cursor
 /// and bank money retain their separate authority.
 fn purse_uncertain(world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
-    if world.coins.write(&OWNER).0.purse.take().is_some() {
-        out.log
-            .send(ClientEvent::World(WorldEvent::CoinAnswer(Admitted {
-                session_id: world.session_id(),
-                event: CoinAnswer::PurseUncertain,
-            })))?;
+    if world.coins.write(&OWNER).forget_purse() {
+        tell_purse_uncertain(world, out)?;
     }
     Ok(())
+}
+
+fn tell_purse_uncertain(world: &World, out: &mut Out<'_, '_>) -> Result<()> {
+    out.log
+        .send(ClientEvent::World(WorldEvent::CoinAnswer(Admitted {
+            session_id: world.session_id(),
+            event: CoinAnswer::PurseUncertain,
+        })))
 }
 
 /// A practice's cost TAKP or Quarm took without a word (6.597).
@@ -185,39 +234,25 @@ fn eqmac_practice_cost(rules: MoveRules, message: &Message) -> Option<u64> {
 /// or uncertain when the purse the session holds could not have paid
 /// (6.597, T1).
 fn eqmac_practice_paid(cost: u64, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
-    let Some(purse) = world.coins.0.purse else {
-        return Ok(());
+    let Some(purse) = world.coins.purse else {
+        return purse_uncertain(world, out);
     };
     match eq_network_game::split::eqmac_take(purse, cost) {
         Some(kept) => {
-            world.coins.write(&OWNER).0.purse = Some(kept);
+            world.coins.write(&OWNER).wallet.purse = Some(kept);
             tell_coins(world, true, out)
         }
         None => purse_uncertain(world, out),
     }
 }
 
-/// A paid training request or unresolved outcome leaves potentially spent coins
-/// unavailable until the server supplies a fresh balance. Free practices do not.
-fn training_cost_uncertain(message: &Message) -> bool {
-    matches!(
-        message,
-        Message::Event(WorldEvent::Training(TrainingUpdate::Practice(
-            eq_network_game::training::PracticeUpdate::Requested {
-                estimated_cost: 1..,
-                ..
-            } | eq_network_game::training::PracticeUpdate::OutcomeUnknown {
-                estimated_cost: 1..,
-                ..
-            },
-        )))
-    )
-}
-
-/// A closed or silent merchant window does not establish a transaction result.
+/// A closed or silent merchant window does not establish a transaction
+/// result. The purse is held back while the trade may yet turn out made.
 fn merchant_unanswered(world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
-    purse_uncertain(world, out)?;
-    let reason = "The merchant has not answered. The outcome is unknown; wait for the result before trying again.";
+    if world.coins.write(&OWNER).set_purse_aside() {
+        tell_purse_uncertain(world, out)?;
+    }
+    let reason = "The merchant has not answered. The outcome is unknown. Wait a moment before trying that trade again.";
     out.log
         .send(ClientEvent::World(WorldEvent::MerchantAnswer(Admitted {
             session_id: world.session_id(),
@@ -227,6 +262,14 @@ fn merchant_unanswered(world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
         })))?;
     out.log
         .diagnostic(format!("Merchant trade unanswered: {reason}"))
+}
+
+/// Whether the server says in full what the purse holds.
+const fn states_purse(message: &Message) -> bool {
+    matches!(
+        message,
+        Message::Event(WorldEvent::Coins(_) | WorldEvent::CoinsChanged(_))
+    )
 }
 
 /// Follows what a message says about the coins; true when the purse changed
@@ -416,7 +459,7 @@ fn told(update: &InventoryUpdate) -> String {
             "a bandage request awaits stock confirmation".into()
         }
         InventoryUpdate::BandageStockPending(false) => {
-            "received stock released the bandage hold".into()
+            "the bandage hold ended with the stock known".into()
         }
         InventoryUpdate::BandageStockUncertain(_) => {
             "the bandage hold ended with unconfirmed stock".into()
@@ -513,8 +556,8 @@ pub(super) fn close_exchange(
     returning: bool,
     out: &mut Out<'_, '_>,
 ) -> Result<()> {
-    let given = std::mem::take(&mut world.coins.write(&OWNER).0.given);
-    let offered = std::mem::take(&mut world.coins.write(&OWNER).0.offered);
+    let given = std::mem::take(&mut world.coins.write(&OWNER).wallet.given);
+    let offered = std::mem::take(&mut world.coins.write(&OWNER).wallet.offered);
     let returned_purse_unknown = match out.wire.dialect() {
         eq_network_game::GameDialect::Titanium => true,
         // Titanium's, inferred for RoF2 (6.489).
@@ -896,8 +939,8 @@ impl Belongings {
         }) {
             return merchant_refused(world, "That merchant is unavailable or out of reach", out);
         }
-        if let Err(reason) = self.trades.check(command) {
-            return merchant_refused(world, reason, out);
+        if let Err(refused) = self.trades.check(command) {
+            return merchant_refused(world, refused.reason(), out);
         }
         if self.rules == MoveRules::Quarm {
             if let Some(reason) = self.quarm_trade_refusal(command, world) {
@@ -943,10 +986,13 @@ impl Belongings {
         if let Some(reason) = refusal {
             return merchant_refused(world, reason, out);
         }
-        if out.command(command)? {
-            self.trades.sent(command, &world.inventory, out.now);
+        let asked = self
+            .trades
+            .ask(command, &world.inventory, world.session_id(), out);
+        match asked {
+            Err(NotDone::Refused(refused)) => merchant_refused(world, refused.reason(), out),
+            asked => asked.map_err(NotDone::ends_session),
         }
-        Ok(())
     }
 
     /// Quarm requires a known cursor, a free general slot for a purchase,
@@ -1066,7 +1112,7 @@ impl Belongings {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        if matches!(update, MerchantUpdate::Closed) && self.trades.active() {
+        if matches!(update, MerchantUpdate::Closed) && self.trades.closed(out.now, None) {
             merchant_unanswered(world, out)?;
         }
         match self.trades.refused(update, None) {
@@ -1085,6 +1131,16 @@ impl Belongings {
         }
     }
 
+    /// Gives the player the purse back once every trade it was held back for
+    /// is settled or given up. The server echoes each trade it makes, so one
+    /// given up was not made.
+    fn settle_purse(&self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
+        if !self.trades.unsettled() && world.coins.write(&OWNER).return_purse() {
+            tell_coins(world, true, out)?;
+        }
+        Ok(())
+    }
+
     /// Drops the catalog for the old spawn and releases its pending trade
     /// as unknown. A subsequent stock packet alone cannot reopen the shop.
     fn merchant_departed(
@@ -1093,7 +1149,7 @@ impl Belongings {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        if self.trades.merchant_departed(merchant_id) {
+        if self.trades.closed(out.now, Some(merchant_id)) {
             merchant_unanswered(world, out)?;
         }
         if self.merchant.is_open(merchant_id) {
@@ -1142,7 +1198,7 @@ impl Belongings {
                 }) {
                 Ok(packet) => {
                     out.send(&packet)?;
-                    world.coins.write(&OWNER).0 = after;
+                    world.coins.write(&OWNER).wallet = after;
                     let purse = touches(CoinPlace::Purse);
                     return tell_coins(world, purse, out);
                 }
@@ -1189,7 +1245,7 @@ impl Belongings {
                 }) {
                 Ok(packet) => {
                     out.send(&packet)?;
-                    world.coins.write(&OWNER).0 = after;
+                    world.coins.write(&OWNER).wallet = after;
                     return tell_coins(world, false, out);
                 }
                 Err(reason) => reason,
@@ -1363,7 +1419,7 @@ impl Feature for Belongings {
         if let Message::Event(WorldEvent::Nourishment(nourishment)) = message {
             self.meals.admit(*nourishment);
         }
-        coins_news(message, &mut world.coins.write(&OWNER).0);
+        world.coins.write(&OWNER).follow(message);
         self.sharing.admit(message);
         Ok(())
     }
@@ -1545,14 +1601,14 @@ impl Feature for Belongings {
                 stamp: Stamp { session_id, .. },
                 command: PoisonCommand::Apply { slot, .. },
             }) => match self.poisons.apply(*slot, world, out)? {
-                Some((reason, string_id)) => {
+                Some(refused) => {
                     Ok(out
                         .log
                         .send(ClientEvent::World(WorldEvent::PoisoningAnswer(Admitted {
                             session_id: *session_id,
                             event: PoisoningAnswer::Refused {
-                                reason: reason.into(),
-                                string_id,
+                                reason: refused.reason().into(),
+                                string_id: refused.official(),
                             },
                         })))?)
                 }
@@ -1584,9 +1640,10 @@ impl Feature for Belongings {
                 ))?;
             }
         }
-        if self.trades.expire(now) {
+        if self.trades.tick(now, world.session_id(), out)? {
             merchant_unanswered(world, out)?;
         }
+        self.settle_purse(world, out)?;
         self.poisons.tick(now, world, out)?;
         self.sharing.tick(now, world, out)
     }
@@ -1662,7 +1719,9 @@ impl Feature for Belongings {
         // The merchant's window opens in `explain`, before this, and closes
         // here or on the player's command. The event saves read it.
         world.saves.write(&OWNER).merchant_open = self.merchant.any_open();
-        let observed = self.observe_message(message, world, out);
+        let observed = self
+            .observe_message(message, world, out)
+            .and_then(|()| self.settle_purse(world, out));
         world.saves.write(&OWNER).merchant_open = self.merchant.any_open();
         observed
     }
@@ -1675,14 +1734,11 @@ impl Belongings {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        if matches!(message, Message::Event(WorldEvent::Coins(_))) {
+        if states_purse(message) {
             self.trades.coins_replaced();
         }
         if let Message::Event(WorldEvent::PoisonAnswered(answer)) = message {
             self.poisons.answered(*answer, out)?;
-        }
-        if training_cost_uncertain(message) {
-            purse_uncertain(world, out)?;
         }
         let known_coins = match message {
             _ if let Some(cost) = eqmac_practice_cost(self.rules, message) => {
@@ -1706,7 +1762,7 @@ impl Belongings {
             _ => true,
         };
         if known_coins {
-            if let Some(purse) = coins_news(message, &mut world.coins.write(&OWNER).0) {
+            if let Some(purse) = world.coins.write(&OWNER).follow(message) {
                 tell_coins(world, purse, out)?;
             }
         }
@@ -1768,6 +1824,9 @@ impl Belongings {
                 self.merchant_news(update, world, out)?;
             }
             Message::Event(event) if world.owns_death(event) => {
+                if self.trades.unsettled() {
+                    purse_uncertain(world, out)?;
+                }
                 self.trades.clear();
                 self.merchant.clear();
             }

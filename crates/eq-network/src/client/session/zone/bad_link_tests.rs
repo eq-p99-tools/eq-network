@@ -184,6 +184,20 @@ fn play(
     commands: &mpsc::Receiver<ClientCommand>,
     mut entered: impl FnMut(u64),
 ) -> Result<ZoneExit> {
+    play_hearing(relay, stop, commands, |event| {
+        if let ClientEvent::World(WorldEvent::Entered { session_id, .. }) = event {
+            entered(session_id);
+        }
+    })
+}
+
+/// [`play`], telling `heard` all that the player's side hears.
+fn play_hearing(
+    relay: &Relay,
+    stop: &CancellationToken,
+    commands: &mpsc::Receiver<ClientCommand>,
+    mut heard: impl FnMut(ClientEvent),
+) -> Result<ZoneExit> {
     let config = ClientConfig::for_protocol(
         ServerProtocol::EqEmu,
         "EXAMPLE",
@@ -205,9 +219,7 @@ fn play(
         Some(commands),
     );
     let mut handler = |event| {
-        if let ClientEvent::World(WorldEvent::Entered { session_id, .. }) = event {
-            entered(session_id);
-        }
+        heard(event);
         Ok(())
     };
     let mut log = Events::new(&config, &mut handler);
@@ -297,6 +309,81 @@ fn actions_asked_for_during_an_outage_wait_it_out_and_happen_once() {
     let (zone, during) = zone.join().unwrap();
     assert_eq!(during, [], "nothing gets through an outage");
     assert_acted_once(&zone.actions());
+}
+
+/// While nothing at all arrives, the server's silence says nothing about one
+/// request: a station's answer held up for longer than the player would wait
+/// on a working connection still counts as one in time.
+#[test]
+fn an_answer_held_up_by_an_outage_is_not_late() {
+    use crate::client::GapKind;
+    use eq_network_game::{
+        objects::{ObjectUpdate, CLICK_OPCODE, CONTAINER_OPCODE, SPAWN_OPCODE},
+        tradeskills::{ContainerCommand, FORGE},
+        waits::{RequestWait, WaitState, WaitedRequest},
+    };
+    const DROP: u32 = 71;
+
+    let server = socket();
+    let address = server.local_addr().unwrap();
+    let relay = Relay::start(address, Conditions::default(), Conditions::default(), 1).unwrap();
+    let relay = std::sync::Arc::new(relay);
+    let stop = CancellationToken::default();
+    let (done, link) = (stop.clone(), std::sync::Arc::clone(&relay));
+    let zone = thread::spawn(move || {
+        let mut zone = Zone::listen(server);
+        zone.admit();
+        let mut forge = [0; 92];
+        forge[12..16].copy_from_slice(&DROP.to_le_bytes());
+        forge[44..58].copy_from_slice(b"FORGE_ACTORDEF");
+        forge[80..84].copy_from_slice(&u32::from(FORGE).to_le_bytes());
+        zone.session.send(SPAWN_OPCODE, &forge).unwrap();
+        zone.expect(CLICK_OPCODE, 0);
+
+        link.cut(true, true);
+        let mut open = [0; 92];
+        for (offset, value) in [(0, 7), (4, DROP), (8, 1), (12, u32::from(FORGE))] {
+            open[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        zone.session.send(CONTAINER_OPCODE, &open).unwrap();
+        zone.listen_on(
+            super::super::waiting::limit(WaitedRequest::StationOpening) + Duration::from_secs(1),
+        );
+        link.cut(false, false);
+        zone.listen_on(LINGER);
+        done.cancel();
+        zone
+    });
+    let (commands, receiver) = mpsc::channel();
+    let mut session = 0;
+    let mut waits = Vec::new();
+    let mut opened = false;
+    let mut unanswered = 0;
+    let exit = play_hearing(&relay, &stop, &receiver, |event| match event {
+        ClientEvent::World(WorldEvent::Entered { session_id, .. }) => session = session_id,
+        ClientEvent::World(WorldEvent::Objects(ObjectUpdate::Spawn(_))) => commands
+            .send(ClientCommand::Container(
+                Stamp::now(session).on(ContainerCommand::Open { drop_id: DROP }),
+            ))
+            .unwrap(),
+        ClientEvent::World(WorldEvent::Objects(ObjectUpdate::Container(view))) => {
+            opened |= view.open;
+        }
+        ClientEvent::World(WorldEvent::RequestWait(wait)) => waits.push(wait.event),
+        ClientEvent::Gap(gap) if gap.kind == GapKind::Unanswered => unanswered += 1,
+        _ => (),
+    })
+    .unwrap();
+    assert!(matches!(exit, ZoneExit::Stopped));
+    let zone = zone.join().unwrap();
+    assert!(opened);
+    let request = WaitedRequest::StationOpening;
+    assert_eq!(
+        waits,
+        [WaitState::Waiting, WaitState::Settled].map(|state| RequestWait { request, state })
+    );
+    assert_eq!(unanswered, 0);
+    assert_eq!(zone.count(CLICK_OPCODE), 1);
 }
 
 /// The zone never heard the actions, and the session that sent them is gone.

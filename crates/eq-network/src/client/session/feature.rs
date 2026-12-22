@@ -58,6 +58,13 @@ pub(super) trait Sink {
     /// Seconds since the server last sent anything.
     fn last_received_seconds(&self) -> u64;
 
+    /// Whole seconds since the oldest packet that must arrive, and that the
+    /// server has not acknowledged, was first sent; 0 when it has
+    /// acknowledged them all.
+    fn unacknowledged_seconds(&self) -> u64 {
+        0
+    }
+
     /// A peer termination whose completed application prefix may remain.
     fn termination(&self) -> Option<eq_network_transport::modern::SessionTermination> {
         None
@@ -84,6 +91,11 @@ impl<T: Transport + ?Sized> Sink for T {
     fn last_received_seconds(&self) -> u64 {
         Transport::last_received_seconds(self)
     }
+
+    fn unacknowledged_seconds(&self) -> u64 {
+        Transport::unacknowledged_seconds(self)
+    }
+
     fn ping_times(&self) -> Option<eq_network_transport::PingTimes> {
         Transport::ping_times(self)
     }

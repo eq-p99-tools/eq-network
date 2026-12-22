@@ -429,7 +429,9 @@ impl InventoryItem {
 /// Authoritative updates and explicitly identified local predictions.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub enum InventoryUpdate {
-    /// The active self-bandage is waiting for stock evidence.
+    /// Whether a bandaging waits for the bandage to leave the inventory.
+    /// False too when none left: the stock shown is the stock held, and no
+    /// slot stays uncertain.
     BandageStockPending(bool),
     /// The self-bandage ended or expired without covering stock evidence.
     /// Only these carried slots may differ from the last received inventory.
@@ -965,7 +967,12 @@ impl Inventory {
         self.observe_rebased_weight(&update, arrival);
         self.retain_relocations(&update);
         match update {
-            InventoryUpdate::BandageStockPending(pending) => self.bandage_stock_pending = pending,
+            InventoryUpdate::BandageStockPending(pending) => {
+                self.bandage_stock_pending = pending;
+                if !pending {
+                    self.bandage_stock_uncertain.clear();
+                }
+            }
             InventoryUpdate::BandageStockUncertain(slots) => {
                 self.bandage_stock_pending = false;
                 self.bandage_stock_uncertain.extend(slots);

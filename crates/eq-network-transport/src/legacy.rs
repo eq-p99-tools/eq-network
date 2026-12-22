@@ -36,6 +36,7 @@ const B_RESEND_BEFORE: u8 = 1 << 3;
 struct Pending {
     arq: u16,
     wire: Vec<u8>,
+    first_sent: Instant,
     sent: Instant,
     attempts: u8,
 }
@@ -142,6 +143,15 @@ impl OldSession {
         clock::since(self.last_receive).as_secs()
     }
 
+    /// Whole seconds since the oldest reliable packet that the server has not
+    /// acknowledged was first sent; 0 when it has acknowledged them all.
+    #[must_use]
+    pub fn unacknowledged_seconds(&self) -> u64 {
+        self.pending
+            .front()
+            .map_or(0, |oldest| clock::since(oldest.first_sent).as_secs())
+    }
+
     /// Send one reliable application packet, using `EQMac`'s 510/512-byte fragments.
     ///
     /// # Errors
@@ -205,10 +215,12 @@ impl OldSession {
         }
         let wire = self.frame(header_a, Some(arq), fragment, opcode, body, include_asq);
         self.socket.send(&wire)?;
+        let now = clock::now();
         self.pending.push_back(Pending {
             arq,
             wire,
-            sent: clock::now(),
+            first_sent: now,
+            sent: now,
             attempts: 1,
         });
         Ok(())
@@ -697,17 +709,22 @@ mod tests {
             assert_eq!(decode(&wire[..length]).unwrap().arq, Some(arq));
         }
         let original = session.pending[0].wire.clone();
+        assert_eq!(session.unacknowledged_seconds(), 0);
+        session.pending[0].first_sent = Instant::now().checked_sub(Duration::from_secs(3)).unwrap();
         session.pending[0].sent = Instant::now().checked_sub(Duration::from_secs(3)).unwrap();
         assert!(session.receive().unwrap().is_none());
         let length = peer.recv(&mut wire).unwrap();
         assert_eq!(&wire[..length], original);
         assert_eq!(session.pending[0].attempts, 2);
+        // Another send does not make the packet any younger.
+        assert_eq!(session.unacknowledged_seconds(), 3);
         assert_eq!(session.next_arq, 2);
         // Zero is a valid cumulative ACK after wraparound, even though this
         // server's startup cannot emit it before a nonzero client request.
         session.acknowledge(0);
         assert_eq!(session.pending.len(), 1);
         assert_eq!(session.pending[0].arq, 1);
+        assert_eq!(session.unacknowledged_seconds(), 0);
         session.acknowledge(u16::MAX); // stale ACK cannot retire sequence one
         assert_eq!(session.pending.len(), 1);
         session.acknowledge(1);
