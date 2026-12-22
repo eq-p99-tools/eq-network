@@ -51,7 +51,8 @@ const fn resist_penalty(effect: u32, amount: i64) -> bool {
 
 /// An effect's total with one more amount in it. Most amounts add up; where
 /// the program keeps the strongest, the worst penalty wins, and without a
-/// penalty the best gain.
+/// penalty the best gain. That order is read for speed (3) and inferred for the
+/// other effects kept by strength.
 #[must_use]
 pub fn total_with(effect: u32, total: i64, amount: i64) -> i64 {
     if !keeps_strongest(effect) {
@@ -63,6 +64,8 @@ pub fn total_with(effect: u32, total: i64, amount: i64) -> i64 {
     }
 }
 
+/// A landing is taken without its instrument ([`Carried::landed`]), the strict
+/// side for the stun saves.
 impl From<&Application<'_>> for Carried {
     fn from(application: &Application<'_>) -> Self {
         match application {
@@ -142,7 +145,8 @@ impl Carried {
     }
 
     /// A landing as its action gave it, in the direction of the record the
-    /// program would hold for it, where that is known.
+    /// program would hold for it. Without one it counts as the spell is
+    /// written.
     #[must_use]
     pub fn landing(effect: &SpellEffect, held: Option<&Self>) -> Self {
         Self {
@@ -303,6 +307,29 @@ mod tests {
             assert_eq!(total(3, amounts), strongest);
             assert_eq!(total(195, amounts), strongest);
         }
+    }
+
+    #[test]
+    fn a_landing_keeps_its_instrument_only_where_the_caster_is_known() {
+        let effect = SpellEffect {
+            target_id: 7,
+            caster_id: 7,
+            caster_level: 20,
+            instrument_modifier: 21,
+            spell_id: 42,
+            spell_level: 1,
+            effect_flag: 4,
+            push: None,
+        };
+        let amount = |carried| amount(carried, GameDialect::Titanium, 100);
+        assert_eq!(amount(Carried::landing(&effect, None)), Some(21));
+        assert_eq!(amount(Carried::landed(&effect)), Some(10));
+        let applied = Carried::from(&Application::Landing(&effect));
+        assert_eq!(applied, Carried::landed(&effect));
+        assert!(!applied.settled());
+        // A landing counts in the direction of the record it is held as.
+        let held = Carried::record(&buff(4, 20, 10));
+        assert_eq!(amount(Carried::landing(&effect, Some(&held))), Some(-21));
     }
 
     #[test]
