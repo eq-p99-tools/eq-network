@@ -197,7 +197,7 @@ instance and an unqueued cursor. A container goes empty or full, as in the
 original program (`eqgame.exe` 0x4b1ee3), and everything in it, past its size
 too, must be positively droppable: EQEmu
 [deletes a container](https://github.com/EQEmu/EQEmu/blob/4aceae18b94ffaafc08e2b17bc41cd72c77f795d/zone/inventory.cpp#L684-L717)
-with its contents when one of them is no-drop. `Inventory::cursor_no_drop`
+with its contents when one of them, or an augment in one, is no-drop. `Inventory::cursor_no_drop`
 says which of the two is known to be no-drop or attuned, for the program's own
 refusal: string 12921 for the item, 12922 for its contents. After a move settles, the
 owner must still know the cursor instance. A missing serial, an unknown drop flag or an

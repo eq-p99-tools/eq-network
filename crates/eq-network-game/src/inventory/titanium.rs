@@ -233,6 +233,28 @@ impl<'a> Record<'a> {
         self.fields.first() == Some(&"0")
     }
 
+    /// Whether the item, or an augment in it, is no-drop by its definition
+    /// or attuned as an instance; None where a flag does not read and none
+    /// that does says so. The program asks every class alike (0x5e06a0), and
+    /// `EQEmu`'s `IsDroppable` asks a common item's augments too. What a bag
+    /// holds is asked slot by slot (`Inventory::cursor_no_drop`).
+    fn no_drop(&self) -> Option<bool> {
+        let flag = |text: &str| text.parse::<u8>().ok().map(|flag| flag > 0);
+        // The definition's byte is nonzero for a droppable item.
+        let defined = crate::items::field(&self.fields, 7).ok().and_then(flag);
+        let mut answers = vec![defined.map(|droppable| !droppable), flag(self.header[9])];
+        if self.common() {
+            answers.extend(self.children.iter().map(|(_, augment)| augment.no_drop()));
+        }
+        if answers.contains(&Some(true)) {
+            Some(true)
+        } else if answers.contains(&None) {
+            None
+        } else {
+            Some(false)
+        }
+    }
+
     /// Interprets the record as the item in `slot`, without its contents.
     ///
     /// # Errors
@@ -246,12 +268,9 @@ impl<'a> Record<'a> {
         let class = field(0)?;
         let bag_slots = u8::try_from(number(97)?).context("invalid bag size")?;
         ensure!(bag_slots <= 10, "too many bag slots");
-        // SerializeItem supplies the serial and attuned flag in the instance
-        // header. The static NoDrop byte is nonzero for droppable items.
-        // The program asks them of every class alike (0x5e06a0).
-        let droppable = field(7)?.parse::<u8>().map(|flag| flag > 0);
-        let attuned = header[9].parse::<u8>().map(|flag| flag > 0);
-        let ground_drop_serial = (droppable == Ok(true) && attuned == Ok(false))
+        let no_drop = self.no_drop();
+        // SerializeItem supplies the instance's serial in its header.
+        let ground_drop_serial = (no_drop == Some(false))
             .then(|| header[6].parse().ok())
             .flatten();
         Ok(InventoryItem {
@@ -278,7 +297,7 @@ impl<'a> Record<'a> {
                     _ => None,
                 },
                 ground_drop_serial,
-                no_drop: droppable == Ok(false) || attuned == Ok(true),
+                no_drop: no_drop == Some(true),
                 eqmac: None,
                 stack_size: number(131)?,
                 size: u8::try_from(number(8)?)?,

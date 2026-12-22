@@ -266,7 +266,8 @@ pub struct ItemPlacement {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ground_drop_serial: Option<NonZeroU32>,
     /// Whether the received Titanium record says no-drop, by its definition
-    /// or because the instance is attuned. False also where that is unknown.
+    /// or because the instance is attuned, for the item or an augment in it.
+    /// False also where that is unknown.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub no_drop: bool,
     /// Common-item `EQMac` restrictions, retaining unknown values for inspection.

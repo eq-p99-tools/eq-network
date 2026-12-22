@@ -429,6 +429,29 @@ mod tests {
         )
     }
 
+    /// A record's own text with these children by place, one level deeper.
+    fn with(own: &str, children: &[(usize, String)]) -> String {
+        let mut record = own.to_owned();
+        for place in 0..10 {
+            record.push('|');
+            if let Some((_, child)) = children.iter().find(|(at, _)| *at == place) {
+                // Each level puts one more backslash before every quote.
+                let child = child.trim_end_matches('\0').replace('"', "\\\"");
+                record.extend(["\"", child.as_str(), "\""]);
+            }
+        }
+        record.push('\0');
+        record
+    }
+
+    fn augmented(augment: String) -> String {
+        let item = serialized("18", "255", "0");
+        with(
+            item.trim_end_matches("|\0").trim_end_matches('|'),
+            &[(1, augment)],
+        )
+    }
+
     /// A bag of four places that takes half the weight off, with these
     /// children by place.
     fn bag(no_drop: &str, children: &[(usize, String)]) -> Vec<InventoryItem> {
@@ -441,16 +464,14 @@ mod tests {
         definition[97] = "4";
         definition[99] = "50";
         let header = ["0", "0", "30", "0", "1", "0", "17", "0", "0", "0", "0"];
-        let mut record = format!("{}|\"{}\"", header.join("|"), definition.join("|"));
-        for place in 0..10 {
-            record.push('|');
-            if let Some((_, child)) = children.iter().find(|(at, _)| *at == place) {
-                let child = child.trim_end_matches('\0').replace('"', "\\\"");
-                record.extend(["\"", child.as_str(), "\""]);
-            }
-        }
-        record.push('\0');
-        parse_items(record.as_bytes()).unwrap()
+        parse_items(
+            with(
+                &format!("{}|\"{}\"", header.join("|"), definition.join("|")),
+                children,
+            )
+            .as_bytes(),
+        )
+        .unwrap()
     }
 
     fn holding(items: Vec<InventoryItem>) -> Inventory {
@@ -550,6 +571,39 @@ mod tests {
             Some(NoDrop::Item)
         );
         assert_eq!(Inventory::default().cursor_no_drop(), None);
+    }
+
+    #[test]
+    fn a_no_drop_augment_keeps_its_item_and_the_bag_around_it() {
+        let droppable = "not a verified droppable instance";
+        let held = "holds an item that is not verified droppable";
+        // The last augment is droppable: only its weight, which is not
+        // summed yet, still refuses the item.
+        for (no_drop, attuned, refused) in
+            [("0", "0", true), ("255", "1", true), ("255", "0", false)]
+        {
+            let item = augmented(serialized("19", no_drop, attuned));
+            for (items, own, line) in [
+                (
+                    parse_items(item.as_bytes()).unwrap(),
+                    NoDrop::Item,
+                    droppable,
+                ),
+                (bag("255", &[(1, item.clone())]), NoDrop::Contents, held),
+            ] {
+                let holder = items.last().unwrap();
+                assert!(holder.augmented() && !holder.is_unreadable(), "{holder:?}");
+                let root = items[0].clone();
+                let inventory = holding(items);
+                assert_eq!(inventory.cursor_no_drop(), refused.then_some(own));
+                let error = inventory
+                    .plan_ground_drop(&request(&inventory, root))
+                    .unwrap_err()
+                    .to_string();
+                let line = if refused { line } else { "carried item weight" };
+                assert!(error.contains(line), "{error}");
+            }
+        }
     }
 
     #[test]
