@@ -388,14 +388,23 @@ relocation events for server-directed placement.
 
 ## Authored exit destination zones (6.686)
 
-`zoning::ZoningAnswer::LineZones { zones }` projects only the received
-table's boundary reference and destination zone ID. It follows `Entered`,
-replaces the whole prior mapping, and is empty after an unreadable or empty
-table. A new zone session starts with an empty table. Hosts must discard old
-admission events and clear their view on zone reset. The mapping does not
-describe local source volumes, remote arrival coordinates, reachability or
-permission to transfer. Navigation still obtains its goal from installed
-authored source geometry; crossing uses the existing zone-line command.
+`zoning::ZoningAnswer::LineZones { zones, pads }` projects the received
+table's boundary reference and destination zone ID. `pads` tells which lines
+lead within the current zone and instance: `PadLines::landing(line, entry)`
+gives the position a player who crosses there is moved to, by the rule the
+crossing itself uses, for a reference or a line that carries its own
+destination. It gives none where the session takes no same-zone line, so a
+planner may treat a landing as one the session will make. The event follows
+`Entered`, replaces the whole prior mapping, and is empty after an unreadable
+or empty table. A new zone session starts with an empty table. Hosts must
+discard old admission events and clear their view on zone reset. The mapping
+does not describe local source volumes, arrival coordinates in other zones,
+reachability or permission to transfer. Navigation still obtains its goal from
+installed authored source geometry; crossing uses the existing zone-line
+command.
+
+**Breaking change.** `LineZones` has the new field `pads`. Hosts matching it
+name the field or end the pattern with `..`.
 
 ## EQMac admission zone identity
 

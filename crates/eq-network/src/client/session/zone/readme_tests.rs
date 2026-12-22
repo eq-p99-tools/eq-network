@@ -19,7 +19,7 @@ const COLUMNS: [ServerProtocol; 4] = [
 /// The features of a session whose world offered a chat server.
 fn features(protocol: ServerProtocol, local_only: bool) -> Features {
     let mut setup = servers::Setup::new("Tester", AutoEat::default());
-    setup.local_only = local_only;
+    setup.zone_crash_risk = local_only;
     setup.chat = Some(Arc::new(ChatLink::with(Arc::new(|_, _, _| {
         Err(LinkLoss::Connect)
     }))));

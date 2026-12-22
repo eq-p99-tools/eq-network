@@ -294,7 +294,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
     };
     match command {
         ClientCommand::Merchant(Stamped { command: MerchantCommand::Shop { open: true, .. }, .. }) => &[Shopping],
-        ClientCommand::Casting(Stamped { command: CastCommand::Spell { .. } | CastCommand::KnightAbility { .. }, .. }) => &[Casting, PendingAsk],
+        ClientCommand::Casting(Stamped { command: CastCommand::Spell { .. }, .. }) => &[Casting, PendingAsk],
         ClientCommand::Casting(Stamped { command: CastCommand::Discipline { .. }, .. }) => &[Casting],
         // `EQEmu` ignores a strike during a cast. A Bard's song holds
         // `Song` instead, which a strike passes (R49-21d).
@@ -346,7 +346,10 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         // The SDK cannot distinguish left, right and automatic loot inputs.
         // Input-origin courtesy checks belong to the host, like Raid targets.
         ClientCommand::Looting(Stamped { command: LootCommand::Open { .. } | LootCommand::Take { .. }, .. })
-        | ClientCommand::Coins(Stamped { command: CoinCommand::Split { .. }, .. }) => &[PendingAsk],
+        | ClientCommand::Coins(Stamped { command: CoinCommand::Split { .. }, .. })
+        // A knight's special meets a cast in flight in its own order, after
+        // its button's timer (`Casting::knight`).
+        | ClientCommand::Casting(Stamped { command: CastCommand::KnightAbility { .. }, .. }) => &[PendingAsk],
         ClientCommand::SelectServer { .. }
         | ClientCommand::SelectCharacter { .. }
         | ClientCommand::GenerateName { .. }
