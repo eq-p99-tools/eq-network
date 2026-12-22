@@ -9,6 +9,7 @@ use eq_network_game::{
     bandolier::BandolierCommand,
     inventory::InventoryCommand,
     items::ItemCommand,
+    knights::KnightAbility,
     loot::LootCommand,
     spells::{
         CastAnswer, CastCommand, CastProducerKey, CastProducerOutcome, CastingOptions, SpellUpdate,
@@ -205,7 +206,6 @@ fn casting_options_keep_harmful_and_pointless_actions_held() {
     let all = super::tests::zone_commands();
     let names = [
         "CastSpell",
-        "UseKnightAbility",
         "UseDiscipline",
         "UseItem",
         "UseBeltItem",
@@ -239,6 +239,28 @@ fn casting_options_keep_harmful_and_pointless_actions_held() {
             in_liquid: false,
         }));
         assert!(held(&features, &world).conflict(&kick).is_some());
+        // A knight's special is refused by its own handler, which has the
+        // program's order of refusals.
+        let special = ClientCommand::Casting(Stamp::now(1).on(CastCommand::KnightAbility {
+            request_id: 1,
+            ability: KnightAbility::LayOnHands,
+            target: world.target.state(),
+        }));
+        let output = testing::run(|out| {
+            apply_commands_now(&[special], &mut features, &mut world, out, true)
+        });
+        output.result.unwrap();
+        assert!(output.sent.is_empty(), "enabled={enabled}");
+        assert!(output.events.iter().any(|event| matches!(
+            event,
+            ClientEvent::World(WorldEvent::CastAnswer(eq_network_game::stamp::Admitted {
+                event: CastAnswer::Rejected {
+                    string_id: Some(12442),
+                    ..
+                },
+                ..
+            }))
+        )));
     }
 }
 

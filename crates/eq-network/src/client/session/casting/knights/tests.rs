@@ -394,3 +394,50 @@ fn an_authoritative_profile_replaces_the_estimate_but_keeps_the_short_hold() {
     assert!(reuse.waiting(now + Duration::from_secs(3)));
     assert!(!reuse.waiting(now + RETRY_DELAY));
 }
+
+#[test]
+fn a_special_during_a_cast_meets_its_timer_first_then_the_cast() {
+    let mut world = World::new(5);
+    let mut player = testing::player(7);
+    player.class = Some(3);
+    player.level = 1;
+    world.player.admit(player);
+    *world.target = Target::from(7);
+    let mut casting = Casting::with_titanium_combat(false, Duration::from_mins(72));
+    let start = Instant::now();
+    let heal = ClientCommand::Casting(Stamp::now(5).on(CastCommand::KnightAbility {
+        request_id: 1,
+        ability: KnightAbility::LayOnHands,
+        target: world.target.state(),
+    }));
+    casting
+        .guard
+        .submitted(200, Some(Source::Gem(0)), Instant::now());
+    let mut line = |casting: &mut Casting| {
+        let output = testing::run(|out| casting.handle(&heal, &mut world, out));
+        output.result.unwrap();
+        assert_eq!(output.sent, []);
+        assert!(output.events.iter().any(|event| matches!(
+            event,
+            ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                event: CastAnswer::ProducerSettled {
+                    producer: CastProducerKey::KnightAbility { request_id: 1 },
+                    outcome: CastProducerOutcome::Refused { .. },
+                },
+                ..
+            }))
+        )));
+        output.events.iter().find_map(|event| match event {
+            ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                event: CastAnswer::Rejected { string_id, .. },
+                ..
+            })) => *string_id,
+            _ => None,
+        })
+    };
+    assert_eq!(line(&mut casting), Some(12442));
+    // The refused press spent nothing.
+    assert!(!casting.knights.as_ref().unwrap().waiting(Instant::now()));
+    casting.knights.as_mut().unwrap().gem = start.checked_add(Duration::from_mins(1));
+    assert_eq!(line(&mut casting), Some(12029));
+}
