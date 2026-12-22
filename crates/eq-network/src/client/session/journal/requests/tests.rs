@@ -214,6 +214,28 @@ fn an_accept_goes_only_for_an_offered_task_while_its_npc_giver_is_held() {
     )));
 }
 
+#[test]
+fn an_offer_in_the_players_own_name_is_taken_from_them() {
+    let mut journal = Journal::with_requests();
+    let mut world = World::new(5);
+    *world.own_spawn = Some(12);
+    let of_own = hear_generation(&mut journal, &mut world, 12);
+    let (sent, refusal) = run(&mut journal, &mut world, &accept(of_own, 1000));
+    assert_eq!(refusal, None);
+    assert_eq!(
+        sent,
+        [(0x207f, vec![2, 0, 0, 0, 0xe8, 0x03, 0, 0, 12, 0, 0, 0])]
+    );
+    // No spawn has id 0, whatever the session knows of its own.
+    *world.own_spawn = None;
+    let of_none = hear_generation(&mut journal, &mut world, 0);
+    assert!(sent_nothing(&run(
+        &mut journal,
+        &mut world,
+        &accept(of_none, 1000)
+    )));
+}
+
 fn hear_generation(journal: &mut Journal, world: &mut World, giver: u32) -> u64 {
     let events = hear(journal, world, &from_giver(giver, &[1000]));
     let [ClientEvent::World(WorldEvent::TaskAnswer(Admitted {

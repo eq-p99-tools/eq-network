@@ -11,9 +11,10 @@
 //!   `entity_list.GetID(giver)->CastToNPC()` without checking for null, so
 //!   an acceptance after the giver has left the zone dereferences null.
 //!   The session sends one only for a task in the current offer, heard in
-//!   this admission, while the giver is an NPC spawn it still holds. A giver
-//!   that leaves between this check and the server's read can't be guarded
-//!   here.
+//!   this admission, while the giver is an NPC spawn it still holds, or the
+//!   player's own character: `Client::TaskSelector` and a player's or an
+//!   item's quest offer tasks in the player's own name. An NPC that leaves
+//!   between this check and the server's read can't be guarded here.
 //! - `ClientTaskState::RemoveTask` doesn't check that the slot holds a task:
 //!   for a quest it empties `m_active_quests[slot]` and lowers the count of
 //!   active quests, so a slot past 18 writes past the array and a second
@@ -172,10 +173,11 @@ impl Requests {
             .ok()
             .filter(|giver| *giver != 0)
             .filter(|giver| {
-                world
-                    .spawns
-                    .get(*giver)
-                    .is_some_and(|spawn| spawn.kind == SpawnKind::Npc)
+                *world.own_spawn == Some(*giver)
+                    || world
+                        .spawns
+                        .get(*giver)
+                        .is_some_and(|spawn| spawn.kind == SpawnKind::Npc)
             });
         let Some(giver) = giver else {
             self.offer = None;

@@ -560,7 +560,8 @@ doesn't lift that. Each refusal is
 - `TaskCommand::Accept { generation, task_id }` sends `OP_AcceptNewTask` (12 bytes:
   the kind as offered, the task and the giver) only for a task in the
   current offer, not already held, while the giver is an NPC spawn the
-  session holds. `EQEmu`'s `CanAcceptNewTask` dereferences the giver
+  session holds or the player's own character, in whose name a player's or an
+  item's quest offers tasks. `EQEmu`'s `CanAcceptNewTask` dereferences the giver
   without a null check, so a giver gone from the zone is refused here; one
   that leaves between this check and the server's read can't be guarded.
   One send ends the offer, as `EQEmu` clears its own.

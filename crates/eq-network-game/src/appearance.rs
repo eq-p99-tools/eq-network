@@ -35,6 +35,11 @@ pub const EQMAC_ILLUSION_OPCODE: u16 = 0x9140;
 /// `OP_FaceChange`: someone's face changed (`EQMac`).
 pub const EQMAC_FACE_CHANGE_OPCODE: u16 = 0x2542;
 
+/// How an `OP_SpawnAppearance` naming no spawn begins, as a word, where its
+/// kind is 16: it gives the client its own spawn ID at every zone-in. On
+/// Titanium the own spawn's record gave it before.
+pub(crate) const OWN_SPAWN_ID: u32 = 16 << 16;
+
 /// EQ's texture slots, in the order servers send them.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub enum TextureSlot {
