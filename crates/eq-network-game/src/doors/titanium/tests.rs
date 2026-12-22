@@ -26,6 +26,11 @@ fn near(a: f32, b: f32) -> bool {
     (a - b).abs() < 1e-3
 }
 
+/// Whether the door goes back on its own `after` seconds from `at`.
+fn returns(door: &Door, at: Instant, after: f32) -> bool {
+    returns_at(door, at).is_some_and(|back| near((back - at).as_secs_f32(), after))
+}
+
 #[test]
 fn a_spawned_door_takes_the_programs_state() {
     let spawned = |open_type: u8, state: u8| {
@@ -154,6 +159,37 @@ fn each_sliding_type_has_its_own_travel_and_the_second_block_its_own_axis() {
 }
 
 #[test]
+fn hinges_turn_about_the_vertical_and_drawbridges_levers_and_pendulums_tip() {
+    use TurnAxis::{Heading, Incline};
+    for (kind, axis, by, open, close) in [
+        (0, Heading, 128.0, 160.0, 160.0),
+        (4, Heading, 128.0, 160.0, 160.0),
+        (8, Heading, 128.0, 160.0, 160.0),
+        (5, Heading, -128.0, 160.0, 160.0),
+        (7, Heading, -128.0, 160.0, 160.0),
+        (30, Incline, -128.0, 200.0, 80.0),
+        (35, Incline, -128.0, 320.0, 160.0),
+        (36, Incline, 128.0, 320.0, 160.0),
+        (40, Incline, -128.0, 160.0, 160.0),
+        (130, Incline, -248.0, 320.0, 320.0),
+    ] {
+        let turn = Turn::of(&door(kind)).unwrap();
+        assert_eq!((turn.axis, turn.by), (axis, by), "type {kind}");
+        assert!(
+            near(turn.open_speed, open) && near(turn.close_speed, close),
+            "type {kind}"
+        );
+    }
+    for still in [9, 15, 31, 37, 41, 54, 58, 59, 65, 100, 105, 131] {
+        assert_eq!(Turn::of(&door(still)), None, "type {still}");
+    }
+    // The angle a door stands tipped at as placed; -128 comes unsigned.
+    let tipped = |incline| Door { incline, ..door(0) }.tipped();
+    assert_eq!([tipped(0), tipped(384), tipped(512)], [0.0, 384.0, 0.0]);
+    assert_eq!(tipped((-128_i32).cast_unsigned()), 384.0);
+}
+
+#[test]
 fn the_floor_sweep_takes_only_the_programs_types_and_every_door_is_a_wall() {
     for floor in [30, 45, 50, 51, 54, 59, 153, 155] {
         assert!(Solidity::of(floor, 1).floor, "type {floor}");
@@ -264,7 +300,8 @@ fn a_door_returns_after_arrival_or_during_a_long_travel() {
     let at = Instant::now();
     let mut hinge = door(5);
     hinge.action = Some(2);
-    assert_eq!(returns_at(&hinge, at), Some(at + Duration::from_secs(10)));
+    // Its quarter turn takes 0.8 s, then 10 s.
+    assert!(returns(&hinge, at, 10.8));
     hinge.action = Some(3);
     assert_eq!(returns_at(&hinge, at), None);
     // 90 units at 9 a second is 10 s, so 20 s after arrival.
@@ -272,13 +309,10 @@ fn a_door_returns_after_arrival_or_during_a_long_travel() {
     lift.action = Some(2);
     let back = returns_at(&lift, at).unwrap();
     assert!(back > at + Duration::from_millis(29_990) && back < at + Duration::from_millis(30_010));
-    // A 0.8 s delay on a slower door fires before it arrives.
+    // A pendulum turns back as it arrives, before its 0.8 s are up.
     let mut quick = with_field(130, 0);
     quick.action = Some(2);
-    assert_eq!(
-        returns_at(&quick, at),
-        Some(at + Duration::from_millis(800))
-    );
+    assert!(returns(&quick, at, 0.775));
 }
 
 #[test]
@@ -619,12 +653,12 @@ fn a_door_of_types_110_to_152_closes_as_soon_as_it_stands_open() {
     moved.action = Some(2);
     lifts.moved(&moved, start);
     assert_eq!(lifts.returns_at(3), Some(open));
-    // A door that swings has no stepped arrival here and keeps its timer.
-    let swing = spawned(130, 2, 0);
-    assert_eq!(
-        returns_at(&swing, start),
-        Some(start + Duration::from_millis(800))
-    );
+    // One that turns or slides does the same: 248 at 320 a second, and 10
+    // at 20.
+    assert!(returns(&spawned(130, 2, 0), start, 0.775));
+    assert!(returns(&spawned(150, 2, 0), start, 0.5));
+    // A type whose motion isn't known keeps its timer.
+    assert!(returns(&spawned(135, 2, 0), start, 3.0));
     assert!(!closes_once_open(&door(115)));
 }
 

@@ -33,7 +33,11 @@ pub struct Door {
     pub model: String,
     /// EQ coordinates and the raw door heading.
     pub position: Position,
-    /// Raw incline; interpretation depends on object type.
+    /// How far the door is tipped as placed, in 512ths of a turn about its own
+    /// level axis: a positive one raises the side it faces. The program poses
+    /// every door by it and its heading, and the tipping mechanisms start
+    /// from it ([`titanium::TurnAxis::Incline`]). A negative one comes as the
+    /// same bits read unsigned, which turn the same way round.
     pub incline: u32,
     /// Model scale as a percentage, with 100 meaning normal size.
     pub size: u16,
@@ -50,6 +54,13 @@ pub struct Door {
 }
 
 impl Door {
+    /// [`Self::incline`] as an angle, from 0 up to 512.
+    #[must_use]
+    pub fn tipped(&self) -> f32 {
+        let [low, high, ..] = (self.incline % 512).to_le_bytes();
+        f32::from(u16::from_le_bytes([low, high]))
+    }
+
     /// Visual endpoint; the server already applies inversion to spawn state and actions.
     /// Unknown actions and initial states do not imply closure.
     #[must_use]
