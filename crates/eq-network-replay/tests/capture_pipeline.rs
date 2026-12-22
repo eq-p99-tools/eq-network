@@ -205,14 +205,18 @@ fn datagrams_joined_into_one_record_are_read_one_by_one() {
             .collect::<Vec<_>>()
     };
     let whole = session_of(&joined);
-    assert_eq!((whole.unreadable, &whole.ended), (0, &None));
+    assert_eq!((whole.missing(), &whole.ended), (None, &None));
     assert_eq!(whole.packets.len(), 2);
     assert_eq!(read(&whole), read(&session_of(&apart)));
 
     // One byte wrong anywhere in the record, and none of it is trusted.
     *datagrams[1].last_mut().unwrap() ^= 0xff;
     let damaged = session_of(&[datagrams.concat(), after]);
-    assert_eq!(damaged.unreadable, 1);
+    assert_eq!((damaged.unreadable, damaged.held), (1, 1));
+    assert_eq!(
+        damaged.missing().as_deref(),
+        Some("unreadable records: 1, packets unread behind a gap: 1")
+    );
     assert_eq!(damaged.packets, []);
 }
 

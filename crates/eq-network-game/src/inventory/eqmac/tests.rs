@@ -612,11 +612,16 @@ fn the_server_empties_slots_and_uses_up_units() {
         decode(DELETE_CHARGE_OPCODE, &change(0, u32::MAX, u32::MAX)).unwrap(),
         Some(InventoryUpdate::Used(InventorySlot::CURSOR))
     );
-    // A move the server reports some other way leaves the inventory unknown.
-    assert_eq!(
-        decode(MOVE_OPCODE, &change(22, 23, 0)).unwrap(),
-        Some(InventoryUpdate::Invalidated)
-    );
+    // One that names a second slot leaves the inventory unknown, whatever
+    // the count.
+    for opcode in [MOVE_OPCODE, DELETE_CHARGE_OPCODE] {
+        for quantity in [0, u32::MAX] {
+            assert_eq!(
+                decode(opcode, &change(22, 23, quantity)).unwrap(),
+                Some(InventoryUpdate::Invalidated)
+            );
+        }
+    }
     // An odd count leaves one slot unknown.
     for opcode in [MOVE_OPCODE, DELETE_CHARGE_OPCODE] {
         assert_eq!(

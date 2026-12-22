@@ -200,7 +200,7 @@ pub fn decode_with(opcode: u16, body: &[u8], rules: ItemRules) -> Result<Option<
             }
             let slot = InventorySlot::from_eqmac(i32::from_le_bytes(*from))
                 .context("unknown EQMac inventory slot")?;
-            if [to, quantity].iter().any(|word| **word != [0xff; 4]) {
+            if *quantity != [0xff; 4] {
                 return Ok(Some(InventoryUpdate::Unknown(slot)));
             }
             Ok(Some(if opcode == MOVE_OPCODE {
