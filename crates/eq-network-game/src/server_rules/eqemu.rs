@@ -58,8 +58,14 @@ pub(super) const RULES: ServerRules = ServerRules {
     inventory_moves: source(Some(MoveRules::EqEmu), "Client::SwapItem"),
     hungry_at: source(food::HUNGRY, "Client::Hungry"),
     coin_split: source(CoinSplit::Silent, "Client::Handle_OP_Split and Group::SplitMoney"),
-    loot_empty_cursor: assumed(false, "no such check was read; the server judges each item"),
-    loot_item_pace: assumed(None, "no such timer was read"),
+    loot_empty_cursor: source(
+        true,
+        "the rule Character:CheckCursorEmptyWhenLooting defaults to true; Corpse::LootCorpseItem ends the loot",
+    ),
+    loot_item_pace: source(
+        Some(Duration::from_millis(10)),
+        "zone/corpse.cpp m_loot_cooldown_timer; Corpse::LootCorpseItem ends the loot for one sooner",
+    ),
     ranged_rank: source(
         Some(RangedRank::ServerCap),
         "the server checks the skill's cap for the class and level",

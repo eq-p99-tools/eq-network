@@ -1,5 +1,6 @@
 //! Local request results through the production action gate and loot owner.
 use super::*;
+use eq_network_game::inventory::InventoryItem;
 use eq_network_game::loot::{LootRequest, LootRequestStatus};
 use eq_network_game::{loot::LootAnswer, stamp::Admitted};
 use eq_network_game::{loot::LootCommand, stamp::Stamp, stamp::Stamped};
@@ -206,9 +207,12 @@ fn loot_controller_refusals_send_no_packet_or_inventory_change() {
             match case {
                 4 => {
                     hear(
-                        vec![Message::Event(WorldEvent::Inventory(
-                            InventoryUpdate::Invalidated,
-                        ))],
+                        vec![Message::Event(WorldEvent::Inventory(InventoryUpdate::Set(
+                            vec![InventoryItem::unreadable(
+                                InventorySlot::CURSOR,
+                                "any item will do",
+                            )],
+                        )))],
                         &mut features,
                         &mut world,
                         out,
@@ -266,6 +270,24 @@ fn loot_controller_refusals_send_no_packet_or_inventory_change() {
         assert_eq!(world.inventory.items(), &inventory);
         assert_eq!(world.coins.purse, coins);
     }
+}
+
+/// An inventory in doubt says nothing of the cursor. The server knows, and
+/// ending the loot is all it does about an item there.
+#[test]
+fn an_inventory_in_doubt_leaves_an_item_request_to_the_server() {
+    let (mut features, mut world) = setup(SpawnKind::NpcCorpse);
+    let output = testing::run_on(&EqMac, |out| -> Result<()> {
+        command(&mut features, &mut world, &open(), out)?;
+        list(&mut features, &mut world, out)?;
+        let doubt = WorldEvent::Inventory(InventoryUpdate::Invalidated);
+        let doubt = vec![Message::Event(doubt)];
+        hear(doubt, &mut features, &mut world, out, true)?;
+        assert!(world.inventory.stale());
+        command(&mut features, &mut world, &take(), out)
+    });
+    output.result.unwrap();
+    assert_eq!(output.sent.len(), 2, "the opening and the item");
 }
 
 #[test]

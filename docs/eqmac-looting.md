@@ -32,9 +32,10 @@ establishes these layouts and server actions:
   never successful delivery. Item failures close with `OP_LootComplete`;
   ordinary inventory updates report actual delivery, including bag contents.
 - `common/ruletypes.h`, `CheckCursorEmptyWhenLooting`: true by default for
-  player and NPC corpses. Quarm's policy requires a loaded, current inventory
-  projection and an empty item cursor before an item request. A pending move
-  does not add a separate hold when that projection already has an empty cursor.
+  player and NPC corpses. The session refuses an item request while its
+  inventory projection shows an item on the cursor. A pending move adds no
+  hold of its own when that projection has an empty cursor. Nor does an
+  inventory in doubt: the server judges, and at worst it ends the loot.
 - `zone/corpse.cpp`, `SendLootReqErrorPacket`, `SendEndLootErrorPacket`
   and `EndLoot`: open refusals use money responses 0 or 2; item failure and
   explicit close use empty completion packets. Response 0 can mean more

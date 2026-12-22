@@ -30,8 +30,8 @@ the code and fails when the two differ.
 | `inventory_moves` | Where items may go, and what silence after a move means | `EqEmu` | `EqEmu` | `Takp` | `Quarm` |
 | `hungry_at` | At how much food or drink the client eats or drinks by itself | `3000` | `3000` | `2999` | `2999` |
 | `coin_split` | Whether a split of coins is answered | `Silent` | `Silent` | `Answered` | `Answered` |
-| `loot_empty_cursor` | Whether looting needs an empty cursor | no | no | yes | yes |
-| `loot_item_pace` | The least time between two item requests on a corpse | none | none | `10ms` | `10ms` |
+| `loot_empty_cursor` | Whether looting needs an empty cursor | yes | yes | yes | yes |
+| `loot_item_pace` | The least time between two item requests on a corpse | `10ms` | `10ms` | `10ms` | `10ms` |
 | `station_items` | Which items may go into a world container | `Ordinary` | `All` | `All` | `All` |
 | `combine_clear` | When a combine clears its container | `AfterReset` | `AfterReset` | `BeforeReset` | `BeforeReset` |
 | `ranged_rank` | What a ranged attack needs to know of the skill | `ReportedRank` | `ServerCap` | none | none |
@@ -154,8 +154,8 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `inventory_moves` | server source | Client::SwapItem |
 | `hungry_at` | server source | Client::Hungry |
 | `coin_split` | server source | Client::Handle_OP_Split and Group::SplitMoney |
-| `loot_empty_cursor` | assumed | no such check was read; the server judges each item |
-| `loot_item_pace` | assumed | no such timer was read |
+| `loot_empty_cursor` | server source | the rule Character:CheckCursorEmptyWhenLooting defaults to true; Corpse::LootCorpseItem ends the loot |
+| `loot_item_pace` | server source | zone/corpse.cpp m_loot_cooldown_timer; Corpse::LootCorpseItem ends the loot for one sooner |
 | `station_items` | server source | Object::HandleCombine takes what the container holds |
 | `combine_clear` | server source | Object::HandleCombine |
 | `ranged_rank` | server source | the server checks the skill's cap for the class and level |

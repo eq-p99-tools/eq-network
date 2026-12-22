@@ -172,19 +172,16 @@ impl Looting {
                 place,
                 ..
             } => {
+                // An inventory in doubt shows no item on the cursor, so the
+                // server judges: at worst it ends the loot, as it would for
+                // an item seen there, and the items stay on the corpse.
                 if self.require_empty_cursor
-                    && (!world.inventory.received()
-                        || world.inventory.stale()
-                        || world
-                            .inventory
-                            .items()
-                            .contains_key(&eq_network_game::inventory::InventorySlot::CURSOR))
+                    && world
+                        .inventory
+                        .items()
+                        .contains_key(&eq_network_game::inventory::InventorySlot::CURSOR)
                 {
-                    return actions::refuse(
-                        command,
-                        "Load your inventory and clear the item cursor before looting.",
-                        out.log,
-                    );
+                    return actions::refuse(command, "Your cursor must be empty to loot.", out.log);
                 }
                 if corpse.id != corpse_id
                     || !world.is_player(own_id)
