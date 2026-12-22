@@ -59,6 +59,7 @@ impl WaitedRequest {
 /// How the requests of one kind stand together.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum WaitState {
     /// None is unanswered, or those that are no longer matter: the same may
     /// be asked again.

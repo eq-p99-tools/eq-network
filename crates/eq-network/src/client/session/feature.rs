@@ -58,6 +58,12 @@ pub(super) trait Sink {
     /// Seconds since the server last sent anything.
     fn last_received_seconds(&self) -> u64;
 
+    /// When the server last sent anything, where the connection keeps that
+    /// time.
+    fn last_received_at(&self) -> Option<Instant> {
+        None
+    }
+
     /// Whole seconds since the oldest packet that must arrive, and that the
     /// server has not acknowledged, was first sent; 0 when it has
     /// acknowledged them all.
@@ -90,6 +96,10 @@ impl<T: Transport + ?Sized> Sink for T {
 
     fn last_received_seconds(&self) -> u64 {
         Transport::last_received_seconds(self)
+    }
+
+    fn last_received_at(&self) -> Option<Instant> {
+        Transport::last_received_at(self)
     }
 
     fn unacknowledged_seconds(&self) -> u64 {
