@@ -443,7 +443,7 @@ mod tests {
         transferring.result.unwrap();
         assert_eq!(transferring.sent, []);
         assert!(world.posture.unconscious());
-        world.lifecycle.finish(false, Instant::now()).unwrap();
+        world.lifecycle.finish(None, Instant::now()).unwrap();
         assert!(
             world.motion_held(),
             "a denied transfer does not wake the player"

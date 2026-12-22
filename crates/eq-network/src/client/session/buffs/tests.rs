@@ -442,7 +442,7 @@ fn a_refused_transfer_keeps_reducing_received_slots_without_an_old_wait() {
         buffs.observe(&update(7, 43, Some(buff(43))), &mut world, out)?;
         assert!(buffs.pending.is_none());
         assert_eq!(buffs.revision, 2);
-        world.lifecycle.finish(false, now)?;
+        world.lifecycle.finish(None, now)?;
         buffs.tick(now + WAIT, &mut world, out)?;
         let ClientCommand::Buff(Stamped {
             command: BuffCommand::Cancel(mut request),

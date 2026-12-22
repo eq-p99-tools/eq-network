@@ -131,7 +131,7 @@ fn unexpected_loss_denial_and_a_fresh_login_withdraw_transfer_names() {
         if denied {
             world
                 .lifecycle
-                .finish(false, std::time::Instant::now())
+                .finish(None, std::time::Instant::now())
                 .unwrap();
             testing::run(|out| old.tick(std::time::Instant::now(), &mut world, out))
                 .result
@@ -154,6 +154,25 @@ fn unexpected_loss_denial_and_a_fresh_login_withdraw_transfer_names() {
 }
 
 #[test]
+fn names_follow_the_player_into_the_instance_the_server_picks() {
+    for (approved, kept) in [((2, 9), true), ((2, 3), false)] {
+        let (transfer, mut old, mut world) = bound_roster();
+        world
+            .lifecycle
+            .finish(Some(approved), Instant::now())
+            .unwrap();
+        old.connection_ended(&mut world);
+        let mut next = Guilds::new(transfer);
+        let mut world = arrival();
+        *world.zone = (2, 9);
+        testing::run(|out| next.admitted(&mut world, out))
+            .result
+            .unwrap();
+        assert_eq!(next.members.is_some(), kept, "{approved:?}");
+    }
+}
+
+#[test]
 fn an_approved_departure_keeps_names_but_never_invitations_or_rank_authority() {
     let (transfer, mut old, mut world) = bound_roster();
     old.follow(&Message::Event(WorldEvent::Guild(GuildUpdate::Invite {
@@ -163,7 +182,7 @@ fn an_approved_departure_keeps_names_but_never_invitations_or_rank_authority() {
     })));
     world
         .lifecycle
-        .finish(true, std::time::Instant::now())
+        .finish(Some((2, 3)), std::time::Instant::now())
         .unwrap();
     old.connection_ended(&mut world);
     let mut next = Guilds::new(transfer);

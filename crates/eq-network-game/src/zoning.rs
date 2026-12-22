@@ -479,24 +479,22 @@ pub fn offer(opcode: u16, body: &[u8]) -> Result<ZoneOffer> {
     })
 }
 
-/// Verify a zone response belongs to the pending request and active character.
+/// Whether a zone response for the active character approves its transfer.
+///
+/// The zone and instance it names are the server's choice, not a check on the
+/// request: `EQEmu` sends a player who names no instance to the public one that
+/// runs the version of the zone it serves (`zone/zoning.cpp`,
+/// `Handle_OP_ZoneChange`), and the program compares neither (eqgame.exe
+/// 0x4ab056).
 ///
 /// # Errors
-/// Rejects another character, or a mismatched destination.
-pub fn approved(answer: &ZoneAnswer, character: &str, pending: &ZoneOffer) -> Result<bool> {
+/// Rejects another character.
+pub fn approved(answer: &ZoneAnswer, character: &str) -> Result<bool> {
     ensure!(
         answer.character.eq_ignore_ascii_case(character),
         "zone response is for another character"
     );
-    if answer.success != 1 {
-        return Ok(false);
-    }
-    ensure!(
-        (pending.zone_id == 0 || answer.zone_id == pending.zone_id)
-            && answer.instance_id == pending.instance_id,
-        "zone approval changed destination"
-    );
-    Ok(true)
+    Ok(answer.success == 1)
 }
 
 /// Server disposition of a pending zone transfer.
@@ -545,9 +543,13 @@ pub enum ZoneReply {
 /// or succor within the zone (offered with a stand-in zone), the server moved the
 /// character and expects it to zone back in through world (`DoZoneSuccess`).
 /// An answer without coordinates, as `EQMac`'s, cancels without a rewind.
+/// The current zone may be named without its instance. The program itself takes
+/// a cancel for an approval and leaves (eqgame.exe 0x4ab056); staying is this
+/// library's departure, since the server has stopped the move. An approval
+/// that names any other zone stands.
 ///
 /// # Errors
-/// Rejects unexpected destinations and invalid rewind coordinates.
+/// Rejects another character's answer and invalid rewind coordinates.
 pub fn reply(
     answer: &ZoneAnswer,
     character: &str,
@@ -555,21 +557,20 @@ pub fn reply(
     current_zone: (u16, u16),
     heading: f32,
 ) -> Result<ZoneReply> {
+    if !approved(answer, character)? {
+        return Ok(ZoneReply::Denied(ZoneRejection::Server(answer.success)));
+    }
     let returned = (answer.zone_id, answer.instance_id);
+    // Asked for another zone, the current one is named by its number alone.
+    let stays = returned == current_zone
+        || (answer.zone_id == current_zone.0
+            && answer.instance_id == 0
+            && pending.zone_id != current_zone.0);
     if pending.zone_id != 0
-        && returned == current_zone
+        && stays
         && returned != (pending.zone_id, pending.instance_id)
-        && answer.success == 1
+        && !pending.solicited
     {
-        let current = ZoneOffer {
-            zone_id: current_zone.0,
-            instance_id: current_zone.1,
-            ..pending.clone()
-        };
-        approved(answer, character, &current)?;
-        if pending.solicited {
-            return Ok(ZoneReply::Approved);
-        }
         let Some((x, y, z)) = answer.position else {
             return Ok(ZoneReply::Denied(ZoneRejection::Cancelled));
         };
@@ -577,11 +578,7 @@ pub fn reply(
         ensure!(finite(position), "invalid zone cancellation position");
         return Ok(ZoneReply::Rewind(position));
     }
-    Ok(if approved(answer, character, pending)? {
-        ZoneReply::Approved
-    } else {
-        ZoneReply::Denied(ZoneRejection::Server(answer.success))
-    })
+    Ok(ZoneReply::Approved)
 }
 
 fn finite(p: Position) -> bool {

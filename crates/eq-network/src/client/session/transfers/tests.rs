@@ -388,7 +388,7 @@ fn explicit_offers_to_another_zone_or_instance_still_start_a_transfer() {
 }
 
 #[test]
-fn quarm_same_zone_bind_alias_is_narrow_and_duplicate_approval_is_quiet() {
+fn quarm_same_zone_bind_alias_names_the_real_zone_and_duplicate_approval_is_quiet() {
     use super::super::wire::EqMac;
     for invalid in 0..10 {
         let mut world = World::new(5);
@@ -437,6 +437,15 @@ fn quarm_same_zone_bind_alias_is_narrow_and_duplicate_approval_is_quiet() {
             assert!(world.lifecycle.is_dead());
             continue;
         }
+        if invalid != 0 && !matches!(invalid, 4 | 8) {
+            // Not that stand-in: the approval stands for what it names.
+            output.result.unwrap();
+            assert_eq!(
+                world.lifecycle.departing_to(),
+                Some((answer.zone_id, answer.instance_id))
+            );
+            continue;
+        }
         if invalid != 0 {
             assert!(output.result.is_err());
             assert_eq!(output.sent, Vec::new());
@@ -444,7 +453,7 @@ fn quarm_same_zone_bind_alias_is_narrow_and_duplicate_approval_is_quiet() {
             continue;
         }
         output.result.unwrap();
-        assert!(world.lifecycle.departing());
+        assert_eq!(world.lifecycle.departing_to(), Some((2, 0)));
         assert!(world.lifecycle.is_dead());
         assert_eq!(
             output.sent.len(),
@@ -655,6 +664,11 @@ fn a_zone_line_asks_for_the_transfer_and_the_handoff_ends_the_session() {
 /// A world whose zone approved a crossing to zone 4: the player's spawn
 /// 7 is departing.
 fn approved(transfers: &mut Transfers) -> (World, testing::Outcome<Result<()>>) {
+    approved_as(transfers, (4, 0))
+}
+
+/// The same, the approval naming this zone and instance.
+fn approved_as(transfers: &mut Transfers, to: (u16, u16)) -> (World, testing::Outcome<Result<()>>) {
     let mut world = World::new(5);
     let here = Position {
         x: 10.0,
@@ -691,6 +705,8 @@ fn approved(transfers: &mut Transfers) -> (World, testing::Outcome<Result<()>>) 
         .response("Tester")
         .unwrap()
         .body;
+    answer[64..66].copy_from_slice(&to.0.to_le_bytes());
+    answer[66..68].copy_from_slice(&to.1.to_le_bytes());
     answer[84..88].copy_from_slice(&1i32.to_le_bytes());
     let answer = zoning::ZoneAnswer::titanium(&answer).unwrap();
     let outcome =
@@ -737,6 +753,15 @@ fn an_approved_transfer_saves_and_departs_before_the_world() {
     let outcome = testing::run(|out| transfers.observe(&Message::LoggedOut, &mut world, out));
     outcome.result.unwrap();
     assert!(matches!(world.exit(), Some(ZoneExit::World)));
+}
+
+#[test]
+fn the_player_leaves_for_the_instance_the_server_picks() {
+    let mut transfers = Transfers::new("Tester", Home::Offered);
+    let (world, outcome) = approved_as(&mut transfers, (4, 5));
+    outcome.result.unwrap();
+    assert_eq!(outcome.sent.len(), 2, "the save and the departure");
+    assert_eq!(world.lifecycle.departing_to(), Some((4, 5)));
 }
 
 #[test]

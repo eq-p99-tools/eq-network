@@ -756,7 +756,7 @@ impl World {
     /// # Errors
     /// Rejects a refusal without a transfer under way.
     pub(super) fn transfer_refused(&mut self, now: Instant) -> Result<()> {
-        self.lifecycle.spanning().finish(false, now)?;
+        self.lifecycle.spanning().finish(None, now)?;
         *self.carried_from.spanning() = super::riders::CarriedFrom::Elsewhere;
         if !self.lifecycle.is_dead() {
             self.body.spanning().resume(now);

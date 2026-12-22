@@ -473,6 +473,17 @@ distinct. Ordinary camp preparation and the explicit ExitAtOnce opt-in still
 share the same logout/reply owner. A terminal error outside the documented
 peer-close case continues through the session error path.
 
+## Where an approved transfer leads
+
+The server's approval stands, whatever zone and instance it names, as in the
+official client (`eqgame.exe` 0x4ab056). EQEmu sends a player who names no
+instance to the public one that runs the version of the zone it serves. The next
+admission says where the player is.
+
+One answer is read otherwise: an approval of a crossing the player began that
+names the zone they are in, with its instance or without one, is how EQEmu
+cancels. The player stays, where the official client would leave.
+
 ## Quarm death-bind handoff
 
 Quarm's source-defined death-only bind offer produces admission-scoped
@@ -483,6 +494,5 @@ death or departure; dead state survives an approved departure. This
 classification is enabled by the Quarm provider, not generic bind offers.
 
 For Quarm only, approval of a solicited pending bind transfer to the exact
-current zone accepts its documented reply stand-in 185. Character, instance
-and success checks remain; normal transfers and other profiles retain exact
-destination validation. The stand-in is not stored as the real destination.
+current zone reads its documented reply stand-in 185 as that zone. The stand-in
+is not stored as the real destination.

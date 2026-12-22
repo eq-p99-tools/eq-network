@@ -288,14 +288,15 @@ impl Transfers {
             && self.same_zone_bind_reply == Some(answer.zone_id)
             && answer.instance_id == pending.instance_id
         {
-            // Only normalize the documented profile's stand-in. reply still
-            // checks identity, success and instance against the real request.
+            // The documented profile's stand-in names the zone asked for.
             answer.zone_id = pending.zone_id;
         }
         let reply = zoning::reply(&answer, &self.character, pending, *world.zone, heading)?;
         if reply == zoning::ZoneReply::Approved {
             let save = save_on_leaving(&pending.clone(), world, out.now);
-            world.lifecycle.write(&OWNER).finish(true, out.now)?;
+            // The server may have picked the instance, or for a bind the zone.
+            let to = (answer.zone_id, answer.instance_id);
+            world.lifecycle.write(&OWNER).finish(Some(to), out.now)?;
             if let Some(save) = save {
                 noted(out, &Request::SaveOnZone(save), "the save before leaving")?;
             }

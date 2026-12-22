@@ -190,7 +190,7 @@ impl Feature for Transition {
                     },
                     now,
                 )?;
-                world.lifecycle.finish(true, now)?;
+                world.lifecycle.finish(Some((2, 0)), now)?;
             }
             Self::Exit => world.end(ZoneExit::CharacterSelect),
             Self::SettleError => world.happened(Message::LoggedOut),

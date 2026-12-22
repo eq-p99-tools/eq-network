@@ -18,6 +18,8 @@ enum Phase {
     Departing {
         since: Instant,
         dead: bool,
+        /// The zone and instance the server approved.
+        to: (u16, u16),
     },
 }
 
@@ -51,6 +53,14 @@ impl ZoneLifecycle {
     pub(super) fn departing(&self) -> bool {
         matches!(self.phase, Phase::Departing { .. })
     }
+    /// The zone and instance the player is leaving for, once approved.
+    pub(super) fn departing_to(&self) -> Option<(u16, u16)> {
+        if let Phase::Departing { to, .. } = self.phase {
+            Some(to)
+        } else {
+            None
+        }
+    }
     /// Whether the player has been leaving for this long.
     pub(super) fn departed(&self, now: Instant, wait: Duration) -> bool {
         matches!(self.phase, Phase::Departing { since, .. }
@@ -80,16 +90,18 @@ impl ZoneLifecycle {
         Ok(true)
     }
     /// Called only after the response has been validated against the pending
-    /// offer; an approval starts the player's departure now.
-    pub(super) fn finish(&mut self, approved: bool, now: Instant) -> Result<()> {
+    /// offer; an approval, with the zone and instance the server approved,
+    /// starts the player's departure now.
+    pub(super) fn finish(&mut self, approved: Option<(u16, u16)>, now: Instant) -> Result<()> {
         ensure!(
             self.pending().is_some(),
             "zone approval without a pending request"
         );
-        self.phase = if approved {
+        self.phase = if let Some(to) = approved {
             Phase::Departing {
                 since: now,
                 dead: self.is_dead(),
+                to,
             }
         } else if self.is_dead() {
             Phase::Dead
@@ -133,13 +145,13 @@ mod tests {
         state.offer(offer(), now).unwrap();
         assert!(state.blocks_motion());
         state.mark_dead();
-        state.finish(false, now).unwrap();
+        state.finish(None, now).unwrap();
         assert!(state.is_dead() && state.blocks_motion());
         state.offer(offer(), now).unwrap();
-        state.finish(true, now).unwrap();
+        state.finish(Some((9, 0)), now).unwrap();
         assert!(state.blocks_motion() && state.departing());
         assert!(state.offer(offer(), now).is_err());
-        assert!(state.finish(true, now).is_err());
+        assert!(state.finish(Some((9, 0)), now).is_err());
         assert!(!ZoneLifecycle::default().blocks_motion());
     }
     #[test]
@@ -150,17 +162,17 @@ mod tests {
         assert!(!state.departing() && !state.departed(now, wait));
         state.offer(offer(), now).unwrap();
         assert!(!state.departing());
-        state.finish(true, now).unwrap();
-        assert!(state.departing());
+        state.finish(Some((9, 0)), now).unwrap();
+        assert_eq!(state.departing_to(), Some((9, 0)));
         assert!(!state.departed(now + Duration::from_millis(1999), wait));
         assert!(state.departed(now + wait, wait));
     }
     #[test]
     fn denied_transfer_restores_alive_state_but_unsolicited_approval_is_rejected() {
         let mut state = ZoneLifecycle::default();
-        assert!(state.finish(true, Instant::now()).is_err());
+        assert!(state.finish(Some((9, 0)), Instant::now()).is_err());
         state.offer(offer(), Instant::now()).unwrap();
-        state.finish(false, Instant::now()).unwrap();
+        state.finish(None, Instant::now()).unwrap();
         assert!(!state.blocks_motion());
         assert!(state.pending().is_none());
     }

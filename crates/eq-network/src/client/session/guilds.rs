@@ -148,6 +148,11 @@ impl Guilds {
         } else if !world.lifecycle.departing() || self.members.is_none() {
             *retained = None;
         } else if let Some(retained) = retained.as_mut() {
+            // The server may approve another instance than the offer's, which
+            // names none.
+            if let Some(to) = world.lifecycle.departing_to() {
+                retained.destination = to;
+            }
             // Membership deltas received after approval remain authoritative.
             if let Some(members) = &self.members {
                 retained.members.clone_from(members);
@@ -528,7 +533,10 @@ impl Feature for Guilds {
     /// Invitations never outlive their zone. Only the lifecycle's bound
     /// departure can leave canonical names for the next admission.
     fn connection_ended(&mut self, world: &mut World) {
-        if !world.lifecycle.departing() {
+        if world.lifecycle.departing() {
+            // The zone may close before a tick has seen where it approved.
+            self.transferring(world);
+        } else {
             self.transfer.clear();
         }
         self.members = None;
