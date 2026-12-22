@@ -25,6 +25,38 @@ const GEM_WAITING: &str = "Wait before trying the knight ability again";
 /// 0x10e).
 const GEM_WAIT_LINE: u32 = 0x2efd;
 
+/// The program's refusal of a special during a cast (0x4126c5, colour 0x121).
+const ALREADY_CASTING_LINE: u32 = 0x309a;
+
+/// Tells the host a special was refused, with this library's words and the
+/// program's line for it, and settles the press.
+fn refuse_with_line(
+    command: &ClientCommand,
+    (reason, line): (&str, u32),
+    diagnostic: &str,
+    out: &mut Out<'_, '_>,
+) -> Result<()> {
+    if let Some(WorldEvent::CastAnswer(Admitted {
+        session_id,
+        event: CastAnswer::Rejected {
+            spell_id, reason, ..
+        },
+    })) = rejected(command, reason)
+    {
+        out.log
+            .send(ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                session_id,
+                event: CastAnswer::Rejected {
+                    spell_id,
+                    reason,
+                    string_id: Some(line),
+                },
+            })))?;
+    }
+    super::producer::refused(command, reason, out.log)?;
+    out.log.diagnostic(diagnostic.to_owned())
+}
+
 /// A knight special's two waits (read R49-29 b).
 pub(super) struct Reuse {
     estimate: Duration,
@@ -171,25 +203,12 @@ impl Casting {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         if let Some(string_id) = super::lying_refusal(world, out) {
-            if let Some(WorldEvent::CastAnswer(Admitted {
-                session_id,
-                event: CastAnswer::Rejected { spell_id, .. },
-            })) = rejected(command, super::LYING)
-            {
-                out.log
-                    .send(ClientEvent::World(WorldEvent::CastAnswer(Admitted {
-                        session_id,
-                        event: CastAnswer::Rejected {
-                            spell_id,
-                            reason: super::LYING.into(),
-                            string_id: Some(string_id),
-                        },
-                    })))?;
-            }
-            super::producer::refused(command, super::LYING, out.log)?;
-            return out
-                .log
-                .diagnostic("Refused a knight's special: the player lies".into());
+            return refuse_with_line(
+                command,
+                (super::LYING, string_id),
+                "Refused a knight's special: the player lies",
+                out,
+            );
         }
         // The program's slot-9 timer: while it runs, its line and nothing
         // sent (R49-29 b). The server still refuses a press its own long
@@ -199,23 +218,12 @@ impl Casting {
             .as_ref()
             .is_some_and(|reuse| reuse.waiting(now))
         {
-            if let Some(WorldEvent::CastAnswer(Admitted {
-                session_id,
-                event: CastAnswer::Rejected { spell_id, .. },
-            })) = rejected(command, GEM_WAITING)
-            {
-                out.log
-                    .send(ClientEvent::World(WorldEvent::CastAnswer(Admitted {
-                        session_id,
-                        event: CastAnswer::Rejected {
-                            spell_id,
-                            reason: GEM_WAITING.into(),
-                            string_id: Some(GEM_WAIT_LINE),
-                        },
-                    })))?;
-            }
-            super::producer::refused(command, GEM_WAITING, out.log)?;
-            return out.log.diagnostic(GEM_WAITING.into());
+            return refuse_with_line(command, (GEM_WAITING, GEM_WAIT_LINE), GEM_WAITING, out);
+        }
+        // Then a cast in flight, which the program's cast start refuses with
+        // a line of its own.
+        if let Some((_, reason)) = self.guard.hold() {
+            return refuse_with_line(command, (reason, ALREADY_CASTING_LINE), reason, out);
         }
         let recast_known = world.sight.recast(ability.spell()).is_some();
         let checked = self

@@ -8,7 +8,7 @@ use crate::{command::EncodedCommand, world::Position};
 use anyhow::{ensure, Result};
 use serde::Serialize;
 mod points;
-pub use points::{BoundaryRoute, LocalPad, ZoneLineDestination, ZonePoint, ZonePoints};
+pub use points::{BoundaryRoute, LocalPad, PadLines, ZoneLineDestination, ZonePoint, ZonePoints};
 
 /// `OP_ZoneChange`: the client's transfer request, and the server's answer.
 pub const CHANGE_OPCODE: u16 = 0x5dd8;
@@ -694,6 +694,9 @@ pub enum ZoningAnswer {
     LineZones {
         /// Boundary reference to destination zone ID, never local source geometry.
         zones: std::collections::BTreeMap<u32, u16>,
+        /// Where the lines that lead within this zone and instance land.
+        /// None do where the session takes no same-zone line.
+        pads: PadLines,
     },
     /// A boundary request failed local admission or destination validation.
     LineRejected {
