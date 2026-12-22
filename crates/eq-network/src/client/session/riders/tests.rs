@@ -556,9 +556,10 @@ fn the_server_carrying_a_waiting_rider_on_zones_them_with_the_boat_and_no_save()
 }
 
 #[test]
-fn a_transfer_to_a_zone_no_id_can_name_is_dropped_with_a_word() {
+fn a_transfer_to_a_zone_no_id_can_name_is_dropped_as_a_gap() {
     let outcome = testing::run(|out| {
         let mut world = admitted(out);
+        out.log.open_packet(0x0b71, None, 1);
         *world.vehicle.write(&super::OWNER) = Some(BOAT.into());
         let message = Message::VehicleTransfer(Transfer {
             name: BOAT.into(),
@@ -570,7 +571,11 @@ fn a_transfer_to_a_zone_no_id_can_name_is_dropped_with_a_word() {
     });
     outcome.result.unwrap();
     assert_eq!(outcome.sent, []);
-    assert_eq!(diagnostics(&outcome.events), 1);
+    assert!(outcome
+        .events
+        .iter()
+        .any(|event| matches!(event, ClientEvent::Gap(gap)
+        if matches!(gap.kind, crate::client::GapKind::Dropped { .. }))));
 }
 
 #[test]

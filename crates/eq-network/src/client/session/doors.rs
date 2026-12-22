@@ -420,6 +420,10 @@ impl Feature for Doors {
         vec![Capability::Doors]
     }
 
+    fn hears(&self, message: &Message, _world: &World) -> bool {
+        matches!(message, Message::Event(WorldEvent::Doors(_)))
+    }
+
     fn admit(&mut self, message: &Message, world: &mut World, now: Instant) -> Result<()> {
         self.invalidate_records(message);
         if let Message::Event(WorldEvent::Doors(update)) = message {

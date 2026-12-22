@@ -300,7 +300,7 @@ impl Feature for Looting {
             self.corpse = None;
         }
         let Some(corpse) = &mut self.corpse else {
-            *message = Message::Withheld;
+            *message = Message::Dropped("loot news with no corpse open");
             return;
         };
         match update {
@@ -332,7 +332,7 @@ impl Feature for Looting {
             }
             LootUpdate::Acknowledged { place } if corpse.submitted.contains(place) => (),
             LootUpdate::Closed => self.corpse = None,
-            _ => *message = Message::Withheld,
+            _ => *message = Message::Dropped("loot news the open corpse does not expect"),
         }
     }
 

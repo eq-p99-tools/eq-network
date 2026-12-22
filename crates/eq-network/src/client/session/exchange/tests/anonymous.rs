@@ -128,7 +128,7 @@ fn titanium_cancel_uses_the_active_window_not_the_sender_or_partner() {
     let mut feature = Exchanges::titanium();
     let mut message = cancellation();
     feature.explain(&mut message, &world, Instant::now());
-    assert!(matches!(message, Message::Withheld));
+    assert!(matches!(message, Message::Dropped(_)));
     let outcome = testing::run(|out| feature.observe(&message, &mut world, out));
     outcome.result.unwrap();
     assert_eq!(outcome.events.len(), 0);
@@ -174,7 +174,7 @@ fn local_cancel_then_new_give_can_receive_its_later_legitimate_cancellation() {
     // as an admission-wide lockout. Reliable delivery keeps record order.
     let mut late = cancellation();
     feature.explain(&mut late, &world, Instant::now());
-    assert!(matches!(late, Message::Withheld));
+    assert!(matches!(late, Message::Dropped(_)));
     let outcome = testing::run(|out| feature.handle(&offer(NPC), &mut world, out));
     outcome.result.unwrap();
     let mut opened = news(ExchangeUpdate::Opened {

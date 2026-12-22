@@ -68,6 +68,10 @@ use std::{
 /// another may go (inferred: `EQEmu` always ends a search, so this only
 /// frees one whose end was lost).
 const WAIT: Duration = Duration::from_secs(10);
+
+/// Why an item taken off a trader's list is dropped.
+const NOT_LISTED: &str = "a trader's item gone that was not listed";
+
 /// The least time between one search or welcome request and the next
 /// (ours, inferred).
 const FLOOR: Duration = Duration::from_secs(2);
@@ -491,7 +495,7 @@ impl Browsing {
         item: &Result<Box<eq_network_game::merchant::MerchantItem>, String>,
     ) -> Message {
         let Some(browse) = self.browse.as_mut() else {
-            return Message::Withheld;
+            return Message::Dropped("a trader's item with no browse open");
         };
         let trader = browse.trader;
         let (Some(serial), Ok(item)) = (serial, item) else {
@@ -509,7 +513,7 @@ impl Browsing {
             return if browse.list.remove(&serial).is_some() {
                 Message::Event(WorldEvent::Bazaar(BazaarEvent::Delisted { trader, serial }))
             } else {
-                Message::Withheld
+                Message::Dropped(NOT_LISTED)
             };
         }
         if !browse.list.contains_key(&serial) && browse.list.len() >= bazaar::MOST_LISTED {
@@ -738,7 +742,7 @@ impl Feature for Browsing {
                     *message = if browse.list.remove(&serial).is_some() {
                         Message::Event(WorldEvent::Bazaar(BazaarEvent::Delisted { trader, serial }))
                     } else {
-                        Message::Withheld
+                        Message::Dropped(NOT_LISTED)
                     };
                 }
             }

@@ -137,8 +137,26 @@ impl Feature for Character {
                 },
             ))
         } else {
-            Message::Withheld
+            Message::Dropped("a profile transition of another spawn")
         };
+    }
+
+    fn hears(&self, message: &Message, world: &World) -> bool {
+        match message {
+            Message::Event(
+                WorldEvent::Skill { .. }
+                | WorldEvent::Level { .. }
+                | WorldEvent::Experience(_)
+                | WorldEvent::Disciplines(_)
+                | WorldEvent::BuffSnapshot(_)
+                | WorldEvent::BoundIn { .. }
+                | WorldEvent::PlayedTime(_)
+                | WorldEvent::CorpseAutoConsent(_)
+                | WorldEvent::GuildBank(eq_network_game::guild_bank::GuildBankUpdate::Banker(_)),
+            ) => true,
+            Message::Event(WorldEvent::WearChange(change)) => world.is_player(change.spawn_id),
+            _ => false,
+        }
     }
 
     fn admit(&mut self, message: &Message, world: &mut World, _now: Instant) -> Result<()> {

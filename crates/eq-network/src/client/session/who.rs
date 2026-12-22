@@ -182,6 +182,10 @@ impl Feature for PacedWho {
         Ok(self.handle_at(command, out, out.now)?)
     }
 
+    fn hears(&self, message: &Message, world: &World) -> bool {
+        world.ready() && matches!(message, Message::WhoUnmatched)
+    }
+
     /// The answer, or the zone's word that nobody matched, ends the wait.
     fn observe(
         &mut self,

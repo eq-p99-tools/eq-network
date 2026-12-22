@@ -149,6 +149,10 @@ impl Feature for Stances {
         }
     }
 
+    fn hears(&self, message: &Message, world: &World) -> bool {
+        matches!(message, Message::Event(WorldEvent::HitPoints { spawn_id, .. }) if world.is_player(*spawn_id))
+    }
+
     fn admit(&mut self, message: &Message, world: &mut World, _now: Instant) -> Result<()> {
         health::note(message, world);
         Ok(())
