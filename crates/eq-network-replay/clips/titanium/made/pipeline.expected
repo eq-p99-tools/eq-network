@@ -6,6 +6,6 @@
   (nothing read)
 [2] 0.001 S 0x0920, 4 bytes
   Unreadable { part: World, error: "truncated zone header" }
-[3] 0.002 C 0x4dd0, 8 bytes (sent, not read)
+[3] 0.002 C 0x14cb, 8 bytes (sent, not read)
 [4] 0.007 S 0x5555, 1500 bytes
   (nothing read)
