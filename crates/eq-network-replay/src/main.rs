@@ -19,7 +19,9 @@ eq-clip cut <capture> <session> --generation titanium --from <n> --to <n>
     Cuts packets n..=n into a scrubbed clip (default under clips/), writes
     what the decoders read from it beside it, and prints what the scrub did.
     Refuses a generation whose player names the scrub can't find yet (all but
-    titanium), and a cut with a name-carrying packet that doesn't read.
+    titanium), a cut with a name-carrying packet that doesn't read, and one
+    with a client packet the scrub doesn't know (--server-only leaves the
+    client's packets out).
 eq-clip rescrub <file.clip>...
     Applies the scrub's rules that need no names (addresses, item serials,
     checksums) to kept clips again, and rewrites their .expected.
