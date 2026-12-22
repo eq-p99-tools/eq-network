@@ -20,13 +20,16 @@ pub struct Report {
     pub addresses: usize,
     /// How many item instance serial numbers were zeroed.
     pub serials: usize,
-    /// How many of the client's save checksums were zeroed.
+    /// How many checksums of a client's save or a player profile were zeroed.
     pub checksums: usize,
     /// Words of four or more letters, starting with a capital, still in the
     /// clip's bodies: NPC and zone names, mostly, but a person reads them
     /// before the clip is kept.
     pub words: BTreeSet<String>,
 }
+
+/// The Titanium player profile, sent as a character enters a zone.
+const PROFILE_OPCODE: u16 = 0x75df;
 
 /// Whether the scrub knows where a generation's packets at a stage carry
 /// player names. Only such a clip can be cut: for any other, the names in
@@ -127,7 +130,7 @@ pub fn scrub(clip: &mut Clip, names: &[String]) -> Result<Report> {
 }
 
 /// The scrub's rules that need no names: network addresses, item serial
-/// numbers and the client's save checksums. Running them again on a kept
+/// numbers and the checksums of client saves and player profiles. Running them again on a kept
 /// clip changes nothing they already changed, so `eq-clip rescrub` applies
 /// a new rule to old clips.
 pub fn scrub_fields(clip: &mut Clip, report: &mut Report) {
@@ -139,14 +142,16 @@ pub fn scrub_fields(clip: &mut Clip, report: &mut Report) {
         report.addresses += scrub_addresses(&mut packet.body);
         if scrub_titanium_fields {
             report.serials += scrub_item_serials(&mut packet.body);
-            if packet.direction == Direction::Client
-                && matches!(
-                    packet.opcode,
+            if matches!(
+                (packet.direction, packet.opcode),
+                (
+                    Direction::Client,
                     zoning::SAVE_ON_ZONE_OPCODE | zoning::EVENT_SAVE_OPCODE
-                )
-            {
-                // The checksum over the save's body (`zoning::save_checksum`):
-                // nothing reads it back, and it hashes leftover memory.
+                ) | (Direction::Server, PROFILE_OPCODE)
+            ) {
+                // The checksum over the rest of the body. Nothing reads it
+                // back. A save's hashes leftover memory, and a profile's
+                // would confirm a guess at the names it was sent with.
                 if let Some(checksum) = packet.body.get_mut(..4) {
                     if checksum.iter().any(|b| *b != 0) {
                         checksum.fill(0);
@@ -180,13 +185,8 @@ fn collect(
                 for spawn in batch.spawns {
                     // An encoded body can pass the decoder's few checks; its
                     // name can't.
-                    ensure!(
-                        spawn
-                            .name
-                            .bytes()
-                            .all(|b| b.is_ascii_graphic() || b == b' '),
-                        "a spawn's name is not text"
-                    );
+                    ensure!(!spawn.name.is_empty(), "a spawn has no name");
+                    ensure!(is_text(spawn.name.as_bytes()), "a spawn's name is not text");
                     let name = spawn.name.trim_end_matches(|c: char| c.is_ascii_digit());
                     let name = name
                         .split("'s corpse")
@@ -209,6 +209,8 @@ fn collect(
                         npcs.insert(name);
                     }
                 }
+            } else if opcode == PROFILE_OPCODE {
+                players.extend(profile_names(body)?);
             }
         }
         (GameDialect::Titanium, Stage::World) => {
@@ -223,6 +225,40 @@ fn collect(
         | (GameDialect::EqMac | GameDialect::Rof2, Stage::Login | Stage::World | Stage::Zone) => (),
     }
     Ok(())
+}
+
+/// The names in a Titanium player profile: the player's own and last name,
+/// the group's six members and its leader (`EQEmu`'s `titanium_structs.h`
+/// `PlayerProfile_Struct`). An encoded profile has the right length, but its
+/// names are not text.
+fn profile_names(body: &[u8]) -> Result<Vec<String>> {
+    const GROUP: usize = 13_280;
+    ensure!(body.len() == 19_592, "a player profile of another length");
+    let fields = [(12_940, 64), (13_004, 32)]
+        .into_iter()
+        .chain((0..7).map(|place| (GROUP + 64 * place, 64)));
+    let names = fields
+        .map(|(at, width)| {
+            let field = body.get(at..at + width).unwrap_or_default();
+            let end = field
+                .iter()
+                .position(|b| *b == 0)
+                .context("a name in a player profile has no end")?;
+            let name = field.get(..end).unwrap_or_default();
+            ensure!(is_text(name), "a name in a player profile is not text");
+            Ok(String::from_utf8_lossy(name).into_owned())
+        })
+        .collect::<Result<Vec<_>>>()?;
+    ensure!(
+        names.first().is_some_and(|own| !own.is_empty()),
+        "a player profile has no name"
+    );
+    Ok(names)
+}
+
+/// Whether a name's bytes can be a name's: what an encoded packet's are not.
+fn is_text(name: &[u8]) -> bool {
+    name.iter().all(|b| b.is_ascii_graphic() || *b == b' ')
 }
 
 /// A made-up name of `length` letters, different for each `index`.
@@ -445,6 +481,7 @@ mod tests {
             (Stage::Zone, 0x2e78),
             (Stage::Zone, 0x1860),
             (Stage::Zone, 0x7213),
+            (Stage::Zone, 0x75df),
             (Stage::World, 0x4513),
         ] {
             let mut clip = clip(GameDialect::Titanium, stage, opcode, b"Examplar");
@@ -487,6 +524,52 @@ mod tests {
         }
         let mut encoded = clip(GameDialect::Titanium, Stage::Zone, 0x1860, &record);
         assert!(scrub(&mut encoded, &[]).is_err());
+    }
+
+    #[test]
+    fn a_spawn_without_an_id_or_a_name_stops_the_scrub() {
+        let mut record = vec![0; 385];
+        let mut blank = clip(GameDialect::Titanium, Stage::Zone, 0x1860, &record);
+        assert!(scrub(&mut blank, &[]).is_err());
+
+        record[340] = 9;
+        let mut nameless = clip(GameDialect::Titanium, Stage::Zone, 0x1860, &record);
+        assert!(scrub(&mut nameless, &[]).is_err());
+    }
+
+    #[test]
+    fn a_profile_alone_gives_its_names() {
+        let mut profile = vec![0; 19_592];
+        profile[..4].copy_from_slice(&[1, 2, 3, 4]);
+        for (at, name) in [
+            (12_940, "Examplar"),
+            (13_004, "Surnamed"),
+            (13_280, "Examplar"),
+            (13_280 + 5 * 64, "Lastmember"),
+            (13_664, "Groupleader"),
+        ] {
+            profile[at..at + name.len()].copy_from_slice(name.as_bytes());
+        }
+        let mut plain = clip(GameDialect::Titanium, Stage::Zone, 0x75df, &profile);
+        let report = scrub(&mut plain, &[]).unwrap();
+        assert_eq!(
+            report.names.keys().collect::<Vec<_>>(),
+            ["Examplar", "Groupleader", "Lastmember", "Surnamed"]
+        );
+        assert_eq!(report.checksums, 1);
+        let body = &plain.packets[0].body;
+        assert_eq!(body[..4], [0; 4]);
+        for name in report.names.keys() {
+            assert!(!body.windows(name.len()).any(|at| at == name.as_bytes()));
+        }
+
+        for byte in &mut profile {
+            *byte ^= 0xa5;
+        }
+        let mut encoded = clip(GameDialect::Titanium, Stage::Zone, 0x75df, &profile);
+        assert!(scrub(&mut encoded, &[]).is_err());
+        let mut nameless = clip(GameDialect::Titanium, Stage::Zone, 0x75df, &vec![0; 19_592]);
+        assert!(scrub(&mut nameless, &[]).is_err());
     }
 
     #[test]

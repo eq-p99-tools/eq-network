@@ -27,6 +27,7 @@ cargo +1.99.0 fmt --all -- --check
 cargo +1.99.0 clippy --workspace --all-targets --all-features -- -D warnings
 cargo +1.99.0 test --workspace --all-targets --all-features
 cargo +1.99.0 test --workspace --doc --all-features
+$env:CUSTOM_LIBFUZZER_PATH = './libfuzzer.a'
 cargo +1.99.0 check --manifest-path fuzz/Cargo.toml
 $env:RUSTDOCFLAGS = '-D warnings'
 cargo +1.99.0 doc --workspace --all-features --no-deps
@@ -34,10 +35,11 @@ cargo +1.99.0 doc --workspace --all-features --no-deps
 
 `contrib/check.ps1` runs the same rustfmt, Clippy and rustdoc commands and
 stops at the first failure; add `-Test` for the tests, the doctests and the
-compile check of the fuzz targets. Its last line names the HEAD and index tree
-it checked. Run it before handing off a change, and install its pre-push hook
-once per clone so that a push runs it first (`git push --no-verify` skips it
-once):
+compile check of the fuzz targets. That check links nothing, so it names a
+libFuzzer that need not exist, which keeps the C++ one from being built. Its
+last line names the HEAD and index tree it checked. Run it before handing off
+a change, and install its pre-push hook once per clone so that a push runs it
+first (`git push --no-verify` skips it once):
 
 ```powershell
 git config core.hooksPath .githooks
