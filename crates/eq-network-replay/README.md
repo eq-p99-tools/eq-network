@@ -87,8 +87,9 @@ capture. `packets` and `cut` warn about such a session.
   of the day become same-length filler, whatever their characters. Another
   packet that shows text loses them too, where it repeats them; a text under
   four bytes only where it stands alone, since it can be part of any word. In a
-  packet that shows no text only plain text of four bytes or more goes, because
-  anything else could be a number. Chat that doesn't read stops the cut.
+  packet that shows no text only plain text of four bytes or more goes, and any
+  text of eight or more, because anything else could be a number. Chat that
+  doesn't read stops the cut.
 - Network addresses: a dotted address becomes `127.0.0.1`, padded.
 - Item serial numbers: the seventh `|` field of every Titanium item record,
   the server's number for that one item, becomes zeros of the same length.
