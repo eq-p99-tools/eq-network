@@ -1,4 +1,5 @@
-use crate::inbox::{timed_out, Arrival, Inbox, Waker};
+use crate::inbox::{Arrival, Inbox, Waker};
+use crate::socket::{read, timed_out};
 use crate::{clock, combined};
 use anyhow::{bail, ensure, Result};
 use std::{
@@ -22,9 +23,35 @@ const MAX_APPLICATION: usize = 16 * 1024 * 1024;
 /// would fit a datagram uncompressed, and no UDP datagram is larger.
 const MAX_INFLATED: usize = 65_536;
 const WINDOW: u16 = 2048;
-/// The most datagrams sent in answer to one. A combined datagram of the 512
-/// bytes the client asks for holds fewer reliable packets than this.
+/// The most datagrams sent in answer to one, receipts and statistics replies
+/// counted together, so that no mix of requests gets more. A reliable packet
+/// takes at least seven bytes of a combined datagram, so one of the 512 bytes
+/// the client asks for holds at most 72. A server that negotiates larger ones
+/// gets no more answers: what it misses it asks for again.
 const MAX_ANSWERS: usize = 128;
+
+/// The answers one incoming datagram has had.
+#[derive(Default)]
+struct Answers {
+    given: usize,
+    /// Whether any datagram went over the limit yet: only the first is worth
+    /// a warning.
+    warned: bool,
+}
+
+impl Answers {
+    /// Whether the datagram gets another.
+    fn another(&mut self) -> bool {
+        self.given += 1;
+        let allowed = self.given <= MAX_ANSWERS;
+        if !allowed && !self.warned {
+            self.warned = true;
+            log::warn!("One datagram asked for more than {MAX_ANSWERS} answers");
+        }
+        allowed
+    }
+}
+
 /// How long a read of the socket waits for a datagram.
 const READ_TIMEOUT: Duration = Duration::from_millis(50);
 // Local retry policy. The native stream's effective timer and byte-budget
@@ -131,7 +158,7 @@ pub struct Session {
     last_ack: Instant,
     reorder: Reorder,
     /// How many answers the datagram being handled has had.
-    answers: usize,
+    answers: Answers,
     pending: VecDeque<Pending>,
     fragment: Option<(usize, Vec<u8>)>,
     applications: VecDeque<Application>,
@@ -293,7 +320,7 @@ impl Session {
                 socket.send(&request)?;
                 last_send = Some(Instant::now());
             }
-            let n = match socket.recv(&mut buffer) {
+            let n = match read(&socket, &mut buffer) {
                 Ok(n) => n,
                 Err(e) if timed_out(&e) => continue,
                 Err(e) => return Err(e.into()),
@@ -341,7 +368,7 @@ impl Session {
             ack_pending: false,
             last_ack: clock::now(),
             reorder: Reorder::for_datagrams_of(max_datagram),
-            answers: 0,
+            answers: Answers::default(),
             pending: VecDeque::new(),
             fragment: None,
             applications: VecDeque::new(),
@@ -486,6 +513,8 @@ impl Session {
     }
 
     /// How many reliable packets wait for one before them that never came.
+    /// Those there was no room to hold are not counted, but some that are
+    /// come before them.
     #[cfg(feature = "replay")]
     #[must_use]
     pub fn held_behind_a_gap(&self) -> usize {
@@ -520,11 +549,7 @@ impl Session {
     /// Answers a part of the datagram being handled. Past the limit nothing
     /// is sent, and the server repeats what it still wants answered.
     fn answer(&mut self, opcode: u16, body: &[u8]) -> Result<()> {
-        self.answers += 1;
-        if self.answers > MAX_ANSWERS {
-            if self.answers == MAX_ANSWERS + 1 {
-                log::warn!("One datagram asked for more than {MAX_ANSWERS} answers");
-            }
+        if !self.answers.another() {
             return Ok(());
         }
         self.control(opcode, body)
@@ -726,7 +751,7 @@ impl Session {
 
     /// Reads at most one datagram into `packet` and handles it.
     fn receive_into(&mut self, packet: &mut [u8]) -> Result<Option<Application>> {
-        match self.socket.recv(packet) {
+        match read(&self.socket, packet) {
             Ok(n) => self.accept(&packet[..n]),
             Err(e) if timed_out(&e) => self.received(),
             Err(e) => Err(e.into()),
@@ -746,7 +771,7 @@ impl Session {
     /// Handles one datagram from the server.
     fn accept(&mut self, packet: &[u8]) -> Result<Option<Application>> {
         self.received_count += 1;
-        self.answers = 0;
+        self.answers.given = 0;
         if packet.starts_with(&[0, 0x1d]) {
             if SessionTermination::out_of_session(packet) {
                 self.terminate(SessionTermination::OutOfSession);
@@ -1123,7 +1148,7 @@ mod tests {
                 ack_pending: false,
                 last_ack: Instant::now(),
                 reorder: Reorder::for_datagrams_of(512),
-                answers: 0,
+                answers: Answers::default(),
                 pending: VecDeque::new(),
                 fragment: None,
                 applications: VecDeque::new(),
