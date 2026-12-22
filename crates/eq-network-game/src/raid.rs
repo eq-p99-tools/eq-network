@@ -560,7 +560,7 @@ fn received_text(body: &[u8], capacity: usize) -> Result<String> {
 }
 
 /// Decodes a Titanium raid update; None for any other opcode, and for an
-/// update this crate does not read ([`ZONE_IN`]). Effective
+/// update this crate does not read (the one of every zone-in). Effective
 /// leadership is separate from purchased ranks and received role updates.
 ///
 /// # Errors
