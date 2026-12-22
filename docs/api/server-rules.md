@@ -16,6 +16,7 @@ the code and fails when the two differ.
 | `system_info` | Whether the client reports the player's machine | yes | no | no | no |
 | `list_polls` | Whether a list notice may be answered | yes | no | no | no |
 | `spell_tables` | Where spell definitions come from | `Project1999` | `Installed` | `Installed` | `Installed` |
+| `spell_deletion` | Whether a spell can be deleted from the spellbook | no | yes | yes | yes |
 | `gameplay_departures` | Whether options the original client lacks are offered | yes | yes | yes | yes |
 | `event_saves` | Whether the client asks for a save after certain events | yes | yes | no | no |
 | `peer_close` | What a close without a reason means | `CampDone` | `Failure` | `Failure` | `Failure` |
@@ -27,6 +28,7 @@ the code and fails when the two differ.
 | `chat_link_growth` | How much the server grows an item link in chat | none | `LinkExpansion { per_link: 11, limit: 4095 }` | none | none |
 | `eqmac_item_records` | What says an item in the Mac client's packets stacks | `Takp` | `Takp` | `Takp` | `Quarm` |
 | `inventory_moves` | Where items may go, and what silence after a move means | `EqEmu` | `EqEmu` | `Takp` | `Quarm` |
+| `hungry_at` | At how much food or drink the client eats or drinks by itself | `3000` | `3000` | `2999` | `2999` |
 | `coin_split` | Whether a split of coins is answered | `Silent` | `Silent` | `Answered` | `Answered` |
 | `loot_empty_cursor` | Whether looting needs an empty cursor | no | no | yes | yes |
 | `loot_item_pace` | The least time between two item requests on a corpse | none | none | `10ms` | `10ms` |
@@ -80,8 +82,9 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `character_preview` | watched there | recorded lists agree with the profiles and spawns that followed, worn looks and tints too |
 | `saved_heading_turn` | watched there | a recorded profile agrees with the position that followed only on this scale |
 | `system_info` | watched there | the original client sends the report once a week |
-| `list_polls` | owner's decision | only once the player turns it on; whether the server takes the reply is not checked |
+| `list_polls` | assumed | only once the player turns it on; whether the server takes the reply is not checked |
 | `spell_tables` | watched there | recorded registrations and replays; the order of a replay's two numbers is inferred |
+| `spell_deletion` | watched there | the official client could move a spell there but not delete one, 2026-10-03 |
 | `gameplay_departures` | owner's decision | offered on every server while they are being tested |
 | `event_saves` | assumed | as on EQEmu; the Titanium program sends them |
 | `peer_close` | watched there | a finished camp ends in a close with no reason |
@@ -93,6 +96,7 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `chat_link_growth` | not used | how its chat handler treats a link is not known, so nothing is held back |
 | `eqmac_item_records` | not used | only EQMac items are read by it |
 | `inventory_moves` | assumed | as on EQEmu |
+| `hungry_at` | assumed | as on EQEmu |
 | `coin_split` | assumed | as on EQEmu |
 | `loot_empty_cursor` | assumed | as on EQEmu |
 | `loot_item_pace` | assumed | as on EQEmu |
@@ -122,7 +126,7 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `anonymity_change` | client program | the Titanium program's slash commands (0x472546, 0x46a302) |
 | `group_requests` | client program | the Titanium program's senders (0x49d3cc, 0x49d654, 0x49d7b6, 0x49d8bd) |
 | `pet_orders` | assumed | the classic orders; whether hold, feign, no cast and focus work there is not checked |
-| `gem_press` | owner's decision | a press goes out early; whether the server always takes it is not checked |
+| `gem_press` | assumed | a press goes out early; whether the server always takes it is not checked |
 | `held_item_look` | assumed | as on EQEmu |
 
 ### EQEmu
@@ -138,6 +142,7 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `system_info` | not used | the Titanium program can send it, but it was never watched leaving for a stock server |
 | `list_polls` | not used | only P99 is known to send list notices |
 | `spell_tables` | server source | a stock server sends no spell definitions |
+| `spell_deletion` | server source | Client::Handle_OP_DeleteSpell |
 | `gameplay_departures` | owner's decision | offered on every server while they are being tested |
 | `event_saves` | server source | zone/client_packet.cpp saves on any OP_Save |
 | `peer_close` | server source | the server answers a logout, and that reply ends the camp |
@@ -149,6 +154,7 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `chat_link_growth` | server source | TitaniumToServerSayLink grows each link, and ChannelMessageReceived has a 4,096-byte buffer |
 | `eqmac_item_records` | not used | only EQMac items are read by it |
 | `inventory_moves` | server source | Client::SwapItem |
+| `hungry_at` | server source | Client::Hungry |
 | `coin_split` | server source | Client::Handle_OP_Split and Group::SplitMoney |
 | `loot_empty_cursor` | assumed | no such check was read; the server judges each item |
 | `loot_item_pace` | assumed | no such timer was read |
@@ -194,6 +200,7 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `system_info` | not used | never seen from the EQMac program |
 | `list_polls` | not used | only P99 is known to send list notices |
 | `spell_tables` | server source | the server sends no spell definitions |
+| `spell_deletion` | server source | Client::Handle_OP_DeleteSpell |
 | `gameplay_departures` | owner's decision | offered on every server while they are being tested |
 | `event_saves` | not used | whether the EQMac program saves on events is not read |
 | `peer_close` | server source | the server answers a logout, and that reply ends the camp |
@@ -205,6 +212,7 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `chat_link_growth` | not used | how its chat handler treats a link is not read |
 | `eqmac_item_records` | server source | the item's type and charges say whether it stacks |
 | `inventory_moves` | server source | ItemInstance::IsSlotAllowed, and Client::SwapItemResync disconnects after a refused move |
+| `hungry_at` | server source | Client::Hungry, whose comment has its client eat below 3000 |
 | `coin_split` | server source | Client::Handle_OP_Split: a refusal's line, then four additions to the purse |
 | `loot_empty_cursor` | server source | the rule CheckCursorEmptyWhenLooting defaults to true |
 | `loot_item_pace` | server source | zone/corpse.cpp loot_cooldown_timer; Corpse::LootCorpseItem ends the loot for one sooner |
@@ -250,6 +258,7 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `system_info` | not used | never seen from the EQMac program |
 | `list_polls` | not used | only P99 is known to send list notices |
 | `spell_tables` | server source | the server sends no spell definitions |
+| `spell_deletion` | server source | Client::Handle_OP_DeleteSpell |
 | `gameplay_departures` | owner's decision | offered on every server while they are being tested |
 | `event_saves` | not used | whether the EQMac program saves on events is not read |
 | `peer_close` | server source | the server answers a logout, and that reply ends the camp |
@@ -261,6 +270,7 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `chat_link_growth` | not used | how its chat handler treats a link is not read |
 | `eqmac_item_records` | server source | byte 276 of the item says whether it stacks |
 | `inventory_moves` | server source | its own SwapItem checks |
+| `hungry_at` | assumed | as on TAKP |
 | `coin_split` | server source | Client::Handle_OP_Split: a refusal's line, then four additions to the purse |
 | `loot_empty_cursor` | server source | the rule CheckCursorEmptyWhenLooting defaults to true |
 | `loot_item_pace` | server source | zone/corpse.cpp loot_cooldown_timer; Corpse::LootCorpseItem ends the loot for one sooner |

@@ -39,13 +39,17 @@ pub(super) const RULES: ServerRules = ServerRules {
         "a recorded profile agrees with the position that followed only on this scale",
     ),
     system_info: watched(true, "the original client sends the report once a week"),
-    list_polls: decided(
+    list_polls: assumed(
         true,
         "only once the player turns it on; whether the server takes the reply is not checked",
     ),
     spell_tables: watched(
         ProviderPolicy::Project1999,
         "recorded registrations and replays; the order of a replay's two numbers is inferred",
+    ),
+    spell_deletion: watched(
+        false,
+        "the official client could move a spell there but not delete one, 2026-10-03",
     ),
     gameplay_departures: decided(true, "offered on every server while they are being tested"),
     event_saves: assumed(
@@ -73,6 +77,7 @@ pub(super) const RULES: ServerRules = ServerRules {
     ),
     eqmac_item_records: unused(ItemRules::Takp, "only EQMac items are read by it"),
     inventory_moves: assumed(EQEMU.inventory_moves.value, "as on EQEmu"),
+    hungry_at: assumed(EQEMU.hungry_at.value, "as on EQEmu"),
     coin_split: assumed(EQEMU.coin_split.value, "as on EQEmu"),
     loot_empty_cursor: assumed(EQEMU.loot_empty_cursor.value, "as on EQEmu"),
     loot_item_pace: assumed(EQEMU.loot_item_pace.value, "as on EQEmu"),
@@ -153,7 +158,7 @@ pub(super) const RULES: ServerRules = ServerRules {
         "from the escapes of ordinary chat there; whether an emote takes them is not checked",
     ),
     surname_limits: assumed(EQEMU.surname_limits.value, "as on EQEmu"),
-    gem_press: decided(
+    gem_press: assumed(
         GemPress::WithinCastTime,
         "a press goes out early; whether the server always takes it is not checked",
     ),

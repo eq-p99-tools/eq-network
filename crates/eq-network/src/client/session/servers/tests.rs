@@ -1178,7 +1178,7 @@ fn p99_feature_offers_remain_in_the_single_server_policy_owner() {
         );
     }
     assert!(policy.contains("leave_to_player(shared::map())"));
-    assert!(policy.contains("deleting: false"));
+    assert!(!offers(server_type(ServerProtocol::Project1999)).contains(&Capability::DeletingSpells));
     let socials = include_str!("../socials.rs");
     assert!(
         !socials.contains("!self.project1999 && !self.eqmac"),

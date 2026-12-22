@@ -690,11 +690,8 @@ impl Belongings {
         auto_eat: eq_network_game::food::AutoEat,
     ) -> Option<Self> {
         let sharing = sharing::Sharing::new(rules.coin_split.value);
+        let hungry = rules.hungry_at.value;
         let rules = rules.inventory_moves.value?;
-        let hungry = match rules {
-            MoveRules::EqEmu => eq_network_game::food::HUNGRY,
-            MoveRules::Takp | MoveRules::Quarm => eq_network_game::food::TAKP_HUNGRY,
-        };
         Some(Self {
             allows,
             rules,

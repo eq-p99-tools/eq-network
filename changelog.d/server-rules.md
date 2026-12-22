@@ -18,3 +18,7 @@
     `eq_network::client`; it is `eq_network_game::spell_tables::ProviderPolicy`.
   - A P99 world is no longer offered, and is refused when it is configured,
     while another server is chosen: it would be played under the wrong rules.
+  - Two more rules: `spell_deletion`, and `hungry_at` for the food or drink level at which the
+    session eats or drinks by itself. No server's answer changes.
+  - P99's `list_polls` and `gem_press` are marked assumed: nothing recorded shows them decided or
+    checked there.

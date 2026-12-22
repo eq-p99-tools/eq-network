@@ -28,10 +28,24 @@ mod project1999;
 mod quarm;
 mod takp;
 
-/// A server program, by the rules it plays under.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Server {
+/// Declares the servers, so that none can be left out of [`Server::ALL`].
+macro_rules! servers {
+    ($($(#[$note:meta])* $name:ident,)+) => {
+        /// A server program, by the rules it plays under.
+        #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+        #[serde(rename_all = "snake_case")]
+        pub enum Server {
+            $($(#[$note])* $name,)+
+        }
+
+        impl Server {
+            /// Every server program.
+            pub const ALL: [Self; [$(stringify!($name)),+].len()] = [$(Self::$name),+];
+        }
+    };
+}
+
+servers! {
     /// Project 1999.
     Project1999,
     /// A stock `EQEmu` server played with the Titanium client.
@@ -45,15 +59,6 @@ pub enum Server {
 }
 
 impl Server {
-    /// Every server program.
-    pub const ALL: [Self; 5] = [
-        Self::Project1999,
-        Self::EqEmu,
-        Self::Takp,
-        Self::Quarm,
-        Self::EqEmuRof2,
-    ];
-
     /// The server's rules.
     #[must_use]
     pub const fn rules(self) -> &'static ServerRules {
@@ -290,6 +295,8 @@ server_rules! {
     list_polls: bool,
     /// Where spell definitions come from
     spell_tables: ProviderPolicy,
+    /// Whether a spell can be deleted from the spellbook
+    spell_deletion: bool,
     /// Whether options the original client lacks are offered
     ///
     /// Movement, memorization and casting faster or more permissive than the
@@ -331,6 +338,10 @@ server_rules! {
     ///
     /// The session checks moves by it and a front end plans them by it.
     inventory_moves: Option<MoveRules>,
+    /// At how much food or drink the client eats or drinks by itself
+    ///
+    /// At that much or less. Only with the player's own option on.
+    hungry_at: u32,
     /// Whether a split of coins is answered
     coin_split: CoinSplit,
     /// Whether looting needs an empty cursor

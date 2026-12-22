@@ -974,8 +974,8 @@ impl ServerType for Project1999 {
         EqEmu.duel(setup)
     }
 
-    fn surnames(&self, setup: &Setup<'_>) -> Provided {
-        EqEmu.surnames(setup)
+    fn surnames(&self, _setup: &Setup<'_>) -> Provided {
+        offer(shared::surnames(self.rules()))
     }
 
     fn shielding(&self, setup: &Setup<'_>) -> Provided {
@@ -1085,7 +1085,7 @@ impl ServerType for Project1999 {
     /// stays off.
     fn spellbook(&self, _setup: &Setup<'_>) -> Provided {
         offer(shared::spellbook(Edits {
-            deleting: false,
+            deleting: self.rules().spell_deletion.value,
             moving: true,
         }))
     }
@@ -1311,7 +1311,7 @@ impl ServerType for EqEmu {
 
     fn spellbook(&self, _setup: &Setup<'_>) -> Provided {
         offer(shared::spellbook(Edits {
-            deleting: true,
+            deleting: self.rules().spell_deletion.value,
             moving: true,
         }))
     }
@@ -1794,7 +1794,7 @@ impl ServerType for Quarm {
     /// deleted spell until the next load (a gap fact).
     fn spellbook(&self, _setup: &Setup<'_>) -> Provided {
         offer(shared::spellbook(Edits {
-            deleting: true,
+            deleting: self.rules().spell_deletion.value,
             moving: true,
         }))
     }
@@ -2033,7 +2033,7 @@ impl ServerType for Takp {
     /// until the next load (a gap fact).
     fn spellbook(&self, _setup: &Setup<'_>) -> Provided {
         offer(shared::spellbook(Edits {
-            deleting: true,
+            deleting: self.rules().spell_deletion.value,
             moving: true,
         }))
     }

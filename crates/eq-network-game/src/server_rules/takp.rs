@@ -7,6 +7,7 @@ use super::{
     SkillTraining, StationItems, SurnameLimits, Worlds,
 };
 use crate::{
+    food,
     inventory::{ItemRules, MoveRules},
     spell_tables::ProviderPolicy,
 };
@@ -48,6 +49,7 @@ pub(super) const RULES: ServerRules = ServerRules {
         ProviderPolicy::Installed,
         "the server sends no spell definitions",
     ),
+    spell_deletion: source(true, "Client::Handle_OP_DeleteSpell"),
     gameplay_departures: decided(true, "offered on every server while they are being tested"),
     event_saves: unused(
         false,
@@ -79,6 +81,10 @@ pub(super) const RULES: ServerRules = ServerRules {
     inventory_moves: source(
         Some(MoveRules::Takp),
         "ItemInstance::IsSlotAllowed, and Client::SwapItemResync disconnects after a refused move",
+    ),
+    hungry_at: source(
+        food::TAKP_HUNGRY,
+        "Client::Hungry, whose comment has its client eat below 3000",
     ),
     coin_split: source(
         CoinSplit::Answered,

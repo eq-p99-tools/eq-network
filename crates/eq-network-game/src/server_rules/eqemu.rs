@@ -9,6 +9,7 @@ use super::{
 };
 use crate::{
     chat::LinkExpansion,
+    food,
     inventory::{ItemRules, MoveRules},
     spell_tables::ProviderPolicy,
 };
@@ -37,6 +38,7 @@ pub(super) const RULES: ServerRules = ServerRules {
     ),
     list_polls: unused(false, "only P99 is known to send list notices"),
     spell_tables: source(ProviderPolicy::Installed, "a stock server sends no spell definitions"),
+    spell_deletion: source(true, "Client::Handle_OP_DeleteSpell"),
     gameplay_departures: decided(true, "offered on every server while they are being tested"),
     event_saves: source(true, "zone/client_packet.cpp saves on any OP_Save"),
     peer_close: source(PeerClose::Failure, "the server answers a logout, and that reply ends the camp"),
@@ -54,6 +56,7 @@ pub(super) const RULES: ServerRules = ServerRules {
     ),
     eqmac_item_records: unused(ItemRules::Takp, "only EQMac items are read by it"),
     inventory_moves: source(Some(MoveRules::EqEmu), "Client::SwapItem"),
+    hungry_at: source(food::HUNGRY, "Client::Hungry"),
     coin_split: source(CoinSplit::Silent, "Client::Handle_OP_Split and Group::SplitMoney"),
     loot_empty_cursor: assumed(false, "no such check was read; the server judges each item"),
     loot_item_pace: assumed(None, "no such timer was read"),

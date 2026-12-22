@@ -41,6 +41,7 @@ pub(super) const RULES: ServerRules = ServerRules {
         ProviderPolicy::Installed,
         "the server sends no spell definitions",
     ),
+    spell_deletion: source(true, "Client::Handle_OP_DeleteSpell"),
     gameplay_departures: decided(true, "offered on every server while they are being tested"),
     event_saves: unused(
         false,
@@ -73,6 +74,7 @@ pub(super) const RULES: ServerRules = ServerRules {
         "byte 276 of the item says whether it stacks",
     ),
     inventory_moves: source(Some(MoveRules::Quarm), "its own SwapItem checks"),
+    hungry_at: assumed(takp::RULES.hungry_at.value, "as on TAKP"),
     coin_split: source(
         CoinSplit::Answered,
         "Client::Handle_OP_Split: a refusal's line, then four additions to the purse",

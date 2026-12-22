@@ -13,6 +13,26 @@ fn every_server_answers_every_rule_with_evidence() {
     }
 }
 
+/// `..` would hand a server another's answer, its evidence included, with
+/// nothing to say so: a borrowed answer is written `assumed(EQEMU.x.value, …)`.
+#[test]
+fn no_server_takes_the_rest_of_its_rules_from_another() {
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/src/server_rules");
+    let mut read = 0;
+    for file in std::fs::read_dir(folder).unwrap() {
+        let path = file.unwrap().path();
+        if path.ends_with("tests.rs") {
+            continue;
+        }
+        read += 1;
+        for (at, line) in std::fs::read_to_string(&path).unwrap().lines().enumerate() {
+            let code = line.split("//").next().unwrap_or_default();
+            assert!(!code.contains(".."), "{}:{}", path.display(), at + 1);
+        }
+    }
+    assert_eq!(read, Server::ALL.len());
+}
+
 #[test]
 fn a_rule_p99_only_borrows_is_marked_so() {
     // Its server's source is not public, so nothing there can rest on it.
