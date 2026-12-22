@@ -1337,6 +1337,7 @@ impl Feature for Belongings {
         matches!(
             message,
             Message::PurseAdded(_)
+                | Message::SplitRefused
                 | Message::MerchantScoped { .. }
                 | Message::MerchantList(_)
                 | Message::Event(

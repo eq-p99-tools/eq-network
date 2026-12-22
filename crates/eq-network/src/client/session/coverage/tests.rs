@@ -333,6 +333,33 @@ fn the_login_tells_once_of_each_message_it_leaves_unread() {
     );
 }
 
+/// A peer chooses the kinds it sends, so what is told of them is bounded.
+#[test]
+fn the_zone_tells_of_at_most_so_many_kinds() {
+    let config = ClientConfig::new("ACCOUNT", "PASSWORD", "Test Server", "Tester");
+    let mut said = 0;
+    let mut handler = |event| {
+        if matches!(event, ClientEvent::Diagnostic(_)) {
+            said += 1;
+        }
+        Ok(())
+    };
+    let mut log = Events::new(&config, &mut handler);
+    let mut unheard = Unheard::new(Stage::Zone);
+    let kinds = 0..u32::try_from(MOST_KINDS + 100).unwrap();
+    unheard
+        .sift(
+            &Titanium,
+            (0x497c, &[]),
+            kinds.map(Message::UnknownKind).collect(),
+            &mut log,
+        )
+        .unwrap();
+    assert_eq!(unheard.kinds.len(), MOST_KINDS);
+    drop(log);
+    assert_eq!(said, MOST_KINDS);
+}
+
 #[test]
 fn the_zone_tells_once_of_each_kind_nothing_reads() {
     let config = ClientConfig::new("ACCOUNT", "PASSWORD", "Test Server", "Tester");

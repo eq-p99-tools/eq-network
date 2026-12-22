@@ -862,7 +862,8 @@ pub(super) trait Feature {
     /// is no event ([`Self::observe`]). A message no feature takes is
     /// counted as dropped, so a feature that forgets to say leaves a record
     /// too many, never one too few. A feature that says it takes a message
-    /// and then turns one away tells why ([`Events::dropped`]).
+    /// and then turns one away tells why ([`Events::dropped`]). The zone's
+    /// `hears_tests` hold these to what the features read.
     fn hears(&self, _message: &Message, _world: &World) -> bool {
         false
     }
@@ -1120,6 +1121,28 @@ pub(super) mod testing {
         step: impl FnOnce(&mut Out<'_, '_>) -> R,
     ) -> Outcome<R> {
         run_on(&super::super::wire::Titanium, step)
+    }
+
+    /// Runs one step of a feature as for a packet that is being read, so that
+    /// what the step turns away is recorded ([`gaps`]).
+    pub(in crate::client::session) fn run_reading<R>(
+        step: impl FnOnce(&mut Out<'_, '_>) -> R,
+    ) -> Outcome<R> {
+        run(|out| {
+            out.log.open_packet(0x0001, None, 0);
+            step(out)
+        })
+    }
+
+    /// The gap records among `events`, each its kind's key.
+    pub(in crate::client::session) fn gaps(events: &[super::super::ClientEvent]) -> Vec<String> {
+        events
+            .iter()
+            .filter_map(|event| match event {
+                super::super::ClientEvent::Gap(gap) => Some(gap.kind.key()),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Runs one step of a feature with an `Out` that records, on `wire`.

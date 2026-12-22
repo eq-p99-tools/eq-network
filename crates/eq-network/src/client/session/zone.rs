@@ -1494,6 +1494,8 @@ mod command_batch_tests;
 mod belt_use_tests;
 #[cfg(test)]
 mod cast_result_tests;
+#[cfg(test)]
+mod hears_tests;
 
 #[cfg(test)]
 mod stun_tests;

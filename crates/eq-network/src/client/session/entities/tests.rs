@@ -698,7 +698,7 @@ fn eqmacs_unnamed_interruptions_and_fades_are_the_players_own() {
 }
 
 /// The Titanium program ignores a charm of an eye, a horse or race 472
-/// (0x453d7b, read R49-22a), and says so only in diagnostics; the Mac
+/// (0x453d7b, read R49-22a), which leaves a gap record; the Mac
 /// program is unread, so its session keeps every charm.
 #[test]
 fn titanium_ignores_a_charm_of_the_races_its_program_ignores() {
@@ -727,7 +727,7 @@ fn titanium_ignores_a_charm_of_the_races_its_program_ignores() {
             pet_id: 8,
             charmed: true,
         }));
-        let outcome = testing::run(|out| entities.observe(&charm, &mut world, out));
+        let outcome = testing::run_reading(|out| entities.observe(&charm, &mut world, out));
         outcome.result.unwrap();
         assert_eq!(
             world.spawns.get(8).unwrap().pet_owner,
@@ -735,11 +735,8 @@ fn titanium_ignores_a_charm_of_the_races_its_program_ignores() {
             "{dialect:?} {race}"
         );
         assert_eq!(
-            outcome
-                .events
-                .iter()
-                .any(|event| matches!(event, ClientEvent::Diagnostic(_))),
-            !owned,
+            testing::gaps(&outcome.events).is_empty(),
+            owned,
             "{dialect:?} {race}"
         );
     }

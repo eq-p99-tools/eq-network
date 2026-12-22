@@ -473,7 +473,9 @@ fn titanium_unread_kind(opcode: u16, body: &[u8], mut messages: Vec<Message>) ->
             crate::raid::UPDATE_OPCODE => true,
             _ => false,
         };
-        if unread {
+        if opcode == crate::raid::UPDATE_OPCODE && kind == crate::raid::ZONE_IN {
+            messages.push(Message::Skipped("the raid update of every zone-in"));
+        } else if unread {
             messages.push(Message::UnknownKind(kind));
         }
     }

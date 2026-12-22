@@ -27,7 +27,7 @@ pub(super) use eqmac::eqmac;
 pub(super) use rof2::rof2;
 pub(super) use titanium::titanium;
 
-use super::{wire::Wire, Events, GapKind, ServerProtocol};
+use super::{super::gaps::MOST_KINDS, wire::Wire, Events, GapKind, ServerProtocol};
 use anyhow::Result;
 use eq_network_game::message::Message;
 use std::{collections::HashSet, fmt};
@@ -641,7 +641,8 @@ pub(super) struct Unheard {
     told: HashSet<u16>,
     /// The messages read all but some parts, each counted once.
     partly: HashSet<u16>,
-    /// The kinds told of, with their message's opcode.
+    /// The kinds told of, with their message's opcode: the first
+    /// [`MOST_KINDS`], as a peer chooses how many there are.
     kinds: HashSet<(u16, u32)>,
 }
 
@@ -658,7 +659,8 @@ impl Unheard {
 
     /// Drops each of a packet's messages of a kind nothing reads
     /// ([`Message::UnknownKind`]), telling of it, by its opcode and kind
-    /// alone, the first time they arrive in the session; passes on the rest.
+    /// alone, the first time they arrive in the session, up to [`MOST_KINDS`]
+    /// of them; passes on the rest.
     /// Each such message, and each the generation's decoders could not read
     /// ([`Message::Unreadable`]), is counted as a gap here, so the packet
     /// is accounted for.
@@ -704,7 +706,7 @@ impl Unheard {
             } else {
                 log.gap(opcode, name, body, gap)?;
             }
-            if self.kinds.insert((opcode, kind)) {
+            if self.kinds.len() < MOST_KINDS && self.kinds.insert((opcode, kind)) {
                 let name = name.unwrap_or("an unlisted message");
                 log.diagnostic(format!(
                     "{} sent {name} (0x{opcode:04x}) of kind {kind}, left unread: nothing reads \

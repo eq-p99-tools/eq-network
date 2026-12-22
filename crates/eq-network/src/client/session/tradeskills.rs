@@ -863,7 +863,12 @@ impl Feature for Tradeskills {
     }
 
     fn hears(&self, message: &Message, world: &World) -> bool {
-        self.eqmac && world.ready() && matches!(message, Message::ContainerReleased)
+        world.ready()
+            && match message {
+                Message::ContainerReleased => self.eqmac,
+                Message::TradeskillNoRecipe => true,
+                _ => false,
+            }
     }
 
     fn admit(&mut self, message: &Message, _world: &mut World, now: Instant) -> Result<()> {
