@@ -339,10 +339,16 @@ server_rules! {
     ///
     /// The server ends the loot for one sent sooner.
     loot_item_pace: Option<Duration>,
+    /// Which items may go into a world container
+    station_items: StationItems,
+    /// When a combine clears its container
+    combine_clear: CombineClear,
     /// What a ranged attack needs to know of the skill
     ///
     /// None where the session offers no ranged attacks.
     ranged_rank: Option<RangedRank>,
+    /// Whether the inventory waits for the bandage to leave it
+    bandage_stock: BandageStock,
     /// How long Lay on Hands and Harm Touch take to come back
     ///
     /// Shown until the server says. None where the session has no such timer.
@@ -351,6 +357,8 @@ server_rules! {
     luclin_port_begins: bool,
     /// What cancels a buff
     buff_cancel: BuffCancel,
+    /// When a practice is paid for
+    skill_training: SkillTraining,
     /// The hit points at which the client reports its own death
     ///
     /// None where the server names every death itself.
@@ -379,20 +387,6 @@ server_rules! {
     ///
     /// None where the session takes no sacrifice offers.
     sacrifice_wait: Option<Duration>,
-    /// When a change of anonymity counts
-    anonymity_change: AnonymityChange,
-    /// How group requests are sent
-    group_requests: GroupRequests,
-    /// Which pet orders are taken
-    pet_orders: PetOrders,
-    /// Which items may go into a world container
-    station_items: StationItems,
-    /// When a combine clears its container
-    combine_clear: CombineClear,
-    /// Whether the inventory waits for the bandage to leave it
-    bandage_stock: BandageStock,
-    /// When a practice is paid for
-    skill_training: SkillTraining,
     /// How the answer to an assist is taken
     assist_answer: AssistAnswer,
     /// Which ends a roll may have
@@ -403,6 +397,12 @@ server_rules! {
     ///
     /// None where every plain surname is asked for.
     surname_limits: Option<SurnameLimits>,
+    /// When a change of anonymity counts
+    anonymity_change: AnonymityChange,
+    /// How group requests are sent
+    group_requests: GroupRequests,
+    /// Which pet orders are taken
+    pet_orders: PetOrders,
 }
 
 /// The world containers and items the session combines with.

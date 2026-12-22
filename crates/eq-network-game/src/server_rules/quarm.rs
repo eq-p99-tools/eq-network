@@ -92,7 +92,7 @@ pub(super) const RULES: ServerRules = ServerRules {
     own_death_report: unused(None, "whether it leaves deaths to the client is not read"),
     corpse_consent: source(CorpseConsent::Toggles, "Client::Handle_OP_Consent"),
     corpse_drop: source(true, "the server's own opcode 0x1337"),
-    corpse_summon_pace: decided(
+    corpse_summon_pace: assumed(
         Some(Duration::from_millis(250)),
         "this client's own pace (6.591c)",
     ),

@@ -102,7 +102,7 @@ pub(super) const RULES: ServerRules = ServerRules {
     ),
     corpse_consent: source(CorpseConsent::Toggles, "Client::Handle_OP_Consent"),
     corpse_drop: source(false, "the server has no such request"),
-    corpse_summon_pace: decided(
+    corpse_summon_pace: assumed(
         Some(Duration::from_millis(250)),
         "this client's own pace (6.591c)",
     ),
