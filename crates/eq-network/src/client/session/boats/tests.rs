@@ -227,7 +227,11 @@ fn a_late_acquire_that_expires_during_receive_still_sends_release_cleanup() {
             spawn_id: sample.spawn_id,
             incarnation: sample.incarnation,
         };
-        let now = Instant::now();
+        // The echo is read at `out.now`, so the deadline is set against
+        // that reading. A second reading taken here comes later by however
+        // long the set-up above took, and a deadline 1 ms before it is
+        // still ahead of `out.now` on a slow machine.
+        let now = out.now;
         let mut control = Control::new(5);
         assert!(control.submitted(
             5,
