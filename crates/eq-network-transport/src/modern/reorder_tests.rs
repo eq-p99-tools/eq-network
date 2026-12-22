@@ -1,7 +1,7 @@
 //! What a session holds while it waits for a missing packet.
 use super::{
     tests::{packet, session},
-    Session, MAX_INFLATED, WINDOW,
+    Session, MAX_ANSWERS, MAX_INFLATED, WINDOW,
 };
 
 /// An application whose compressed datagram is far smaller than it is.
@@ -84,4 +84,26 @@ fn one_datagram_inflates_to_no_more_than_a_datagram_can_be() {
         session.accept(&beyond).unwrap_err().to_string(),
         "invalid compressed packet"
     );
+}
+
+/// A thousand small packets ahead of a missing one, all in one datagram.
+#[test]
+fn one_datagram_gets_no_more_than_its_share_of_answers() {
+    const PARTS: u16 = 1000;
+    let (mut session, _peer) = session();
+    let mut parts = Vec::new();
+    for sequence in 1..=PARTS {
+        parts.extend([6, 0, 9]);
+        parts.extend(sequence.to_be_bytes());
+        parts.extend([4, 16]);
+    }
+    let combined = session.datagram(3, &parts);
+    session.accept(&combined).unwrap();
+    assert_eq!(session.reorder.len(), usize::from(PARTS));
+    let sent = session.sent_count.get();
+    assert_eq!(sent, u64::try_from(MAX_ANSWERS).unwrap());
+    // A packet left without its receipt gets one when the server repeats it.
+    let last = packet(&session, 9, PARTS, &[4, 16]);
+    session.accept(&last).unwrap();
+    assert_eq!(session.sent_count.get(), sent + 1);
 }
