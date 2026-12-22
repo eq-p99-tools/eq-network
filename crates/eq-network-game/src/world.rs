@@ -1836,6 +1836,9 @@ pub enum WorldEvent {
     Discipline(Option<u8>),
     /// The player's running discipline as admitted, for one admission.
     DisciplineAnswer(crate::stamp::Admitted<crate::disciplines::DisciplineAnswer>),
+    /// How the requests of one kind that wait for the server's answer stand,
+    /// for one admission: told when it changes.
+    RequestWait(crate::stamp::Admitted<crate::waits::RequestWait>),
 }
 
 /// A profile heading on the 0..512 scale live movement uses. Project 1999 saves

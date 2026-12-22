@@ -4,19 +4,20 @@
 //! Scribing and memorizing sit the player and wait first, as the game
 //! requires, and anything that disturbs the player meanwhile cancels them. A
 //! waiting request is checked again against the book and cursor when it goes
-//! out, and each submitted change holds the book until it is answered or
-//! retired unconfirmed.
+//! out, and each submitted change holds the book until it is answered or its
+//! time runs out.
 mod consumption;
 mod edits;
 
 use super::{
     actions::Resource,
-    feature::{Feature, Handled, Out, Refused, World},
+    feature::{Feature, Handled, NotDone, Out, Refused, World},
+    waiting::Waiting,
     ClientCommand, ClientEvent,
 };
 use anyhow::{Context, Result};
 use consumption::ScribeConsumption;
-use edits::BookEdits;
+use edits::Edit;
 use eq_network_game::command::PostureCommand;
 use eq_network_game::inventory::InventoryCommand;
 use eq_network_game::movement::StepCommand;
@@ -32,7 +33,7 @@ use eq_network_game::{
     },
     world::{PostureState, WorldEvent},
 };
-use eq_network_game::{spells::CastAnswer, stamp::Admitted};
+use eq_network_game::{spells::CastAnswer, stamp::Admitted, waits::WaitedRequest};
 use eq_network_game::{spells::SpellbookCommand, stamp::Stamp, stamp::Stamped};
 use std::time::{Duration, Instant};
 
@@ -168,7 +169,6 @@ fn report(status: BookActionStatus, out: &mut Out<'_, '_>) -> Result<()> {
 }
 
 /// The player's spellbook and the changes to it in flight.
-#[derive(Default)]
 pub(super) struct Spellbook {
     /// What the server type lets the player do to the book's entries, as
     /// checked on that kind of server.
@@ -178,8 +178,9 @@ pub(super) struct Spellbook {
     book: Option<SpellBook>,
     /// A scribe or memorization waiting for the player to sit.
     pending: Option<PendingBookAction>,
-    /// The change waiting for the server's answer.
-    answers: BookEdits,
+    /// The change waiting for the server's answer: one at a time, since it
+    /// holds the book.
+    answers: Waiting<Edit>,
     /// A scribe whose scroll the server takes from the cursor.
     consumption: ScribeConsumption,
 }
@@ -202,7 +203,11 @@ impl Spellbook {
     pub(super) fn new(edits: Edits) -> Self {
         Self {
             edits,
-            ..Self::default()
+            options_at: None,
+            book: None,
+            pending: None,
+            answers: Waiting::new(WaitedRequest::SpellbookEdit),
+            consumption: ScribeConsumption::default(),
         }
     }
 
@@ -370,11 +375,14 @@ impl Spellbook {
     }
 
     /// Deletes or swaps book entries at once.
-    fn edit(&mut self, command: &ClientCommand, out: &mut Out<'_, '_>) -> Handled {
-        let status = match edit_request(command, self.book.as_ref(), self.pending.is_some()) {
-            Ok(request) => {
-                out.request(&request)?;
-                self.answers.sent(command, out.now);
+    fn edit(&mut self, command: &ClientCommand, world: &World, out: &mut Out<'_, '_>) -> Handled {
+        let checked = edit_request(command, self.book.as_ref(), self.pending.is_some());
+        let status = match checked.and_then(|request| {
+            let edit = Edit::command(command).ok_or("not a spellbook edit")?;
+            Ok((edit, request))
+        }) {
+            Ok((edit, request)) => {
+                self.answers.ask(edit, &request, world.session_id(), out)?;
                 BookActionStatus::AwaitingReply
             }
             Err(refused) => BookActionStatus::Rejected(refused.reason().to_owned()),
@@ -398,8 +406,12 @@ impl Spellbook {
             .and_then(|player| spells::check_forget(&player.memorized_spells, gem, spell_id));
         match checked {
             Ok(()) => {
-                out.request(&Request::Forget { gem, spell_id })?;
-                self.answers.sent(command, out.now);
+                self.answers.ask(
+                    Edit::Forget(gem, spell_id),
+                    &Request::Forget { gem, spell_id },
+                    world.session_id(),
+                    out,
+                )?;
                 Ok(report(BookActionStatus::Submitted, out)?)
             }
             Err(error) => {
@@ -430,8 +442,10 @@ impl Spellbook {
             .and_then(|book| pending.request(book, &world.inventory));
         match request {
             Ok(request) => {
-                out.request_or_end(&request)?;
-                self.answers.prepared_sent(&pending.intent, now);
+                let edit = Edit::prepared(&pending.intent);
+                self.answers
+                    .ask(edit, &request, world.session_id(), out)
+                    .map_err(NotDone::ends_session)?;
                 self.consumption.sent(&pending.intent);
                 report(BookActionStatus::AwaitingReply, out)
             }
@@ -452,7 +466,13 @@ impl Spellbook {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let answer = self.answers.observe(update);
+        // An answer after the limit is still the server's word on the book
+        // and the scroll, but the host has been told how that edit ended.
+        let answer = self
+            .answers
+            .answered(|edit| edit.settled_by(update))
+            .filter(|answered| answered.in_time)
+            .map(|_| edits::outcome(update));
         self.consumption
             .observe(update, answer == Some(BookActionStatus::Confirmed), out.now);
         // The character feature keeps the gems on the player's record.
@@ -476,7 +496,8 @@ impl Spellbook {
     /// The status carries the server's own line, by its string and
     /// arguments, rather than words of ours; the host shows the line itself.
     fn refused(&mut self, arguments: &[String], out: &mut Out<'_, '_>) -> Result<()> {
-        if !self.answers.refused() {
+        let refused = self.answers.answered(|edit| edit.needs_level());
+        if !refused.is_some_and(|refused| refused.in_time) {
             return Ok(());
         }
         self.consumption.refused();
@@ -569,7 +590,7 @@ impl Feature for Spellbook {
     fn holds(&self, _world: &World, now: Instant) -> Vec<(Resource, &'static str)> {
         let mut held = Vec::new();
         let awaiting_cursor = self.consumption.awaiting_cursor(now);
-        let scribing = self.answers.scribing()
+        let scribing = self.answers.active().any(|edit| edit.scribes())
             || awaiting_cursor
             || self.consumption.unconfirmed()
             || self
@@ -581,7 +602,7 @@ impl Feature for Spellbook {
             // logged the character out.
             held.push((Resource::Inventory, "Wait for scribing to finish"));
         }
-        if awaiting_cursor || self.pending.is_some() || self.answers.outstanding() {
+        if awaiting_cursor || self.pending.is_some() || self.answers.is_active() {
             held.push((Resource::Spellbook, "Wait for the current spellbook change"));
         }
         held
@@ -674,18 +695,13 @@ impl Feature for Spellbook {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Handled {
-        if self.answers.ambiguous(command) {
-            report(
-                BookActionStatus::Rejected(
-                    "An earlier edit could have the same reply. Re-enter the zone to retry this edit."
-                        .into(),
-                ),
-                out,
-            )?;
-            return Ok(out.log.diagnostic(format!(
-                "Rejected {}: an earlier unanswered edit could have the same reply",
-                command.name()
-            ))?);
+        if let Some(edit) = Edit::command(command) {
+            if let Err(refused) = self.answers.check(|asked| asked.shares_reply(edit)) {
+                let reason = refused.reason().to_owned();
+                out.log
+                    .diagnostic(format!("Rejected {}: {reason}", command.name()))?;
+                return Ok(report(BookActionStatus::Rejected(reason), out)?);
+            }
         }
         if let ClientCommand::Spellbook(Stamped {
             stamp: Stamp { created, .. },
@@ -701,7 +717,7 @@ impl Feature for Spellbook {
             command: book_command,
         }) = command
         else {
-            return self.edit(command, out);
+            return self.edit(command, world, out);
         };
         match *book_command {
             SpellbookCommand::Poll | SpellbookCommand::Close
@@ -751,7 +767,7 @@ impl Feature for Spellbook {
             )?),
             SpellbookCommand::Forget { .. } => Ok(self.forget(command, world, out)?),
             SpellbookCommand::Delete { .. } | SpellbookCommand::Swap { .. } => {
-                Ok(self.edit(command, out)?)
+                Ok(self.edit(command, world, out)?)
             }
         }
     }
@@ -759,16 +775,21 @@ impl Feature for Spellbook {
     /// Reports an unanswered edit, cancels unsent work on death or zoning,
     /// and submits an eligible prepared request.
     fn tick(&mut self, now: Instant, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
-        // Silence ends this local wait. Only distinguishable requests can
-        // take a new reply. A scribe's cursor custody ends with it
-        // (inferred, recording checklist 6.462): the stream is ordered and
-        // reliable, so 30 s of silence on a live link means the server has
-        // handled the request and is not using up the scroll, and the
+        // Silence ends this local wait. A scribe's cursor custody ends with
+        // it (inferred, recording checklist 6.462): the stream is ordered
+        // and reliable, so this much silence on a live link means the server
+        // has handled the request and is not using up the scroll, and the
         // program itself holds nothing after a scribe click, so releasing
         // is never more permissive than the original. A consumption that
         // still comes is applied as the server's word.
-        if let Some(timed_out) = self.answers.timeout(now) {
-            if let edits::TimedOut::Scribe { slot, spell_id } = timed_out {
+        let edit = self.answers.active().next().copied();
+        if self.answers.tick(now, world.session_id(), out)? {
+            if let Some(Edit::Slot {
+                slot,
+                spell_id,
+                mode: 0,
+            }) = edit
+            {
                 self.consumption.timed_out(slot, spell_id);
             }
             report(BookActionStatus::Unconfirmed, out)?;

@@ -459,6 +459,10 @@ zone until that zone has named itself), the `opcode`, the generation's table
   part that reads it turned it away: a repeat, an answer to nothing asked, a
   message in the wrong phase. The reason is fixed words, and the record never
   carries a sample.
+- `Unanswered`: no message at all: the answer to the player's own request did
+  not come [within its limit](../../API-CONTRACT.md#requests-waiting-for-an-answer).
+  It carries the opcode and length of the request, the name of its kind, and
+  no `sample`.
 - `Skipped { reason }`: listed as holding nothing worth reading. Counted, but
   `GapKind::is_gap` is false.
 

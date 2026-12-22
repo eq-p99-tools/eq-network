@@ -56,7 +56,8 @@ Quarm and TAKP offer `Rolling`, `Assisting` and `Splitting` the same way
   the same opcode, into `WorldEvent::Assisted`, with the assistee's target, or
   with the player's own spawn when there is none or the assistee stands past
   250. That spawn is passed on as named (open row 6.585a). Only one assist is
-  in flight at a time, for up to 5 seconds.
+  in flight at a time, for up to 5 seconds, and another waits up to 10 more
+  for the answer to one left unanswered.
 - **Emotes and yells** go out in each server's own messages, from
   `Handle_OP_Emote` and `Handle_OP_YellForHelp`, not yet checked live.
 - **Splitting.** `/split` is the 16-byte record on 0x3141, and `/autosplit` is
@@ -173,9 +174,10 @@ fc75fcf and TAKP 44afcbf.
   not at the player's level, so a host shows a larger number than the player
   can reach now. A practice at the player's current most is refused with the
   value repeated, which closes it with no spend.
-- **Unanswered.** A practice the server leaves unanswered for 5 s leaves the
-  points unknown and, when it had a cost, the purse uncertain: the server
-  takes both without a word. A late answer is plain skill news. An untrained
+- **Unanswered.** The server takes the cost and the point without a word, so
+  those of a practice left unanswered for 5 s are kept back from other
+  practices for 10 s more. An answer until then is still the practice's;
+  without one the practice was refused, and nothing was spent. An untrained
   skill the player's level has not reached is likely dropped without an
   answer (`MaxSkill` 0); the `EQMac` program would not ask (open row 6.597d).
 
@@ -203,7 +205,8 @@ Quarm and TAKP offer `Tradeskills` and `WorldContainers` (6.598), from
   deleted with `OP_MoveItem`, and a recipe that replaces its kit deletes the
   kit too. Refusals for class, race or (Quarm only) era send a line and no
   reset. The session frees the player after 10 s, by time alone (open row
-  6.598c).
+  6.598c), as it does on every server, and refuses another combine for 10 s
+  after that.
 - **Moves.** Into a world container only whole from the cursor, and out only
   onto the empty cursor. Quarm refuses other world moves as a possible hack;
   TAKP accepts them, so this stricter rule holds on both. A cursor item over

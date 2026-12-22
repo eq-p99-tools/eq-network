@@ -177,7 +177,10 @@ same flow, inferred, as its program is not read.
 - A command while a poison is waiting or in flight is ignored, as the
   program ignores it: a diagnostic, and no world event. It is ignored only
   after the sit and the 0x305d refusal, in the program's order, so a
-  standing player's click while one is in flight still sits them.
+  standing player's click while one is in flight still sits them. One left
+  unanswered for 10 s is in flight no more, and for 10 s after that another
+  is refused, as the server may yet use the first up. The program waits
+  without a limit; this one is ours.
 - Otherwise the wait starts, with `poisons::PoisoningAnswer::Started { slot,
   string_id: 0x305e }`. The request goes out once the seated wait passes
   the delay, read each tick as the program reads it (read R49-1f): effect
@@ -215,9 +218,11 @@ a parent bag when any of its contents are uncertain. The older item count
 stays visible and bounds carried weight from above. An expiry reports
 `BindWoundUpdate::Unconfirmed { stock_uncertain }`. A received stock change
 can settle the inventory side without resolving the bandaging outcome.
-An expired P99 result retains ownership of its untagged reply until it
-arrives or the admission ends. The held result does not extend the
-inventory action hold.
+After an expiry another bandage waits until the untagged reply arrives or the
+request is [given up](../../API-CONTRACT.md#requests-waiting-for-an-answer), 10 s later. The stock
+shown is then the stock held, which `InventoryUpdate::BandageStockPending(false)`
+says: it also clears `Inventory::bandage_stock_uncertain`. Neither wait extends
+the inventory action hold.
 
 ## Bind Wound posture
 
@@ -225,7 +230,7 @@ A successfully submitted Titanium Bind Wound from standing sends the bandage
 request followed by its kneeling posture. The local `PostureState::Bandaging`
 refuses voluntary movement until a terminal bandage reply or the existing
 result safety timeout releases it. The timeout is not a confirmed outcome and
-does not relax stock custody or untagged-result ownership. A seated start sends
+settles neither the stock nor the untagged reply. A seated start sends
 no extra posture and stays seated on the reply. Other generations retain their
 existing posture behavior. Feign and stay-seated-on-hit options do not bypass
 this standing-player kneel.

@@ -1,7 +1,23 @@
 use super::*;
-use crate::client::session::feature::testing::item;
+use crate::client::session::feature::testing::{self, item};
 use eq_network_game::stamp::Stamp;
 use eq_network_game::targets::TargetCommand;
+use std::time::Duration;
+
+/// How long the merchant may take to answer.
+const LIMIT: Duration = Duration::from_secs(3);
+
+fn sent(trades: &mut MerchantTrades, command: &ClientCommand, inventory: &Inventory, now: Instant) {
+    let outcome = testing::run(|out| {
+        out.now = now;
+        trades.ask(command, inventory, 1, out)
+    });
+    assert!(outcome.result.is_ok());
+}
+
+fn expire(trades: &mut MerchantTrades, now: Instant) -> bool {
+    testing::run(|out| trades.tick(now, 1, out)).result.unwrap()
+}
 
 fn sell(slot: i32) -> ClientCommand {
     ClientCommand::Merchant(
@@ -59,7 +75,7 @@ fn deduct(slot: i32) -> InventoryUpdate {
 fn a_zero_sale_does_not_answer_a_purchase_or_invalidate_its_items() {
     let mut trades = MerchantTrades::default();
     let inventory = inventory();
-    trades.sent(&buy(3), &inventory, Instant::now());
+    sent(&mut trades, &buy(3), &inventory, Instant::now());
     let zero = MerchantUpdate::Sold {
         slot: 30,
         quantity: 0,
@@ -75,7 +91,8 @@ fn a_sale_holds_until_its_echo_removes_the_units() {
     let start = Instant::now();
     let inventory = inventory();
     let mut trades = MerchantTrades::default();
-    trades.sent(
+    sent(
+        &mut trades,
         &ClientCommand::Target(Stamp::now(1).on(TargetCommand::Select {
             request_id: 1,
             spawn_id: None,
@@ -85,9 +102,9 @@ fn a_sale_holds_until_its_echo_removes_the_units() {
         start,
     );
     assert!(!trades.active());
-    trades.sent(&sell(25), &inventory, start);
+    sent(&mut trades, &sell(25), &inventory, start);
     assert!(trades.active());
-    assert!(!trades.expire(start + Duration::from_secs(1)));
+    assert!(!expire(&mut trades, start + Duration::from_secs(1)));
     assert_eq!(trades.observe(&echo(25), &inventory), Some(deduct(25)));
     assert!(!trades.active());
 }
@@ -97,16 +114,16 @@ fn vetoed_and_unanswered_trades_release_without_removing_anything() {
     let start = Instant::now();
     let inventory = inventory();
     let mut trades = MerchantTrades::default();
-    trades.sent(&sell(25), &inventory, start);
+    sent(&mut trades, &sell(25), &inventory, start);
     assert_eq!(trades.refused(&echo(-1), None), Some(Refusal::Pending(7)));
     assert_eq!(trades.observe(&echo(-1), &inventory), None);
     assert!(!trades.active());
-    trades.sent(&buy(3), &inventory, start);
-    assert!(!trades.expire(start + Duration::from_secs(1)));
+    sent(&mut trades, &buy(3), &inventory, start);
+    assert!(!expire(&mut trades, start + Duration::from_secs(1)));
     assert!(trades.active());
-    assert!(trades.expire(start + ANSWER_TIMEOUT));
+    assert!(expire(&mut trades, start + LIMIT));
     assert!(!trades.active());
-    assert!(!trades.expire(start + ANSWER_TIMEOUT * 2));
+    assert!(!expire(&mut trades, start + LIMIT * 2));
 }
 
 #[test]
@@ -114,8 +131,8 @@ fn a_late_echo_removes_the_units_while_the_slot_holds_the_item_sold() {
     let start = Instant::now();
     let inventory = inventory();
     let mut trades = MerchantTrades::default();
-    trades.sent(&sell(25), &inventory, start);
-    assert!(trades.expire(start + ANSWER_TIMEOUT));
+    sent(&mut trades, &sell(25), &inventory, start);
+    assert!(expire(&mut trades, start + LIMIT));
     assert!(!trades.active());
     assert_eq!(trades.observe(&echo(25), &inventory), Some(deduct(25)));
     // That sale is settled: another echo for the slot answers nothing.
@@ -130,8 +147,8 @@ fn a_late_echo_never_removes_what_took_the_items_place() {
     let start = Instant::now();
     let mut inventory = inventory();
     let mut trades = MerchantTrades::default();
-    trades.sent(&sell(25), &inventory, start);
-    trades.expire(start + ANSWER_TIMEOUT);
+    sent(&mut trades, &sell(25), &inventory, start);
+    expire(&mut trades, start + LIMIT);
     let mut replacement = item(25);
     replacement.details.id += 1;
     inventory.apply(InventoryUpdate::Set(vec![replacement.clone()]));
@@ -148,9 +165,9 @@ fn late_echoes_for_two_sales_from_one_stack_each_remove_their_units() {
     let mut inventory = Inventory::default();
     inventory.apply(InventoryUpdate::Snapshot(vec![stack]));
     let mut trades = MerchantTrades::default();
-    trades.sent(&sell(25), &inventory, start);
-    trades.expire(start + ANSWER_TIMEOUT);
-    trades.sent(&sell(25), &inventory, start + ANSWER_TIMEOUT);
+    sent(&mut trades, &sell(25), &inventory, start);
+    expire(&mut trades, start + LIMIT);
+    sent(&mut trades, &sell(25), &inventory, start + LIMIT);
     for _ in 0..2 {
         let update = trades.observe(&echo(25), &inventory).unwrap();
         assert_eq!(update, deduct(25));
@@ -171,9 +188,9 @@ fn an_echo_never_removes_an_identical_item_put_where_a_sold_one_was() {
     let start = Instant::now();
     let mut inventory = inventory();
     let mut trades = MerchantTrades::default();
-    trades.sent(&sell(25), &inventory, start);
-    trades.expire(start + ANSWER_TIMEOUT);
-    trades.sent(&sell(25), &inventory, start + ANSWER_TIMEOUT);
+    sent(&mut trades, &sell(25), &inventory, start);
+    expire(&mut trades, start + LIMIT);
+    sent(&mut trades, &sell(25), &inventory, start + LIMIT);
     let update = trades.observe(&echo(25), &inventory).unwrap();
     assert_eq!(update, deduct(25));
     inventory.apply(update);
@@ -191,9 +208,9 @@ fn a_late_echo_settles_its_own_sale_and_leaves_a_newer_trade_held() {
     let start = Instant::now();
     let inventory = inventory();
     let mut trades = MerchantTrades::default();
-    trades.sent(&sell(25), &inventory, start);
-    trades.expire(start + ANSWER_TIMEOUT);
-    trades.sent(&sell(24), &inventory, start + ANSWER_TIMEOUT);
+    sent(&mut trades, &sell(25), &inventory, start);
+    expire(&mut trades, start + LIMIT);
+    sent(&mut trades, &sell(24), &inventory, start + LIMIT);
     assert_eq!(trades.observe(&echo(25), &inventory), Some(deduct(25)));
     assert!(trades.active(), "the newer sale's hold was released");
     assert_eq!(trades.observe(&echo(24), &inventory), Some(deduct(24)));
@@ -204,7 +221,7 @@ fn a_late_echo_settles_its_own_sale_and_leaves_a_newer_trade_held() {
 fn echoes_that_answer_no_trade_never_settle_the_pending_one() {
     let inventory = inventory();
     let mut trades = MerchantTrades::default();
-    trades.sent(&sell(25), &inventory, Instant::now());
+    sent(&mut trades, &sell(25), &inventory, Instant::now());
     assert_eq!(
         trades.observe(&echo(24), &inventory),
         Some(InventoryUpdate::Invalidated)
@@ -235,7 +252,7 @@ fn echoes_that_answer_no_trade_never_settle_the_pending_one() {
 fn a_purchase_echo_releases_only_its_own_purchase() {
     let inventory = inventory();
     let mut trades = MerchantTrades::default();
-    trades.sent(&buy(3), &inventory, Instant::now());
+    sent(&mut trades, &buy(3), &inventory, Instant::now());
     let other = MerchantUpdate::Bought {
         slot: 4,
         quantity: 1,
@@ -256,8 +273,8 @@ fn a_purchase_echo_releases_only_its_own_purchase() {
 fn closing_the_merchant_releases_the_hold_and_a_late_echo_still_settles() {
     let inventory = inventory();
     let mut trades = MerchantTrades::default();
-    trades.sent(&sell(25), &inventory, Instant::now());
-    assert_eq!(trades.observe(&MerchantUpdate::Closed, &inventory), None);
+    sent(&mut trades, &sell(25), &inventory, Instant::now());
+    assert!(trades.closed(Instant::now(), None));
     assert!(!trades.active());
     assert_eq!(trades.observe(&echo(25), &inventory), Some(deduct(25)));
 }
@@ -273,15 +290,15 @@ fn an_echo_of_nothing_bought_ends_a_pending_purchase_as_refused() {
     };
     // Answering no purchase, it ends nothing.
     assert_eq!(trades.refused(&nothing, None), None);
-    trades.sent(&sell(25), &inventory(), start);
+    sent(&mut trades, &sell(25), &inventory(), start);
     assert_eq!(trades.refused(&nothing, None), None);
     assert!(trades.active());
     trades.clear();
-    trades.sent(&buy(4), &inventory(), start);
+    sent(&mut trades, &buy(4), &inventory(), start);
     assert_eq!(trades.refused(&nothing, None), Some(Refusal::Pending(7)));
     assert!(!trades.active());
     // A purchase echoed with units bought is not a refusal.
-    trades.sent(&buy(4), &inventory(), start);
+    sent(&mut trades, &buy(4), &inventory(), start);
     assert_eq!(
         trades.refused(
             &MerchantUpdate::Bought {
@@ -415,13 +432,13 @@ fn a_purchase_goes_out_only_when_the_purse_covers_the_most_it_can_cost() {
 fn the_item_a_remembered_sale_offered_is_what_its_echo_answers() {
     let start = Instant::now();
     let mut trades = MerchantTrades::default();
-    trades.sent(&sell(25), &inventory(), start);
+    sent(&mut trades, &sell(25), &inventory(), start);
     assert_eq!(trades.offered(InventorySlot(25), 2), Some(&item(25)));
     // Another slot, or more units than were offered, answer nothing.
     assert_eq!(trades.offered(InventorySlot(24), 2), None);
     assert_eq!(trades.offered(InventorySlot(25), 3), None);
     // Released unanswered, it is still remembered.
-    assert!(trades.expire(start + ANSWER_TIMEOUT));
+    assert!(expire(&mut trades, start + LIMIT));
     assert_eq!(trades.offered(InventorySlot(25), 2), Some(&item(25)));
 }
 
@@ -430,9 +447,9 @@ fn after_death_an_echo_answers_nothing() {
     let inventory = inventory();
     let start = Instant::now();
     let mut trades = MerchantTrades::default();
-    trades.sent(&sell(25), &inventory, start);
-    trades.expire(start + ANSWER_TIMEOUT);
-    trades.sent(&sell(24), &inventory, start + ANSWER_TIMEOUT);
+    sent(&mut trades, &sell(25), &inventory, start);
+    expire(&mut trades, start + LIMIT);
+    sent(&mut trades, &sell(24), &inventory, start + LIMIT);
     trades.clear();
     assert!(!trades.active());
     assert_eq!(

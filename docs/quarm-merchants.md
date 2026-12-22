@@ -29,6 +29,8 @@ Sale echoes are reconciled against the remembered item. A zero-quantity refusal
 releases the matching trade-kind hold without removing or invalidating items;
 remembered sales remain available for conservative late-echo handling. An
 unanswered timeout releases the local hold, supplies no success and never retries.
+Until its echo comes or 10 more seconds pass, the purse is unknown and the same
+trade is refused, so a slow merchant cannot be paid twice.
 
 Special reimbursement/recharge merchants and arbitrary multi-item nonstack buys
 are outside this bounded support. Price rounding, limited stock, full inventory,

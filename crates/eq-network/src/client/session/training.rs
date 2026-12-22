@@ -9,6 +9,7 @@
 use super::{
     actions,
     feature::{Feature, Handled, Out, Refused, World},
+    waiting::{Late, Waiting},
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
@@ -17,21 +18,12 @@ use eq_network_game::{
     message::Message,
     request::Request,
     training::{
-        self, PracticeUpdate, TrainingOffer, TrainingReply, TrainingRequest, TrainingSubject,
-        TrainingUpdate,
+        self, TrainingOffer, TrainingReply, TrainingRequest, TrainingSubject, TrainingUpdate,
     },
     world::{SpawnKind, WorldEvent},
 };
-use eq_network_game::{stamp::Admitted, training::TrainingAnswer};
-use std::{
-    collections::{BTreeSet, VecDeque},
-    time::{Duration, Instant},
-};
-
-/// How long a practice may go unanswered before the session stops waiting:
-/// the server ignores one silently, for instance a skill the player's level
-/// cannot train yet.
-const ANSWER_WAIT: Duration = Duration::from_secs(5);
+use eq_network_game::{stamp::Admitted, training::TrainingAnswer, waits::WaitedRequest};
+use std::time::Instant;
 
 /// Why a guildmaster's answer is dropped.
 const UNASKED_TRAINING: &str = "a guildmaster's answer to no current request";
@@ -52,12 +44,18 @@ pub(super) fn eqmac_level_points(points: Option<u32>, current: u8, previous: u8)
 }
 
 /// Trains the player's skills at a guildmaster.
-#[derive(Default)]
 pub(super) struct Training {
     /// The guildmaster asked to train, or training, if any.
     trainer: Option<Trainer>,
-    /// Practices sent and not yet answered, oldest first.
-    pending: VecDeque<Practice>,
+    /// The guildmasters asked to train, by spawn ID. The answer names the
+    /// guildmaster and says only what the player can train there.
+    openings: Waiting<u16>,
+    /// Practices the server may yet carry out: each keeps its point and its
+    /// cost from being spent again. The server refuses one silently, for
+    /// instance a skill the player's level cannot train yet, and says a
+    /// skill's new value for every one it carried out, so one given up
+    /// without an answer spent nothing.
+    practices: Waiting<Practice>,
     /// Unspent practice points, once the zone has admitted the player.
     points: Option<u32>,
     /// The highest level the player reached in this zone.
@@ -67,9 +65,20 @@ pub(super) struct Training {
     /// TAKP and Quarm: `EQEmu`'s projection, priced by the guildmaster's
     /// scale, with languages under the `EQMac` program's gate (6.597).
     eqmac: bool,
-    /// `EQEmu` replies carry no request/incarnation token. Retiring an
-    /// unanswered opening needs fresh admission before that ID can reopen.
-    retired_trainers: BTreeSet<u16>,
+}
+
+impl Default for Training {
+    fn default() -> Self {
+        Self {
+            trainer: None,
+            openings: Waiting::new(WaitedRequest::TrainingOpening),
+            practices: Waiting::new(WaitedRequest::Practice),
+            points: None,
+            highest_level: 0,
+            p99: false,
+            eqmac: false,
+        }
+    }
 }
 
 /// A guildmaster the player asked to train with.
@@ -78,10 +87,10 @@ struct Trainer {
     spawn_id: u16,
     /// Their answer, once it came.
     offer: Option<TrainingOffer>,
-    requested_at: Instant,
 }
 
 /// A practice sent to the server.
+#[derive(Debug)]
 struct Practice {
     /// The skill.
     skill: u32,
@@ -89,8 +98,6 @@ struct Practice {
     from: u32,
     /// What the practice costs, in copper.
     cost: u64,
-    /// When it was sent.
-    sent: Instant,
 }
 
 /// The value TAKP and Quarm keep for a skill the player has not trained
@@ -164,15 +171,9 @@ impl Training {
     }
 
     /// Opens training with a guildmaster, leaving any other first on `EQEmu`.
-    fn open(&mut self, trainer: u16, world: &mut World, out: &mut Out<'_, '_>) -> Handled {
+    fn open(&mut self, trainer: u16, world: &World, out: &mut Out<'_, '_>) -> Handled {
         if let Err(reason) = Self::eligible(trainer, world) {
             return Err(Refused::because(reason).into());
-        }
-        if self.retired_trainers.contains(&trainer) {
-            return Err(Refused::because(
-                "Re-enter the zone before asking this retired guildmaster again.",
-            )
-            .into());
         }
         if self
             .trainer
@@ -186,20 +187,36 @@ impl Training {
                 Refused::because("Finish training with the current guildmaster first.").into(),
             );
         }
+        self.forget_openings(out.now);
         if let Some(open) = self.trainer.take() {
-            if open.offer.is_none() {
-                self.retired_trainers.insert(open.spawn_id);
-            }
-            self.retire_eqemu_languages(world, None);
             out.request_or_end(&Request::EndTraining(open.spawn_id))?;
         }
-        out.request_or_end(&Request::OpenTraining(trainer))?;
+        self.openings.ask(
+            trainer,
+            &Request::OpenTraining(trainer),
+            world.session_id(),
+            out,
+        )?;
         self.trainer = Some(Trainer {
             spawn_id: trainer,
             offer: None,
-            requested_at: out.now,
         });
         Ok(())
+    }
+
+    /// The player asked elsewhere, or left: no window opens for what was
+    /// asked before.
+    fn forget_openings(&mut self, now: Instant) {
+        self.openings.release(now, Late::Dropped, |_| true);
+    }
+
+    /// The practice points and the copper that practices may still take.
+    fn owed(&self) -> (u32, u64) {
+        self.practices
+            .open()
+            .fold((0, 0), |(points, cost), practice| {
+                (points + 1, cost.saturating_add(practice.cost))
+            })
     }
 
     /// Why the player cannot practice a skill now, if they cannot, and what
@@ -208,34 +225,30 @@ impl Training {
         &self,
         subject: TrainingSubject,
         world: &World,
-    ) -> Result<(u16, u32, u64), &'static str> {
+    ) -> Result<(u16, u32, u64), Refused> {
+        let refuse = |reason: &'static str| Err(Refused::because(reason));
         let Some((trainer, offer)) = self.trainer.as_ref().and_then(|trainer| {
             trainer
                 .offer
                 .as_ref()
                 .map(|offer| (trainer.spawn_id, offer))
         }) else {
-            return Err("You are not training with a guildmaster.");
+            return refuse("You are not training with a guildmaster.");
         };
         if self.p99 {
-            Self::eligible(trainer, world)?;
+            Self::eligible(trainer, world).map_err(Refused::because)?;
             if self.points.is_none() {
-                return Err("The practice point balance is unknown.");
+                return refuse("The practice point balance is unknown.");
             }
         }
         // Recheck the live trainer for the new bank as well as the received offer.
         if matches!(subject, TrainingSubject::Language(_)) {
-            Self::eligible(trainer, world)?;
+            Self::eligible(trainer, world).map_err(Refused::because)?;
         }
         let cap = offer.subject_cap(subject);
         if let TrainingSubject::Language(language) = subject {
-            if self
-                .pending
-                .iter()
-                .any(|practice| practice.skill == subject.update_id())
-            {
-                return Err("Wait for the current language practice outcome.");
-            }
+            self.practices
+                .check(|practice| practice.skill == subject.update_id())?;
             if !world.player.as_ref().is_some_and(|player| {
                 training::titanium_language_trainable(
                     language,
@@ -244,15 +257,15 @@ impl Training {
                     player.level,
                 )
             }) {
-                return Err("Your guildmaster cannot train you in that language yet.");
+                return refuse("Your guildmaster cannot train you in that language yet.");
             }
         }
         if cap == 0 {
-            return Err("Your guildmaster cannot train you in that skill.");
+            return refuse("Your guildmaster cannot train you in that skill.");
         }
-        let unanswered = u32::try_from(self.pending.len()).unwrap_or(u32::MAX);
+        let (unanswered, owed) = self.owed();
         if self.points.unwrap_or(0) <= unanswered {
-            return Err("You do not have any practice points left.");
+            return refuse("You do not have any practice points left.");
         }
         let value = world
             .player
@@ -261,7 +274,7 @@ impl Training {
         let value = match value {
             Some(value) => value,
             None if self.p99 || matches!(subject, TrainingSubject::Language(_)) => {
-                return Err("Your current skill value is unknown.")
+                return refuse("Your current skill value is unknown.")
             }
             None => 0,
         };
@@ -275,22 +288,21 @@ impl Training {
             && matches!(subject, TrainingSubject::Language(_))
             && priced >= training::LANGUAGE_CAP
         {
-            return Err("You have mastered that language.");
+            return refuse("You have mastered that language.");
         }
         if priced >= cap {
-            return Err("You cannot be trained any further in that skill.");
+            return refuse("You cannot be trained any further in that skill.");
         }
         let cost = match offer.price_scale {
             Some(scale) if self.eqmac => training::eqmac_practice_cost(priced, scale),
             _ => training::practice_cost(priced),
         };
-        let owed: u64 = self.pending.iter().map(|practice| practice.cost).sum();
         if self.p99 && cost > 0 && world.coins.purse.is_none() {
-            return Err("Your purse balance is unknown.");
+            return refuse("Your purse balance is unknown.");
         }
         let purse = world.coins.purse.map_or(0, |coins| coins.total_copper());
         if purse < owed.saturating_add(cost) {
-            return Err("You cannot afford to train that skill.");
+            return refuse("You cannot afford to train that skill.");
         }
         Ok((trainer, value, cost))
     }
@@ -302,7 +314,6 @@ impl Training {
         subject: TrainingSubject,
         world: &mut World,
         out: &mut Out<'_, '_>,
-        now: Instant,
     ) -> Handled {
         if let (true, TrainingSubject::Language(language)) = (self.eqmac, subject) {
             return self.train_eqmac_language(command, language, world, out);
@@ -311,7 +322,7 @@ impl Training {
             Ok(practice) => practice,
             Err(reason) if self.p99 => {
                 let language = matches!(subject, TrainingSubject::Language(_));
-                let string_id = match reason {
+                let string_id = match reason.reason() {
                     "You do not have any practice points left." => Some(0x327d),
                     "You cannot afford to train that skill." => Some(0x2f21),
                     "Your guildmaster cannot train you in that language yet." => Some(0x327c),
@@ -338,21 +349,21 @@ impl Training {
                     Admitted {
                         session_id: world.session_id(),
                         event: TrainingAnswer::Refused {
-                            reason: reason.into(),
+                            reason: reason.reason().into(),
                             string_id,
                             arguments,
                         },
                     },
                 )))?);
             }
-            Err(reason) => return Err(Refused::because(reason).into()),
+            Err(refused) => return Err(refused.into()),
         };
-        let skill = subject.update_id();
-        match subject {
-            TrainingSubject::Skill(skill) => out.request(&Request::Train { trainer, skill })?,
-            TrainingSubject::Language(_) => out.request(&Request::Practice { trainer, subject })?,
-        }
+        let request = match subject {
+            TrainingSubject::Skill(skill) => Request::Train { trainer, skill },
+            TrainingSubject::Language(_) => Request::Practice { trainer, subject },
+        };
         if self.p99 {
+            out.request(&request)?;
             // Native 0x56b48e spends at the press, never on skill-up.
             // Commit only after the transport accepts the request.
             self.points = self.points.map(|points| points.saturating_sub(1));
@@ -367,18 +378,19 @@ impl Training {
                 world.happened(Message::Event(WorldEvent::PracticePoints(points)));
             }
         } else {
-            self.pending.push_back(Practice {
-                skill,
+            let practice = Practice {
+                skill: subject.update_id(),
                 from,
                 cost,
-                sent: now,
-            });
+            };
+            self.practices
+                .ask(practice, &request, world.session_id(), out)?;
         }
         Ok(())
     }
 
     /// Leaves training; with none open there is nothing to leave.
-    fn end(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Handled {
+    fn end(&mut self, out: &mut Out<'_, '_>) -> Handled {
         let Some(trainer) = self.trainer.take() else {
             return Ok(());
         };
@@ -388,35 +400,15 @@ impl Training {
                 return Err(error);
             }
         }
-        if self.p99 {
-            self.retire_practice(out)?;
-        } else {
-            if trainer.offer.is_none() {
-                self.retired_trainers.insert(trainer.spawn_id);
-            }
-            self.retire_eqemu_languages(world, None);
-        }
+        self.forget_openings(out.now);
         Ok(out.log.send(ClientEvent::World(WorldEvent::Training(
             TrainingUpdate::Ended,
         )))?)
     }
 
     /// Drops an offer when its trainer or zone is no longer current.
-    fn invalidate_trainer(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
-        if self.p99 {
-            self.retire_practice(out)?;
-        } else {
-            self.retire_eqemu_languages(world, None);
-            // An answered offer has consumed its opening response. Only
-            // an unanswered opening can be confused with a later request.
-            if let Some(trainer) = self
-                .trainer
-                .as_ref()
-                .filter(|trainer| trainer.offer.is_none())
-            {
-                self.retired_trainers.insert(trainer.spawn_id);
-            }
-        }
+    fn invalidate_trainer(&mut self, out: &mut Out<'_, '_>) -> Result<()> {
+        self.forget_openings(out.now);
         if self.trainer.take().is_some() {
             out.log.send(ClientEvent::World(WorldEvent::Training(
                 TrainingUpdate::Ended,
@@ -425,68 +417,11 @@ impl Training {
         Ok(())
     }
 
-    /// Ends the local observation interval while keeping the spend unresolved.
-    fn retire_practice(&mut self, out: &mut Out<'_, '_>) -> Result<()> {
-        if let Some(practice) = self.pending.pop_front() {
-            Self::report_practice(
-                PracticeUpdate::Unanswered {
-                    skill: practice.skill,
-                },
-                out,
-            )?;
-        }
-        Ok(())
-    }
-
-    /// Retires unresolved `EQEmu` language operations, and on TAKP and Quarm
-    /// every unresolved practice. `EQEmu`'s ordinary skill projection remains
-    /// unchanged. The event goes through the feature loop so the purse owner
-    /// can withdraw potentially spent coins exactly once.
-    fn retire_eqemu_languages(&mut self, world: &mut World, expired_at: Option<Instant>) {
-        let mut retired = Vec::new();
-        // TAKP and Quarm take a skill's cost and point without a word, so an
-        // unanswered skill practice is as unknown as a language (6.597 F1).
-        let eqmac = self.eqmac;
-        self.pending.retain(|practice| {
-            let retire = (eqmac || practice.skill >= training::SKILLS)
-                && expired_at
-                    .is_none_or(|now| now.saturating_duration_since(practice.sent) >= ANSWER_WAIT);
-            if retire {
-                retired.push((practice.skill, practice.cost));
-            }
-            !retire
-        });
-        if !retired.is_empty() {
-            self.points = None;
-        }
-        for (skill, estimated_cost) in retired {
-            world.happened(Message::Event(WorldEvent::Training(
-                TrainingUpdate::Practice(PracticeUpdate::OutcomeUnknown {
-                    skill,
-                    estimated_cost,
-                }),
-            )));
-        }
-    }
-
-    /// Both reply values require the same live, unexpired opening.
-    fn p99_reply_current(&self, reply: &TrainingReply, world: &World, now: Instant) -> bool {
-        world.ready()
-            && !world.lifecycle.blocks_motion()
-            && world.own_spawn.map(u32::from) == Some(reply.trainee)
-            && self.trainer.as_ref().is_some_and(|trainer| {
-                trainer.spawn_id == reply.offer.trainer
-                    && trainer.offer.is_none()
-                    && now.saturating_duration_since(trainer.requested_at) < ANSWER_WAIT
-            })
+    /// Whether a guildmaster's reply is for the player where they now are.
+    fn reply_current(&self, reply: &TrainingReply, world: &World) -> bool {
+        world.own_spawn.map(u32::from) == Some(reply.trainee)
             && Self::eligible(reply.offer.trainer, world).is_ok()
-    }
-
-    /// Emits local practice status separately from authoritative skill news.
-    fn report_practice(update: PracticeUpdate, out: &mut Out<'_, '_>) -> Result<()> {
-        out.log.send(ClientEvent::World(WorldEvent::Training(
-            TrainingUpdate::Practice(update),
-        )))
+            && (!self.p99 || world.ready() && !world.lifecycle.blocks_motion())
     }
 
     /// Tracks P99 trainer lifecycle; received skills never spend again.
@@ -499,7 +434,12 @@ impl Training {
         let trainer = self.trainer.as_ref().map(|trainer| trainer.spawn_id);
         match message {
             Message::TrainingReply(reply)
-                if !reply.accepted && self.p99_reply_current(reply, world, out.now) =>
+                if !reply.accepted
+                    && self.reply_current(reply, world)
+                    && self
+                        .openings
+                        .answered(|trainer| *trainer == reply.offer.trainer)
+                        .is_some_and(|answered| answered.in_time) =>
             {
                 self.trainer = None;
                 out.log
@@ -516,24 +456,26 @@ impl Training {
             Message::Event(WorldEvent::Level {
                 current, previous, ..
             }) if current != previous && self.points.take().is_some() => {
-                Self::report_practice(PracticeUpdate::PointsUncertain, out)?;
+                out.log.send(ClientEvent::World(WorldEvent::Training(
+                    TrainingUpdate::PointsUncertain,
+                )))?;
             }
             Message::Event(WorldEvent::Despawn(id)) if trainer == Some(*id) => {
-                self.invalidate_trainer(world, out)?;
+                self.invalidate_trainer(out)?;
             }
             Message::Event(WorldEvent::Spawns(spawns))
                 if spawns.iter().any(|spawn| trainer == Some(spawn.spawn_id)) =>
             {
-                self.invalidate_trainer(world, out)?;
+                self.invalidate_trainer(out)?;
             }
             Message::Event(event) if world.owns_death(event) => {
-                self.invalidate_trainer(world, out)?;
+                self.invalidate_trainer(out)?;
             }
             Message::ZoneOffer(_)
             | Message::ZoneAnswer(_)
             | Message::Handoff(_)
             | Message::LoggedOut => {
-                self.invalidate_trainer(world, out)?;
+                self.invalidate_trainer(out)?;
             }
             _ => (),
         }
@@ -629,7 +571,7 @@ impl Training {
                 Vec::new(),
             ));
         }
-        let unanswered = u32::try_from(self.pending.len()).unwrap_or(u32::MAX);
+        let (unanswered, owed) = self.owed();
         if self.points.unwrap_or(0) <= unanswered {
             return Err((
                 "You do not have any practice points left.",
@@ -655,7 +597,6 @@ impl Training {
         // then takes its own (TAKP 44afcbf and Quarm fc75fcf,
         // `TakeMoneyFromPP`) without saying so, which is what is paid here.
         let scale = offer.price_scale.map_or(1.0, training::PriceScale::get);
-        let owed: u64 = self.pending.iter().map(|practice| practice.cost).sum();
         let purse = world.coins.purse.map_or(0, |coins| coins.total_copper());
         if purse < owed.saturating_add(training::eqmac_program_cost(value, scale)) {
             let name = world
@@ -725,7 +666,7 @@ impl Feature for Training {
         match *request {
             TrainingRequest::Open { trainer } => Ok(self.open(trainer, world, out)?),
             TrainingRequest::Train { skill } => {
-                Ok(self.train(command, TrainingSubject::Skill(skill), world, out, out.now)?)
+                Ok(self.train(command, TrainingSubject::Skill(skill), world, out)?)
             }
             TrainingRequest::TrainAt { trainer, skill } => {
                 if self.trainer.as_ref().map(|offer| offer.spawn_id) != Some(trainer) {
@@ -733,7 +674,7 @@ impl Feature for Training {
                         Refused::because("That training window is no longer current.").into(),
                     );
                 }
-                Ok(self.train(command, TrainingSubject::Skill(skill), world, out, out.now)?)
+                Ok(self.train(command, TrainingSubject::Skill(skill), world, out)?)
             }
             TrainingRequest::PracticeAt { trainer, subject } => {
                 if self.trainer.as_ref().map(|offer| offer.spawn_id) != Some(trainer) {
@@ -741,58 +682,47 @@ impl Feature for Training {
                         Refused::because("That training window is no longer current.").into(),
                     );
                 }
-                Ok(self.train(command, subject, world, out, out.now)?)
+                Ok(self.train(command, subject, world, out)?)
             }
-            TrainingRequest::End => Ok(self.end(world, out)?),
+            TrainingRequest::End => Ok(self.end(out)?),
         }
     }
 
     fn tick(&mut self, now: Instant, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
-        if let Some(trainer) = self.trainer.as_ref() {
-            if trainer.offer.is_none()
-                && now.saturating_duration_since(trainer.requested_at) >= ANSWER_WAIT
-            {
-                if !self.p99 {
-                    self.retired_trainers.insert(trainer.spawn_id);
-                }
-                self.trainer = None;
-                out.log.send(ClientEvent::World(WorldEvent::TrainingAnswer(Admitted { session_id: world.session_id(), event: TrainingAnswer::Refused { reason: if self.p99 { "The guildmaster has not answered. The outcome is unknown." } else { "The guildmaster has not answered. The outcome is unknown; re-enter the zone before asking this guildmaster again." }.into(), string_id: None, arguments: Vec::new() } })))?;
-            } else if self.p99
-                && (world.lifecycle.blocks_motion()
-                    || Self::eligible(trainer.spawn_id, world).is_err())
-            {
-                self.invalidate_trainer(world, out)?;
-            }
+        if self.openings.tick(now, world.session_id(), out)? {
+            // The window never opened. A late answer still opens it, unless
+            // the player has asked elsewhere by then.
+            self.trainer = None;
+            out.log
+                .send(ClientEvent::World(WorldEvent::TrainingAnswer(Admitted {
+                    session_id: world.session_id(),
+                    event: TrainingAnswer::Refused {
+                        reason: "The guildmaster has not answered. You can ask again.".into(),
+                        string_id: None,
+                        arguments: Vec::new(),
+                    },
+                })))?;
         }
-        if !self.p99 {
-            self.retire_eqemu_languages(world, Some(now));
-            self.pending
-                .retain(|practice| now.saturating_duration_since(practice.sent) < ANSWER_WAIT);
-            return Ok(());
-        }
-        if self
-            .pending
-            .front()
-            .is_some_and(|practice| now.saturating_duration_since(practice.sent) >= ANSWER_WAIT)
-        {
-            self.retire_practice(out)?;
+        self.practices.tick(now, world.session_id(), out)?;
+        let left = self.p99
+            && self.trainer.as_ref().is_some_and(|trainer| {
+                world.lifecycle.blocks_motion() || Self::eligible(trainer.spawn_id, world).is_err()
+            });
+        if left {
+            self.invalidate_trainer(out)?;
         }
         Ok(())
     }
 
     /// Scopes opening replies and preserves `EQEmu`'s existing skill projection.
-    fn explain(&mut self, message: &mut Message, world: &World, now: Instant) {
+    fn explain(&mut self, message: &mut Message, world: &World, _now: Instant) {
         if let Message::TrainingReply(reply) = message {
-            let current = if self.p99 {
-                reply.accepted && self.p99_reply_current(reply, world, now)
-            } else {
-                self.trainer.as_ref().is_some_and(|trainer| {
-                    trainer.spawn_id == reply.offer.trainer
-                        && trainer.offer.is_none()
-                        && now.saturating_duration_since(trainer.requested_at) < ANSWER_WAIT
-                }) && world.own_spawn.map(u32::from) == Some(reply.trainee)
-                    && Self::eligible(reply.offer.trainer, world).is_ok()
-            };
+            let current = (reply.accepted || !self.p99)
+                && self.reply_current(reply, world)
+                && self
+                    .openings
+                    .answered(|trainer| *trainer == reply.offer.trainer)
+                    .is_some();
             if current {
                 let mut offer = if self.p99 {
                     training::p99_offer(reply.offer.clone())
@@ -851,17 +781,13 @@ impl Feature for Training {
         let Message::Event(WorldEvent::Skill { skill_id, value }) = message else {
             return;
         };
-        let Some(index) = self.pending.iter().position(|practice| {
+        let Some(practice) = self.practices.answered(|practice| {
             practice.skill == *skill_id
-                && (practice.skill < training::SKILLS
-                    || (now.saturating_duration_since(practice.sent) < ANSWER_WAIT
-                        && *value == practice.from.saturating_add(1)))
+                && (practice.skill < training::SKILLS || *value == practice.from.saturating_add(1))
         }) else {
             return;
         };
-        let Some(practice) = self.pending.remove(index) else {
-            return;
-        };
+        let practice = practice.asked;
         if self.raised(practice.from, *value) {
             *message = Message::Event(WorldEvent::Training(TrainingUpdate::Trained {
                 skill: practice.skill,
@@ -898,7 +824,7 @@ impl Feature for Training {
                 _ => false,
             };
             if invalidated {
-                self.invalidate_trainer(world, out)?;
+                self.invalidate_trainer(out)?;
             }
             // `explain` made an offer of a current one.
             if matches!(message, Message::TrainingReply(_)) {
@@ -914,13 +840,10 @@ impl Feature for Training {
                 Ok(())
             }
             WorldEvent::Training(TrainingUpdate::Offered(offer)) => {
-                if let Some(trainer) = self
-                    .trainer
-                    .as_mut()
-                    .filter(|trainer| trainer.spawn_id == offer.trainer)
-                {
-                    trainer.offer = Some(offer.clone());
-                }
+                self.trainer = Some(Trainer {
+                    spawn_id: offer.trainer,
+                    offer: Some(offer.clone()),
+                });
                 Ok(())
             }
             WorldEvent::Training(TrainingUpdate::Trained { .. }) => {

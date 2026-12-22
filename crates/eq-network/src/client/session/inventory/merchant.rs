@@ -2,27 +2,28 @@
 //!
 //! The server deletes a sold item without sending an item update, so the sale's
 //! echo is turned into that inventory change here, as the Titanium client does it.
-//! Some refusals have no reply, so an unanswered trade releases its hold after a
-//! timeout. Silence establishes no outcome. Echoes carry no request id, so each
+//! Some refusals have no reply, so a trade waits for its echo only so long.
+//! Echoes carry no request id, so each
 //! is matched to its trade by slot, and a sale's echo
 //! removes units only while the slot still holds the item that was offered,
 //! less what earlier echoes removed from it: a sale released unanswered stays
 //! remembered for an echo that comes late, and an echo nothing explains leaves
 //! the inventory untrusted.
+use super::super::{
+    feature::{Handled, Out, Refused},
+    waiting::{Late, Waiting},
+};
 use crate::client::ClientCommand;
+use anyhow::Result;
 use eq_network_game::{
     inventory::{Inventory, InventoryItem, InventorySlot, InventoryUpdate},
     merchant::{MerchantItem, MerchantUpdate, Quotes},
+    request::Request,
+    waits::WaitedRequest,
     world::Coins,
 };
 use eq_network_game::{merchant::MerchantCommand, stamp::Stamped};
-use std::{
-    collections::BTreeMap,
-    time::{Duration, Instant},
-};
-
-/// How long an unanswered purchase or sale holds the inventory.
-const ANSWER_TIMEOUT: Duration = Duration::from_secs(3);
+use std::{collections::BTreeMap, time::Instant};
 
 /// A sale offered to the merchant: the slot, how many units were offered, and
 /// what the slot held then.
@@ -104,11 +105,57 @@ impl TradeKey {
     }
 }
 
-/// A submitted operation and whether the purse it was sent against is current.
+/// A submitted operation, and whether the coins are still those it was sent
+/// against, but for what other echoes changed.
 struct Outstanding {
     merchant_id: u16,
     trade: Trade,
     coin_basis: bool,
+}
+
+impl Outstanding {
+    /// The trade a command asks for, and for a sale what its slot holds.
+    fn of(command: &ClientCommand, inventory: &Inventory) -> Option<Self> {
+        let ClientCommand::Merchant(Stamped { command, .. }) = command else {
+            return None;
+        };
+        let (merchant_id, trade) = match command {
+            MerchantCommand::Buy {
+                merchant_id,
+                slot,
+                quantity,
+                ..
+            } => (
+                *merchant_id,
+                Trade::Purchase {
+                    slot: *slot,
+                    quantity: *quantity,
+                },
+            ),
+            MerchantCommand::Sell {
+                merchant_id,
+                slot,
+                quantity,
+                ..
+            } => {
+                let slot = InventorySlot(*slot);
+                (
+                    *merchant_id,
+                    Trade::Sale(Sale {
+                        slot,
+                        quantity: *quantity,
+                        item: inventory.items().get(&slot).cloned().map(Box::new),
+                    }),
+                )
+            }
+            MerchantCommand::Shop { .. } => return None,
+        };
+        Some(Self {
+            merchant_id,
+            trade,
+            coin_basis: true,
+        })
+    }
 }
 
 impl Trade {
@@ -164,37 +211,36 @@ pub(super) enum Refusal {
     Unanswered,
 }
 
-/// The trade waiting for the merchant's echo, if any, and trades released
-/// unanswered, whose echoes may still come.
-#[derive(Default)]
+/// The trades asked for whose echoes may still come.
 pub(super) struct MerchantTrades {
-    pending: Option<(Outstanding, Instant)>,
-    // At most one actual submitted operation per kind/slot. `check` prevents
-    // a retry from replacing its unanswered authority, including across shops.
-    unanswered: BTreeMap<TradeKey, Outstanding>,
+    waiting: Waiting<Outstanding>,
+}
+
+impl Default for MerchantTrades {
+    fn default() -> Self {
+        Self {
+            waiting: Waiting::new(WaitedRequest::MerchantTrade),
+        }
+    }
 }
 
 impl MerchantTrades {
     /// Whether a purchase or sale is waiting for the merchant.
-    pub(super) const fn active(&self) -> bool {
-        self.pending.is_some()
+    pub(super) fn active(&self) -> bool {
+        self.waiting.is_active()
     }
 
-    /// Refuses a retry that could mistake an older result for a new trade's.
-    /// Other slots remain usable after an unanswered trade releases its hold.
-    pub(super) fn check(&self, command: &ClientCommand) -> Result<(), &'static str> {
-        if TradeKey::of(command).is_some_and(|key| self.unanswered.contains_key(&key)) {
-            Err("An earlier trade from that slot is unanswered; wait for its result before trying again")
-        } else {
-            Ok(())
-        }
+    /// Whether a trade the merchant never answered may yet have been made,
+    /// so that what the purse holds is not known.
+    pub(super) fn unsettled(&self) -> bool {
+        self.waiting.late().next().is_some()
     }
 
-    fn records(&self) -> impl Iterator<Item = &Outstanding> {
-        self.pending
-            .iter()
-            .map(|(record, _)| record)
-            .chain(self.unanswered.values())
+    /// Refuses a trade the same as one that may yet be made. Other slots
+    /// remain usable once an unanswered trade stops being waited for.
+    pub(super) fn check(&self, command: &ClientCommand) -> Result<(), Refused> {
+        let key = TradeKey::of(command);
+        self.waiting.check(|record| Some(record.trade.key()) == key)
     }
 
     /// Checks a positive receipt against its transaction's merchant, or an
@@ -205,81 +251,40 @@ impl MerchantTrades {
         update: &MerchantUpdate,
         open: bool,
     ) -> bool {
-        self.records()
-            .find(|record| record.trade.answers(update))
+        self.waiting
+            .answering(|record| record.trade.answers(update))
             .map_or(open, |record| record.merchant_id == merchant_id)
     }
 
     /// A coin delta needs a matching trade and its original known purse basis.
     /// A newer snapshot may already include that effect; do not count it twice.
     pub(super) fn coins_current(&self, update: &MerchantUpdate) -> bool {
-        self.records()
-            .find(|record| record.trade.answers(update))
+        self.waiting
+            .answering(|record| record.trade.answers(update))
             .is_some_and(|record| record.coin_basis)
     }
 
     /// An absolute purse update supersedes every still-outstanding coin basis.
     pub(super) fn coins_replaced(&mut self) {
-        for record in self
-            .pending
-            .iter_mut()
-            .map(|(record, _)| record)
-            .chain(self.unanswered.values_mut())
-        {
+        for record in self.waiting.remembered_mut() {
             record.coin_basis = false;
         }
     }
 
-    /// Records a purchase or sale that was handed to transport, and for a sale
-    /// what its slot holds.
-    pub(super) fn sent(&mut self, command: &ClientCommand, inventory: &Inventory, now: Instant) {
-        let (merchant_id, trade) = match command {
-            ClientCommand::Merchant(Stamped {
-                command:
-                    MerchantCommand::Buy {
-                        merchant_id,
-                        slot,
-                        quantity,
-                        ..
-                    },
-                ..
-            }) => (
-                *merchant_id,
-                Trade::Purchase {
-                    slot: *slot,
-                    quantity: *quantity,
-                },
-            ),
-            ClientCommand::Merchant(Stamped {
-                command:
-                    MerchantCommand::Sell {
-                        merchant_id,
-                        slot,
-                        quantity,
-                        ..
-                    },
-                ..
-            }) => {
-                let slot = InventorySlot(*slot);
-                (
-                    *merchant_id,
-                    Trade::Sale(Sale {
-                        slot,
-                        quantity: *quantity,
-                        item: inventory.items().get(&slot).cloned().map(Box::new),
-                    }),
-                )
-            }
-            _ => return,
+    /// Sends a purchase or sale, and remembers for a sale what its slot
+    /// holds.
+    pub(super) fn ask(
+        &mut self,
+        command: &ClientCommand,
+        inventory: &Inventory,
+        session_id: u64,
+        out: &mut Out<'_, '_>,
+    ) -> Handled {
+        let Some(trade) = Outstanding::of(command, inventory) else {
+            return Ok(());
         };
-        self.pending = Some((
-            Outstanding {
-                merchant_id,
-                trade,
-                coin_basis: true,
-            },
-            now,
-        ));
+        self.waiting
+            .ask(trade, &Request::Command(command.clone()), session_id, out)
     }
 
     /// Settles the trade a merchant echo answers. A sale's echo also returns
@@ -316,120 +321,82 @@ impl MerchantTrades {
                 let _ = self.answered(update);
                 None
             }
-            MerchantUpdate::Closed => {
-                self.release();
-                None
-            }
             _ => None,
         }
     }
 
     /// Retires a uniquely identified refusal and records which wait ended.
     /// With no wire merchant ID, all transactions of that kind are candidates.
+    /// One given up is not: its refusal was the merchant's silence.
     pub(super) fn refused(
         &mut self,
         update: &MerchantUpdate,
         merchant_id: Option<u16>,
     ) -> Option<Refusal> {
-        let (key, merchant_id) = {
-            let mut candidates = self.records().filter(|record| {
-                merchant_id.is_none_or(|id| record.merchant_id == id)
-                    && record.trade.refused_by(update)
-            });
-            let record = candidates.next()?;
-            if candidates.next().is_some() {
-                return None;
-            }
-            (record.trade.key(), record.merchant_id)
+        let refuses = |record: &Outstanding| {
+            merchant_id.is_none_or(|id| record.merchant_id == id) && record.trade.refused_by(update)
         };
-        if self
-            .pending
-            .take_if(|(record, _)| record.trade.key() == key)
-            .is_some()
-        {
-            Some(Refusal::Pending(merchant_id))
-        } else {
-            self.unanswered.remove(&key).map(|_| Refusal::Unanswered)
+        if self.waiting.open().filter(|record| refuses(record)).count() != 1 {
+            return None;
         }
+        let answered = self.waiting.answered(refuses)?;
+        Some(if answered.in_time {
+            Refusal::Pending(answered.asked.merchant_id)
+        } else {
+            Refusal::Unanswered
+        })
     }
 
     /// The item a remembered sale offered, which an echo of `sold` units
-    /// from `slot` answers: the pending sale first, then the one released
-    /// unanswered, as `observe` settles them. None when no remembered sale
-    /// is answered, or the slot was empty when it was offered.
+    /// from `slot` answers, as `observe` settles them. None when no
+    /// remembered sale is answered, or the slot was empty when it was
+    /// offered.
     pub(super) fn offered(&self, slot: InventorySlot, sold: u32) -> Option<&InventoryItem> {
-        self.records()
-            .find_map(|record| match &record.trade {
-                Trade::Sale(sale) if sale.answered_by(slot, sold) => Some(sale),
-                _ => None,
-            })
-            .and_then(|sale| sale.item.as_deref())
+        let record = self.waiting.answering(
+            |record| matches!(&record.trade, Trade::Sale(sale) if sale.answered_by(slot, sold)),
+        )?;
+        match &record.trade {
+            Trade::Sale(sale) => sale.item.as_deref(),
+            Trade::Purchase { .. } => None,
+        }
     }
 
-    /// Releases a trade the merchant never answered; true when one was pending.
-    pub(super) fn expire(&mut self, now: Instant) -> bool {
-        let expired = self
-            .pending
-            .as_ref()
-            .is_some_and(|(_, sent)| now.saturating_duration_since(*sent) >= ANSWER_TIMEOUT);
-        if expired {
-            self.release();
-        }
-        expired
+    /// Stops waiting for a trade the merchant never answered; true when one
+    /// just ran out of time.
+    pub(super) fn tick(
+        &mut self,
+        now: Instant,
+        session_id: u64,
+        out: &mut Out<'_, '_>,
+    ) -> Result<bool> {
+        self.waiting.tick(now, session_id, out)
     }
 
-    /// Releases the active hold when its merchant disappears, retaining late
-    /// settlement authority independently of the catalog.
-    pub(super) fn merchant_departed(&mut self, merchant_id: u16) -> bool {
-        let pending_here = self
-            .pending
-            .as_ref()
-            .is_some_and(|(record, _)| record.merchant_id == merchant_id);
-        if pending_here {
-            self.release();
-        }
-        pending_here
+    /// Stops waiting for a merchant whose window closed or who is gone, or
+    /// for any without naming one. Its echo settles the trade even so. True
+    /// when a trade was waited for.
+    pub(super) fn closed(&mut self, now: Instant, merchant_id: Option<u16>) -> bool {
+        self.waiting.release(now, Late::Applies, |record| {
+            merchant_id.is_none_or(|id| record.merchant_id == id)
+        })
     }
 
     /// Forgets the trades that can no longer be answered, such as after death.
     pub(super) fn clear(&mut self) {
-        self.pending = None;
-        self.unanswered.clear();
-    }
-
-    /// Stops holding the inventory for the pending trade, keeping it for
-    /// an echo that may still come.
-    fn release(&mut self) {
-        if let Some((mut record, _)) = self.pending.take() {
-            record.coin_basis = false;
-            self.unanswered.insert(record.trade.key(), record);
-        }
+        self.waiting.clear();
     }
 
     /// Takes the trade a positive result answers, including a late result.
     fn answered(&mut self, update: &MerchantUpdate) -> Option<Trade> {
-        if let Some((record, _)) = self
-            .pending
-            .take_if(|(record, _)| record.trade.answers(update))
-        {
-            return Some(record.trade);
-        }
-        let key = self
-            .unanswered
-            .iter()
-            .find_map(|(key, record)| record.trade.answers(update).then_some(*key))?;
-        self.unanswered.remove(&key).map(|record| record.trade)
+        self.waiting
+            .answered(|record| record.trade.answers(update))
+            .map(|answered| answered.asked.trade)
     }
 
     /// Carries units an echo removed into the other sales remembered from the
     /// same slot, so that their echoes still find the item they offered.
     fn removed(&mut self, slot: InventorySlot, sold: u32) {
-        for record in self
-            .pending
-            .iter_mut()
-            .map(|(record, _)| record)
-            .chain(self.unanswered.values_mut())
-        {
+        for record in self.waiting.remembered_mut() {
             if let Trade::Sale(sale) = &mut record.trade {
                 sale.removed(slot, sold);
             }

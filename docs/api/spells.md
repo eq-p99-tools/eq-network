@@ -56,11 +56,12 @@ outside the delayed-item completion contract.
 
 An unanswered book edit emits terminal `BookActionStatus::Unconfirmed` once
 after 30 seconds and releases the spellbook hold. A fresh edit can proceed
-if its expected reply is distinguishable from every timed-out edit in the
-admission. The worker refuses a wire-identical retry until a new admission.
-That includes a forget of the same gem even when the spell changed, because
-an empty sentinel identifies only the gem. An in-zone slot update or book
-snapshot changes the current state without retiring that reply ambiguity.
+if its expected reply is distinguishable from every timed-out edit the server
+may still answer. The worker refuses a wire-identical retry until the reply
+comes or the edit is [given up](../../API-CONTRACT.md#requests-waiting-for-an-answer), 10 seconds
+later. That includes a forget of the same gem even when the spell changed,
+because an empty sentinel identifies only the gem. An in-zone slot update or
+book snapshot changes the current state without retiring that reply ambiguity.
 Late updates still go through the ordinary state appliers and produce no
 result for the timed-out edit. A mode-2 update clears its valid gem slot
 independently of spell identity, and repeating it against an empty gem keeps
@@ -82,9 +83,7 @@ generation). The late hold passes updates that leave the cursor alone (a
 server sends the confirmation and the removal from one handler and answers
 later requests after both; anything else naming the cursor, a `Snapshot`,
 an `Invalidated`, or 5 s since the confirmation ends it, and the update then
-passes unchanged (recording checklist 6.526). Known
-limit of an unanswered edit: its reply identity keeps refusing a
-wire-identical retry until the next admission.
+passes unchanged (recording checklist 6.526).
 
 The server's level refusal (Titanium formatted string 12048, decoded as
 `Message::BookLevelRefused { arguments }`) is a definite answer to an

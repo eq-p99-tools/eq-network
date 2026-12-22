@@ -387,7 +387,7 @@ fn p99_other_bandage_expiry_keeps_result_custody_across_stock_recovery_and_retar
     let held = press(&mut features, &mut world, command, later);
     assert!(held.result.unwrap().is_none());
     assert_eq!(held.sent, []);
-    assert!(held.events.iter().any(|event| matches!(event, ClientEvent::World(WorldEvent::AbilityAnswer(Admitted { event: AbilityAnswer::Refused { reason, .. }, .. })) if reason.contains("previous bandage result is unanswered"))));
+    assert!(held.events.iter().any(|event| matches!(event, ClientEvent::World(WorldEvent::AbilityAnswer(Admitted { event: AbilityAnswer::Refused { reason, .. }, .. })) if reason.starts_with("No answer from the server about that bandage"))));
     let late = reply(&mut features, &mut world, &[0, 0, 0, 0, 8, 0, 0, 0]);
     assert!(late.result.unwrap().is_none());
     let command = bind(&world, later);
@@ -397,6 +397,54 @@ fn p99_other_bandage_expiry_keeps_result_custody_across_stock_recovery_and_retar
         retry.sent,
         [bind_wound::encode(7), testing::bandage_kneel()]
     );
+}
+
+#[test]
+fn p99_a_bandage_without_its_reply_or_stock_record_can_go_again_without_zoning() {
+    for (replied, limit, given_up) in [(false, 13, 24), (true, 5, 12)] {
+        let (mut features, mut world) = fixture();
+        let now = Instant::now();
+        let command = bind(&world, now);
+        press(&mut features, &mut world, command, now)
+            .result
+            .unwrap();
+        if replied {
+            reply(&mut features, &mut world, &[0, 0, 0, 0, 8, 0, 0, 0])
+                .result
+                .unwrap();
+        }
+        let tick = |features: &mut Features, world: &mut World, seconds| {
+            let later = now + Duration::from_secs(seconds);
+            testing::run(|out| {
+                out.now = later;
+                features.tick(later, world, out)?;
+                settle(features, world, out, true)
+            })
+            .result
+            .unwrap();
+            later
+        };
+        // The player may act, but the bandage may yet be taken.
+        let later = tick(&mut features, &mut world, limit);
+        assert_eq!(world.posture.current(), Some(PostureState::Standing));
+        assert!(!world.inventory.bandage_stock_pending());
+        assert!(world.inventory.bandage_stock_uncertain(InventorySlot(22)));
+        let command = bind(&world, later);
+        assert_eq!(press(&mut features, &mut world, command, later).sent, []);
+        // The server was heard from and never said so: it took none.
+        tick(&mut features, &mut world, limit + 3);
+        let later = tick(&mut features, &mut world, given_up);
+        assert!(!world.inventory.bandage_placement_unconfirmed());
+        assert_eq!(
+            world.inventory.items()[&InventorySlot(22)].stack_count,
+            Some(2)
+        );
+        let command = bind(&world, later);
+        assert_eq!(
+            press(&mut features, &mut world, command, later).sent,
+            [bind_wound::encode(46), testing::bandage_kneel()]
+        );
+    }
 }
 
 #[test]

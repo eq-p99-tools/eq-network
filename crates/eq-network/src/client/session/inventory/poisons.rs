@@ -24,7 +24,8 @@
 //!   program prints 0x30d1 in colour 0x111 (read R49-1f).
 //! - The answer ends the hold; which line it brings is the host's. The
 //!   program's hold is its general wait for a server answer, which other
-//!   answers clear too (read R49-5 asks); this one is the poison's own.
+//!   answers clear too (read R49-5 asks); this one is the poison's own, and
+//!   ends by itself when no answer comes ([`super::super::waiting`]).
 //!
 //! The servers decide the class, the weapon and the level, answer every
 //! request and take the poison out with their own inventory record, so
@@ -33,7 +34,11 @@
 //! before the program's own (a current inventory, the slot's moves
 //! confirmed, and the player's skills known) are this library's, in its
 //! words.
-use super::{meals::known_slot, Out, World};
+use super::{
+    super::{feature::NotDone, waiting::Waiting},
+    meals::known_slot,
+    Out, Refused, World,
+};
 use crate::client::ClientEvent;
 use anyhow::Result;
 use eq_network_game::{
@@ -41,6 +46,7 @@ use eq_network_game::{
     inventory::InventorySlot,
     poisons::{PoisonAnswer, POISON_ITEM_TYPE},
     request::Request,
+    waits::WaitedRequest,
     world::{PostureState, WorldEvent},
 };
 use eq_network_game::{poisons::PoisoningAnswer, stamp::Admitted};
@@ -60,18 +66,29 @@ const STARTED: u32 = 0x305e;
 const INTERRUPTED: u32 = 0x30d1;
 
 /// Where a poison stands, for this zone session.
-#[derive(Default)]
 pub(super) struct Poisons {
     /// The poison waiting to go out, when its wait began, and the posture
     /// change count then (after the session's own sit).
     starting: Option<(InventorySlot, Instant, u64)>,
-    /// The slot named by the request the server has not answered yet.
-    pending: Option<InventorySlot>,
+    /// The slot named by the request the server has not answered yet: one at
+    /// a time.
+    requests: Waiting<InventorySlot>,
     /// Whether an answer to no request in flight was reported already.
     stray_told: bool,
     /// Effect 234's total as the host last told it, in ms: `None` untold or
     /// not summable, which waits [`WAIT`].
     effect_total: Option<i64>,
+}
+
+impl Default for Poisons {
+    fn default() -> Self {
+        Self {
+            starting: None,
+            requests: Waiting::new(WaitedRequest::Poison),
+            stray_told: false,
+            effect_total: None,
+        }
+    }
 }
 
 impl Poisons {
@@ -84,27 +101,33 @@ impl Poisons {
         slot: InventorySlot,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<Option<(&'static str, Option<u32>)>> {
+    ) -> Result<Option<Refused>> {
         // The program cancels in its posture routine, at the change itself:
         // a stand since the last tick has already ended the wait.
         self.cancel_if_moved(world, out)?;
         let inventory = &world.inventory;
         if !inventory.received() || inventory.stale() {
-            return Ok(Some(("Wait for a current inventory snapshot", None)));
+            return Ok(Some(Refused::because(
+                "Wait for a current inventory snapshot",
+            )));
         }
         if !known_slot(inventory, slot) {
-            return Ok(Some(("Wait for that item's moves to be confirmed", None)));
+            return Ok(Some(Refused::because(
+                "Wait for that item's moves to be confirmed",
+            )));
         }
         let Some(item) = inventory.items().get(&slot) else {
-            return Ok(Some(("There is no item there", None)));
+            return Ok(Some(Refused::because("There is no item there")));
         };
         if item.rules.item_type != POISON_ITEM_TYPE {
-            return Ok(Some(("That is not a poison", None)));
+            return Ok(Some(Refused::because("That is not a poison")));
         }
         // The program's item use passes only the slots below 0x20 (read
         // R49-1 a): what a bag holds is not used this way.
         if !(0..0x20).contains(&slot.0) {
-            return Ok(Some(("Take the poison out of the bag to apply it", None)));
+            return Ok(Some(Refused::because(
+                "Take the poison out of the bag to apply it",
+            )));
         }
         // Skills not yet reported are not the program's 0: they are refused
         // in this library's words.
@@ -114,29 +137,27 @@ impl Poisons {
             .and_then(|player| player.skills.as_deref())
             .and_then(|skills| skills.get(APPLY_POISON_SKILL).copied())
         else {
-            return Ok(Some(("Wait for your skills to be known", None)));
+            return Ok(Some(Refused::because("Wait for your skills to be known")));
         };
         if skill == 0 {
-            return Ok(Some((
-                "You don't know how to apply poisons",
-                Some(NO_SKILL),
-            )));
+            return Ok(Some(
+                Refused::because("You don't know how to apply poisons").officially(NO_SKILL),
+            ));
         }
         let Some(spawn_id) = *world.own_spawn else {
-            return Ok(Some(("Not in the zone yet", None)));
+            return Ok(Some(Refused::because("Not in the zone yet")));
         };
         if matches!(world.posture.current(), None | Some(PostureState::Standing)) {
             world.posture.set(spawn_id, Posture::Sitting, out)?;
         }
         if world.posture.current() != Some(PostureState::Sitting) {
-            return Ok(Some((
-                "You must be sitting to apply a poison",
-                Some(NOT_SITTING),
-            )));
+            return Ok(Some(
+                Refused::because("You must be sitting to apply a poison").officially(NOT_SITTING),
+            ));
         }
         // Only after the sit and its refusal, as the program's starter
         // orders them (read R49-1 b).
-        if self.starting.is_some() || self.pending.is_some() {
+        if self.starting.is_some() || self.requests.is_active() {
             return out
                 .log
                 .diagnostic(
@@ -144,6 +165,9 @@ impl Poisons {
                         .into(),
                 )
                 .map(|()| None);
+        }
+        if let Err(refused) = self.requests.check(|_| true) {
+            return Ok(Some(refused));
         }
         self.starting = Some((slot, out.now, world.posture.changes()));
         out.log
@@ -165,6 +189,7 @@ impl Poisons {
         world: &World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
+        self.requests.tick(now, world.session_id(), out)?;
         self.cancel_if_moved(world, out)?;
         let Some((slot, since, _)) = self.starting else {
             return Ok(());
@@ -173,9 +198,14 @@ impl Poisons {
             return Ok(());
         }
         self.starting = None;
-        out.request_or_end(&Request::ApplyPoison { slot })?;
-        self.pending = Some(slot);
-        Ok(())
+        self.requests
+            .ask(
+                slot,
+                &Request::ApplyPoison { slot },
+                world.session_id(),
+                out,
+            )
+            .map_err(NotDone::ends_session)
     }
 
     /// Notes effect 234's total as the host summed it, or that it cannot.
@@ -227,8 +257,11 @@ impl Poisons {
     /// naming another slot, or coming with none in flight, ends it too and
     /// is reported once a zone session.
     pub(super) fn answered(&mut self, answer: PoisonAnswer, out: &mut Out<'_, '_>) -> Result<()> {
-        let matched = self.pending.take() == Some(answer.slot);
-        if matched || self.stray_told {
+        let matched = self.requests.answered(|slot| *slot == answer.slot);
+        if matched.is_none() {
+            self.requests.answered(|_| true);
+        }
+        if matched.is_some() || self.stray_told {
             return Ok(());
         }
         self.stray_told = true;

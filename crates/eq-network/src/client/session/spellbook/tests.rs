@@ -103,7 +103,7 @@ fn update_driven_memorization_sends_once_at_zero_and_still_waits_for_confirmatio
         assert_eq!(gauges, [69, 46, 23, 0]);
         assert_eq!(sent, [spells::titanium_memorize(2, 73)]);
         assert!(book.pending.is_none());
-        assert!(book.answers.outstanding());
+        assert!(book.answers.is_active());
         let answer = Message::Event(WorldEvent::Spell(SpellUpdate::Slot {
             slot: 2,
             spell_id: 73,
@@ -112,7 +112,7 @@ fn update_driven_memorization_sends_once_at_zero_and_still_waits_for_confirmatio
         let result = testing::run(|out| book.observe(&answer, &mut world, out));
         result.result.unwrap();
         assert_eq!(statuses(&result.events), [&BookActionStatus::Confirmed]);
-        assert!(!book.answers.outstanding());
+        assert!(!book.answers.is_active());
     }
 }
 
@@ -205,7 +205,7 @@ fn titanium_stand_and_cast_keep_the_active_memorize_countdown_and_reply_custody(
         sent.extend(poll.sent);
     }
     assert_eq!(sent, [spells::titanium_memorize(2, 73)]);
-    assert!(book.answers.outstanding());
+    assert!(book.answers.is_active());
     let close = testing::run(|out| {
         book.handle(
             &ClientCommand::Spellbook(stamp.on(SpellbookCommand::Close)),
@@ -216,7 +216,7 @@ fn titanium_stand_and_cast_keep_the_active_memorize_countdown_and_reply_custody(
     close.result.unwrap();
     assert_eq!(close.sent, []);
     assert_eq!(statuses(&close.events), [] as [&BookActionStatus; 0]);
-    assert!(book.answers.outstanding());
+    assert!(book.answers.is_active());
     let answer = Message::Event(WorldEvent::Spell(SpellUpdate::Slot {
         slot: 2,
         spell_id: 73,
@@ -278,7 +278,7 @@ fn book(spell: Option<u32>) -> SpellBook {
 
 /// The spellbook of admitted player 7.
 fn admitted(spell: Option<u32>) -> (Spellbook, World) {
-    let mut spellbook = Spellbook::default();
+    let mut spellbook = Spellbook::new(Edits::default());
     let mut world = World::new(5);
     spellbook
         .admit(
@@ -439,7 +439,7 @@ fn takps_256_slot_book_memorizes_in_takps_own_packets() {
     profile[1846..1848].copy_from_slice(&73i16.to_le_bytes());
     let book = SpellBook::eqmac_profile(&profile).unwrap();
     assert_eq!(book.slots().len(), 256);
-    let mut spellbook = Spellbook::default();
+    let mut spellbook = Spellbook::new(Edits::default());
     let mut world = World::new(5);
     spellbook
         .admit(
@@ -769,10 +769,18 @@ fn an_unanswered_scribe_releases_the_book_and_the_cursor_and_a_late_answer_still
     output.result.unwrap();
     assert_eq!(output.sent, []);
     assert_eq!(statuses(&output.events), [&BookActionStatus::Unconfirmed]);
-    // Silence frees the cursor (6.462), but the same scribe stays
-    // refused until the next admission.
+    // Silence frees the cursor (6.462), but the same scribe waits a little
+    // longer: the server may yet carry the first one out.
     assert_eq!(spellbook.holds(&world, timed_out), []);
-    assert!(spellbook.answers.ambiguous(&scribe));
+    let again = testing::run(|out| spellbook.handle(&scribe, &mut world, out));
+    again.result.unwrap();
+    assert_eq!(again.sent, []);
+    assert_eq!(
+        statuses(&again.events),
+        [&BookActionStatus::Rejected(
+            "No answer from the server about that spell yet. Try again in a moment".into()
+        )]
+    );
 
     world.book_options.memorize_without_sitting = true;
     let memorize = ClientCommand::Spellbook(
@@ -800,7 +808,7 @@ fn an_unanswered_scribe_releases_the_book_and_the_cursor_and_a_late_answer_still
     let output = testing::run(|out| spellbook.observe(&scribed, &mut world, out));
     output.result.unwrap();
     assert!(output.events.is_empty());
-    assert!(spellbook.answers.outstanding());
+    assert!(spellbook.answers.is_active());
     assert_eq!(spellbook.book.as_ref().unwrap().slots()[2], Some(73));
     let now = Instant::now();
     assert_eq!(
@@ -977,7 +985,6 @@ fn the_servers_level_refusal_ends_a_scribe_and_frees_the_cursor() {
         )))
     ));
     // A refusal answered the request, so the same scribe can go again.
-    assert!(!spellbook.answers.ambiguous(&scribe));
     let output = testing::run(|out| spellbook.handle(&scribe, &mut world, out));
     output.result.unwrap();
     assert_eq!(statuses(&output.events), [&BookActionStatus::Preparing]);
@@ -993,7 +1000,7 @@ fn the_servers_level_refusal_ends_a_memorization() {
     output.result.unwrap();
     assert_eq!(statuses(&output.events), [&refused("5, Synthetic spell")]);
     assert_eq!(spellbook.holds(&world, Instant::now()), []);
-    assert!(!spellbook.answers.ambiguous(&memorize(2)));
+    assert_eq!(spellbook.answers.open().count(), 0);
 }
 
 #[test]
@@ -1078,7 +1085,7 @@ fn fast_memorization_skips_local_delay_but_keeps_book_and_reply_authority() {
     assert_eq!(output.sent, [spells::titanium_memorize(2, 73)]);
     assert!(spellbook.pending.is_none());
     assert!(
-        spellbook.answers.outstanding(),
+        spellbook.answers.is_active(),
         "submission is not a confirmed gem change"
     );
     assert_eq!(
@@ -1093,7 +1100,7 @@ fn fast_memorization_skips_local_delay_but_keeps_book_and_reply_authority() {
     let output = testing::run(|out| spellbook.handle(&memorize(2), &mut world, out));
     output.result.unwrap();
     assert_eq!(output.sent, []);
-    assert!(!spellbook.answers.outstanding());
+    assert!(!spellbook.answers.is_active());
 }
 
 #[test]
@@ -1267,7 +1274,7 @@ fn a_timed_out_forget_does_not_own_the_next_edit_on_the_same_gem() {
     for spell_id in [73, 73, 0xffff] {
         assert!(refresh(&mut spellbook, &mut character, &mut world, spell_id, 2).is_empty());
         assert_eq!(world.player.as_ref().unwrap().memorized_spells[2], None);
-        assert!(spellbook.answers.outstanding());
+        assert!(spellbook.answers.is_active());
     }
     let settled = refresh(&mut spellbook, &mut character, &mut world, 73, 1);
     assert_eq!(statuses(&settled), [&BookActionStatus::Confirmed]);
@@ -1301,7 +1308,7 @@ fn a_live_forget_matches_the_requested_spell_or_an_empty_sentinel() {
         let output = testing::run(|out| spellbook.observe(&update, &mut world, out));
         output.result.unwrap();
         assert!(output.events.is_empty());
-        assert!(spellbook.answers.outstanding());
+        assert!(spellbook.answers.is_active());
         let update = Message::Event(WorldEvent::Spell(SpellUpdate::Slot {
             slot: 2,
             spell_id: confirmation,
@@ -1371,4 +1378,31 @@ fn a_waiting_request_is_checked_against_the_book_when_it_goes_out() {
         mode: 0,
     });
     assert!(pending.request(&book, &inventory).is_err());
+}
+
+#[test]
+fn an_edit_the_server_never_answered_can_go_again_without_zoning() {
+    let (mut spellbook, mut world) = admitted(Some(73));
+    world.player.corrected().unwrap().memorized_spells[2] = Some(73);
+    let forget = || {
+        ClientCommand::Spellbook(Stamp::now(5).on(SpellbookCommand::Forget {
+            gem: 2,
+            spell_id: 73,
+        }))
+    };
+    let mut sent = Vec::new();
+    let start = Instant::now();
+    for (after, goes) in [(0, true), (31, false), (34, false), (42, true)] {
+        let now = start + Duration::from_secs(after);
+        testing::run(|out| spellbook.tick(now, &mut world, out))
+            .result
+            .unwrap();
+        assert_eq!(spellbook.holds(&world, now), []);
+        let output = testing::run(|out| spellbook.handle(&forget(), &mut world, out));
+        output.result.unwrap();
+        assert_eq!(output.sent.len(), usize::from(goes), "after {after} s");
+        sent.extend(output.sent);
+    }
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0], sent[1]);
 }

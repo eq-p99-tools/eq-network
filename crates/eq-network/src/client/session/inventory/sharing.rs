@@ -176,7 +176,7 @@ impl Sharing {
             return actions::refuse(command, "That split cannot be sent.", out.log);
         };
         out.send(&packet)?;
-        world.coins.write(&super::OWNER).0.purse = Some(purse);
+        world.coins.write(&super::OWNER).wallet.purse = Some(purse);
         self.split = Some(Split {
             sent: out.now,
             before,
@@ -326,7 +326,7 @@ impl Sharing {
             return purse_uncertain(world, out);
         };
         if world.coins.purse != Some(purse) {
-            world.coins.write(&super::OWNER).0.purse = Some(purse);
+            world.coins.write(&super::OWNER).wallet.purse = Some(purse);
             tell_coins(world, true, out)?;
         }
         Ok(())

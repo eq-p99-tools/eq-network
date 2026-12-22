@@ -42,15 +42,17 @@ the final verdict.
 
 A request older than an intervening inventory/coin update is refused rather
 than applied to a replacement. Another combine cannot replace a pending one.
-The owner holds item actions until a received reset; no silence timer, guessed
-completion or automatic retry clears that hold. A new admission has a new
-owner. This is a local operation gate, not positive item-move acknowledgment.
+The owner holds item actions until a received reset, for 10 seconds at most.
+After that silence the items are free again and unchanged, and another combine
+waits 10 seconds more, since the first may yet use its components up. This
+limit is ours and unchecked on P99. No guessed completion or automatic retry
+follows it. This is a local operation gate, not positive item-move acknowledgment.
 
 Only the existing inventory owner applies authoritative consumption, returned
 components or cursor products. Sending, waiting, a reset and ordinary chat
 create no inventory changes. A reset can accompany a refused recipe with no
-inventory update. If no reset arrives, the outcome remains unknown; it is not
-reported as success, and leaving/re-entering creates a fresh admission.
+inventory update. If no reset arrives, the outcome remains unknown and is not
+reported as success.
 
 ## Availability and frontend
 
@@ -87,7 +89,7 @@ Moves into the station are provisional. The station's separate item
 updates and whole or single-place clears establish its contents. The
 close request names the same open instance. Inspect subsequent inventory
 updates for returns. If the P99 station stream cannot be attributed after
-close, re-enter the zone before using another station. EQEmu's ordered
+close, another station opens 8 seconds later. EQEmu's ordered
 open reply can fence an earlier station's stream after a close and clear.
 Project 1999 has documented returning remaining items on close.
 [Project 1999 patch notes](https://www.project1999.com/forums/showthread.php?mode=threaded&p=21513)
@@ -96,7 +98,8 @@ EQEmu can send a combine reset before the full clear, or a reset alone
 when preconditions fail, including insufficient skill or a recipe the
 character has yet to learn. The no-recipe notice is `TRADESKILL_NOCOMBINE`
 (string 334). After another reset, unrelated inventory moves can resume
-while the station and cursor wait for the clear or an explicit close.
+while the station and cursor wait for the clear, an explicit close or 10
+seconds.
 The ordinary move timer leaves affected station origins pending even if
 the lease is displaced. A clear or a reset alone does not establish a
 return or product. [EQEmu combine](https://github.com/EQEmu/EQEmu/blob/4aceae18b94ffaafc08e2b17bc41cd72c77f795d/zone/tradeskills.cpp)
@@ -112,8 +115,8 @@ Regression source covers the native word, metadata/identity/quantity guards,
 real P99 policy and station reply matching, no retry after silence, reset versus
 separate inventory updates, fresh admissions and frontend queue/offer gates.
 Controlled P99 checks remain: a cheap carried success and refusal, empty/full
-hands, authoritative consumption/return/product, response ordering and safe
-re-entry after an unanswered operation. For a forge, a bounded Metal Bits
+hands, authoritative consumption/return/product, response ordering and the
+station after an unanswered operation. For a forge, a bounded Metal Bits
 combine uses two individual Small Pieces of Ore and a Water Flask in three
 slots. Verify the actual placement, reset, consumption, cursor product and
 close or return events separately. [Metal Bits recipe](https://wiki.project1999.com/Metal_Bits)

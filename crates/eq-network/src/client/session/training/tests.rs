@@ -3,6 +3,12 @@ use super::*;
 use eq_network_game::stamp::Stamp;
 use eq_network_game::world::{Coins, Position};
 use eq_network_game::{stamp::Admitted, zoning::ZoningAnswer};
+use std::time::Duration;
+
+/// Past the time a guildmaster has to answer.
+const LIMIT: Duration = Duration::from_secs(6);
+/// Past the time a practice may still be carried out, too.
+const GIVEN_UP: Duration = Duration::from_secs(17);
 
 /// An admitted level 10 warrior (class 1) with 3 practice points, kick
 /// at 12 and 10 gold, beside their guildmaster (42, class 20); a cleric
@@ -95,35 +101,100 @@ fn handle(
     testing::run(|out| training.handle(&ask(request), world, out))
 }
 
-#[test]
-fn expired_eqemu_openings_retire_the_id_without_trapping_a_pending_window() {
-    let (mut training, mut world) = warrior();
-    open(&mut training, &mut world, 42).result.unwrap();
-    training.trainer.as_mut().unwrap().requested_at =
-        Instant::now().checked_sub(ANSWER_WAIT).unwrap();
-    let outcome = testing::run(|out| training.tick(Instant::now(), &mut world, out));
+/// The practices the server may yet carry out.
+fn practices(training: &Training) -> Vec<&Practice> {
+    training.practices.open().collect()
+}
+
+/// One turn of the loop this long after now.
+fn wait(training: &mut Training, world: &mut World, time: Duration) -> Vec<ClientEvent> {
+    let outcome = testing::run(|out| training.tick(out.now + time, world, out));
     outcome.result.unwrap();
-    assert!(training.trainer.is_none());
-    assert!(refusals(&outcome.events)[0].contains("outcome is unknown"));
-    assert!(matches!(
-        hear(&mut training, &mut world, reply(42, 7, true)).0,
-        Message::TrainingReply(_)
-    ));
-    let retry = open(&mut training, &mut world, 42);
-    assert_eq!(retry.sent, []);
-    assert!(refusals(&retry.events)[0].contains("Re-enter the zone"));
-    // A different trainer remains usable; a fresh zone admission has a fresh feature.
-    assert_eq!(open(&mut training, &mut world, 45).sent.len(), 1);
-    let (mut next, mut next_world) = warrior();
-    assert_eq!(open(&mut next, &mut next_world, 42).sent.len(), 1);
-    assert!(matches!(
-        hear(&mut next, &mut next_world, reply(42, 7, true)).0,
+    outcome.events
+}
+
+/// The server never answers what was asked, though it is heard from.
+fn never_answered(training: &mut Training, world: &mut World) {
+    for time in [LIMIT, LIMIT * 3 / 2, GIVEN_UP] {
+        wait(training, world, time);
+    }
+}
+
+fn offered(message: &Message) -> bool {
+    matches!(
+        message,
         Message::Event(WorldEvent::Training(TrainingUpdate::Offered(_)))
-    ));
+    )
 }
 
 #[test]
-fn eqemu_replacement_separates_unanswered_opens_from_uncertain_spend() {
+fn a_guildmaster_who_never_answers_can_be_asked_again() {
+    for (mut training, mut world) in [warrior(), p99()] {
+        open(&mut training, &mut world, 42).result.unwrap();
+        let told = wait(&mut training, &mut world, LIMIT);
+        assert!(training.trainer.is_none());
+        assert_eq!(
+            refusals(&told),
+            ["The guildmaster has not answered. You can ask again."]
+        );
+        assert_eq!(
+            open(&mut training, &mut world, 42).sent,
+            [training::titanium_open(42, 7)]
+        );
+        assert!(offered(
+            &hear(&mut training, &mut world, reply(42, 7, true)).0
+        ));
+        assert!(training.trainer.as_ref().unwrap().offer.is_some());
+        // The first one's own answer, later still, changes nothing.
+        assert!(!offered(
+            &hear(&mut training, &mut world, reply(42, 7, true)).0
+        ));
+    }
+}
+
+#[test]
+fn a_late_offer_opens_the_window_unless_the_player_asked_elsewhere() {
+    for (mut training, mut world) in [warrior(), p99()] {
+        for late in [LIMIT, LIMIT * 9] {
+            open(&mut training, &mut world, 42).result.unwrap();
+            wait(&mut training, &mut world, LIMIT);
+            wait(&mut training, &mut world, late);
+            assert!(offered(
+                &hear(&mut training, &mut world, reply(42, 7, true)).0
+            ));
+            assert_eq!(training.trainer.as_ref().unwrap().spawn_id, 42);
+            handle(&mut training, &mut world, TrainingRequest::End)
+                .result
+                .unwrap();
+        }
+        open(&mut training, &mut world, 42).result.unwrap();
+        wait(&mut training, &mut world, LIMIT);
+        open(&mut training, &mut world, 45).result.unwrap();
+        assert!(!offered(
+            &hear(&mut training, &mut world, reply(42, 7, true)).0
+        ));
+        assert!(offered(
+            &hear(&mut training, &mut world, reply(45, 7, true)).0
+        ));
+        assert_eq!(training.trainer.as_ref().unwrap().spawn_id, 45);
+    }
+}
+
+#[test]
+fn an_offer_does_not_open_a_window_the_player_closed() {
+    let (mut training, mut world) = warrior();
+    open(&mut training, &mut world, 42).result.unwrap();
+    handle(&mut training, &mut world, TrainingRequest::End)
+        .result
+        .unwrap();
+    assert!(!offered(
+        &hear(&mut training, &mut world, reply(42, 7, true)).0
+    ));
+    assert!(training.trainer.is_none());
+}
+
+#[test]
+fn a_replaced_guildmaster_can_be_asked_again_and_a_practice_stays_reserved() {
     for offered in [false, true] {
         for despawn_first in [false, true] {
             let (mut training, mut world) = language_warrior();
@@ -161,8 +232,8 @@ fn eqemu_replacement_separates_unanswered_opens_from_uncertain_spend() {
             );
             world.spawns.insert(replacement);
             assert!(training.trainer.is_none());
-            assert!(training.pending.is_empty());
-            assert_eq!(training.points, if offered { None } else { Some(3) });
+            assert_eq!(practices(&training).len(), usize::from(offered));
+            assert_eq!(training.points, Some(3));
             assert!(matches!(
                 hear(&mut training, &mut world, reply(42, 7, true)).0,
                 Message::TrainingReply(_)
@@ -180,27 +251,19 @@ fn eqemu_replacement_separates_unanswered_opens_from_uncertain_spend() {
                 []
             );
             let reopened = open(&mut training, &mut world, 42);
-            if offered {
-                assert_eq!(reopened.sent, [training::titanium_open(42, 7)]);
-                hear(&mut training, &mut world, reply(42, 7, true));
-                // A fresh offer does not restore an unresolved practice balance.
-                assert_eq!(
-                    handle(
-                        &mut training,
-                        &mut world,
-                        TrainingRequest::PracticeAt {
-                            trainer: 42,
-                            subject: TrainingSubject::Language(5)
-                        }
-                    )
-                    .sent,
-                    []
-                );
-                assert_eq!(training.points, None);
-            } else {
-                assert_eq!(reopened.sent, []);
-                assert!(refusals(&reopened.events)[0].contains("Re-enter the zone"));
-            }
+            assert_eq!(reopened.sent, [training::titanium_open(42, 7)]);
+            hear(&mut training, &mut world, reply(42, 7, true));
+            // The same language waits for the practice the server may yet
+            // carry out.
+            let again = handle(
+                &mut training,
+                &mut world,
+                TrainingRequest::PracticeAt {
+                    trainer: 42,
+                    subject: TrainingSubject::Language(5),
+                },
+            );
+            assert_eq!(again.sent.len(), usize::from(!offered));
         }
     }
 }
@@ -229,7 +292,6 @@ fn an_answered_eqemu_offer_can_reopen_after_no_spend_replacement() {
         world.spawns.insert(replacement);
         assert!(training.trainer.is_none());
         assert_eq!(training.points, Some(3));
-        assert!(!training.retired_trainers.contains(&42));
         let practice = TrainingRequest::PracticeAt {
             trainer: 42,
             subject: TrainingSubject::Language(5),
@@ -277,7 +339,6 @@ fn an_answered_eqemu_offer_can_reopen_after_same_admission_recovery() {
         })),
     );
     assert!(training.trainer.is_none());
-    assert!(!training.retired_trainers.contains(&42));
     assert_eq!(training.points, Some(3));
     // Model fixture for the recovered world: retain the same admission,
     // trainer and Training owner. This is not a live recovery claim.
@@ -356,7 +417,7 @@ fn eqemu_language_offers_use_native_and_server_bounds_and_correlate_the_update_b
         ordinary,
         Message::Event(WorldEvent::Skill { skill_id: 5, .. })
     ));
-    assert_eq!(training.pending.len(), 1);
+    assert_eq!(practices(&training).len(), 1);
     let (answer, events) = hear(
         &mut training,
         &mut world,
@@ -417,9 +478,9 @@ fn eqemu_language_offers_use_native_and_server_bounds_and_correlate_the_update_b
 }
 
 #[test]
-fn language_silence_is_not_a_point_or_coin_receipt() {
+fn an_unanswered_language_can_be_practiced_again_once_it_is_given_up() {
     let (mut training, mut world) = language_warrior();
-    world.player.corrected().unwrap().languages = Some(vec![0; 28]);
+    world.player.corrected().unwrap().languages = Some(vec![20; 28]);
     open(&mut training, &mut world, 42).result.unwrap();
     hear(&mut training, &mut world, reply(42, 7, true));
     let request = TrainingRequest::PracticeAt {
@@ -427,18 +488,60 @@ fn language_silence_is_not_a_point_or_coin_receipt() {
         subject: TrainingSubject::Language(5),
     };
     assert_eq!(handle(&mut training, &mut world, request).sent.len(), 1);
-    let outcome = testing::run(|out| training.tick(Instant::now() + ANSWER_WAIT, &mut world, out));
-    outcome.result.unwrap();
-    assert_eq!(training.points, None);
-    assert!(!outcome.events.iter().any(|event| matches!(
-        event,
-        ClientEvent::World(WorldEvent::Training(TrainingUpdate::Trained { .. }))
-    )));
-    assert_eq!(handle(&mut training, &mut world, request).sent, []);
     assert_eq!(
-        world.player.as_ref().unwrap().languages.as_ref().unwrap()[5],
-        0
+        refusals(&handle(&mut training, &mut world, request).events),
+        ["Wait for an answer from the guildmaster"]
     );
+    wait(&mut training, &mut world, LIMIT);
+    assert_eq!(
+        refusals(&handle(&mut training, &mut world, request).events),
+        ["No answer from the guildmaster yet. Try again in a moment"]
+    );
+    // Its point and its cost are kept back, and the balance stays known.
+    assert_eq!((training.points, training.owed()), (Some(3), (1, 10)));
+    never_answered(&mut training, &mut world);
+    assert_eq!((training.points, training.owed()), (Some(3), (0, 0)));
+    assert_eq!(handle(&mut training, &mut world, request).sent.len(), 1);
+}
+
+#[test]
+fn a_late_practice_answer_spends_its_point_and_cost_once() {
+    let rise = || {
+        Message::Event(WorldEvent::Skill {
+            skill_id: 105,
+            value: 21,
+        })
+    };
+    for trained in [true, false] {
+        let (mut training, mut world) = language_warrior();
+        world.player.corrected().unwrap().languages = Some(vec![20; 28]);
+        open(&mut training, &mut world, 42).result.unwrap();
+        hear(&mut training, &mut world, reply(42, 7, true));
+        let request = TrainingRequest::PracticeAt {
+            trainer: 42,
+            subject: TrainingSubject::Language(5),
+        };
+        handle(&mut training, &mut world, request).result.unwrap();
+        wait(&mut training, &mut world, LIMIT);
+        if !trained {
+            never_answered(&mut training, &mut world);
+        }
+        let (answer, _) = hear(&mut training, &mut world, rise());
+        assert_eq!(
+            matches!(
+                answer,
+                Message::Event(WorldEvent::Training(TrainingUpdate::Trained {
+                    skill: 105,
+                    value: 21,
+                    cost: 10
+                }))
+            ),
+            trained
+        );
+        assert_eq!(training.points, Some(if trained { 2 } else { 3 }));
+        let (again, _) = hear(&mut training, &mut world, rise());
+        assert!(matches!(again, Message::Event(WorldEvent::Skill { .. })));
+    }
 }
 
 #[test]
@@ -497,7 +600,7 @@ fn language_eligibility_and_caps_apply_to_eqemu_and_p99() {
                     ]
                 );
                 if project1999 {
-                    assert!(training.pending.is_empty());
+                    assert!(practices(&training).is_empty());
                     assert_eq!(training.points, Some(2));
                     assert!(matches!(world.take_news().as_slice(),
                         [Message::Event(WorldEvent::Training(TrainingUpdate::Practiced {
@@ -506,14 +609,14 @@ fn language_eligibility_and_caps_apply_to_eqemu_and_p99() {
                         if *got == language && *from == u32::from(value.unwrap())
                             && *cost == if value == Some(20) { 10 } else { 0 }));
                 } else {
-                    let practice = training.pending.front().unwrap();
+                    let practice = practices(&training)[0];
                     assert_eq!(practice.from, u32::from(value.unwrap()));
                     assert_eq!(practice.cost, if value == Some(20) { 10 } else { 0 });
                 }
             } else {
                 assert!(outcome.sent.is_empty(), "refusal must encode no command");
                 assert_eq!(refusals(&outcome.events).len(), 1);
-                assert!(training.pending.is_empty());
+                assert!(practices(&training).is_empty());
                 assert_eq!(training.points, Some(3));
             }
             assert_eq!(world.coins.purse, purse);
@@ -558,7 +661,7 @@ fn language_practice_rechecks_native_eligibility_after_the_offer() {
                 refusals(&outcome.events),
                 ["Your guildmaster cannot train you in that language yet."]
             );
-            assert!(training.pending.is_empty());
+            assert!(practices(&training).is_empty());
             assert_eq!(training.points, Some(3));
         }
     }
@@ -719,7 +822,7 @@ fn a_practice_spends_a_point_and_its_cost_when_the_skill_rises() {
     });
     training.explain(&mut refused, &world, Instant::now());
     assert!(matches!(refused, Message::Event(WorldEvent::Skill { .. })));
-    assert!(training.pending.is_empty());
+    assert!(practices(&training).is_empty());
     // Leaving tells the server and the host.
     let outcome = handle(&mut training, &mut world, TrainingRequest::End);
     assert_eq!(outcome.sent, [training::titanium_end(42, 7)]);
@@ -739,9 +842,7 @@ fn practices_stop_at_the_points_and_coins_the_player_has() {
     )
     .result
     .unwrap();
-    testing::run(|out| training.observe(&offer(42), &mut world, out))
-        .result
-        .unwrap();
+    hear(&mut training, &mut world, reply(42, 7, true));
     // Three points: three practices go out unanswered, the fourth waits.
     for _ in 0..3 {
         let outcome = handle(
@@ -761,11 +862,10 @@ fn practices_stop_at_the_points_and_coins_the_player_has() {
         ["You do not have any practice points left."]
     );
     // Unanswered practices are forgotten after a while.
-    let later = Instant::now() + ANSWER_WAIT;
-    testing::run(|out| training.tick(later, &mut world, out))
-        .result
-        .unwrap();
-    assert!(training.pending.is_empty());
+    wait(&mut training, &mut world, LIMIT);
+    assert_eq!(practices(&training).len(), 3);
+    never_answered(&mut training, &mut world);
+    assert!(practices(&training).is_empty());
     // A skill of 110 costs a hundred platinum, more than 10 gold.
     if let Some(player) = world.player.corrected() {
         player.skills.as_mut().unwrap()[30] = 110;
@@ -861,29 +961,6 @@ fn p99_answered_trainers_can_reopen_without_rezoning() {
 }
 
 #[test]
-fn positive_and_negative_p99_opening_replies_share_the_deadline() {
-    let (mut training, mut world) = p99();
-    open(&mut training, &mut world, 42).result.unwrap();
-    let now = Instant::now();
-    training.trainer.as_mut().unwrap().requested_at = now.checked_sub(ANSWER_WAIT).unwrap();
-    for late in [reply(42, 7, false), reply(42, 7, true)] {
-        let (message, events) = hear(&mut training, &mut world, late);
-        assert!(matches!(message, Message::TrainingReply(_)));
-        assert!(events.is_empty());
-    }
-    let expired = testing::run(|out| training.tick(now, &mut world, out));
-    assert_eq!(
-        refusals(&expired.events),
-        ["The guildmaster has not answered. The outcome is unknown."]
-    );
-    assert!(training.trainer.is_none());
-    assert_eq!(
-        open(&mut training, &mut world, 42).sent,
-        [training::titanium_open(42, 7)]
-    );
-}
-
-#[test]
 fn p99_mastered_language_and_no_points_keep_the_native_refusal_context() {
     for (points, expected) in [(3, 0x327e), (0, 0x327d)] {
         let (mut training, mut world) = p99();
@@ -951,7 +1028,7 @@ fn p99_failed_transport_commits_no_press_projection() {
         12
     );
     assert!(matches!(world.take_news().as_slice(), []));
-    assert!(training.pending.is_empty());
+    assert!(practices(&training).is_empty());
     let failed_end = testing::run(|out| {
         let mut broken = Broken;
         let mut failing = Out {
@@ -981,7 +1058,7 @@ fn p99_press_spends_once_and_received_skills_do_not_spend_again() {
         for left in [2, 1, 0] {
             assert_eq!(handle(&mut training, &mut world, request).sent.len(), 1);
             assert_eq!(training.points, Some(left));
-            assert!(training.pending.is_empty());
+            assert!(practices(&training).is_empty());
             assert!(matches!(world.take_news().as_slice(),
                 [Message::Event(WorldEvent::Training(TrainingUpdate::Practiced {
                     subject: TrainingSubject::Skill(30), from: got, cost: 0
@@ -1039,7 +1116,7 @@ fn p99_cancel_and_replacement_keep_the_local_balance_without_pending_spends() {
         .result
         .unwrap();
     assert_eq!(training.points, Some(2));
-    assert!(training.pending.is_empty());
+    assert!(practices(&training).is_empty());
     open_and_admit(&mut training, &mut world, 42);
     handle(
         &mut training,
@@ -1272,7 +1349,7 @@ fn a_mac_untrained_skill_is_free_and_rises_from_254() {
         "{heard:?}"
     );
     assert!(
-        training.pending.is_empty(),
+        practices(&training).is_empty(),
         "the refusal closed the practice"
     );
     assert!(!events
@@ -1404,7 +1481,7 @@ fn a_mac_language_practice_is_resolved_at_once_as_the_program_does() {
         [training::eqmac_practice(42, 7, TrainingSubject::Language(5)).unwrap()]
     );
     assert_eq!(refusals(&sent.events), Vec::<String>::new());
-    assert!(training.pending.is_empty(), "no answer is awaited");
+    assert!(practices(&training).is_empty(), "no answer is awaited");
     let mut news = world.take_news();
     assert_eq!(news.len(), 1, "{news:?}");
     let resolve = news.remove(0);
@@ -1465,7 +1542,7 @@ fn leaving_mac_training_sends_the_four_byte_goodbye() {
 }
 
 #[test]
-fn an_unanswered_mac_practice_leaves_the_purse_and_points_unknown() {
+fn an_unanswered_mac_practice_keeps_its_cost_back_until_it_is_given_up() {
     let (mut training, mut world) = mac_warrior();
     mac_open(&mut training, &mut world);
     let kick = TrainingRequest::PracticeAt {
@@ -1473,34 +1550,9 @@ fn an_unanswered_mac_practice_leaves_the_purse_and_points_unknown() {
         subject: TrainingSubject::Skill(30),
     };
     mac_handle(&mut training, &mut world, kick).result.unwrap();
-    let sent = training.pending.front().unwrap().sent;
-    let early = (sent + ANSWER_WAIT)
-        .checked_sub(Duration::from_millis(1))
-        .unwrap();
-    testing::run(|out| training.tick(early, &mut world, out))
-        .result
-        .unwrap();
-    assert!(world.take_news().is_empty());
-    assert_eq!(training.points, Some(3));
-    testing::run(|out| training.tick(sent + ANSWER_WAIT, &mut world, out))
-        .result
-        .unwrap();
-    assert!(training.pending.is_empty());
-    assert_eq!(training.points, None, "the server may have taken a point");
-    let news = world.take_news();
-    assert!(
-        matches!(
-            news.as_slice(),
-            [Message::Event(WorldEvent::Training(
-                TrainingUpdate::Practice(PracticeUpdate::OutcomeUnknown {
-                    skill: 30,
-                    estimated_cost: 799
-                })
-            ))]
-        ),
-        "{news:?}"
-    );
-    // A late answer is plain skill news, never a practice.
+    wait(&mut training, &mut world, LIMIT);
+    assert_eq!((training.points, training.owed()), (Some(3), (1, 799)));
+    // A late answer is the practice, and spends it once.
     let (late, _) = hear(
         &mut training,
         &mut world,
@@ -1511,9 +1563,14 @@ fn an_unanswered_mac_practice_leaves_the_purse_and_points_unknown() {
     );
     assert!(matches!(
         late,
-        Message::Event(WorldEvent::Skill {
-            skill_id: 30,
-            value: 51
-        })
+        Message::Event(WorldEvent::Training(TrainingUpdate::Trained {
+            skill: 30,
+            value: 51,
+            cost: 799
+        }))
     ));
+    assert_eq!((training.points, training.owed()), (Some(2), (0, 0)));
+    mac_handle(&mut training, &mut world, kick).result.unwrap();
+    never_answered(&mut training, &mut world);
+    assert_eq!((training.points, training.owed()), (Some(2), (0, 0)));
 }

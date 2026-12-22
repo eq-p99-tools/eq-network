@@ -926,17 +926,28 @@ fn a_received_reset_releases_the_gate_without_consuming_or_creating_items() {
         .result
         .unwrap();
     let before = world.inventory.items().clone();
+    assert_ne!(features.holds(&world, Instant::now()), []);
+    hear_packets(&mut features, &mut world, 0x0b40, &[1]);
+    assert_ne!(features.holds(&world, Instant::now()), []);
+    let (mut unanswered, mut silent_world) = setup();
+    testing::run(|out| unanswered.handle(&combine(InventorySlot(23)), &mut silent_world, out))
+        .result
+        .unwrap();
     let outcome = testing::run(|out| {
-        features.tick(Instant::now() + Duration::from_secs(60), &mut world, out)
+        unanswered.tick(
+            Instant::now() + Duration::from_secs(60),
+            &mut silent_world,
+            out,
+        )
     });
     outcome.result.unwrap();
     assert!(outcome
         .sent
         .iter()
         .all(|packet| packet.opcode != eq_network_game::tradeskills::COMBINE_OPCODE));
-    assert_ne!(features.holds(&world, Instant::now()), []);
-    hear_packets(&mut features, &mut world, 0x0b40, &[1]);
-    assert_ne!(features.holds(&world, Instant::now()), []);
+    // Silence ends the hold and changes no item.
+    assert_eq!(unanswered.holds(&silent_world, Instant::now()), []);
+    assert_eq!(silent_world.inventory.items(), &before);
     hear_packets(&mut features, &mut world, 0x0b40, &[]);
     assert_eq!(features.holds(&world, Instant::now()), []);
     assert_eq!(world.inventory.items(), &before);

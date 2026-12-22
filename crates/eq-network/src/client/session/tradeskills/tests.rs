@@ -122,9 +122,9 @@ fn a_mac_era_container_closes_once_the_player_is_out_of_reach() {
     // TAKP's reach (its containers aren't encoded yet, so Titanium's
     // packets carry the close here).
     let reach = eq_network_game::reach::EQMAC.containers;
-    let mut checked = None;
     let mut tick = |world: &mut World, reach, now| {
-        let outcome = testing::run(|out| keep_in_reach((&mut checked, reach), now, world, out));
+        let outcome =
+            testing::run(|out| features.tradeskills.keep_in_reach(reach, now, world, out));
         assert!(outcome.result.is_ok());
         outcome
     };
@@ -146,11 +146,180 @@ fn a_mac_era_container_closes_once_the_player_is_out_of_reach() {
     assert_eq!(outcome.sent.len(), 1);
     assert!(!world.container.is_open());
     assert!(matches!(
-        outcome.events[..],
-        [ClientEvent::World(WorldEvent::Objects(
+        outcome.events.last(),
+        Some(ClientEvent::World(WorldEvent::Objects(
             ObjectUpdate::Closed { drop_id: 5 }
-        ))]
+        )))
     ));
+}
+
+fn close_forge() -> ClientCommand {
+    ClientCommand::Container(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(ContainerCommand::Close { drop_id: 5 }),
+    )
+}
+
+/// The time passes that `seconds` from now would tell.
+fn wait(features: &mut Features, world: &mut World, seconds: u64) -> Vec<ClientEvent> {
+    let outcome = testing::run(|out| {
+        out.now += Duration::from_secs(seconds);
+        features.tradeskills.tick(out.now, world, out)
+    });
+    outcome.result.unwrap();
+    assert_eq!(outcome.sent, []);
+    outcome.events
+}
+
+#[test]
+fn a_station_that_never_answers_can_be_asked_again_and_a_late_answer_opens_it() {
+    let (mut features, mut world) = at_forge();
+    assert_eq!(command(&open_forge(), &mut features, &mut world), 1);
+    wait(&mut features, &mut world, 7);
+    assert_eq!(command(&open_forge(), &mut features, &mut world), 0);
+    let told = wait(&mut features, &mut world, 9);
+    assert!(told.iter().any(|event| matches!(
+        event,
+        ClientEvent::World(WorldEvent::ObjectAnswer(Admitted {
+            event: ObjectAnswer::Action { drop_id: 5, error: Some(reason) },
+            ..
+        })) if reason == "The station has not answered. You can try again"
+    )));
+    assert_eq!(command(&open_forge(), &mut features, &mut world), 1);
+    let opened = || ObjectUpdate::Container(view(true));
+    // The first answer opens it; the second one, to the second click, says
+    // nothing new.
+    for _ in 0..2 {
+        assert_eq!(hear(opened(), &mut features, &mut world), 0);
+        assert!(world.container.is_open());
+    }
+
+    // With no second click, a late answer still opens it.
+    let (mut features, mut world) = at_forge();
+    command(&open_forge(), &mut features, &mut world);
+    wait(&mut features, &mut world, 9);
+    assert_eq!(hear(opened(), &mut features, &mut world), 0);
+    assert!(world.container.is_open());
+
+    // But not once the player closed it.
+    let (mut features, mut world) = at_forge();
+    command(&open_forge(), &mut features, &mut world);
+    command(&close_forge(), &mut features, &mut world);
+    wait(&mut features, &mut world, 9);
+    assert_eq!(hear(opened(), &mut features, &mut world), 1);
+    assert!(!world.container.is_open());
+}
+
+#[test]
+fn a_station_whose_last_news_never_comes_leaves_the_next_one_free() {
+    // The player closed it, it opened unasked, or another took its place.
+    for case in 0..3 {
+        let (mut features, mut world) = at_forge();
+        let opened = || ObjectUpdate::Container(view(true));
+        if case != 1 {
+            command(&open_forge(), &mut features, &mut world);
+        }
+        hear(opened(), &mut features, &mut world);
+        if case != 1 {
+            let mut inventory = Inventory::default();
+            inventory.apply(InventoryUpdate::Snapshot(vec![testing::item(4000)]));
+            *world.inventory = inventory.into();
+        }
+        match case {
+            0 => assert_eq!(command(&close_forge(), &mut features, &mut world), 1),
+            1 => (),
+            _ => {
+                let object = world.objects.entries()[&5].clone();
+                hear(ObjectUpdate::Spawn(object), &mut features, &mut world);
+            }
+        }
+        assert!(!world.container.is_open());
+        wait(&mut features, &mut world, 7);
+        assert_eq!(command(&open_forge(), &mut features, &mut world), 0);
+        wait(&mut features, &mut world, 9);
+        // The harness has the inventory feature's news to itself.
+        testing::run(|out| {
+            for news in world.take_news() {
+                if let Message::Event(WorldEvent::Inventory(update)) = &news {
+                    inventory::change(update.clone(), &mut world, out)?;
+                }
+            }
+            Ok::<(), anyhow::Error>(())
+        })
+        .result
+        .unwrap();
+        assert!(world.inventory.items().keys().all(|slot| !slot.is_world()));
+        assert_eq!(command(&open_forge(), &mut features, &mut world), 1);
+        hear(opened(), &mut features, &mut world);
+        assert!(world.container.is_open(), "case {case}");
+    }
+}
+
+#[test]
+fn a_combine_the_server_never_answers_ends_on_every_server_and_is_not_sent_twice() {
+    for eqmac in [false, true] {
+        let mut tradeskills = if eqmac {
+            Tradeskills::eqmac()
+        } else {
+            Tradeskills::default()
+        };
+        let mut world = world();
+        let now = Instant::now();
+        let press = |tradeskills: &mut Tradeskills, world: &mut World, seconds| {
+            testing::run(|out| {
+                out.now = now + Duration::from_secs(seconds);
+                tradeskills.tick(out.now, world, out)?;
+                tradeskills.handle(&combine(23), world, out)
+            })
+        };
+        assert_eq!(press(&mut tradeskills, &mut world, 0).sent.len(), 1);
+        assert_eq!(press(&mut tradeskills, &mut world, 9).sent, []);
+        assert_ne!(tradeskills.holds(&world, now), []);
+        // The inventory is free, but the components may yet be used up.
+        let refused_yet = press(&mut tradeskills, &mut world, 10);
+        assert_eq!(refused_yet.sent, []);
+        assert!(refused(&refused_yet));
+        assert_eq!(tradeskills.holds(&world, now), []);
+        assert_eq!(press(&mut tradeskills, &mut world, 13).sent, []);
+        assert_eq!(press(&mut tradeskills, &mut world, 20).sent.len(), 1);
+    }
+}
+
+#[test]
+fn a_station_clear_that_never_follows_the_reset_frees_the_cursor() {
+    let (mut features, mut world) = at_forge();
+    command(&open_forge(), &mut features, &mut world);
+    hear(
+        ObjectUpdate::Container(view(true)),
+        &mut features,
+        &mut world,
+    );
+    let mut inventory = Inventory::default();
+    inventory.apply(InventoryUpdate::Snapshot(vec![testing::item(4000)]));
+    *world.inventory = inventory.into();
+    let station = combine(WORLD_CONTAINER.0);
+    assert_eq!(command(&station, &mut features, &mut world), 1);
+    let reset = Message::Event(WorldEvent::Combine(CombineUpdate::Answered));
+    testing::run(|out| features.tradeskills.observe(&reset, &mut world, out))
+        .result
+        .unwrap();
+    assert_eq!(
+        features.tradeskills.holds(&world, Instant::now()),
+        [(
+            Resource::CursorAndStation,
+            "Wait for the station and cursor updates"
+        )]
+    );
+    let events = wait(&mut features, &mut world, 11);
+    assert_eq!(features.tradeskills.holds(&world, Instant::now()), []);
+    // The server did answer, so no record says otherwise.
+    assert!(!events
+        .iter()
+        .any(|event| matches!(event, ClientEvent::Diagnostic(_) | ClientEvent::Gap(_))));
+    assert_eq!(command(&station, &mut features, &mut world), 1);
 }
 
 #[test]

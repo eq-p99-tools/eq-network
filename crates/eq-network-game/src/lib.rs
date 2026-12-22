@@ -208,6 +208,8 @@ pub mod tradeskills;
 pub mod training;
 /// Received invisibility codes and observer eligibility.
 pub mod vision;
+/// How the requests that wait for a server's answer stand.
+pub mod waits;
 /// Who is online: `/who all` and the world's answer.
 pub mod who;
 /// Renderer-independent world-state packet decoding.

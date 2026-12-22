@@ -332,7 +332,9 @@ nonworld slots. Additive
 metadata/identity prerequisites without changing any inventory.
 `CombineUpdate::Answered` means a received local transaction reset, not a
 successful craft or item-move acknowledgment. Components, returned tools and
-products require separate authoritative inventory updates. See
+products require separate authoritative inventory updates. A combine whose
+reset never comes frees the items after 10 seconds without an `Answered`: the
+`RequestWait` for `WaitedRequest::Combine` tells of it. See
 [the source contract and limits](../p99-manual-combines.md).
 
 ## Station custody

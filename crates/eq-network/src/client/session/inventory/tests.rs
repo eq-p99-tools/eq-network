@@ -14,7 +14,7 @@ use testing::item;
 #[test]
 fn an_unknown_cursor_and_bank_are_not_reported_as_empty_coins() {
     let (_, mut world) = admitted();
-    world.coins.0.purse = Some(Coins::default());
+    world.coins.wallet.purse = Some(Coins::default());
     let output = testing::run(|out| tell_coins(&world, true, out));
     output.result.unwrap();
     assert!(matches!(
@@ -28,7 +28,7 @@ fn an_unknown_cursor_and_bank_are_not_reported_as_empty_coins() {
             given: Coins::default(),
             offered: Coins::default(),
         }),
-        &mut world.coins.0,
+        &mut world.coins.wallet,
     );
     let output = testing::run(|out| tell_coins(&world, false, out));
     output.result.unwrap();
@@ -459,10 +459,12 @@ fn no_sends() -> [eq_network_game::command::EncodedCommand; 0] {
     []
 }
 
+/// What the host heard, but for how its requests stand.
 fn world_events(events: &[ClientEvent]) -> Vec<&WorldEvent> {
     events
         .iter()
         .filter_map(|event| match event {
+            ClientEvent::World(WorldEvent::RequestWait(_)) => None,
             ClientEvent::World(event) => Some(event),
             _ => None,
         })
@@ -610,6 +612,45 @@ fn answers_end_the_hold(
             ..
         })]
     ));
+}
+
+#[test]
+fn a_poison_the_server_never_answers_can_be_put_on_again() {
+    use std::time::Duration;
+    let wire = &super::super::wire::Titanium;
+    let mut belongings = Belongings::new(eq_network_game::food::AutoEat::default());
+    let (mut world, vial, _) = poisoned(&mut belongings, wire);
+    let click = |belongings: &mut Belongings, world: &mut World| {
+        let apply = ClientCommand::Poison(Stamp::now(5).on(PoisonCommand::Apply { slot: vial }));
+        let outcome = testing::run(|out| belongings.handle(&apply, world, out));
+        outcome.result.unwrap();
+        outcome.events.into_iter().find_map(|event| match event {
+            ClientEvent::World(WorldEvent::PoisoningAnswer(answer)) => Some(answer.event),
+            _ => None,
+        })
+    };
+    let tick = |belongings: &mut Belongings, world: &mut World, seconds| {
+        let outcome =
+            testing::run(|out| belongings.tick(out.now + Duration::from_secs(seconds), world, out));
+        outcome.result.unwrap();
+        outcome.sent.len()
+    };
+    let started = |answer| matches!(answer, Some(PoisoningAnswer::Started { .. }));
+    assert!(started(click(&mut belongings, &mut world)));
+    assert_eq!(tick(&mut belongings, &mut world, 11), 1);
+    // In flight, a click is ignored without a word.
+    assert_eq!(click(&mut belongings, &mut world), None);
+    // The limit passed; the server may still use the first one up.
+    assert_eq!(tick(&mut belongings, &mut world, 22), 0);
+    assert!(matches!(
+        click(&mut belongings, &mut world),
+        Some(PoisoningAnswer::Refused { reason, .. })
+            if reason == "No answer from the server about that poison yet. Try again in a moment"
+    ));
+    assert_eq!(tick(&mut belongings, &mut world, 25), 0);
+    assert_eq!(tick(&mut belongings, &mut world, 33), 0);
+    assert!(started(click(&mut belongings, &mut world)));
+    assert_eq!(tick(&mut belongings, &mut world, 11), 1);
 }
 
 fn poisons_wait() -> std::time::Duration {
@@ -1270,7 +1311,7 @@ fn quarm_merchant_policy_prices_buys_without_inventing_delivery() {
         .capabilities()
         .contains(&crate::world::Capability::Trading));
     let (_, mut world) = admitted_on_takp();
-    world.coins.0.purse = Some(Coins::from_copper(1000));
+    world.coins.wallet.purse = Some(Coins::from_copper(1000));
     let mut opened = Message::Event(WorldEvent::Merchant(MerchantUpdate::Opened {
         merchant_id: 9,
         accepted: true,
@@ -1345,7 +1386,7 @@ fn quarm_purchase_withholds_unknown_capacity_without_coin_or_item_changes() {
         .unwrap()
         .feature;
     let (_, mut world) = admitted_on_takp();
-    world.coins.0.purse = Some(Coins::from_copper(1000));
+    world.coins.wallet.purse = Some(Coins::from_copper(1000));
     let mut opened = Message::Event(WorldEvent::Merchant(MerchantUpdate::Opened {
         merchant_id: 9,
         accepted: true,
@@ -1405,7 +1446,7 @@ fn quarm_sale_uses_the_server_echo_and_open_rate_for_local_ledger_changes() {
         .unwrap()
         .feature;
     let (_, mut world) = admitted_on_takp();
-    world.coins.0.purse = Some(Coins::from_copper(100));
+    world.coins.wallet.purse = Some(Coins::from_copper(100));
     let mut item = item(23);
     item.details.price = Some(100);
     world.inventory.0.apply(InventoryUpdate::Set(vec![item]));
@@ -1459,7 +1500,7 @@ fn quarm_zero_quantity_sale_refuses_without_removing_or_invalidating_items() {
         .unwrap()
         .feature;
     let (_, mut world) = admitted_on_takp();
-    world.coins.0.purse = Some(Coins::from_copper(100));
+    world.coins.wallet.purse = Some(Coins::from_copper(100));
     let mut offered = item(23);
     offered.details.price = Some(100);
     world.inventory.0.apply(InventoryUpdate::Set(vec![offered]));
@@ -1681,13 +1722,6 @@ fn on_takp_a_sale_adds_what_takp_added_though_its_echo_prices_nothing() {
         Message::Event(WorldEvent::Merchant(MerchantUpdate::Sold { price: 80, .. }))
     ));
     testing::run(|out| belongings.observe(&sold, &mut world, out))
-        .result
-        .unwrap();
-    assert_eq!(world.coins.purse, None);
-    // The old coin basis expired with the unanswered operation. Only
-    // authoritative money news restores a known purse.
-    let coins = Message::Event(WorldEvent::Coins(Coins::from_copper(80)));
-    testing::run(|out| belongings.observe(&coins, &mut world, out))
         .result
         .unwrap();
     assert_eq!(world.coins.purse, Some(Coins::from_copper(80)));
@@ -2139,17 +2173,16 @@ fn an_unanswered_trade_reports_unknown_and_releases_the_inventory() {
     let outcome = testing::run(|out| belongings.tick(later, &mut world, out));
     outcome.result.unwrap();
     assert!(matches!(
-        outcome.events[..],
+        world_events(&outcome.events)[..],
         [
-            ClientEvent::World(WorldEvent::CoinAnswer(Admitted {
+            WorldEvent::CoinAnswer(Admitted {
                 session_id: 5,
                 event: CoinAnswer::PurseUncertain
-            })),
-            ClientEvent::World(WorldEvent::MerchantAnswer(Admitted {
+            }),
+            WorldEvent::MerchantAnswer(Admitted {
                 session_id: 5,
                 event: MerchantAnswer::Unanswered { .. }
-            })),
-            ClientEvent::Diagnostic(_)
+            }),
         ]
     ));
     assert!(
@@ -2468,7 +2501,7 @@ fn two_kinds_destroyed_back_to_back_are_both_sent_with_nothing_held() {
     use eq_network_game::money::{Coin, CoinDestroy, MOVE_OPCODE as COIN_OPCODE};
     let (mut belongings, mut world, _) = with_gold();
     belongings.allows.destroying_coins = true;
-    world.coins.0.cursor = Coins {
+    world.coins.wallet.cursor = Coins {
         platinum: 3,
         gold: 2,
         ..Coins::default()
@@ -2558,7 +2591,7 @@ fn coins_on_the_cursor_are_destroyed_all_of_one_kind_and_only_where_offered() {
         [ClientEvent::World(WorldEvent::CoinsElsewhere { cursor, .. })] if cursor.is_empty()
     ));
     // TAKP's packet is its own opcode, the same five words.
-    world.coins.0.cursor.gold = 2;
+    world.coins.wallet.cursor.gold = 2;
     let outcome = testing::run_on(&super::super::wire::EqMac, |out| {
         belongings.handle(&destroy(Coin::Gold, 2), &mut world, out)
     });
@@ -3023,7 +3056,7 @@ fn eqmac_split(
     belongings.allows.splitting = true;
     belongings.sharing = sharing::Sharing::eqmac();
     *world.grouped = true;
-    world.coins.0.purse = Some(purse);
+    world.coins.wallet.purse = Some(purse);
     let command = ClientCommand::Coins(Stamp::now(5).on(CoinCommand::Split { coins: asked }));
     let outcome = testing::run_on(&super::super::wire::EqMac, |out| {
         belongings.handle(&command, &mut world, out)
@@ -3185,7 +3218,7 @@ fn a_second_eqmac_split_waits_for_the_first_ones_answer() {
 fn coins_moved_while_an_eqmac_split_waits_leave_the_purse_unknown() {
     let (mut belongings, mut world, _) = eqmac_split(coins(2, 0, 0, 500), coins(1, 0, 0, 0));
     // A coin move to the cursor while the split waits.
-    let purse = world.coins.0.purse.as_mut().unwrap();
+    let purse = world.coins.wallet.purse.as_mut().unwrap();
     purse.copper -= 100;
     let events = eqmac_answers(&mut belongings, &mut world, &additions(1, 0, 0, 0));
     assert_eq!(world.coins.purse, None);
@@ -3445,7 +3478,7 @@ fn a_mac_practice_takes_coins_as_the_server_does_or_leaves_the_purse_unknown() {
     let (_, mut world) = admitted();
     // 799 copper from 1 platinum, 2 gold and 5 copper: copper first, then
     // silver (none), then gold, whose rest comes back as change.
-    world.coins.0.purse = Some(Coins {
+    world.coins.wallet.purse = Some(Coins {
         platinum: 1,
         gold: 2,
         copper: 5,
@@ -3454,7 +3487,7 @@ fn a_mac_practice_takes_coins_as_the_server_does_or_leaves_the_purse_unknown() {
     let paid = testing::run(|out| eqmac_practice_paid(799, &mut world, out));
     paid.result.unwrap();
     assert_eq!(
-        world.coins.0.purse,
+        world.coins.wallet.purse,
         eq_network_game::split::eqmac_take(
             Coins {
                 platinum: 1,
@@ -3471,7 +3504,7 @@ fn a_mac_practice_takes_coins_as_the_server_does_or_leaves_the_purse_unknown() {
     ));
     let short = testing::run(|out| eqmac_practice_paid(100_000, &mut world, out));
     short.result.unwrap();
-    assert_eq!(world.coins.0.purse, None);
+    assert_eq!(world.coins.wallet.purse, None);
     assert!(matches!(
         short.events[..],
         [ClientEvent::World(WorldEvent::CoinAnswer(Admitted {

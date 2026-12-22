@@ -759,7 +759,8 @@ impl Unheard {
             GapKind::Skipped { .. }
             | GapKind::PartlyRead { .. }
             | GapKind::UnknownKind { .. }
-            | GapKind::Unreadable { .. } => None,
+            | GapKind::Unreadable { .. }
+            | GapKind::Unanswered => None,
         };
         let name = message.map(|message| message.name);
         if message.is_some_and(|message| message.private) || matches!(gap, GapKind::Dropped { .. })

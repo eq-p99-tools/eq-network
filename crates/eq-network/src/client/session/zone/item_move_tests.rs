@@ -403,7 +403,7 @@ fn p99_bandage_result_or_expiry_releases_unrelated_moves_but_keeps_stock_uncerta
         // A result leaves the button's own wait. An expiry keeps the old
         // result owner even after its stock is known.
         let waiting = if ending.is_none() {
-            "The previous bandage result is unanswered. Wait for its reply or re-enter the zone"
+            "No answer from the server about that bandage yet. Try again in a moment"
         } else {
             "You are bandaging already"
         };
@@ -434,7 +434,7 @@ fn p99_bandage_result_or_expiry_releases_unrelated_moves_but_keeps_stock_uncerta
         assert!(attempt.events.iter().any(|event| matches!(
             event,
             ClientEvent::World(WorldEvent::AbilityAnswer(Admitted { event: AbilityAnswer::Refused { reason, .. }, .. }))
-                if reason == "Bandage stock is not current"
+                if reason == if ending.is_none() { waiting } else { "Bandage stock is not current" }
         )));
         for from in [22, 251] {
             let affected = command(&world, from, 30, MoveQuantity::Whole);

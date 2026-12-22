@@ -12,9 +12,10 @@
 //! server's empty answer ends the use (6.598).
 use super::{
     actions::Resource,
-    feature::{Feature, Handled, Out, Refused, World},
+    feature::{Feature, Handled, NotDone, Out, Refused, World},
     inventory,
     objects::close_request,
+    waiting::{self, Waiting},
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
@@ -25,6 +26,7 @@ use eq_network_game::{
     objects::{ContainerView, ObjectUpdate},
     request::Request,
     tradeskills::{self, CombineUpdate, HANDS_FULL, WORLD_CONTAINER},
+    waits::WaitedRequest,
     world::WorldEvent,
 };
 use eq_network_game::{objects::ObjectAnswer, stamp::Admitted};
@@ -37,16 +39,8 @@ pub(super) struct Owner(());
 /// This feature's token for [`super::feature::Owned::write`].
 const OWNER: Owner = Owner(());
 
-pub(super) const OPEN_WINDOW: Duration = Duration::from_secs(8);
-
-/// How long a combine on TAKP or Quarm waits for the server's reset before
-/// the session lets the player combine again. Both servers refuse some
-/// combines with a line and no reset: alchemy outside a shaman's level,
-/// tinkering for anyone but a gnome, poison for anyone but a rogue, and
-/// Quarm's out-of-era product. The wait ends by time alone, never by the
-/// line's words (6.598 C3); whether the `EQMac` program waits at all is
-/// unread (row 6.598c).
-const EQMAC_COMBINE_WINDOW: Duration = Duration::from_secs(10);
+/// How long a click may take to open a station.
+pub(super) const OPEN_WINDOW: Duration = waiting::limit(WaitedRequest::StationOpening);
 
 /// The world container the player asked to open, or has open. Every
 /// feature reads it; only this module changes it.
@@ -69,7 +63,11 @@ enum Container {
         actor: u16,
         placement: Instant,
         submitted: Instant,
+        /// The player closed it since.
         retired: bool,
+        /// Nothing waits for the answer any more. It still opens the
+        /// station if it comes before the player asks for another.
+        late: bool,
         reply_kind: Option<u32>,
     },
     /// Open for the player.
@@ -99,9 +97,9 @@ impl OpenContainer {
         matches!(self.0, Some(Container::Open { .. }))
     }
 
-    /// Whether no world container is asked for, open, closing or blocked.
+    /// Whether no world container is waited for, open, closing or blocked.
     pub(super) const fn idle(&self) -> bool {
-        self.0.is_none()
+        matches!(self.0, None | Some(Container::Asked { late: true, .. }))
     }
 
     fn asked(
@@ -117,6 +115,7 @@ impl OpenContainer {
             placement,
             submitted,
             retired: false,
+            late: false,
             reply_kind,
         }
     }
@@ -148,6 +147,7 @@ impl OpenContainer {
             Some(Container::Asked {
                 drop_id: asked,
                 submitted,
+                late: false,
                 ..
             }) => *asked == drop_id && created >= *submitted,
             _ => false,
@@ -278,21 +278,45 @@ impl OpenContainer {
 
 /// Combines in the player's tradeskill containers, and opens and closes
 /// world containers.
-#[derive(Default)]
 pub(super) struct Tradeskills {
-    /// The container whose combine waits for the server's answer.
-    combining: Option<InventorySlot>,
+    /// The world containers asked to open, by drop.
+    openings: Waiting<u32>,
+    /// The world container whose last news must come before another opens.
+    closings: Waiting<u32>,
+    /// The combine under way.
+    combines: Waiting<Combine>,
     /// When the open container's reach was last checked.
     reach_checked: Option<Instant>,
     scope: Scope,
     inventory_changed: Option<Instant>,
-    /// A world combine may emit an untagged full clear after its reset.
-    station_clear_pending: bool,
-    /// TAKP and Quarm (6.598): the clear comes before the reset, a close
-    /// leaves the container's items in it, and a combine's wait is bounded.
+    /// TAKP and Quarm (6.598): the clear comes before the reset, and a close
+    /// leaves the container's items in it.
     eqmac: bool,
-    /// When the waiting combine was sent.
-    combined_at: Option<Instant>,
+}
+
+/// A combine sent.
+#[derive(Clone, Copy, Debug)]
+struct Combine {
+    container: InventorySlot,
+    /// The server's reset came.
+    reset: bool,
+    /// In a world container, an untagged full clear may yet come, after the
+    /// reset too.
+    clear: bool,
+}
+
+impl Default for Tradeskills {
+    fn default() -> Self {
+        Self {
+            openings: Waiting::new(WaitedRequest::StationOpening),
+            closings: Waiting::new(WaitedRequest::StationClosing),
+            combines: Waiting::new(WaitedRequest::Combine),
+            reach_checked: None,
+            scope: Scope::default(),
+            inventory_changed: None,
+            eqmac: false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -303,6 +327,56 @@ enum Scope {
 }
 
 impl Tradeskills {
+    /// The container whose combine holds the inventory.
+    fn combining(&self) -> Option<InventorySlot> {
+        self.combines
+            .active()
+            .next()
+            .map(|combine| combine.container)
+    }
+
+    /// Whether the server may yet carry out a combine or tell of one.
+    fn combine_open(&self) -> bool {
+        self.combines.open().next().is_some()
+    }
+
+    fn clear_pending(&self) -> bool {
+        self.combines.open().any(|combine| combine.clear)
+    }
+
+    /// The station's clear came, or can no longer be told from others. True
+    /// when a combine's was awaited.
+    fn take_clear(&mut self) -> bool {
+        let awaited = self.clear_pending();
+        for combine in self.combines.remembered_mut() {
+            combine.clear = false;
+        }
+        self.combines.answered(|combine| combine.reset);
+        awaited
+    }
+
+    /// The server's reset ends the combine, but for a clear that may follow.
+    /// It follows at once if at all, so it is not waited for beyond the
+    /// time in which the combine would be given up.
+    fn combine_reset(&mut self, now: Instant) {
+        if let Some(combine) = self
+            .combines
+            .remembered_mut()
+            .find(|combine| !combine.reset)
+        {
+            combine.reset = true;
+        }
+        if self.eqmac {
+            // Both Mac servers send `OP_ClearObject` before the reset, so
+            // no clear follows it.
+            self.take_clear();
+        }
+        self.combines
+            .answered(|combine| combine.reset && !combine.clear);
+        self.combines
+            .answered_but_for_more(now, |combine| combine.reset);
+    }
+
     fn check_station_combine(
         &self,
         world: &World,
@@ -311,8 +385,7 @@ impl Tradeskills {
     ) -> Result<(), Refused> {
         world.container.check_action(world, created, reach)?;
         Refused::unless(
-            self.combining.is_none()
-                && !self.station_clear_pending
+            !self.combine_open()
                 && self
                     .inventory_changed
                     .is_none_or(|changed| created >= changed),
@@ -358,14 +431,34 @@ impl Tradeskills {
             }
             Some(Container::Closing { .. } | Container::Blocked) => (),
         }
+        self.detach(world, out)
+    }
+
+    /// The player uses no world container any more. What the last one held
+    /// leaves the player's view.
+    fn detach(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
         world.container.write(&OWNER).0 = None;
-        self.station_clear_pending = false;
-        if world.inventory.items().keys().any(|slot| slot.is_world())
-            || world.inventory.station_moves_unconfirmed()
-        {
-            inventory::change(InventoryUpdate::WorldDetached, world, out)?;
-        }
-        Ok(())
+        self.closings.clear();
+        self.take_clear();
+        detach_items(world, out)
+    }
+
+    /// Remembers that the last news of `view`'s station must come, or can no
+    /// longer come, before another opens. Its close went just now.
+    fn closing(
+        &mut self,
+        view: &ContainerView,
+        closing: Container,
+        world: &mut World,
+        out: &mut Out<'_, '_>,
+    ) -> Result<()> {
+        world.container.write(&OWNER).0 = Some(closing);
+        self.closings.clear();
+        let close = out
+            .encode(&close_request(view))
+            .map_err(|refused| NotDone::from(refused).ends_session())?;
+        self.closings
+            .sent(view.drop_id, &close, world.session_id(), out)
     }
 
     /// Native carried combines and ordinary stations opened by the server.
@@ -386,9 +479,6 @@ impl Tradeskills {
             reason,
             string_id: None,
         };
-        if self.combining.is_some() {
-            return Some(local("Wait for the combine response"));
-        }
         if self
             .inventory_changed
             .is_some_and(|changed| created < changed)
@@ -418,8 +508,7 @@ impl Tradeskills {
         let valid = view.open
             && matches!(view.object_type, 15 | 17 | 19 | 21 | 22)
             && world.container.idle()
-            && self.combining.is_none()
-            && !self.station_clear_pending
+            && !self.combine_open()
             && world.body.travel_pending() != Some(true)
             && world.inventory.received()
             && !world.inventory.stale()
@@ -474,19 +563,19 @@ impl Tradeskills {
             if view.open && !world.container.represents(view) {
                 // GroundObjects closed this unasked open. Preserve its
                 // retirement stream or discard ambiguous station-only data.
-                if world.container.0.is_none() {
-                    world.container.write(&OWNER).0 =
-                        Some(OpenContainer::closing(view, false, None));
+                if world.container.idle() {
+                    let closing = OpenContainer::closing(view, false, None);
+                    self.closing(view, closing, world, out)?;
                 } else {
-                    self.block_station(world, out)?;
+                    self.block_station(view.drop_id, world, out)?;
                 }
             }
             return Ok(());
         }
+        self.openings.answered(|drop_id| *drop_id == view.drop_id);
         let Some(Container::Asked {
             actor,
             placement,
-            submitted,
             retired,
             reply_kind,
             ..
@@ -499,7 +588,6 @@ impl Tradeskills {
         }
         let same_placement = world.objects.placement(view.drop_id) == Some(placement);
         let current = !retired
-            && out.now.saturating_duration_since(submitted) < OPEN_WINDOW
             && view.player_id == u32::from(actor)
             && same_placement
             && world
@@ -536,9 +624,10 @@ impl Tradeskills {
         } else {
             if same_placement {
                 out.request_or_end(&close_request(view))?;
-                world.container.write(&OWNER).0 = Some(OpenContainer::closing(view, false, None));
+                let closing = OpenContainer::closing(view, false, None);
+                self.closing(view, closing, world, out)?;
             } else {
-                self.block_station(world, out)?;
+                self.block_station(view.drop_id, world, out)?;
             }
             world.happened(Message::Event(WorldEvent::Objects(ObjectUpdate::Closed {
                 drop_id: view.drop_id,
@@ -559,7 +648,14 @@ impl Tradeskills {
         Ok(())
     }
 
-    fn block_station(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
+    /// Leaves the station news coming now to nobody, until no more of it can
+    /// come: it does not say which station it is about.
+    fn block_station(
+        &mut self,
+        drop_id: u32,
+        world: &mut World,
+        out: &mut Out<'_, '_>,
+    ) -> Result<()> {
         if let Some(Container::Open { view, .. }) =
             world.container.write(&OWNER).0.replace(Container::Blocked)
         {
@@ -567,14 +663,155 @@ impl Tradeskills {
                 drop_id: view.drop_id,
             })));
         }
-        self.station_clear_pending = false;
-        if world.inventory.items().keys().any(|slot| slot.is_world())
-            || world.inventory.station_moves_unconfirmed()
-        {
-            inventory::change(InventoryUpdate::WorldDetached, world, out)?;
+        self.closings.clear();
+        self.closings.expect(drop_id, world.session_id(), out)?;
+        self.take_clear();
+        detach_items(world, out)
+    }
+
+    /// Opens a world container within reach, unless one is open or asked for
+    /// already; the host hears how the request went as it does for a pickup,
+    /// and the server's answer as a container update.
+    fn open(
+        &mut self,
+        drop_id: u32,
+        created: Instant,
+        world: &mut World,
+        out: &mut Out<'_, '_>,
+    ) -> Handled {
+        let ordered_reopen = self.scope == Scope::All && !self.combine_open();
+        let error = match check_open(
+            (drop_id, created),
+            self.scope == Scope::Ordinary,
+            ordered_reopen,
+            world,
+            out,
+        ) {
+            Ok((actor, placement)) => {
+                self.openings.clear();
+                self.openings.ask(
+                    drop_id,
+                    &Request::OpenContainer(drop_id),
+                    world.session_id(),
+                    out,
+                )?;
+                self.closings.clear();
+                world.container.write(&OWNER).0 = Some(OpenContainer::asked(
+                    drop_id, actor, placement, out.now, None,
+                ));
+                None
+            }
+            Err(refused) => Some(refused.reason().to_owned()),
+        };
+        Ok(out
+            .log
+            .send(ClientEvent::World(WorldEvent::ObjectAnswer(Admitted {
+                session_id: world.session_id(),
+                event: ObjectAnswer::Action { drop_id, error },
+            })))?)
+    }
+
+    /// Closes the world container open for the player; the server puts what
+    /// it still holds back in the inventory. One still waiting for the
+    /// server's answer is forgotten, and that answer closed when it comes.
+    fn close(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
+        match &mut world.container.write(&OWNER).0 {
+            Some(Container::Open { view, rearm, .. }) => {
+                let view = view.clone();
+                let closing = OpenContainer::closing(&view, true, *rearm);
+                out.request_or_end(&close_request(&view))?;
+                self.closing(&view, closing, world, out)?;
+            }
+            Some(Container::Asked { retired, .. }) => *retired = true,
+            _ => (),
         }
         Ok(())
     }
+
+    /// Closes the world container open for the player once they are out of the
+    /// generation's reach of it, checked as often as its program checks
+    /// ([`eq_network_game::reach::CONTAINER_CHECK`]), and tells the host.
+    fn keep_in_reach(
+        &mut self,
+        reach: Option<eq_network_game::reach::Reach>,
+        now: Instant,
+        world: &mut World,
+        out: &mut Out<'_, '_>,
+    ) -> Result<()> {
+        let Some(reach) = reach else {
+            return Ok(());
+        };
+        if self.reach_checked.is_some_and(|at| {
+            now.saturating_duration_since(at) <= eq_network_game::reach::CONTAINER_CHECK
+        }) {
+            return Ok(());
+        }
+        self.reach_checked = Some(now);
+        let Some(Container::Open { view, .. }) = &world.container.0 else {
+            return Ok(());
+        };
+        let drop_id = view.drop_id;
+        let (Some(object), Some((_, position))) =
+            (world.objects.entries().get(&drop_id), world.player_at())
+        else {
+            return Ok(());
+        };
+        if reach.admits(position, object.position) {
+            return Ok(());
+        }
+        self.close(world, out)?;
+        out.log.send(ClientEvent::World(WorldEvent::Objects(
+            ObjectUpdate::Closed { drop_id },
+        )))
+    }
+
+    /// Ends the waits that ran out.
+    fn end_waits(&mut self, now: Instant, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
+        let session_id = world.session_id();
+        if self.openings.tick(now, session_id, out)? {
+            if let Some(Container::Asked {
+                drop_id,
+                retired,
+                late,
+                ..
+            }) = &mut world.container.write(&OWNER).0
+            {
+                *late = true;
+                let (drop_id, retired) = (*drop_id, *retired);
+                if !retired {
+                    world.happened(Message::Event(WorldEvent::Objects(ObjectUpdate::Closed {
+                        drop_id,
+                    })));
+                    out.log
+                        .send(ClientEvent::World(WorldEvent::ObjectAnswer(Admitted {
+                            session_id,
+                            event: ObjectAnswer::Action {
+                                drop_id,
+                                error: Some(
+                                    "The station has not answered. You can try again".into(),
+                                ),
+                            },
+                        })))?;
+                }
+            }
+        }
+        if self.closings.tick(now, session_id, out)? {
+            // The server has the close and had its time to answer.
+            self.detach(world, out)?;
+        }
+        self.combines.tick(now, session_id, out)?;
+        Ok(())
+    }
+}
+
+/// Items in a world container's places leave the player's view.
+fn detach_items(world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
+    if world.inventory.items().keys().any(|slot| slot.is_world())
+        || world.inventory.station_moves_unconfirmed()
+    {
+        inventory::change(InventoryUpdate::WorldDetached, world, out)?;
+    }
+    Ok(())
 }
 
 impl Feature for Tradeskills {
@@ -584,8 +821,9 @@ impl Feature for Tradeskills {
     }
 
     fn holds(&self, world: &World, _now: Instant) -> Vec<(Resource, &'static str)> {
-        if (self.station_clear_pending || self.combining == Some(WORLD_CONTAINER))
-            && (self.combining.is_none() || !world.container.is_open())
+        let combining = self.combining();
+        if (self.clear_pending() || combining == Some(WORLD_CONTAINER))
+            && (combining.is_none() || !world.container.is_open())
         {
             // EQEmu HandleCombine can reset without clearing the ingredients
             // (e.g. insufficient skill). A possible clear holds its own
@@ -594,10 +832,7 @@ impl Feature for Tradeskills {
                 Resource::CursorAndStation,
                 "Wait for the station and cursor updates",
             )]
-        } else if self.combining.is_some()
-            || (self.station_clear_pending
-                && !matches!(world.container.0, Some(Container::Blocked)))
-        {
+        } else if combining.is_some() {
             vec![(Resource::Inventory, "Wait for the combine to finish")]
         } else {
             Vec::new()
@@ -628,22 +863,14 @@ impl Feature for Tradeskills {
                 command: ContainerCommand::Open { drop_id, .. },
             }) => {
                 world.retire_object_clicks();
-                let ordered_reopen = self.scope == Scope::All && self.combining.is_none();
-                return open(
-                    drop_id,
-                    created,
-                    self.scope == Scope::Ordinary,
-                    ordered_reopen,
-                    world,
-                    out,
-                );
+                return self.open(drop_id, created, world, out);
             }
             ClientCommand::Container(Stamped {
                 stamp: Stamp { created, .. },
                 command: ContainerCommand::Close { drop_id, .. },
             }) if world.container.may_close(drop_id, created) => {
                 world.retire_other_object_clicks(drop_id);
-                return Ok(close(world, out)?);
+                return Ok(self.close(world, out)?);
             }
             ClientCommand::Container(Stamped {
                 command: ContainerCommand::Close { .. },
@@ -658,6 +885,7 @@ impl Feature for Tradeskills {
                 Refused::because("Wait for current stock in the affected bandage slot").into(),
             );
         }
+        self.combines.check(|combine| !combine.reset)?;
         if self.scope == Scope::Ordinary && container != WORLD_CONTAINER {
             if let Some(refusal) = self.carried_refusal(container, created, world) {
                 return Ok(out.log.send(ClientEvent::World(WorldEvent::CombineAnswer(
@@ -695,12 +923,16 @@ impl Feature for Tradeskills {
                 })))?;
             return Ok(out.log.diagnostic(reason.into())?);
         }
-        out.request(&Request::Combine(container))?;
-        self.combining = Some(container);
-        self.combined_at = Some(out.now);
-        if container == WORLD_CONTAINER {
-            self.station_clear_pending = true;
-        }
+        self.combines.ask(
+            Combine {
+                container,
+                reset: false,
+                clear: container == WORLD_CONTAINER,
+            },
+            &Request::Combine(container),
+            session_id,
+            out,
+        )?;
         Ok(out.log.send(ClientEvent::World(WorldEvent::Combine(
             CombineUpdate::Started(container),
         )))?)
@@ -708,47 +940,9 @@ impl Feature for Tradeskills {
 
     /// Checks whether an open world container has moved out of reach.
     fn tick(&mut self, now: Instant, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
-        if let Some(Container::Asked {
-            drop_id,
-            submitted,
-            retired,
-            ..
-        }) = &mut world.container.write(&OWNER).0
-        {
-            if !*retired && now.saturating_duration_since(*submitted) >= OPEN_WINDOW {
-                *retired = true;
-                let drop_id = *drop_id;
-                world.happened(Message::Event(WorldEvent::Objects(ObjectUpdate::Closed {
-                    drop_id,
-                })));
-                out.log
-                    .send(ClientEvent::World(WorldEvent::ObjectAnswer(Admitted {
-                        session_id: world.session_id(),
-                        event: ObjectAnswer::Action {
-                            drop_id,
-                            error: Some(
-                                "No station open received. Re-enter the zone if the wait persists"
-                                    .into(),
-                            ),
-                        },
-                    })))?;
-            }
-        }
-        if self.eqmac
-            && self.combining.is_some()
-            && self
-                .combined_at
-                .is_some_and(|at| now.saturating_duration_since(at) >= EQMAC_COMBINE_WINDOW)
-        {
-            // A refusal with a line and no reset: nothing was cleared.
-            self.combining = None;
-            self.combined_at = None;
-            self.station_clear_pending = false;
-            out.log
-                .diagnostic("No combine answer came; combining is allowed again".into())?;
-        }
+        self.end_waits(now, world, out)?;
         let reach = out.wire.reaches().containers;
-        keep_in_reach((&mut self.reach_checked, reach), now, world, out)
+        self.keep_in_reach(reach, now, world, out)
     }
 
     fn observe(
@@ -760,13 +954,7 @@ impl Feature for Tradeskills {
         self.admit(message, world, out.now)?;
         match message {
             Message::Event(WorldEvent::Combine(CombineUpdate::Answered)) => {
-                self.combining = None;
-                self.combined_at = None;
-                if self.eqmac {
-                    // Both Mac servers send `OP_ClearObject` before the
-                    // reset, so no clear follows it.
-                    self.station_clear_pending = false;
-                }
+                self.combine_reset(out.now);
             }
             Message::ContainerReleased if self.eqmac => self.released(world, out)?,
             Message::Event(WorldEvent::Death(death))
@@ -777,17 +965,17 @@ impl Feature for Tradeskills {
                 // of reach (row 6.598d).
                 if let Some(Container::Open { view, .. }) = &world.container.0 {
                     let drop_id = view.drop_id;
-                    close(world, out)?;
+                    self.close(world, out)?;
                     out.log.send(ClientEvent::World(WorldEvent::Objects(
                         ObjectUpdate::Closed { drop_id },
                     )))?;
                 }
             }
-            Message::TradeskillNoRecipe if self.combining == Some(WORLD_CONTAINER) => {
-                self.station_clear_pending = false;
+            Message::TradeskillNoRecipe if self.combining() == Some(WORLD_CONTAINER) => {
+                self.take_clear();
             }
             Message::Event(WorldEvent::Inventory(InventoryUpdate::WorldEmptied)) => {
-                let may_be_combine_clear = std::mem::take(&mut self.station_clear_pending);
+                let may_be_combine_clear = self.take_clear();
                 if let Some(Container::Closing {
                     view,
                     owned,
@@ -814,6 +1002,7 @@ impl Feature for Tradeskills {
                             None
                         };
                         world.container.write(&OWNER).0 = None;
+                        self.closings.clear();
                         if let Some((id, actor, placement, revision)) = released {
                             world.release_object_click(id, actor, placement, revision);
                         }
@@ -832,8 +1021,9 @@ impl Feature for Tradeskills {
                     view, placement, ..
                 }) = &world.container.0
                 {
-                    if world.objects.placement(view.drop_id) != Some(*placement) {
-                        self.block_station(world, out)?;
+                    let drop_id = view.drop_id;
+                    if world.objects.placement(drop_id) != Some(*placement) {
+                        self.block_station(drop_id, world, out)?;
                     }
                 }
             }
@@ -884,37 +1074,36 @@ impl Feature for Tradeskills {
     }
 }
 
-/// Opens a world container within reach, unless one is open or asked for
-/// already; the host hears how the request went as it does for a pickup,
-/// and the server's answer as a container update.
-fn open(
-    drop_id: u32,
-    created: Instant,
+/// Whether a world container can be opened now: the player who asks, and
+/// when it was placed.
+fn check_open(
+    (drop_id, created): (u32, Instant),
     ordinary_only: bool,
     ordered_reopen: bool,
-    world: &mut World,
-    out: &mut Out<'_, '_>,
-) -> Handled {
+    world: &World,
+    out: &Out<'_, '_>,
+) -> Result<(u16, Instant), Refused> {
     // EQEmu queues close returns and the final clear before handling a later
     // click, and queues the new open reply before its contents. While waiting
     // for that reply, all untagged station records are still fenced.
     let blocked = world.container.0.as_ref().filter(|container| {
-        !ordered_reopen
-            || !matches!(
-                container,
-                Container::Closing {
-                    owned: true,
-                    cleared: true,
-                    ..
-                }
-            )
+        !matches!(container, Container::Asked { late: true, .. })
+            && (!ordered_reopen
+                || !matches!(
+                    container,
+                    Container::Closing {
+                        owned: true,
+                        cleared: true,
+                        ..
+                    }
+                ))
     });
-    let checked = if let Some(container) = blocked {
+    if let Some(container) = blocked {
         let reason = match container {
             Container::Asked { .. } => "wait for the previous station open result",
             Container::Open { .. } => "close the container you are using first",
             Container::Closing { .. } => "wait for the previous station to clear",
-            Container::Blocked => "the station changed. Re-enter the zone before opening a station",
+            Container::Blocked => "the station changed. Wait a moment before opening one",
         };
         Err(Refused::because(reason))
     } else {
@@ -970,23 +1159,7 @@ fn open(
                 }
                 Ok((spawn_id, placement))
             })
-    };
-    let error = match checked {
-        Ok((actor, placement)) => {
-            out.request(&Request::OpenContainer(drop_id))?;
-            world.container.write(&OWNER).0 = Some(OpenContainer::asked(
-                drop_id, actor, placement, out.now, None,
-            ));
-            None
-        }
-        Err(refused) => Some(refused.reason().to_owned()),
-    };
-    Ok(out
-        .log
-        .send(ClientEvent::World(WorldEvent::ObjectAnswer(Admitted {
-            session_id: world.session_id(),
-            event: ObjectAnswer::Action { drop_id, error },
-        })))?)
+    }
 }
 
 fn station_ingredients(
@@ -1005,61 +1178,6 @@ fn station_ingredients(
         if item.stack_count.is_some_and(|count| count != 1) {
             return Err("Place one unit of each ingredient in its own slot.");
         }
-    }
-    Ok(())
-}
-
-/// Closes the world container open for the player once they are out of the
-/// generation's reach of it, checked as often as its program checks
-/// ([`eq_network_game::reach::CONTAINER_CHECK`]), and tells the host.
-fn keep_in_reach(
-    (checked, reach): (&mut Option<Instant>, Option<eq_network_game::reach::Reach>),
-    now: Instant,
-    world: &mut World,
-    out: &mut Out<'_, '_>,
-) -> Result<()> {
-    let Some(reach) = reach else {
-        return Ok(());
-    };
-    if checked.is_some_and(|at| {
-        now.saturating_duration_since(at) <= eq_network_game::reach::CONTAINER_CHECK
-    }) {
-        return Ok(());
-    }
-    *checked = Some(now);
-    let Some(Container::Open { view, .. }) = &world.container.0 else {
-        return Ok(());
-    };
-    let drop_id = view.drop_id;
-    let (Some(object), Some((_, position))) =
-        (world.objects.entries().get(&drop_id), world.player_at())
-    else {
-        return Ok(());
-    };
-    if reach.admits(position, object.position) {
-        return Ok(());
-    }
-    close(world, out)?;
-    out.log.send(ClientEvent::World(WorldEvent::Objects(
-        ObjectUpdate::Closed { drop_id },
-    )))
-}
-
-/// Closes the world container open for the player; the server puts what it
-/// still holds back in the inventory. One still waiting for the server's
-/// answer is forgotten, and that answer closed when it comes.
-fn close(world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
-    match &mut world.container.write(&OWNER).0 {
-        Some(Container::Open { view, rearm, .. }) => {
-            out.request_or_end(&close_request(view))?;
-            let closing = OpenContainer::closing(view, true, *rearm);
-            world.container.write(&OWNER).0 = Some(closing);
-        }
-        Some(Container::Asked { retired, .. }) => {
-            *retired = true;
-            return Ok(());
-        }
-        _ => (),
     }
     Ok(())
 }
