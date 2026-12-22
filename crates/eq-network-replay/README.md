@@ -53,8 +53,11 @@ transport the client runs live (behind its `replay` feature): CRCs,
 compression, combined datagrams, ordering and fragments are undone exactly as
 they are in play, and a datagram the live session would refuse is refused
 here too. A capture can hold several datagrams that arrived together as one
-record; `eq-clip` takes those apart by their CRCs first, and `list` counts the
-records it could not read.
+record; `eq-clip` takes those apart by their CRCs first. That needs a session
+with a CRC, and with a one-byte CRC a damaged record can pass for a joined one.
+`list` says what of a session is missing: records it could not read, and
+reliable packets it could not read because one before them is not in the
+capture. `packets` and `cut` warn about such a session.
 
 ## What a clip never holds
 
@@ -62,13 +65,21 @@ records it could not read.
   them.
 - The world packet that carries the account's login key (`0x4dd0`).
 - Names. Every player in the clip's spawns, player profile (with its group),
-  character list and chat senders, and each `--name` given, becomes a made-up name of the same
-  length (`Aaaaaa`, `Baaaaa`, ...), in every packet, so each field keeps its
-  size and the decoders read the same layout.
+  character list, zone changes and chat, and each `--name` given, becomes a
+  made-up name of the same length (`Aaaaaa`, `Baaaaa`, ...), in every packet,
+  so each field keeps its size and the decoders read the same layout. What is
+  left over in a name's field after its end becomes zero.
   `cut` knows where Titanium world and zone packets carry names. It refuses
   every other generation until the scrub learns its packets, and it refuses a
-  cut whose spawn, profile or character list packets don't read, such as Project
-  1999's while they are still encoded.
+  cut with a name-carrying packet that doesn't read, such as Project 1999's
+  while they are still encoded.
+- Client packets the scrub doesn't know. It reads the names in the client's
+  own zone entry, zone change, world entry and chat, and keeps a short list of
+  packets that hold none (`NAMELESS_CLIENT_OPCODES`). A cut with any other
+  stops: use `--server-only`, or add the packet once its layout is checked.
+- What else a player profile tells of its player: weapon set names, when the
+  character was made and last played and for how long, the account's age and
+  the player-against-player record all become zero.
 - What players say: a player's chat text becomes same-length filler.
 - Network addresses: a dotted address becomes `127.0.0.1`, padded.
 - Item serial numbers: the seventh `|` field of every Titanium item record,

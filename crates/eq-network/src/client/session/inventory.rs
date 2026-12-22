@@ -470,7 +470,9 @@ fn told(update: &InventoryUpdate) -> String {
 }
 
 /// Applies what the server used up or changed, and tells of a slot that left
-/// unreadable: the update alone does not show it.
+/// unreadable: the update alone does not show it. Before admission nothing is
+/// told ([`Belongings::admit`]); the snapshot the admission reports then holds
+/// the unreadable item with its reason.
 fn apply(update: &InventoryUpdate, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
     let spent = match update {
         InventoryUpdate::Used(slot)

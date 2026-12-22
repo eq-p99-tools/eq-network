@@ -48,8 +48,14 @@ jobs:
           $packages = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages
           $taken = @(foreach ($name in $packages.Where({ $null -eq $_.publish }).name) {
               $index = "https://index.crates.io/$($name.Substring(0, 2))/$($name.Substring(2, 2))/$name"
-              $lines = (Invoke-WebRequest $index -MaximumRetryCount 3 -RetryIntervalSec 5).Content -split "`n"
-              if ($lines.Where({ $_ }).ForEach({ ($_ | ConvertFrom-Json).vers }) -ccontains $env:VERSION) { $name }
+              $answer = Invoke-WebRequest $index -SkipHttpErrorCheck -MaximumRetryCount 3 -RetryIntervalSec 5
+              if ($answer.StatusCode -eq 404) {
+                  throw "$name is not on crates.io yet. Its first release needs a token, not this workflow (README)."
+              }
+              if ($answer.StatusCode -ne 200) { throw "crates.io answered $($answer.StatusCode) for $name." }
+              $versions = @(($answer.Content -split "`n").Where({ $_.Trim() }).ForEach({ ($_ | ConvertFrom-Json).vers }).Where({ $_ }))
+              if (-not $versions) { throw "crates.io lists no version of $name that this check can read." }
+              if ($versions -ccontains $env:VERSION) { $name }
           })
           if ($taken) { throw "$env:VERSION is already published for $($taken -join ', '): raise the workspace version." }
       - run: ./contrib/check.ps1 -Test -Toolchain 1.99.0

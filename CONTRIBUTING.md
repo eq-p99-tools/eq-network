@@ -29,6 +29,7 @@ cargo +1.99.0 test --workspace --all-targets --all-features
 cargo +1.99.0 test --workspace --doc --all-features
 $env:CUSTOM_LIBFUZZER_PATH = './libfuzzer.a'
 cargo +1.99.0 check --manifest-path fuzz/Cargo.toml
+Remove-Item Env:CUSTOM_LIBFUZZER_PATH  # or `cargo fuzz` can't link
 $env:RUSTDOCFLAGS = '-D warnings'
 cargo +1.99.0 doc --workspace --all-features --no-deps
 ```

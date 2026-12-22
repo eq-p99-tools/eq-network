@@ -313,12 +313,20 @@ fn actions_lost_with_their_session_are_not_done_by_the_next_one() {
     let server = socket();
     let relay = start(&server);
     let (acting, acted) = mpsc::channel();
+    let (ending, over) = mpsc::channel::<()>();
+    let closed = server.try_clone().unwrap();
     let zone = thread::spawn(move || {
         let mut zone = Zone::listen(server);
         zone.admit();
         zone.listen_for(&acted);
         zone.listen_on(LINGER);
         zone.session.close().unwrap();
+        // Nothing resends a close that goes missing, so say again, as a
+        // server does, that there is no such session any more.
+        while over.try_recv() == Err(mpsc::TryRecvError::Empty) {
+            closed.send(&[0, 0x1d, 0, 0, 0, 0]).unwrap();
+            thread::sleep(Duration::from_millis(100));
+        }
         zone
     });
     let ended = play(
@@ -331,6 +339,7 @@ fn actions_lost_with_their_session_are_not_done_by_the_next_one() {
             acting.send(()).unwrap();
         },
     );
+    drop(ending);
     let error = ended.err().expect("the zone closed the session");
     assert!(
         error
