@@ -208,6 +208,7 @@ fn what_could_spend_twice_may_not_go_again_until_the_first_is_given_up() {
         "No answer from the merchant yet. Try again in a moment"
     );
     assert!(waiting.check(|asked| *asked == 8).is_ok());
+    turn(&mut waiting, start + LIMIT + SETTLED, 0);
     turn(
         &mut waiting,
         start + LIMIT + AGAIN.saturating_sub(seconds(1)),
@@ -290,7 +291,10 @@ fn a_broken_link_passes_no_limit() {
     // The next stage waits for a live link too.
     turn(&mut waiting, heard + AGAIN * 3, 12);
     assert!(waiting.check(|asked| *asked == 7).is_err());
-    turn(&mut waiting, heard + AGAIN * 3 + SETTLED, 0);
+    let heard = heard + AGAIN * 3 + SETTLED;
+    turn(&mut waiting, heard, 0);
+    assert!(waiting.check(|asked| *asked == 7).is_err());
+    turn(&mut waiting, heard + SETTLED, 0);
     assert!(waiting.check(|asked| *asked == 7).is_ok());
 }
 
@@ -312,10 +316,62 @@ fn a_quiet_server_ends_the_hold_but_the_same_waits_until_it_is_heard() {
         assert!(waiting.check(|asked| *asked == 7).is_err());
     }
     let heard = start + seconds(61);
+    // One datagram, and the server is quiet again.
     turn(&mut waiting, heard, quiet(0));
     assert!(waiting.check(|asked| *asked == 7).is_err());
-    turn(&mut waiting, heard + SETTLED, quiet(0));
+    turn(&mut waiting, heard + SETTLED, quiet(SETTLED.as_secs()));
     assert!(waiting.check(|asked| *asked == 7).is_ok());
+}
+
+#[test]
+fn one_datagram_after_the_limit_is_enough_wherever_it_falls_between_the_turns() {
+    let start = Instant::now();
+    let ended = start + LIMIT;
+    let tick = Duration::from_millis(50);
+    for early in [true, false] {
+        for phase in 1..50 {
+            let datagram = if early { seconds(3) } else { seconds(20) };
+            let heard = ended + datagram + Duration::from_millis(phase);
+            let mut waiting = waits(SPENDS);
+            sent(&mut waiting, 7, start);
+            let mut now = ended;
+            let given_up = loop {
+                let last = if now < heard { start } else { heard };
+                let quiet = Link {
+                    unheard: now.duration_since(last).as_secs(),
+                    unacknowledged: 0,
+                };
+                turn(&mut waiting, now, quiet);
+                if waiting.late().next().is_none() {
+                    break now;
+                }
+                assert!(now < heard + AGAIN, "phase {phase} ms");
+                now += tick;
+            };
+            let due = (ended + AGAIN).max(heard + SETTLED);
+            assert!(
+                given_up >= due && given_up <= due + tick * 2,
+                "phase {phase} ms"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_datagram_from_before_the_limit_is_no_reason_to_give_up() {
+    let start = Instant::now();
+    let mut waiting = waits(SPENDS);
+    sent(&mut waiting, 7, start);
+    let heard = start + LIMIT.saturating_sub(Duration::from_millis(200));
+    for second in 5..60 {
+        let now = start + seconds(second);
+        let quiet = Link {
+            unheard: now.saturating_duration_since(heard).as_secs(),
+            unacknowledged: 0,
+        };
+        turn(&mut waiting, now, quiet);
+        assert!(waiting.check(|asked| *asked == 7).is_err());
+    }
 }
 
 #[test]
@@ -371,15 +427,21 @@ fn the_host_hears_how_the_requests_stand_and_gets_one_record_of_the_silence() {
     let (_, told) = events(&mut waiting, start + LIMIT, 0);
     assert_eq!(states(&told), [Unanswered]);
     assert_eq!(gaps(&told), std::slice::from_ref(&unanswered));
+    turn(&mut waiting, start + LIMIT + SETTLED, 0);
     let (_, told) = events(&mut waiting, start + LIMIT + AGAIN, 0);
     assert_eq!((states(&told), gaps(&told)), (vec![Settled], vec![]));
 
-    // Where the same may go again at once, the host still hears of it.
+    // Where the same may go again at once, the host still hears of it, and
+    // that the matter is over as soon as the server was heard from.
     let mut waiting = waits(HARMLESS);
     sent(&mut waiting, 7, start);
     let (_, told) = events(&mut waiting, start + LIMIT, 0);
-    assert_eq!(states(&told), [Unanswered, Settled]);
+    assert_eq!(states(&told), [Unanswered]);
     assert_eq!(gaps(&told), [unanswered]);
+    let heard = start + LIMIT + SETTLED;
+    turn(&mut waiting, heard, 0);
+    let (_, told) = events(&mut waiting, heard + SETTLED, 2);
+    assert_eq!(states(&told), [Settled]);
 }
 
 #[test]
@@ -417,6 +479,7 @@ fn an_answer_that_names_no_request_is_taken_only_until_that_is_given_up() {
         let mut waiting = waits(rules);
         sent(&mut waiting, 7, start);
         turn(&mut waiting, start + LIMIT, 0);
+        turn(&mut waiting, start + LIMIT + SETTLED, 0);
         turn(&mut waiting, start + LIMIT + after, 0);
         assert_eq!(waiting.answered(|asked| *asked == 7).is_some(), taken);
         assert!(waiting.dropped.is_empty());

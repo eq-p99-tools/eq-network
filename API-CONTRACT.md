@@ -2118,7 +2118,7 @@ host when the state of a kind changes:
 | `Assist` | 5 s | 10 s more | dropped, with a `GapKind::AnsweredTooLate` record |
 | `Bandage` | 12 s | 10 s more | settles the bandage until then |
 | `Poison` | 10 s | 10 s more | settles the poison until then |
-| `Ask` (beg, pick pocket) | 10 s | 10 s more | settles the attempt until then |
+| `Ask` (beg, pick pocket) | 10 s | when the skill's own timer allows, answered or not | settles the attempt for 10 s more |
 
 The session never sends a request again by itself. Giving one up rests on the
 server's stream being reliable and ordered: once the server has acknowledged a
@@ -2127,10 +2127,16 @@ request means that the server dealt with it and said nothing.
 
 A broken link must not be taken for that. While the server leaves anything the
 session sent unacknowledged for 2 s, and for 2 s after it acknowledges it, no limit
-passes. A request is given up only while the server is also being heard from: not
-once nothing at all has arrived for 2 s, nor in the 2 s after it is heard again. A
-quiet server therefore ends the hold on time and only delays when the same request
-may go again. Quiet is ordinary: a Project 1999 zone has gone 145 s without a word.
+passes. A request is given up only once anything at all has arrived from the server
+after the limit, and 2 s after that at the soonest. One datagram is enough. A quiet
+server therefore ends the hold on time and only delays when the same request may go
+again. Quiet is ordinary: a Project 1999 zone has gone 145 s without a word.
+
+Two limits of this are known. A link that breaks just after the server acknowledged a
+request ends the hold during the outage, and a combine then frees its items; the
+answer still counts when it comes. And when a late answer opens one station while the
+player has asked for another, the session cannot tell their contents apart: it blocks
+both for up to 8 s and closes neither, and the player asks again.
 
 What a late request may have taken is not spent on anything else. While a merchant
 trade is late the purse is unknown (`CoinAnswer::PurseUncertain`), and while a bandage

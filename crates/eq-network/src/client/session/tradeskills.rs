@@ -796,7 +796,7 @@ impl Tradeskills {
             }
         }
         if self.closings.tick(now, session_id, out)? {
-            // Heard from all along, the server has no more to say of it.
+            // The server has the close and had its time to answer.
             self.detach(world, out)?;
         }
         self.combines.tick(now, session_id, out)?;

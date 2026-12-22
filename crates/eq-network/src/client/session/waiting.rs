@@ -24,12 +24,14 @@
 //! - A limit passes unless the server leaves what we sent unacknowledged. A
 //!   quiet server does not stop it: a Project 1999 zone was seen to say
 //!   nothing for up to 145 s and then go on.
-//! - A request is given up only while the server is also being heard from. A
-//!   link that broke after the acknowledgment would look just as quiet, with
-//!   the answer still to come, and what is given up may be done twice.
+//! - A request is given up only once the server was heard from again after
+//!   the limit. A link that broke after the acknowledgment would look just as
+//!   quiet, with the answer still to come, and what is given up may be done
+//!   twice. One datagram is proof enough, however quiet the server is before
+//!   and after it.
 //!
-//! After either kind of doubt ends, [`SETTLED`] must pass first. Nothing here
-//! ever sends a request again.
+//! Either way [`SETTLED`] must pass first. Nothing here ever sends a request
+//! again.
 //!
 //! [`rules`] is the one table of how long each kind of request waits.
 use super::feature::{Handled, Out, Refused};
@@ -47,13 +49,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Whole seconds without an acknowledgment, or without any packet from the
-/// server, after which the link is in doubt. Shorter than the shortest limit,
-/// so that a request the server never got is always in doubt by then.
+/// Whole seconds without an acknowledgment after which the link is in doubt.
+/// Shorter than the shortest limit, so that a request the server never got is
+/// always in doubt by then.
 const DOUBT_SECONDS: u64 = 2;
 
-/// How long the link must have been out of doubt again: time for what the
-/// server sent meanwhile to come once more.
+/// How long after the server acknowledged everything again, or was heard from
+/// again, that counts: time for what it sent meanwhile to come once more.
 const SETTLED: Duration = Duration::from_secs(2);
 
 /// The most requests remembered past their limit; the oldest go first.
@@ -209,7 +211,9 @@ const fn rules(request: WaitedRequest) -> Rules {
         },
         // The Titanium program holds spells, items and more until the answer
         // comes, however long that takes. The limit is a deliberate
-        // departure from it.
+        // departure from it. As there, the next attempt waits only for the
+        // skill's own timer, so `repeat` says how long an answer is still
+        // taken for the attempt.
         WaitedRequest::Ask => Rules {
             whom: "the server about that skill",
             limit: seconds(10),
@@ -232,6 +236,8 @@ struct Entry<T> {
     sent: Instant,
     /// When its wait ended without an answer.
     ended: Option<Instant>,
+    /// When the server was first heard from after that.
+    heard: Option<Instant>,
     stage: Stage,
     late: Late,
     /// None for news waited for without a request.
@@ -263,8 +269,6 @@ pub(super) struct Waiting<T> {
     /// Until when no limit passes, since the server left what we sent
     /// unacknowledged.
     undelivered: Option<Instant>,
-    /// Until when nothing is given up, since the server was not heard.
-    unheard: Option<Instant>,
     /// How the requests stood when the host was last told.
     told: WaitState,
     /// The dropped answers still to record, by their requests.
@@ -283,7 +287,6 @@ impl<T> Waiting<T> {
             rules,
             entries: VecDeque::new(),
             undelivered: None,
-            unheard: None,
             told: WaitState::Settled,
             dropped: Vec::new(),
         }
@@ -350,6 +353,7 @@ impl<T> Waiting<T> {
             asked,
             sent: out.now,
             ended: None,
+            heard: None,
             stage: Stage::Waiting,
             late: self.rules.late,
             packet,
@@ -486,10 +490,6 @@ impl<T> Waiting<T> {
             self.record(packet, GapKind::AnsweredTooLate, out)?;
         }
         let expired = self.expire(now, out)?;
-        if expired {
-            // Also where the same may go again at once.
-            self.tell_state(WaitState::Late, session_id, out)?;
-        }
         self.tell(session_id, out)?;
         Ok(expired)
     }
@@ -497,20 +497,17 @@ impl<T> Waiting<T> {
     fn expire(&mut self, now: Instant, out: &mut Out<'_, '_>) -> Result<bool> {
         if self.entries.is_empty() {
             self.undelivered = None;
-            self.unheard = None;
             return Ok(false);
         }
         if out.sink.unacknowledged_seconds() >= DOUBT_SECONDS {
             self.undelivered = Some(now + SETTLED);
         }
-        if out.sink.last_received_seconds() >= DOUBT_SECONDS {
-            self.unheard = Some(now + SETTLED);
-        }
-        let passed = |doubt: Option<Instant>| doubt.is_none_or(|until| now >= until);
-        if !passed(self.undelivered) {
+        if self.undelivered.is_some_and(|until| now < until) {
             return Ok(false);
         }
-        let heard = passed(self.unheard);
+        // The last datagram came this long ago, or up to a second longer.
+        let silence = Duration::from_secs(out.sink.last_received_seconds());
+        let since = |then: Instant| now.saturating_duration_since(then);
         let mut expired = false;
         let mut unanswered = Vec::new();
         let wait = match self.rules.repeat {
@@ -518,19 +515,20 @@ impl<T> Waiting<T> {
             Repeat::After(wait) => wait,
         };
         for entry in &mut self.entries {
-            let waited = now.saturating_duration_since(entry.sent);
+            let waited = since(entry.sent);
             if entry.stage == Stage::Waiting && waited >= self.rules.limit {
                 entry.stage = Stage::Late;
                 entry.ended = Some(now);
                 expired = true;
                 unanswered.extend(entry.packet.map(|packet| (packet, waited)));
             }
-            if heard
-                && entry.stage == Stage::Late
-                && entry
-                    .ended
-                    .is_some_and(|ended| now.saturating_duration_since(ended) >= wait)
-            {
+            let Some(ended) = entry.ended.filter(|_| entry.stage == Stage::Late) else {
+                continue;
+            };
+            if entry.heard.is_none() && since(ended) > silence + Duration::from_secs(1) {
+                entry.heard = now.checked_sub(silence);
+            }
+            if since(ended) >= wait && entry.heard.is_some_and(|heard| since(heard) >= SETTLED) {
                 entry.stage = Stage::GivenUp;
             }
         }
@@ -565,15 +563,6 @@ impl<T> Waiting<T> {
         } else {
             WaitState::Settled
         };
-        self.tell_state(state, session_id, out)
-    }
-
-    fn tell_state(
-        &mut self,
-        state: WaitState,
-        session_id: u64,
-        out: &mut Out<'_, '_>,
-    ) -> Result<()> {
         if self.told == state {
             return Ok(());
         }
