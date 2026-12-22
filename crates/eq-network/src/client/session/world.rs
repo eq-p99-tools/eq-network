@@ -184,7 +184,7 @@ pub(super) fn character_list(
             return Err(error);
         }
     };
-    Ok(if server.character_preview() {
+    Ok(if server.rules().character_preview.value {
         entries
     } else {
         entries
@@ -240,7 +240,7 @@ fn report_the_machine(
     context: &CharacterSession<'_>,
     log: &mut Events<'_>,
 ) -> Result<()> {
-    if !server.sends_system_info() {
+    if !server.rules().system_info.value {
         return Ok(());
     }
     let Some(machine) = context.config.sysinfo.as_ref() else {
@@ -521,9 +521,9 @@ fn publish_characters(
     let (list, automatic) = Selection::new(
         entries,
         configured,
-        server.creation().map(super::creation::Creation::rules),
+        server.rules().creation.value,
         deletion.connection_id(),
-        server.deletion(),
+        server.rules().deletion.value,
         log,
     )?;
     deletion.observe(&list, log)?;
@@ -730,10 +730,7 @@ fn titanium_owned(
                                 continue;
                             }
                             tutorial = TutorialRetry::default();
-                            list.reopen(
-                                server.creation().map(super::creation::Creation::rules),
-                                log,
-                            )?;
+                            list.reopen(server.rules().creation.value, log)?;
                             deletion.observe(list, log)?;
                             let _refusal = unavailable_for(
                                 &packet.body,
@@ -842,7 +839,7 @@ fn titanium_owned(
                     log,
                 )?;
                 if let Some(attempt) = creating.take() {
-                    start_choice.created(server.start_choice(), attempt.start_choice());
+                    start_choice.created(server.rules().start_choice.value, attempt.start_choice());
                     attempt.created(&entries, log)?;
                 }
                 let (list, automatic) = publish_characters(server, entries, "", deletion, log)?;

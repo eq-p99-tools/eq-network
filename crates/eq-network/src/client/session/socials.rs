@@ -24,15 +24,18 @@ use eq_network_game::{
     waits::WaitedRequest,
     world::{PostureState, WorldEvent},
 };
-use eq_network_game::{names::NameCommand, stamp::Stamped};
+use eq_network_game::{
+    names::NameCommand,
+    server_rules::{AssistAnswer, EmoteText, RollEnds, ServerRules, SurnameLimits},
+    stamp::Stamped,
+    GameDialect,
+};
 use std::time::{Duration, Instant};
 
 /// The official client's string for assisting oneself (`eqstr_us.txt`).
 const ASSIST_SELF: u32 = 1403;
 /// Why an assist's answer is dropped.
 const STALE_ASSIST: &str = "an assist answer to nothing current";
-/// The Titanium random command's inclusive upper endpoint (0x4669ab).
-const P99_ROLL_MAX: u32 = 32_000;
 
 /// An assist the server has not answered. P99's also ends as soon as what it
 /// was asked about changes.
@@ -62,13 +65,13 @@ impl Assist {
 
 /// Rolls, emotes, assists and yells.
 pub(super) struct Socials {
-    project1999: bool,
-    /// On P99, TAKP and Quarm: one assist at a time, whose answer names only
-    /// the target to take (6.404, 6.585; ours: the `EQMac` program's own
-    /// pace is unread, 6.585c).
+    /// Which program's packets go out, and which of its requests are known.
+    program: GameDialect,
+    assist_answer: AssistAnswer,
+    roll_ends: RollEnds,
+    emote_text: EmoteText,
+    /// The assists asked for, where one goes at a time.
     assists: Waiting<Assist>,
-    /// TAKP and Quarm: rolls, assists, emotes and yells.
-    eqmac: bool,
     /// Titanium: the player's own state word as `/sheathe` and
     /// `/aggressive` last set it. The server passes the change to the others
     /// and not back (`EQEmu`'s `Handle_OP_PlayerStateAdd`), so the session
@@ -77,35 +80,25 @@ pub(super) struct Socials {
     stances: Option<SpawnStates>,
 }
 
-impl Default for Socials {
-    fn default() -> Self {
+impl Socials {
+    /// The socials of the client program played, under the server's rules.
+    pub(super) const fn new(program: GameDialect, rules: &ServerRules) -> Self {
         Self {
-            project1999: false,
+            program,
+            assist_answer: rules.assist_answer.value,
+            roll_ends: rules.roll_ends.value,
+            emote_text: rules.emote_text.value,
             assists: Waiting::new(WaitedRequest::Assist),
-            eqmac: false,
             stances: None,
         }
     }
-}
 
-impl Socials {
-    pub(super) fn project1999() -> Self {
-        Self {
-            project1999: true,
-            ..Self::default()
-        }
-    }
-
-    /// TAKP and Quarm, each from its own `Handle_OP_RandomReq` and
-    /// `Handle_OP_Assist` (Quarm fc75fcf, TAKP 44afcbf; 6.585): rolls, with
-    /// P99's ends of 0 to 32000 in order (ours: the `EQMac` program's limit
-    /// is unread, 6.585b), and one assist at a time; emotes and yells from
-    /// their own `Handle_OP_Emote` and `Handle_OP_YellForHelp` (6.604 E1,
-    /// E2). Emote animations stay Titanium's.
-    pub(super) fn eqmac() -> Self {
-        Self {
-            eqmac: true,
-            ..Self::default()
+    /// Whether the Mac program's packets go out: rolls, assists, emotes and
+    /// yells. Emote animations stay Titanium's.
+    const fn eqmac(&self) -> bool {
+        match self.program {
+            GameDialect::EqMac => true,
+            GameDialect::Titanium | GameDialect::Rof2 => false,
         }
     }
 
@@ -113,7 +106,7 @@ impl Socials {
     /// program's (R49-6n), on both Titanium policies. P99's first use is
     /// attended (R3), and the `EQMac` program's forms are unread.
     const fn weapon_stances(&self) -> bool {
-        !self.eqmac
+        !self.eqmac()
     }
 
     /// Whether `/rewind` is offered: the Titanium program's (0x469609), on
@@ -121,7 +114,7 @@ impl Socials {
     /// on P99, whose Titanium program sends it as well (Adam 12-08: rewind
     /// should work there too). The `EQMac` program's is unread.
     const fn rewinds(&self) -> bool {
-        !self.eqmac
+        !self.eqmac()
     }
 
     /// Whether `/movelog` and `/webupdate` are offered: the Titanium
@@ -129,7 +122,7 @@ impl Socials {
     /// `EQEmu` logs them as unhandled. P99's first use is attended, and the `EQMac`
     /// program's forms are unread.
     const fn server_reports(&self) -> bool {
-        !self.eqmac
+        !self.eqmac()
     }
 
     /// `/sheathe` or `/aggressive`: the program flips the stance's bit in the
@@ -152,23 +145,21 @@ impl Socials {
         });
         Ok(())
     }
-
-    /// Whether one assist goes at a time and its answer is matched to it.
-    /// Stock `EQEmu` takes any number, and each answer is taken as it comes.
-    const fn waits_for_assists(&self) -> bool {
-        self.project1999 || self.eqmac
-    }
-
-    /// Whether rolls take P99's ends, in order.
-    const fn bounded_rolls(&self) -> bool {
-        self.project1999 || self.eqmac
-    }
 }
 
 impl Feature for Socials {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("assist_answer", format!("{:?}", self.assist_answer)),
+            ("roll_ends", format!("{:?}", self.roll_ends)),
+            ("emote_text", format!("{:?}", self.emote_text)),
+        ]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         use crate::world::Capability;
-        if self.eqmac {
+        if self.eqmac() {
             return vec![
                 Capability::Rolling,
                 Capability::Emoting,
@@ -191,7 +182,7 @@ impl Feature for Socials {
         if self.server_reports() {
             offered.push(Capability::ServerReports);
         }
-        if !self.eqmac {
+        if !self.eqmac() {
             offered.push(Capability::SpellScribeUtility);
         }
         offered
@@ -207,8 +198,8 @@ impl Feature for Socials {
             | SocialCommand::SocialEmote { .. }
             | SocialCommand::Assist { .. }
             | SocialCommand::YellForHelp => true,
-            SocialCommand::Animate { .. } | SocialCommand::SpellScribe => !self.eqmac,
-            SocialCommand::ToggleStance { .. } => !self.eqmac && self.weapon_stances(),
+            SocialCommand::Animate { .. } | SocialCommand::SpellScribe => !self.eqmac(),
+            SocialCommand::ToggleStance { .. } => !self.eqmac() && self.weapon_stances(),
             SocialCommand::Rewind => self.rewinds(),
             SocialCommand::MoveLog | SocialCommand::WebUpdate => self.server_reports(),
         }
@@ -229,16 +220,17 @@ impl Feature for Socials {
         if told {
             self.stances = None;
         }
-        if self.eqmac {
-            if matches!(message, Message::Event(WorldEvent::Assisted(_)))
-                && self.assists.answered(|_| true).is_none()
-            {
-                *message = Message::Dropped(STALE_ASSIST);
+        match self.assist_answer {
+            AssistAnswer::Applied => return,
+            AssistAnswer::OneAtATime => {
+                if matches!(message, Message::Event(WorldEvent::Assisted(_)))
+                    && self.assists.answered(|_| true).is_none()
+                {
+                    *message = Message::Dropped(STALE_ASSIST);
+                }
+                return;
             }
-            return;
-        }
-        if !self.project1999 {
-            return;
+            AssistAnswer::Guarded => (),
         }
         if let Message::Event(WorldEvent::Assisted(answer)) = message {
             let current = self.assists.answered(|_| true).is_some_and(|answered| {
@@ -276,9 +268,12 @@ impl Feature for Socials {
         match &stamped.command {
             SocialCommand::Random { low, high, .. } => {
                 let (mut low, mut high) = (*low, *high);
-                if self.bounded_rolls() {
-                    if low.max(high) > P99_ROLL_MAX {
-                        return Err(Refused::because("Use dice endpoints from 0 to 32000.").into());
+                if let Some(highest) = self.roll_ends.highest() {
+                    if low.max(high) > highest {
+                        return Err(Refused::because(format!(
+                            "Use dice endpoints from 0 to {highest}."
+                        ))
+                        .into());
                     }
                     if low > high {
                         std::mem::swap(&mut low, &mut high);
@@ -309,11 +304,13 @@ impl Feature for Socials {
                         .into());
                 }
                 let request = Request::Assist(*spawn_id);
-                if !self.waits_for_assists() {
-                    return out.request(&request);
-                }
+                let guarded = match self.assist_answer {
+                    AssistAnswer::Applied => return out.request(&request),
+                    AssistAnswer::OneAtATime => false,
+                    AssistAnswer::Guarded => true,
+                };
                 self.assists.check(|_| true)?;
-                if self.project1999
+                if guarded
                     && world.visible_spawn(*spawn_id).is_none_or(|spawn| {
                         !matches!(
                             spawn.kind,
@@ -382,7 +379,7 @@ impl Socials {
         if text.len() >= socials::EMOTE_LONGEST {
             return Err(Refused::because("That emote is too long.").into());
         }
-        if self.project1999 {
+        if self.emote_text.escaped() {
             let Ok(packet) = socials::project1999_emote(text) else {
                 return Err(
                     Refused::because("That emote is too long or contains invalid text.").into(),
@@ -396,7 +393,7 @@ impl Socials {
         out.request(&Request::Emote(text.to_owned()))?;
         // The player hears their emote as the others do: the
         // servers pass it to everyone near but its maker.
-        let (opcode, body) = if self.eqmac {
+        let (opcode, body) = if self.eqmac() {
             (
                 socials::EQMAC_EMOTE_OPCODE,
                 socials::eqmac_heard_emote(out.sender.name, text),
@@ -423,7 +420,7 @@ impl Socials {
         if text.len() >= socials::EMOTE_LONGEST {
             return Err(Refused::because("That emote is too long.").into());
         }
-        if self.project1999 {
+        if self.emote_text.escaped() {
             // Its sender puts the space after the name back itself.
             let words = text.strip_prefix(' ').unwrap_or(text);
             let Ok(packet) = socials::project1999_emote(words) else {
@@ -445,33 +442,30 @@ impl Socials {
 /// name. Every answer reaches the host, asked or not, and nothing holds a
 /// second request: the Titanium program shows each answer and paces a
 /// request only by its own question (read R49-10). Stock `EQEmu` lists it
-/// from source (checklist 6.507), and TAKP and Quarm from theirs
-/// ([`Surnames::eqmac`], 6.604 E5); none is checked live.
-#[derive(Default)]
+/// from source (checklist 6.507), and TAKP and Quarm from theirs (6.604
+/// E5); none is checked live.
+///
+/// TAKP's and Quarm's comments say the client itself refuses under a level
+/// and cuts a long surname, so the session refuses those first, by the
+/// server's [`SurnameLimits`]: never more permissive than the servers, which
+/// refuse both too. Every other case (a surname already, the name filter,
+/// the content flag) is the server's line.
 pub(super) struct Surnames {
-    eqmac: bool,
+    limits: Option<SurnameLimits>,
 }
 
-/// The level TAKP's and Quarm's `Handle_OP_Surname` say the client
-/// requires before it asks (`SURNAME_LEVEL`).
-const EQMAC_SURNAME_LEVEL: u8 = 20;
-/// The longest surname they say the client sends: it cuts it to 19.
-const EQMAC_SURNAME_LONGEST: usize = 19;
-
 impl Surnames {
-    /// TAKP and Quarm, from their own `Handle_OP_Surname` (Quarm fc75fcf,
-    /// TAKP 44afcbf; 6.604 E5). Their comments say the client itself
-    /// refuses under level 20 and cuts a surname to 19 characters, so the
-    /// session refuses those first: inferred from those comments, and never
-    /// more permissive than the servers, which refuse both too. Every other
-    /// case (a surname already, the name filter, the content flag) is the
-    /// server's line.
-    pub(super) fn eqmac() -> Self {
-        Self { eqmac: true }
+    pub(super) const fn new(limits: Option<SurnameLimits>) -> Self {
+        Self { limits }
     }
 }
 
 impl Feature for Surnames {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![("surname_limits", format!("{:?}", self.limits))]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         vec![crate::world::Capability::Surnaming]
     }
@@ -508,17 +502,23 @@ impl Feature for Surnames {
             return Err(Refused::because("A surname is plain text.").into());
         }
         if surname.len() >= eq_network_game::names::SURNAME_FIELD
-            || (self.eqmac && surname.len() > EQMAC_SURNAME_LONGEST)
+            || self
+                .limits
+                .is_some_and(|limits| surname.len() > limits.longest)
         {
             return Err(Refused::because("That surname is too long.").into());
         }
-        if self.eqmac
-            && world
+        if let Some(SurnameLimits { level, .. }) = self.limits {
+            if world
                 .player
                 .as_ref()
-                .is_none_or(|player| player.level < EQMAC_SURNAME_LEVEL)
-        {
-            return Err(Refused::because("You must be level 20 to take a surname.").into());
+                .is_none_or(|player| player.level < level)
+            {
+                return Err(Refused::because(format!(
+                    "You must be level {level} to take a surname."
+                ))
+                .into());
+            }
         }
         out.request(&Request::Surname(surname.clone()))?;
         Ok(())

@@ -33,8 +33,9 @@ has since selected. Unknown con/damage values remain observable. Neither target
 range nor weapon eligibility is recalculated by the normal toggle owner.
 See [combat evidence and limits](../quarm-combat.md).
 
-Hosts can read `Client::consider_npcs_by_level` before connecting. Every
-current server policy prefers the reply's color. The policy affects display
+`considers_by_level` in the [server's rules](../../API-CONTRACT.md#server-rules) says
+whether the color is worked out from the level instead. On every server today
+the reply's color is preferred. The rule affects display
 only and leaves the received color and faction available separately. The
 `combat::Consideration::faction` docs give the wire order and cite the pinned
 server swaps.
@@ -67,7 +68,8 @@ every landing without a slot in one call, and answers as the program's buff
 cache would: a record's type and bard modifier count, and an SPA the program
 keeps the strongest of (such as the stun resist 0xc3) isn't added up. Worn
 items aren't counted and count 0. A host that knows a spell's SPA values
-should implement it.
+should implement it with `buffs::Carried`, which holds the cache's rule, and
+`buffs::total_with`, which adds one amount to a total.
 A hit that kills the player rolls too: the session can't yet tell one. `EQMac` and RoF2 roll nothing.
 
 ## Manual Titanium ranged attacks

@@ -48,7 +48,7 @@ impl Replies {
                 "The command belongs to another zone admission",
                 log,
             )?;
-        } else if !server.answers_list_polls() {
+        } else if !server.rules().list_polls.value {
             actions::refuse(command, "Not available on this server", log)?;
         } else {
             enabled.set(*choice);
@@ -70,7 +70,7 @@ impl Replies {
         now: Instant,
         log: &mut Events<'_>,
     ) -> Result<bool> {
-        if opcode != list_poll::OPCODE || !server.answers_list_polls() {
+        if opcode != list_poll::OPCODE || !server.rules().list_polls.value {
             return Ok(false);
         }
         self.due = None;

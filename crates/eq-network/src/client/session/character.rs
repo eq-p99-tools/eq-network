@@ -6,6 +6,7 @@ use super::{
     ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::GameDialect;
 use eq_network_game::{
     appearance::WearChange,
     buffs::Buff,
@@ -60,17 +61,25 @@ impl PlayerRecord {
 /// Keeps the admitted player's level, skills, languages, disciplines, gems
 /// and appearance current, and holds what arrives about them before the
 /// admission until it can be told.
-#[derive(Default)]
 pub(super) struct Character {
-    eqmac: bool,
+    /// The client generation, which says how the server tells a new level.
+    program: GameDialect,
     staged: Staged,
 }
 
 impl Character {
-    pub(super) fn eqmac() -> Self {
+    pub(super) fn new(program: GameDialect) -> Self {
         Self {
-            eqmac: true,
-            ..Self::default()
+            program,
+            staged: Staged::default(),
+        }
+    }
+
+    const fn eqmac(&self) -> bool {
+        match self.program {
+            GameDialect::EqMac => true,
+            // RoF2's level updates are not read.
+            GameDialect::Titanium | GameDialect::Rof2 => false,
         }
     }
 }
@@ -123,7 +132,7 @@ impl Feature for Character {
             return;
         };
         let own = world.ready()
-            && !self.eqmac
+            && !self.eqmac()
             && world.own_spawn.is_some_and(|id| u32::from(id) == *spawn_id)
             && world
                 .player
@@ -163,6 +172,7 @@ impl Feature for Character {
         let Message::Event(event) = message else {
             return Ok(());
         };
+        let eqmac = self.eqmac();
         let staged = &mut self.staged;
         match event {
             WorldEvent::Skill { skill_id, value } if *skill_id < 100 => {
@@ -173,7 +183,7 @@ impl Feature for Character {
                 experience,
                 ..
             } => {
-                if self.eqmac {
+                if eqmac {
                     staged.eqmac(event);
                 } else {
                     staged.level = Some(*current);
@@ -181,7 +191,7 @@ impl Feature for Character {
                 }
             }
             WorldEvent::Experience(value) => {
-                if self.eqmac {
+                if eqmac {
                     staged.eqmac(event);
                 } else {
                     staged.experience = Some(*value);
@@ -278,7 +288,7 @@ impl Feature for Character {
                 // Guild requests read this record, independently of the spawn table.
                 player.apply_own_listing(*change);
             }
-            WorldEvent::Level { current, .. } if !self.eqmac || *current > player.level => {
+            WorldEvent::Level { current, .. } if !self.eqmac() || *current > player.level => {
                 player.level = *current;
             }
             WorldEvent::Skill { skill_id, value } => player.apply_skill(*skill_id, *value),
@@ -314,7 +324,7 @@ mod tests {
 
     #[test]
     fn eqmac_level_staging_coalesces_repeats_and_keeps_unknown_points_unknown() {
-        let mut character = Character::eqmac();
+        let mut character = Character::new(GameDialect::EqMac);
         let mut world = World::new(5);
         for experience in 0..1_000 {
             for event in [
@@ -348,7 +358,7 @@ mod tests {
     #[test]
     fn eqmac_wear_changes_stage_for_the_player_then_replace_and_clear_held_models() {
         use eq_network_game::appearance::{Appearance, TextureSlot, EQMAC_WEAR_CHANGE_OPCODE};
-        let mut character = Character::default();
+        let mut character = Character::new(GameDialect::Titanium);
         let mut world = World::new(5);
         *world.own_spawn = Some(7);
         let packet = |spawn_id: u16, slot: u8, material: u16| {
@@ -400,7 +410,7 @@ mod tests {
     #[test]
     fn the_server_fills_and_clears_the_players_gems() {
         use eq_network_game::spells::SpellUpdate;
-        let mut character = Character::default();
+        let mut character = Character::new(GameDialect::Titanium);
         let mut world = World::new(5);
         world.player.admit(testing::player(7));
         let slot = |spell_id, mode| {
@@ -422,7 +432,7 @@ mod tests {
 
     #[test]
     fn the_player_levels_and_learns() {
-        let mut character = Character::default();
+        let mut character = Character::new(GameDialect::Titanium);
         let mut world = World::new(5);
         world.player.admit(testing::player(7));
         for event in [
@@ -454,7 +464,7 @@ mod tests {
 
     #[test]
     fn the_player_learns_disciplines_and_languages() {
-        let mut character = Character::default();
+        let mut character = Character::new(GameDialect::Titanium);
         let mut world = World::new(5);
         // A list that arrives before the admission shapes the player.
         let mut list = vec![0; 100];
@@ -498,7 +508,7 @@ mod tests {
 
     #[test]
     fn what_arrives_before_the_admission_shapes_the_player_then_is_told() {
-        let mut character = Character::default();
+        let mut character = Character::new(GameDialect::Titanium);
         let mut world = World::new(5);
         for event in [
             WorldEvent::Level {
@@ -551,7 +561,7 @@ mod profile_tests {
 
     #[test]
     fn the_profile_read_before_admission_is_told_after_it() {
-        let mut character = Character::default();
+        let mut character = Character::new(GameDialect::Titanium);
         let mut world = World::new(5);
         let profile = vec![0; 19592];
         for message in eq_network_game::message::titanium(0x75df, &profile) {
@@ -572,7 +582,7 @@ mod profile_tests {
     /// experience, and sends nothing (6.524).
     #[test]
     fn the_profiles_bind_zone_is_told_once_after_admission() {
-        let mut character = Character::default();
+        let mut character = Character::new(GameDialect::Titanium);
         let mut world = World::new(5);
         let mut profile = vec![0; 19592];
         profile[24..28].copy_from_slice(&2u32.to_le_bytes());
@@ -605,7 +615,7 @@ mod profile_tests {
     /// the latest profile's.
     #[test]
     fn the_profiles_played_time_consent_and_banker_are_told_after_admission() {
-        let mut character = Character::default();
+        let mut character = Character::new(GameDialect::Titanium);
         let mut world = World::new(5);
         let mut profile = vec![0; 19592];
         for minutes in [10_u32, 42] {
@@ -652,7 +662,7 @@ mod profile_tests {
     /// profile is still told (6.524).
     #[test]
     fn an_unreadable_bind_zone_tells_none_and_keeps_the_rest() {
-        let mut character = Character::default();
+        let mut character = Character::new(GameDialect::Titanium);
         let mut world = World::new(5);
         let mut profile = vec![0; 19592];
         profile[24..28].copy_from_slice(&70_000u32.to_le_bytes());

@@ -1,5 +1,7 @@
 use super::*;
 use crate::world::Capability;
+use eq_network_game::chat::LinkExpansion;
+use eq_network_game::inventory::MoveRules;
 use eq_network_game::movement::MotionCommand;
 use eq_network_game::{
     command::titanium_camp,
@@ -18,6 +20,10 @@ const SENDER: Sender<'static> = Sender {
 struct Empty;
 
 impl ServerType for Empty {
+    fn rules(&self) -> &'static ServerRules {
+        Server::EqEmuRof2.rules()
+    }
+
     fn wire(&self) -> &'static dyn Wire {
         &Titanium
     }
@@ -166,7 +172,7 @@ fn deletion_is_explicit_for_each_checked_native_generation() {
         (ServerProtocol::Takp, Rules::EqMac),
         (ServerProtocol::Quarm, Rules::EqMac),
     ] {
-        assert_eq!(server_type(protocol).deletion(), Some(expected));
+        assert_eq!(server_type(protocol).rules().deletion.value, Some(expected));
     }
 }
 
@@ -175,14 +181,14 @@ fn a_new_server_type_starts_with_every_feature_off() {
     let empty: &dyn ServerType = &Empty;
     let setup = Setup::new("Tester", AutoEat::default());
     assert!(empty.features(&setup).is_empty());
-    assert_eq!(empty.inventory_move_rules(), None);
-    assert!(!empty.consider_npcs_by_level());
+    assert_eq!(empty.rules().inventory_moves.value, None);
+    assert!(!empty.rules().considers_by_level.value);
     assert!(empty.protect(&[0; 464]).unwrap().is_none());
-    assert!((empty.profile_turn() - 512.0).abs() < f32::EPSILON);
-    assert!(!empty.start_choice());
+    assert!((empty.rules().saved_heading_turn.value - 512.0).abs() < f32::EPSILON);
+    assert!(!empty.rules().start_choice.value);
     assert!(empty.creation().is_none());
-    assert!(empty.deletion().is_none());
-    assert_eq!(empty.spell_landing_flag(), None);
+    assert!(empty.rules().deletion.value.is_none());
+    assert_eq!(empty.rules().spell_landing_flag.value, None);
 }
 
 #[test]
@@ -191,16 +197,16 @@ fn the_rof2_placeholder_offers_nothing_on_the_refusing_wire() {
     assert_eq!(rof2.wire().dialect(), eq_network_game::GameDialect::Rof2);
     let setup = Setup::new("Tester", AutoEat::default());
     assert!(rof2.features(&setup).is_empty());
-    assert_eq!(rof2.inventory_move_rules(), None);
-    assert_eq!(rof2.titanium_chat_link_expansion(), None);
-    assert!(!rof2.consider_npcs_by_level());
+    assert_eq!(rof2.rules().inventory_moves.value, None);
+    assert_eq!(rof2.rules().chat_link_growth.value, None);
+    assert!(!rof2.rules().considers_by_level.value);
     assert!(rof2.protect(&[0; 464]).unwrap().is_none());
-    assert!(!rof2.start_choice());
-    assert!(!rof2.offers_gameplay_departures());
-    assert!((rof2.profile_turn() - 512.0).abs() < f32::EPSILON);
+    assert!(!rof2.rules().start_choice.value);
+    assert!(!rof2.rules().gameplay_departures.value);
+    assert!((rof2.rules().saved_heading_turn.value - 512.0).abs() < f32::EPSILON);
     assert!(rof2.creation().is_none());
-    assert!(rof2.deletion().is_none());
-    assert_eq!(rof2.spell_landing_flag(), None);
+    assert!(rof2.rules().deletion.value.is_none());
+    assert_eq!(rof2.rules().spell_landing_flag.value, None);
 }
 
 #[test]
@@ -211,10 +217,7 @@ fn only_eqemu_budgets_titanium_chat_link_expansion() {
         (ServerProtocol::Quarm, None),
         (ServerProtocol::Takp, None),
     ] {
-        assert_eq!(
-            super::super::titanium_chat_link_expansion(protocol),
-            expected
-        );
+        assert_eq!(protocol.rules().chat_link_growth.value, expected);
     }
     assert!(LinkExpansion::EQEMU_TITANIUM.fits(4095 - 22, 2));
     assert!(!LinkExpansion::EQEMU_TITANIUM.fits(4095 - 21, 2));
@@ -228,7 +231,7 @@ fn every_current_consider_policy_uses_the_received_color() {
         ServerProtocol::Quarm,
         ServerProtocol::Takp,
     ] {
-        assert!(!super::super::consider_npcs_by_level(protocol));
+        assert!(!protocol.rules().considers_by_level.value);
     }
 }
 
@@ -240,7 +243,7 @@ fn host_inventory_rules_come_from_the_policy_that_constructs_the_worker() {
         (ServerProtocol::Takp, MoveRules::Takp),
         (ServerProtocol::Quarm, MoveRules::Quarm),
     ] {
-        assert_eq!(super::super::inventory_move_rules(protocol), Some(rules));
+        assert_eq!(protocol.rules().inventory_moves.value, Some(rules));
         assert!(server_type(protocol)
             .inventory(&Setup::new("Synthetic", AutoEat::default()))
             .is_some());
@@ -365,17 +368,26 @@ fn the_titanium_servers_offer_the_bard_stop_request() {
 #[test]
 fn each_server_projects_its_selected_spell_landing_flag() {
     assert_eq!(
-        server_type(ServerProtocol::EqEmu).spell_landing_flag(),
+        server_type(ServerProtocol::EqEmu)
+            .rules()
+            .spell_landing_flag
+            .value,
         Some(4)
     );
     // TAKP and Quarm send flag 0 as a spell lands, to everyone near, and
     // flag 4 to the target and caster once it takes hold.
     for protocol in [ServerProtocol::Quarm, ServerProtocol::Takp] {
-        assert_eq!(server_type(protocol).spell_landing_flag(), Some(0));
+        assert_eq!(
+            server_type(protocol).rules().spell_landing_flag.value,
+            Some(0)
+        );
     }
     // Provider allowance is separate from attended deployed-server verification.
     assert_eq!(
-        server_type(ServerProtocol::Project1999).spell_landing_flag(),
+        server_type(ServerProtocol::Project1999)
+            .rules()
+            .spell_landing_flag
+            .value,
         Some(4)
     );
 }
@@ -477,7 +489,7 @@ fn eqmac_servers_provide_the_features_built_for_them() {
             eq_network_game::quarm::camp()
         );
         assert!(server.protect(&[0; 464]).unwrap().is_none());
-        assert!(!server.start_choice());
+        assert!(!server.rules().start_choice.value);
     }
 }
 
@@ -509,8 +521,8 @@ fn each_server_type_creates_characters_in_its_generation_or_not_at_all() {
 }
 
 #[test]
-fn p99_plays_on_its_own_worlds_and_the_test_world_while_the_rest_play_on_any() {
-    let p99 = server_type(ServerProtocol::Project1999);
+fn p99_plays_on_its_own_worlds_and_the_rest_on_any_but_those() {
+    let p99 = ServerProtocol::Project1999.server();
     for world in [
         "Project 1999: Green (Velious, PvE)",
         "Project 1999: Blue (Velious, PvE)",
@@ -519,7 +531,7 @@ fn p99_plays_on_its_own_worlds_and_the_test_world_while_the_rest_play_on_any() {
         "An Interesting Hole",
         "an interesting hole II",
     ] {
-        assert!(p99.plays_on(world), "{world}");
+        assert!(p99.shows(world), "{world}");
     }
     for world in [
         "Example EQEmu Server",
@@ -528,17 +540,18 @@ fn p99_plays_on_its_own_worlds_and_the_test_world_while_the_rest_play_on_any() {
         "A Hole",
         "",
     ] {
-        assert!(!p99.plays_on(world), "{world}");
+        assert!(!p99.shows(world), "{world}");
     }
     for protocol in [
         ServerProtocol::EqEmu,
         ServerProtocol::Quarm,
         ServerProtocol::Takp,
     ] {
-        let server = server_type(protocol);
-        for world in ["Example EQEmu Server", "Project 1999: Green", ""] {
-            assert!(server.plays_on(world), "{protocol:?} {world}");
+        let server = protocol.server();
+        for world in ["Example EQEmu Server", ""] {
+            assert!(server.shows(world), "{protocol:?} {world}");
         }
+        assert!(!server.shows("Project 1999: Green"), "{protocol:?}");
     }
 }
 
@@ -551,8 +564,8 @@ fn p99_protects_and_halves_saved_headings_while_eqemu_takes_falls() {
     );
     assert!(p99.protect(&[0; 464]).unwrap().is_some());
     assert!(p99.protect(&[0; 10]).is_err());
-    assert!((p99.profile_turn() - 256.0).abs() < f32::EPSILON);
-    assert!(p99.start_choice());
+    assert!((p99.rules().saved_heading_turn.value - 256.0).abs() < f32::EPSILON);
+    assert!(p99.rules().start_choice.value);
     // Falls and jumps follow the Titanium program; recorded P99 jump
     // notices use the same opcode and empty body.
     assert!(offers(p99).contains(&Capability::Falling));
@@ -564,8 +577,8 @@ fn p99_protects_and_halves_saved_headings_while_eqemu_takes_falls() {
         titanium_camp()
     );
     assert!(eqemu.protect(&[0; 464]).unwrap().is_none());
-    assert!((eqemu.profile_turn() - 512.0).abs() < f32::EPSILON);
-    assert!(eqemu.start_choice());
+    assert!((eqemu.rules().saved_heading_turn.value - 512.0).abs() < f32::EPSILON);
+    assert!(eqemu.rules().start_choice.value);
     assert!(offers(eqemu).contains(&Capability::Falling));
 }
 
@@ -636,12 +649,12 @@ fn p99_jump_uses_the_recorded_notice_only_after_motion_admission() {
 #[test]
 fn character_looks_are_kept_only_where_the_list_is_checked_to_carry_them() {
     use eq_network_game::GameDialect;
-    let listed = |protocol| server_type(protocol).character_preview();
+    let listed = |protocol| server_type(protocol).rules().character_preview.value;
     assert!(listed(ServerProtocol::EqEmu));
     assert!(listed(ServerProtocol::Takp));
     assert!(listed(ServerProtocol::Project1999));
     assert!(listed(ServerProtocol::Quarm));
-    assert!(!Empty.character_preview());
+    assert!(!Empty.rules().character_preview.value);
     let mut body = vec![0; 1620];
     body[..7].copy_from_slice(b"Example");
     body[640] = 30;
@@ -960,14 +973,19 @@ fn only_p99_has_been_watched_taking_the_machines_weekly_account() {
     // worlds take, but no report has been watched leaving for them, so
     // they keep the silent default until one is. Neither EQMac type
     // ever showed it under wine either.
-    assert!(server_type(ServerProtocol::Project1999).sends_system_info());
+    assert!(
+        server_type(ServerProtocol::Project1999)
+            .rules()
+            .system_info
+            .value
+    );
     for protocol in [
         ServerProtocol::EqEmu,
         ServerProtocol::Quarm,
         ServerProtocol::Takp,
     ] {
         assert!(
-            !server_type(protocol).sends_system_info(),
+            !server_type(protocol).rules().system_info.value,
             "{protocol:?} lists a send nobody has watched"
         );
     }
@@ -975,14 +993,19 @@ fn only_p99_has_been_watched_taking_the_machines_weekly_account() {
 
 #[test]
 fn only_p99_offers_the_opt_in_list_presence_reply() {
-    assert!(server_type(ServerProtocol::Project1999).answers_list_polls());
+    assert!(
+        server_type(ServerProtocol::Project1999)
+            .rules()
+            .list_polls
+            .value
+    );
     for protocol in [
         ServerProtocol::EqEmu,
         ServerProtocol::Quarm,
         ServerProtocol::Takp,
     ] {
         assert!(
-            !server_type(protocol).answers_list_polls(),
+            !server_type(protocol).rules().list_polls.value,
             "{protocol:?} offers a P99-only list reply"
         );
     }
@@ -997,7 +1020,7 @@ fn every_checked_server_type_offers_the_explicit_gameplay_departures_for_testing
         ServerProtocol::Takp,
     ] {
         assert!(
-            server_type(protocol).offers_gameplay_departures(),
+            server_type(protocol).rules().gameplay_departures.value,
             "{protocol:?} withholds the gameplay departures the owner is testing"
         );
     }
@@ -1086,11 +1109,14 @@ fn p99_offers_existing_titanium_features_without_an_attended_gate() {
             "{name}"
         );
     }
-    assert!(p99.character_preview());
+    assert!(p99.rules().character_preview.value);
     assert!(p99.chat_channels());
-    assert!(p99.start_choice());
-    assert_eq!(p99.spell_landing_flag(), eqemu.spell_landing_flag());
-    assert_eq!(p99.spell_landing_flag(), Some(4));
+    assert!(p99.rules().start_choice.value);
+    assert_eq!(
+        p99.rules().spell_landing_flag.value,
+        eqemu.rules().spell_landing_flag.value
+    );
+    assert_eq!(p99.rules().spell_landing_flag.value, Some(4));
     assert!(p99
         .casting(&setup)
         .unwrap()
@@ -1253,7 +1279,7 @@ fn titanium_auto_consent_requires_an_explicit_current_admission_command() {
 
 #[test]
 fn event_save_allowance_has_one_server_policy_owner() {
-    assert!(!Empty.event_saves());
+    assert!(!Empty.rules().event_saves.value);
     for (protocol, expected) in [
         (ServerProtocol::Project1999, true),
         (ServerProtocol::EqEmu, true),
@@ -1262,12 +1288,9 @@ fn event_save_allowance_has_one_server_policy_owner() {
         (ServerProtocol::EqEmuRof2, false),
     ] {
         assert_eq!(
-            server_type(protocol).event_saves(),
+            server_type(protocol).rules().event_saves.value,
             expected,
             "{protocol:?}"
         );
     }
-    let source = include_str!("../feature.rs");
-    assert!(source.contains("taken: super::servers::server_type(config.protocol).event_saves()"));
-    assert!(!source.contains("P99's is built, but off until"));
 }

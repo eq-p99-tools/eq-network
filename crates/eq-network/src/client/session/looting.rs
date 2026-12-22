@@ -6,6 +6,7 @@ use super::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
+use eq_network_game::server_rules::ServerRules;
 use eq_network_game::{loot::LootAnswer, stamp::Admitted};
 use eq_network_game::{loot::LootCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{
@@ -18,13 +19,6 @@ use std::{
     collections::BTreeSet,
     time::{Duration, Instant},
 };
-
-/// The `EQMac` servers' pause between item requests on one corpse: TAKP's
-/// and Quarm's `Corpse::loot_cooldown_timer` is 10 ms (`zone/corpse.cpp`,
-/// TAKP 44afcbf and Quarm fc75fcf). `Corpse::LootCorpseItem` checks it just
-/// after its echo and ends the loot when a request comes sooner; a request
-/// that passes restarts it.
-pub(super) const EQMAC_ITEM_PACE: Duration = Duration::from_millis(10);
 
 /// Retains original host context even when shared validation rejects a command.
 fn disposition(command: &ClientCommand, status: LootRequestStatus) -> Option<WorldEvent> {
@@ -111,22 +105,15 @@ pub(super) struct Looting {
 }
 
 impl Looting {
-    /// Quarm's `CheckCursorEmptyWhenLooting` defaults true. Use the existing
-    /// inventory projection, without treating a prediction as a move hold.
-    pub(super) fn requiring_empty_cursor() -> Self {
+    /// Looting under the server's rules. The cursor is taken from the
+    /// inventory as projected, without treating a prediction as a move hold.
+    /// An item request sent sooner than the server's pace is refused, so it
+    /// can be asked again.
+    pub(super) fn new(rules: &ServerRules) -> Self {
         Self {
-            require_empty_cursor: true,
+            require_empty_cursor: rules.loot_empty_cursor.value,
+            item_pace: rules.loot_item_pace.value,
             ..Self::default()
-        }
-    }
-
-    /// Never sends an item request sooner than `pace` after the last one on
-    /// the same corpse; one asked sooner is refused, so it can be asked
-    /// again ([`EQMAC_ITEM_PACE`]).
-    pub(super) fn with_item_pace(self, pace: Duration) -> Self {
-        Self {
-            item_pace: Some(pace),
-            ..self
         }
     }
 
@@ -269,6 +256,14 @@ enum Listing {
 }
 
 impl Feature for Looting {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("loot_empty_cursor", self.require_empty_cursor.to_string()),
+            ("loot_item_pace", format!("{:?}", self.item_pace)),
+        ]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         use crate::world::Capability;
         vec![Capability::Looting]
@@ -376,13 +371,17 @@ impl Feature for Looting {
 mod tests {
     use super::super::feature::testing;
     use super::*;
+    use eq_network_game::server_rules::Server;
 
     /// The `EQMac` servers end the loot for an item request sooner than 10 ms
     /// after the last on the corpse, so none is sent sooner; one refused can
     /// be asked again once the pause has passed.
     #[test]
     fn item_requests_on_one_corpse_wait_for_the_servers_pause() {
-        let mut looting = Looting::default().with_item_pace(EQMAC_ITEM_PACE);
+        let mut looting = Looting {
+            item_pace: Server::Takp.rules().loot_item_pace.value,
+            ..Looting::default()
+        };
         let mut world = World::new(5);
         world.player.admit(testing::player(7));
         *world.own_spawn = Some(7);

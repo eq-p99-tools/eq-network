@@ -9,6 +9,7 @@ use super::{
 };
 use anyhow::Result;
 use eq_network_game::group::GroupCommand;
+use eq_network_game::server_rules::GroupRequests;
 use eq_network_game::{
     group::{GroupUpdate, InvitationId, InvitationKind, InvitationRefusal, TitaniumRequest},
     message::Message,
@@ -63,9 +64,9 @@ struct Invitation {
 }
 
 /// One owner for this admission's invitations and membership guards.
-#[derive(Default)]
 pub(super) struct Groups {
-    native: bool,
+    /// The packets requests go in, and what must be known first.
+    requests: GroupRequests,
     invitation: Option<Invitation>,
     next_generation: u64,
     joining: bool,
@@ -76,11 +77,25 @@ pub(super) struct Groups {
 }
 
 impl Groups {
-    /// Native Titanium requests, without changing emulator compatibility.
-    pub(super) fn titanium() -> Self {
+    /// Groups whose requests go as the server takes them.
+    pub(super) const fn new(requests: GroupRequests) -> Self {
         Self {
-            native: true,
-            ..Self::default()
+            requests,
+            invitation: None,
+            next_generation: 0,
+            joining: false,
+            rejected: None,
+            group: None,
+            membership_known: false,
+            staged: Vec::new(),
+        }
+    }
+
+    /// Whether requests are the Titanium program's own.
+    const fn native(&self) -> bool {
+        match self.requests {
+            GroupRequests::Native => true,
+            GroupRequests::Stock => false,
         }
     }
 
@@ -204,7 +219,7 @@ impl Groups {
             return Ok(());
         };
         let inviter = invitation.inviter.clone();
-        let request = if self.native {
+        let request = if self.native() {
             Request::TitaniumGroup(if accept {
                 TitaniumRequest::Follow {
                     inviter: inviter.clone(),
@@ -235,6 +250,11 @@ impl Groups {
 }
 
 impl Feature for Groups {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![("group_requests", format!("{:?}", self.requests))]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         vec![crate::world::Capability::Grouping]
     }
@@ -299,7 +319,7 @@ impl Feature for Groups {
         match &stamped.command {
             GroupCommand::Invite { name, .. } => {
                 let name = name.trim();
-                if self.native && !self.membership_known {
+                if self.native() && !self.membership_known {
                     return Err(
                         Refused::because("Group membership has not been reported yet.").into(),
                     );
@@ -307,7 +327,7 @@ impl Feature for Groups {
                 if let Some((reason, string_id)) = self.refusal(name, out.sender.name) {
                     return Err(Refused::because(reason).officially(string_id).into());
                 }
-                if self.native
+                if self.native()
                     && (self.joining || self.group.as_ref().is_some_and(|g| g.leader.is_none()))
                 {
                     return Err(
@@ -319,7 +339,7 @@ impl Feature for Groups {
                     .as_ref()
                     .and_then(|group| group.leader.as_ref())
                     .is_some_and(|leader| leader.eq_ignore_ascii_case(out.sender.name));
-                let request = if self.native {
+                let request = if self.native() {
                     Request::TitaniumGroup(TitaniumRequest::Invite {
                         player: name.to_owned(),
                         leading,
@@ -357,7 +377,7 @@ impl Feature for Groups {
                 Ok(self.answer(matches!(stamped.command, GroupCommand::Follow { .. }), out)?)
             }
             GroupCommand::Disband if self.invitation.is_some() => Ok(self.answer(false, out)?),
-            GroupCommand::Disband => Ok(out.request(&if self.native {
+            GroupCommand::Disband => Ok(out.request(&if self.native() {
                 Request::TitaniumGroup(TitaniumRequest::Leave)
             } else {
                 Request::Disband
@@ -372,7 +392,7 @@ impl Feature for Groups {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         if let Some((inviter, reason)) = self.rejected.take() {
-            if self.native {
+            if self.native() {
                 out.request_or_end(&Request::TitaniumGroup(TitaniumRequest::Refuse {
                     inviter,
                     reason,

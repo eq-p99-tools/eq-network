@@ -326,19 +326,23 @@ const READ_ITEM_KINDS: [u32; 8] = [0, 0x64, 0x65, 0x66, 0x67, 0x69, 0x6a, 0x6b];
 /// Adds, where nothing read a Titanium packet, its kind where that has no
 /// reader: the opcode stands for many messages and the first word says
 /// which, as an item packet's place (tribute, charm, recovery and parcel
-/// items have none) or a raid update's action.
+/// items have none) or a raid update's action. What comes at every zone-in
+/// and tells nothing new is skipped instead.
 fn titanium_unread_kind(opcode: u16, body: &[u8], mut messages: Vec<Message>) -> Vec<Message> {
     if let (Ok(kind), true) = (crate::read::word(body, 0), messages.is_empty()) {
-        let unread = match opcode {
-            crate::merchant::ITEM_PACKET_OPCODE => !READ_ITEM_KINDS.contains(&kind),
-            crate::raid::UPDATE_OPCODE => true,
-            _ => false,
-        };
-        if opcode == crate::raid::UPDATE_OPCODE && kind == crate::raid::ZONE_IN {
-            messages.push(Message::Skipped("the raid update of every zone-in"));
-        } else if unread {
-            messages.push(Message::UnknownKind(kind));
-        }
+        messages.extend(match (opcode, kind) {
+            (crate::raid::UPDATE_OPCODE, crate::raid::ZONE_IN) => {
+                Some(Message::Skipped("the raid update of every zone-in"))
+            }
+            (crate::listing::APPEARANCE_OPCODE, crate::appearance::OWN_SPAWN_ID) => Some(
+                Message::Skipped("the player's own spawn ID, which their spawn gave already"),
+            ),
+            (crate::merchant::ITEM_PACKET_OPCODE, kind) if !READ_ITEM_KINDS.contains(&kind) => {
+                Some(Message::UnknownKind(kind))
+            }
+            (crate::raid::UPDATE_OPCODE, kind) => Some(Message::UnknownKind(kind)),
+            _ => None,
+        });
     }
     messages
 }

@@ -100,6 +100,11 @@ impl BleedingOut {
 }
 
 impl Feature for BleedingOut {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![("own_death_report", format!("{:?}", Some(self.threshold)))]
+    }
+
     fn capabilities(&self) -> Vec<Capability> {
         vec![Capability::BleedingOut]
     }

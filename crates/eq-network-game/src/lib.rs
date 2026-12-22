@@ -171,6 +171,7 @@ pub mod rof2_spellbook;
 pub mod rof2_world;
 /// A world's rules, and the expansions it lets the account play.
 pub mod rules;
+pub mod server_rules;
 /// The worlds a login server lists, and the player's choice among them.
 pub mod servers;
 /// The choices a player makes for their character on the server.

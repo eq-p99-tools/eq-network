@@ -28,9 +28,13 @@ fn failing_the_first_or_second_send_keeps_the_submitted_prefix_explicit() {
             0
         }
     }
-    for (p99, before_failure) in [(false, 0), (true, 0), (true, 1)] {
+    for (cancel, before_failure) in [
+        (BuffCancel::OneRecord, 0),
+        (BuffCancel::FadeThenClear, 0),
+        (BuffCancel::FadeThenClear, 1),
+    ] {
         let (mut buffs, mut world, command) = fixture();
-        buffs.p99 = p99;
+        buffs.cancel = cancel;
         let config =
             crate::client::ClientConfig::new("EXAMPLE", "EXAMPLE", "Constructed", "Constructed");
         let mut events = Vec::new();
@@ -92,7 +96,7 @@ fn fixture() -> (Buffs, World, ClientCommand) {
     let mut world = World::new(5);
     *world.own_spawn = Some(7);
     world.player.admit(testing::player(7));
-    let mut buffs = Buffs::default();
+    let mut buffs = Buffs::new(BuffCancel::OneRecord);
     buffs.snapshot(&[None, None, None, Some(buff(42))]);
     buffs.revision = 1;
     let command = cancel_of(Request {
@@ -111,7 +115,7 @@ fn a_mac_cancellation_is_one_twenty_byte_record_and_only_for_a_beneficial_buff()
     let wire = &crate::client::session::wire::EqMac;
     let (_, mut world, command) = fixture();
     let fresh = || {
-        let mut buffs = Buffs::eqmac();
+        let mut buffs = Buffs::new(BuffCancel::MacRecord);
         buffs.snapshot(&[None, None, None, Some(buff(42))]);
         buffs.revision = 1;
         buffs
@@ -182,7 +186,7 @@ fn update(entity_id: u32, spell_id: u32, replacement: Option<Buff>) -> Message {
 #[test]
 fn p99_pair_changes_no_membership_until_a_received_named_fade() {
     let (mut buffs, mut world, command) = fixture();
-    buffs.p99 = true;
+    buffs.cancel = BuffCancel::FadeThenClear;
     let [first, clear] = cancel::project1999_packets(7, 3, 42).unwrap();
     let outcome = testing::run(|out| {
         buffs.handle(&command, &mut world, out)?;

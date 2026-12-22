@@ -8,6 +8,7 @@ use super::super::{
 use super::*;
 use crate::client::{ClientConfig, ServerProtocol};
 use eq_network_game::loot::LootCommand;
+use eq_network_game::server_rules::Server;
 use eq_network_game::{
     command::EncodedCommand,
     exchange::Partner,
@@ -145,7 +146,7 @@ fn the_dead_no_spawn_and_a_pending_merchant_or_trade_send_nothing() {
 #[test]
 fn roleplay_and_anonymous_save_after_their_appearance_update() {
     let mut world = standing(ServerProtocol::EqEmu);
-    let mut listing = Listing::new(false);
+    let mut listing = Listing::new(Server::EqEmu.rules(), false);
     for (command, reason) in [
         (
             ClientCommand::Listing(Stamp::now(5).on(ListingCommand::ToggleRoleplay)),

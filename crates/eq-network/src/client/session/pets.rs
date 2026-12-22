@@ -10,6 +10,7 @@ use eq_network_game::{
     message::Message,
     pets::{PetCommand, PetIdentity},
     request::Request,
+    server_rules::PetOrders,
     world::{SpawnKind, WorldEvent},
 };
 use eq_network_game::{pets::PetRequest, stamp::Stamped};
@@ -21,34 +22,14 @@ pub(super) struct Owner(());
 /// This feature's token for [`super::feature::Owned::write`].
 const OWNER: Owner = Owner(());
 
-/// The set of pet orders a server provider exposes.
-pub(super) enum PetOrderSet {
-    Classic,
-    Expanded,
-    /// TAKP's and Quarm's: every command their handlers know
-    /// ([`PetCommand::on_eqmac`]; 6.595).
-    EqMac,
-}
-
-impl PetOrderSet {
-    /// Whether the server type takes the command.
-    const fn allows(&self, order: PetCommand) -> bool {
-        match self {
-            Self::Classic => order.in_classic_order_set(),
-            Self::Expanded => true,
-            Self::EqMac => order.on_eqmac(),
-        }
-    }
-}
-
 /// Projects the entity table's commandable pet and sends its orders.
 pub(super) struct Pets {
-    orders: PetOrderSet,
+    orders: PetOrders,
     revision: u64,
 }
 
 impl Pets {
-    pub(super) const fn new(orders: PetOrderSet) -> Self {
+    pub(super) const fn new(orders: PetOrders) -> Self {
         Self {
             orders,
             revision: 0,
@@ -87,6 +68,11 @@ impl Pets {
 }
 
 impl Feature for Pets {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![("pet_orders", format!("{:?}", self.orders))]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         vec![crate::world::Capability::Pets]
     }

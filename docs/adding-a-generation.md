@@ -32,10 +32,12 @@ server's rules, not copy them.
   refusal), or it is labelled inferred with a recording checklist item.
 - **Server-software rules** follow what the server does with what it is sent: how inventory moves
   settle (`MoveRules`), how it interprets item records (`ItemRules`), its spell landing flag, chat
-  link growth, which features it offers. They are `ServerType` methods
-  (`eq-network/src/client/session/servers.rs`). Feature constructors used by more than one server
-  type sit in that file's `shared` module. A second server type for the same software calls the
-  same `shared` constructors and returns the same rule values. Don't write a second copy of them.
+  link growth. They are fields of `ServerRules` (`eq-network-game/src/server_rules.rs`), answered
+  for each server in a file of its own beside it, each with what the answer rests on. A second
+  server type for the same software takes its answers from the first one's file, as P99's takes
+  stock `EQEmu`'s, and marks them `assumed` until they are checked there.
+- **What is offered** stays with the `ServerType` (`eq-network/src/client/session/servers.rs`).
+  Feature constructors used by more than one server type sit in that file's `shared` module.
 
 ## Steps
 
@@ -54,15 +56,13 @@ server's rules, not copy them.
 4. **Login and world.** Next to `login::titanium` and `login::eqmac::login`, and next to
    `world::titanium`, with admission next to `TitaniumAdmission` and `EqMacAdmission`.
 5. **The server type.** A `ServerProtocol` variant (with `default_endpoint`, its generation in
-   `From<ServerProtocol> for GameDialect`, and a `FromStr` name once it can log in) and a
-   `ServerType` implementation
-   whose `wire()` returns the new wire. Offer a feature once the server's source, a recording or a
-   live check shows how that server handles it, and say which in the method's comment. A missing
-   live check is noted there and does not withhold the feature on its own. The README's
-   capability table needs a column for the type, and `zone/readme_tests.rs` holds it to the code.
-   Server-software rules are shared, as above.
-   `ServerType::item_rules()` keeps its default: it only says how the shared `EQMac` inventory
-   records are read, and is inert for any other generation's wire.
+   `From<ServerProtocol> for GameDialect`, and a `FromStr` name once it can log in), a `Server`
+   variant with its file in `server_rules/`, which doesn't build until every rule is answered, and
+   a `ServerType` implementation whose `wire()` returns the new wire and whose `rules()` returns
+   that file's value. Offer a feature once the server's source, a recording or a live check shows
+   how that server handles it, and say which in the method's comment. A missing live check is noted
+   there and does not withhold the feature on its own. The README's capability table needs a column
+   for the type, and `zone/readme_tests.rs` holds it to the code.
 6. **eq-client.** Repin, then follow the compiler there too. See eq-client's ARCHITECTURE.md,
    "Client generations".
 

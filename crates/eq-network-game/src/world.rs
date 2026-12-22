@@ -1389,11 +1389,10 @@ pub enum WorldEvent {
         /// nothing past it, and servers log targets beyond it as possible cheats.
         /// None when the dialect has not reported it.
         far_clip: Option<f32>,
-        /// The effect flag of a spell action (`SpellEffect::effect_flag`)
-        /// that says the spell landed on its target, so a front end can draw
-        /// the landing; None where it is unchecked for the server type, and
-        /// then no action says so.
-        spell_landing_flag: Option<u8>,
+        /// The server, whose rules ([`Server::rules`](crate::server_rules::Server::rules))
+        /// hold until the next admission. It is the one the host's
+        /// configuration chose.
+        server: crate::server_rules::Server,
     },
     /// Canonical session receipt-time carrier state, generated from the
     /// ordinary spawn events; no opcode of its own.

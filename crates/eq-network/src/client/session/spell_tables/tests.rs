@@ -37,11 +37,7 @@ fn public_provider_accessor_uses_the_emitting_policy_before_receiving_anything()
             ClientIdentity::new("example-device", "example-user"),
         )
         .unwrap();
-        assert_eq!(client.spell_table_policy(), expected);
-        let emits = super::super::servers::server_type(protocol)
-            .spell_tables()
-            .is_some();
-        assert_eq!(emits, client.spell_table_policy().requires_server_tables());
+        assert_eq!(client.server_rules().spell_tables.value, expected);
     }
 }
 
@@ -54,7 +50,7 @@ fn provider_requirement_agrees_with_valid_and_failed_table_delivery() {
         ServerProtocol::Takp,
     ] {
         let server = super::super::servers::server_type(protocol);
-        let requires = provider_policy(protocol).requires_server_tables();
+        let requires = protocol.rules().spell_tables.value.requires_server_tables();
         let config = ClientConfig::for_protocol(
             protocol,
             "EXAMPLE_ACCOUNT",

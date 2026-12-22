@@ -419,7 +419,15 @@ impl Feature for Exchanges {
             }
         });
         if !current {
-            *message = Message::Dropped("trade news that fits no trade under way");
+            // EQEmu's `SendLogoutPackets` (`zone/client.cpp`) cancels a trade
+            // at every departure, open or not, and Quarm echoes the player's
+            // own cancel.
+            *message =
+                if world.exchange.is_none() && matches!(update, ExchangeUpdate::Cancelled { .. }) {
+                    Message::Skipped("a trade's cancel with no trade open")
+                } else {
+                    Message::Dropped("trade news that fits no trade under way")
+                };
         }
     }
 

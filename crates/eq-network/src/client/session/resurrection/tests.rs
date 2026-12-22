@@ -1,5 +1,6 @@
 use super::super::feature::testing;
 use super::*;
+use eq_network_game::server_rules::Server;
 use eq_network_game::stamp::Stamp;
 use eq_network_game::{
     confirmations::ConsentId,
@@ -22,7 +23,7 @@ fn offer(name: &[u8]) -> Message {
 
 #[test]
 fn p99_resurrection_answers_the_current_addressed_offer_without_local_recovery() {
-    let mut resurrection = Resurrection::project1999();
+    let mut resurrection = Resurrection::new(Server::Project1999.rules());
     let mut world = World::new(5);
     let mut player = testing::player(7);
     player.name = "Tester".into();
@@ -61,7 +62,7 @@ fn p99_resurrection_answers_the_current_addressed_offer_without_local_recovery()
 
 #[test]
 fn only_the_admitted_recipient_can_answer_and_expiry_only_declines_once() {
-    let mut resurrection = Resurrection::default();
+    let mut resurrection = Resurrection::new(Server::EqEmu.rules());
     let mut world = World::new(5);
     let mut player = testing::player(7);
     player.name = "Tester".into();
@@ -179,7 +180,7 @@ fn gap_reasons(events: &[ClientEvent]) -> Vec<String> {
 fn a_mac_yes_echoes_the_offer_and_follows_only_its_own_completion() {
     use eq_network_game::resurrection::{eqmac_offer, EQMAC_ANSWER_OPCODE};
     let (body, done) = eqmac_records();
-    let mut resurrection = Resurrection::eqmac(Duration::from_secs(3600));
+    let mut resurrection = Resurrection::new(Server::Takp.rules());
     let mut world = eqmac_world();
 
     // A completion before any yes is a gap, and moves nobody.
@@ -273,7 +274,7 @@ fn a_mac_no_or_a_transfer_leaves_no_completion_to_follow() {
     let (body, done) = eqmac_records();
     let offer = Message::Resurrection(eqmac_offer(&body).unwrap());
     for decline in [true, false] {
-        let mut resurrection = Resurrection::eqmac(Duration::from_secs(3600));
+        let mut resurrection = Resurrection::new(Server::Takp.rules());
         let mut world = eqmac_world();
         let opened = testing::run_on(&super::super::wire::EqMac, |out| {
             resurrection.observe(&offer, &mut world, out)
@@ -313,7 +314,7 @@ fn a_mac_no_or_a_transfer_leaves_no_completion_to_follow() {
 #[test]
 fn titanium_never_follows_a_resurrection_completion() {
     let (_, done) = eqmac_records();
-    let mut resurrection = Resurrection::default();
+    let mut resurrection = Resurrection::new(Server::EqEmu.rules());
     let mut world = eqmac_world();
     let outcome = testing::run(|out| resurrection.observe(&completion(&done), &mut world, out));
     assert_eq!(

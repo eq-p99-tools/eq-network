@@ -204,19 +204,18 @@ impl Held {
 }
 
 /// What goes out at once while a Bard's song is kept, though it waits for
-/// any other cast. The Titanium program holds nothing because of a song:
-/// each of its gates tests for a spell held that isn't a song (read
-/// R49-21d). The rest still wait during a song: the program's side of
-/// them is unread.
+/// any other cast. Most of the Titanium program's gates test for a spell held
+/// that isn't a song (read R49-21d). The rest still wait during a song: an
+/// item's click effect because the program refuses it too (0x51a2f5, with
+/// string 12082 for a Bard), the others because its side of them is unread.
 fn goes_during_song(command: &ClientCommand) -> bool {
     match command {
         // The strike gate 0x47c9c6 lets class 8 through.
         ClientCommand::Skill(Stamped { command: SkillCommand::Use { ability, .. }, .. }) => ability.strikes(),
-        // Right-click use (0x519da6) and an item's click-cast (0x411f3d's
-        // item path, which starts the item cast alongside the song). The
-        // belt uses the same click path. Left-click moves (0x519356); a
-        // cursor move needs no cast anyway.
-        ClientCommand::Inventory(Stamped { command: InventoryCommand::Use(_) | InventoryCommand::UseBelt(_) | InventoryCommand::Move(_), .. })
+        // Left-click moves (0x519356); a cursor move needs no cast anyway.
+        // [I] A belt item starts its cast alongside the song, which 0x411f3d's
+        // item path allows a Bard; the belt's own gate is unread.
+        ClientCommand::Inventory(Stamped { command: InventoryCommand::UseBelt(_) | InventoryCommand::Move(_), .. })
         // [I] A ranged attack is taken as a strike; its gate is unread.
         | ClientCommand::Combat(Stamped { command: CombatCommand::Ranged(_), .. })
         // A gem click while singing stops the song and casts nothing

@@ -22,7 +22,9 @@ use eq_network_game::{
     },
     world::{SpawnKind, WorldEvent},
 };
-use eq_network_game::{stamp::Admitted, training::TrainingAnswer, waits::WaitedRequest};
+use eq_network_game::{
+    server_rules::SkillTraining, stamp::Admitted, training::TrainingAnswer, waits::WaitedRequest,
+};
 use std::time::Instant;
 
 /// Why a guildmaster's answer is dropped.
@@ -60,25 +62,8 @@ pub(super) struct Training {
     points: Option<u32>,
     /// The highest level the player reached in this zone.
     highest_level: u8,
-    /// P99 follows native admission and press-time practice spending.
-    p99: bool,
-    /// TAKP and Quarm: `EQEmu`'s projection, priced by the guildmaster's
-    /// scale, with languages under the `EQMac` program's gate (6.597).
-    eqmac: bool,
-}
-
-impl Default for Training {
-    fn default() -> Self {
-        Self {
-            trainer: None,
-            openings: Waiting::new(WaitedRequest::TrainingOpening),
-            practices: Waiting::new(WaitedRequest::Practice),
-            points: None,
-            highest_level: 0,
-            p99: false,
-            eqmac: false,
-        }
-    }
+    /// When a practice is paid for, and under whose checks.
+    rule: SkillTraining,
 }
 
 /// A guildmaster the player asked to train with.
@@ -116,26 +101,22 @@ const EQMAC_TRAINER_LIMIT: u32 = 0x327f;
 const EQMAC_CANNOT_AFFORD: u32 = 0x2f21;
 
 impl Training {
-    /// P99 uses native admission fields and keeps skill and point authority separate.
-    pub(super) fn project1999() -> Self {
+    /// Training under the server's own rule.
+    pub(super) const fn new(rule: SkillTraining) -> Self {
         Self {
-            p99: true,
-            ..Self::default()
-        }
-    }
-
-    /// TAKP and Quarm (6.597).
-    pub(super) fn eqmac() -> Self {
-        Self {
-            eqmac: true,
-            ..Self::default()
+            trainer: None,
+            openings: Waiting::new(WaitedRequest::TrainingOpening),
+            practices: Waiting::new(WaitedRequest::Practice),
+            points: None,
+            highest_level: 0,
+            rule,
         }
     }
 
     /// Whether a received value raised a skill from `from`: on TAKP and
     /// Quarm an untrained skill's 254 falls to its first trained value.
     fn raised(&self, from: u32, value: u32) -> bool {
-        if self.eqmac && from >= EQMAC_UNTRAINED {
+        if self.rule.mac() && from >= EQMAC_UNTRAINED {
             value < EQMAC_UNTRAINED
         } else {
             value > from
@@ -182,7 +163,7 @@ impl Training {
         {
             return Ok(());
         }
-        if self.p99 && self.trainer.is_some() {
+        if self.rule.at_press() && self.trainer.is_some() {
             return Err(
                 Refused::because("Finish training with the current guildmaster first.").into(),
             );
@@ -235,7 +216,7 @@ impl Training {
         }) else {
             return refuse("You are not training with a guildmaster.");
         };
-        if self.p99 {
+        if self.rule.at_press() {
             Self::eligible(trainer, world).map_err(Refused::because)?;
             if self.points.is_none() {
                 return refuse("The practice point balance is unknown.");
@@ -273,18 +254,18 @@ impl Training {
             .and_then(|player| subject.value(player));
         let value = match value {
             Some(value) => value,
-            None if self.p99 || matches!(subject, TrainingSubject::Language(_)) => {
+            None if self.rule.at_press() || matches!(subject, TrainingSubject::Language(_)) => {
                 return refuse("Your current skill value is unknown.")
             }
             None => 0,
         };
         // TAKP's and Quarm's untrained skill is a new one, priced at nothing.
-        let priced = if self.eqmac && value >= EQMAC_UNTRAINED {
+        let priced = if self.rule.mac() && value >= EQMAC_UNTRAINED {
             0
         } else {
             value
         };
-        if self.p99
+        if self.rule.at_press()
             && matches!(subject, TrainingSubject::Language(_))
             && priced >= training::LANGUAGE_CAP
         {
@@ -294,10 +275,10 @@ impl Training {
             return refuse("You cannot be trained any further in that skill.");
         }
         let cost = match offer.price_scale {
-            Some(scale) if self.eqmac => training::eqmac_practice_cost(priced, scale),
+            Some(scale) if self.rule.mac() => training::eqmac_practice_cost(priced, scale),
             _ => training::practice_cost(priced),
         };
-        if self.p99 && cost > 0 && world.coins.purse.is_none() {
+        if self.rule.at_press() && cost > 0 && world.coins.purse.is_none() {
             return refuse("Your purse balance is unknown.");
         }
         let purse = world.coins.purse.map_or(0, |coins| coins.total_copper());
@@ -315,12 +296,12 @@ impl Training {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Handled {
-        if let (true, TrainingSubject::Language(language)) = (self.eqmac, subject) {
+        if let (true, TrainingSubject::Language(language)) = (self.rule.mac(), subject) {
             return self.train_eqmac_language(command, language, world, out);
         }
         let (trainer, from, cost) = match self.practice(subject, world) {
             Ok(practice) => practice,
-            Err(reason) if self.p99 => {
+            Err(reason) if self.rule.at_press() => {
                 let language = matches!(subject, TrainingSubject::Language(_));
                 let string_id = match reason.reason() {
                     "You do not have any practice points left." => Some(0x327d),
@@ -362,7 +343,7 @@ impl Training {
             TrainingSubject::Skill(skill) => Request::Train { trainer, skill },
             TrainingSubject::Language(_) => Request::Practice { trainer, subject },
         };
-        if self.p99 {
+        if self.rule.at_press() {
             out.request(&request)?;
             // Native 0x56b48e spends at the press, never on skill-up.
             // Commit only after the transport accepts the request.
@@ -394,7 +375,7 @@ impl Training {
         let Some(trainer) = self.trainer.take() else {
             return Ok(());
         };
-        if !self.p99 || trainer.offer.is_some() {
+        if !self.rule.at_press() || trainer.offer.is_some() {
             if let Err(error) = out.request(&Request::EndTraining(trainer.spawn_id)) {
                 self.trainer = Some(trainer);
                 return Err(error);
@@ -421,7 +402,7 @@ impl Training {
     fn reply_current(&self, reply: &TrainingReply, world: &World) -> bool {
         world.own_spawn.map(u32::from) == Some(reply.trainee)
             && Self::eligible(reply.offer.trainer, world).is_ok()
-            && (!self.p99 || world.ready() && !world.lifecycle.blocks_motion())
+            && (!self.rule.at_press() || world.ready() && !world.lifecycle.blocks_motion())
     }
 
     /// Tracks P99 trainer lifecycle; received skills never spend again.
@@ -628,6 +609,11 @@ impl Training {
 }
 
 impl Feature for Training {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![("skill_training", format!("{:?}", self.rule))]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         vec![crate::world::Capability::Training]
     }
@@ -704,7 +690,7 @@ impl Feature for Training {
                 })))?;
         }
         self.practices.tick(now, world.session_id(), out)?;
-        let left = self.p99
+        let left = self.rule.at_press()
             && self.trainer.as_ref().is_some_and(|trainer| {
                 world.lifecycle.blocks_motion() || Self::eligible(trainer.spawn_id, world).is_err()
             });
@@ -717,14 +703,14 @@ impl Feature for Training {
     /// Scopes opening replies and preserves `EQEmu`'s existing skill projection.
     fn explain(&mut self, message: &mut Message, world: &World, _now: Instant) {
         if let Message::TrainingReply(reply) = message {
-            let current = (reply.accepted || !self.p99)
+            let current = (reply.accepted || !self.rule.at_press())
                 && self.reply_current(reply, world)
                 && self
                     .openings
                     .answered(|trainer| *trainer == reply.offer.trainer)
                     .is_some();
             if current {
-                let mut offer = if self.p99 {
+                let mut offer = if self.rule.at_press() {
                     training::p99_offer(reply.offer.clone())
                 } else {
                     reply.offer.clone()
@@ -733,7 +719,7 @@ impl Feature for Training {
                 // speaks, each to the guildmaster's byte for it (TAKP and
                 // Quarm send 201 for every one), and gates the practice
                 // itself (6.597); without the installed table, none.
-                let eqmac_caps = self.eqmac.then(|| {
+                let eqmac_caps = self.rule.mac().then(|| {
                     (0..training::LANGUAGES)
                         .map(|language| {
                             let speaks = world.player.as_ref().is_some_and(|player| {
@@ -751,7 +737,7 @@ impl Feature for Training {
                 });
                 offer.language_caps = (0..training::LANGUAGES)
                     .map(|language| {
-                        if !self.eqmac
+                        if !self.rule.mac()
                             && reply.language_flags[usize::from(language)] != 0
                             && world.player.as_ref().is_some_and(|player| {
                                 training::titanium_language_trainable(
@@ -775,7 +761,7 @@ impl Feature for Training {
             }
             return;
         }
-        if self.p99 {
+        if self.rule.at_press() {
             return;
         }
         let Message::Event(WorldEvent::Skill { skill_id, value }) = message else {
@@ -807,7 +793,7 @@ impl Feature for Training {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        if self.p99 {
+        if self.rule.at_press() {
             self.observe_p99(message, world, out)?;
         } else {
             let trainer = self.trainer.as_ref().map(|trainer| trainer.spawn_id);
@@ -852,10 +838,10 @@ impl Feature for Training {
             }
             WorldEvent::Level {
                 current, previous, ..
-            } if !self.p99 && *current > self.highest_level => {
+            } if !self.rule.at_press() && *current > self.highest_level => {
                 let gained = u32::from(*current - self.highest_level);
                 self.highest_level = *current;
-                self.points = if self.eqmac {
+                self.points = if self.rule.mac() {
                     eqmac_level_points(self.points, *current, *previous)
                 } else {
                     self.points

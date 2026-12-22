@@ -45,7 +45,7 @@ fn every_dequeued_move_gets_one_stamped_result_even_when_a_send_ends_the_batch()
     let mut features = Features {
         provided: vec![Box::new(Motion::new(true, false, None))],
         choices: Vec::new(),
-        spell_landing_flag: None,
+        server: eq_network_game::server_rules::Server::EqEmu,
         answers_list_polls: false,
         dialect: eq_network_game::GameDialect::Titanium,
         server_filters_at_once: false,
@@ -209,7 +209,7 @@ fn a_transition_refuses_each_command_already_drained_behind_it() {
         let mut features = Features {
             provided: vec![Box::new(transition)],
             choices: Vec::new(),
-            spell_landing_flag: None,
+            server: eq_network_game::server_rules::Server::EqEmu,
             answers_list_polls: false,
             dialect: eq_network_game::GameDialect::Titanium,
             server_filters_at_once: false,
@@ -289,7 +289,7 @@ fn settlement_failure_refuses_every_move_behind_the_completed_command() {
     let mut features = Features {
         provided: vec![Box::new(Transition::SettleError)],
         choices: vec![],
-        spell_landing_flag: None,
+        server: eq_network_game::server_rules::Server::EqEmu,
         answers_list_polls: false,
         dialect: eq_network_game::GameDialect::Titanium,
         server_filters_at_once: false,
@@ -417,7 +417,7 @@ fn a_refusal_answers_its_command_and_only_a_fatal_error_ends_the_batch() {
     let mut features = Features {
         provided: vec![Box::new(Picky)],
         choices: Vec::new(),
-        spell_landing_flag: None,
+        server: eq_network_game::server_rules::Server::EqEmu,
         answers_list_polls: false,
         dialect: eq_network_game::GameDialect::Titanium,
         server_filters_at_once: false,
@@ -475,7 +475,7 @@ fn a_request_the_generation_cannot_carry_refuses_its_command_and_the_batch_goes_
     let mut features = Features {
         provided: vec![Box::new(super::super::listing::Helm), Box::new(Picky)],
         choices: Vec::new(),
-        spell_landing_flag: None,
+        server: eq_network_game::server_rules::Server::EqEmu,
         answers_list_polls: false,
         dialect: eq_network_game::GameDialect::EqMac,
         server_filters_at_once: false,

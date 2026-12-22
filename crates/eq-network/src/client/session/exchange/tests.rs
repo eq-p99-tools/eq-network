@@ -466,7 +466,7 @@ fn quarms_echo_of_the_players_own_cancel_closes_quietly() {
             let mut echo = news(ExchangeUpdate::Cancelled { by });
             Exchanges::default().explain(&mut echo, &world, Instant::now());
             assert!(
-                matches!(echo, Message::Dropped(_)),
+                matches!(echo, Message::Skipped(_)),
                 "echo {by} reached the host"
             );
             let outcome = testing::run_on(wire, |out| {

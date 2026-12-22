@@ -50,12 +50,22 @@ fn only_a_p99_peer_close_after_submitted_logout_finishes_the_local_camp() {
                     .into(),
                 ] {
                     features
-                        .receive_failed(&unrelated, protocol, &mut world, &mut out)
+                        .receive_failed(
+                            &unrelated,
+                            protocol.rules().peer_close.value,
+                            &mut world,
+                            &mut out,
+                        )
                         .unwrap();
                     assert!(world.exit().is_none());
                 }
                 features
-                    .receive_failed(&error, protocol, &mut world, &mut out)
+                    .receive_failed(
+                        &error,
+                        protocol.rules().peer_close.value,
+                        &mut world,
+                        &mut out,
+                    )
                     .unwrap();
             }
             drop(log);

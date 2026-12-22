@@ -784,3 +784,17 @@ fn eqmac_aa_packets_are_read_and_an_unreadable_one_says_so() {
         [Message::Unreadable { part: Part::World, error }] if error.ends_with("length 256")
     ));
 }
+
+/// What `EQEmu` sends at every zone-in and tells nothing new is skipped; the
+/// same messages of another kind, or naming no spawn otherwise, are not.
+#[test]
+fn titanium_zone_in_repeats_are_skipped() {
+    let appearance = |spawn: u16, kind: u16| {
+        let mut body = [spawn.to_le_bytes(), kind.to_le_bytes()].concat();
+        body.extend(2037_u32.to_le_bytes());
+        titanium(crate::listing::APPEARANCE_OPCODE, &body)
+    };
+    assert!(matches!(appearance(0, 16)[..], [Message::Skipped(_)]));
+    assert!(appearance(0, 5).is_empty());
+    assert!(matches!(appearance(9, 16)[..], [Message::Event(_)]));
+}

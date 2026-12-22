@@ -43,6 +43,7 @@ use super::{
     ClientCommand,
 };
 use anyhow::Result;
+use eq_network_game::GameDialect;
 use eq_network_game::{confirmations::DuelCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{
     confirmations::{ConsentClosure, ConsentId, ConsentKind},
@@ -55,10 +56,10 @@ use eq_network_game::{
 /// The program's duel state, and the host's question about a waiting
 /// challenge. The addresses are the Titanium program's; the `EQMac`
 /// program's are in the module's notes.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct ProgramDuel {
-    /// Whether this is the `EQMac` program's duel rather than Titanium's.
-    eqmac: bool,
+    /// Whose duel this is: the `EQMac` program's or Titanium's.
+    program: GameDialect,
     /// The player the player challenged (the program's 0x9238d8).
     outgoing: Option<u16>,
     /// The challenge waiting for the player, or their opponent (0x9238dc).
@@ -71,11 +72,24 @@ pub(super) struct ProgramDuel {
 }
 
 impl ProgramDuel {
-    /// The `EQMac` program's duel (TAKP program reads 11g and 11h).
-    pub(super) fn eqmac() -> Self {
+    /// The program's duel: Titanium's, or the `EQMac` program's (TAKP
+    /// program reads 11g and 11h).
+    pub(super) const fn new(program: GameDialect) -> Self {
         Self {
-            eqmac: true,
-            ..Self::default()
+            program,
+            outgoing: None,
+            incoming: None,
+            active: false,
+            question: None,
+            sequence: 0,
+        }
+    }
+
+    const fn eqmac(&self) -> bool {
+        match self.program {
+            GameDialect::EqMac => true,
+            // RoF2's duel is not read.
+            GameDialect::Titanium | GameDialect::Rof2 => false,
         }
     }
 
@@ -113,7 +127,7 @@ impl ProgramDuel {
         if self.active {
             // Titanium tests its 0x9238dc, `EQMac` its opponent [0x798674]
             // (read 11h); a duel sets both to the opponent.
-            let opponent = if self.eqmac {
+            let opponent = if self.eqmac() {
                 self.outgoing
             } else {
                 self.incoming
@@ -169,7 +183,7 @@ impl ProgramDuel {
     /// `/duel` at the target, as 0x472a67 takes it; 0 is no target.
     fn duel(&mut self, target: u16, world: &World, out: &mut Out<'_, '_>) -> Result<()> {
         let kind = world.spawns.get(target).map(|spawn| spawn.kind);
-        if self.eqmac {
+        if self.eqmac() {
             // `EQMac` (read 11g): no target or a corpse, then the player.
             // An NPC is challenged as the program does. Neither server acts
             // on it: TAKP's `Handle_OP_RequestDuel` returns when the one
@@ -191,7 +205,7 @@ impl ProgramDuel {
             }
         }
         if self.active {
-            let opponent = if self.eqmac {
+            let opponent = if self.eqmac() {
                 self.outgoing
             } else {
                 self.incoming
@@ -328,7 +342,7 @@ impl ProgramDuel {
     /// before it the challenge lapses. Either way all is forgotten
     /// (R49-6d). The `EQMac` program has no such case (read 11h).
     fn departed(&mut self, spawn: u16, out: &mut Out<'_, '_>) -> Result<()> {
-        if self.eqmac || !self.partner(spawn) {
+        if self.eqmac() || !self.partner(spawn) {
             return Ok(());
         }
         let news = if self.active {
@@ -345,7 +359,7 @@ impl ProgramDuel {
 impl Feature for ProgramDuel {
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         let mut offered = vec![crate::world::Capability::Dueling];
-        if self.eqmac {
+        if self.eqmac() {
             offered.push(crate::world::Capability::DecliningDuels);
         }
         offered
@@ -384,11 +398,11 @@ impl Feature for ProgramDuel {
             ClientCommand::Duel(Stamped {
                 stamp: Stamp { session_id, .. },
                 command: DuelCommand::Decline,
-            }) if session_id == world.session_id() && self.eqmac => Ok(self.decline(out)?),
+            }) if session_id == world.session_id() && self.eqmac() => Ok(self.decline(out)?),
             ClientCommand::Duel(Stamped {
                 command: DuelCommand::Decline,
                 ..
-            }) if !self.eqmac => {
+            }) if !self.eqmac() => {
                 Err(Refused::because("This server's client has no /decline.").into())
             }
             _ => Err(Refused::because("That is for another session.").into()),
@@ -412,7 +426,11 @@ impl Feature for ProgramDuel {
                 };
                 if world.is_player(dead) {
                     // The `EQMac` program keeps it; zoning clears it.
-                    return if self.eqmac { Ok(()) } else { self.clear(out) };
+                    return if self.eqmac() {
+                        Ok(())
+                    } else {
+                        self.clear(out)
+                    };
                 }
                 self.died((dead, death.killer_id), world, out)
             }

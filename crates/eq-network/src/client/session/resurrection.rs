@@ -3,12 +3,13 @@
 //! but for TAKP's completion of an accepted offer, which moves the player as
 //! the `EQMac` program's own transfer request (6.596).
 use super::{
-    confirmations::{closed, interrupted, Pending, TITANIUM_TIMEOUT},
+    confirmations::{closed, interrupted, Pending},
     feature::{Feature, Handled, Out, Refused, World},
     ClientCommand, ClientEvent,
 };
 use crate::client::GapKind;
 use anyhow::Result;
+use eq_network_game::server_rules::{AfterYes, Questions, ServerRules};
 use eq_network_game::{confirmations::AnswerCommand, stamp::Stamped};
 use eq_network_game::{
     confirmations::{ConsentClosure, ConsentKind, ConsentOffer},
@@ -22,45 +23,26 @@ use std::time::{Duration, Instant};
 /// Answers offers to resurrect the player.
 pub(super) struct Resurrection {
     pending: Pending<ResurrectionOffer>,
-    p99: bool,
+    shown: Questions,
     /// How long a question stays open before the session declines it.
     timeout: Duration,
-    /// Whether the server may send its completion of an accepted offer for
-    /// the client to follow (`EQMac`).
-    follows_completion: bool,
+    /// Who moves the player: the client follows a completion of the offer it
+    /// accepted.
+    after_yes: AfterYes,
     /// The offer this admission accepted, until its completion, a transfer,
     /// the player's death or its deadline.
     accepted: Option<ConsentOffer<ResurrectionOffer>>,
 }
 
-impl Default for Resurrection {
-    fn default() -> Self {
+impl Resurrection {
+    /// Resurrection under the server's rules.
+    pub(super) fn new(rules: &ServerRules) -> Self {
         Self {
             pending: Pending::default(),
-            p99: false,
-            timeout: TITANIUM_TIMEOUT,
-            follows_completion: false,
+            shown: rules.resurrection_question.value,
+            timeout: rules.resurrection_wait.value,
+            after_yes: rules.resurrection_yes.value,
             accepted: None,
-        }
-    }
-}
-
-impl Resurrection {
-    /// Uses Titanium consent for ordinary addressed P99 resurrection spells.
-    pub(super) fn project1999() -> Self {
-        Self {
-            p99: true,
-            ..Self::default()
-        }
-    }
-
-    /// TAKP and Quarm: `EQMac`'s packets (6.596), a question left open an
-    /// hour, and TAKP's completion followed only for the accepted offer.
-    pub(super) fn eqmac(timeout: Duration) -> Self {
-        Self {
-            timeout,
-            follows_completion: true,
-            ..Self::default()
         }
     }
 
@@ -72,7 +54,7 @@ impl Resurrection {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        let reason = if !self.follows_completion {
+        let reason = if !self.after_yes.client_follows() {
             "a resurrection completion this server is not known to send"
         } else if let Some(accepted) = self.accepted.take_if(|accepted| {
             accepted.id.session_id == world.session_id() && out.now < accepted.expires_at
@@ -97,6 +79,15 @@ impl Resurrection {
 }
 
 impl Feature for Resurrection {
+    #[cfg(test)]
+    fn kept_rules(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("resurrection_question", format!("{:?}", self.shown)),
+            ("resurrection_yes", format!("{:?}", self.after_yes)),
+            ("resurrection_wait", format!("{:?}", self.timeout)),
+        ]
+    }
+
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         vec![crate::world::Capability::Resurrection]
     }
@@ -136,7 +127,7 @@ impl Feature for Resurrection {
             offer: question.offer.clone(),
             accept,
         })?;
-        if self.follows_completion && accept {
+        if self.after_yes.client_follows() && accept {
             self.accepted = Some(question);
         }
         Ok(closed(
@@ -170,7 +161,7 @@ impl Feature for Resurrection {
         let Message::Resurrection(offer) = message else {
             return Ok(());
         };
-        if self.p99 && !offer.valid_p99_question() {
+        if self.shown.addressed() && !offer.valid_p99_question() {
             return out
                 .log
                 .dropped("a resurrection offer whose fields ask no question");
@@ -187,7 +178,7 @@ impl Feature for Resurrection {
             world,
             ConsentKind::Resurrection,
             out.now + self.timeout,
-            self.p99.then(|| offer.wire_identity()),
+            self.shown.addressed().then(|| offer.wire_identity()),
         ) {
             Ok(question) => out
                 .log
