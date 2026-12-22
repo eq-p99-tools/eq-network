@@ -8,11 +8,11 @@ use super::{
     ClientEvent,
 };
 use eq_network_game::{
-    buffs::Buff,
+    buffs::{Buff, SpellEffect},
     combat::{Damage, DamageOutcome},
     control::StunState,
     message::Message,
-    vision::SightCatalog,
+    vision::{Application, SightCatalog},
     world::{SpawnKind, WorldEvent},
 };
 use eq_network_game::{control::ControlAnswer, stamp::Admitted};
@@ -64,10 +64,14 @@ impl SightCatalog for Totals {
         false
     }
 
-    fn effect_total(&self, spell_id: u32, _caster_level: u16, _landed: bool, spa: u16) -> i32 {
+    fn effect_total(&self, carried: &[Application<'_>], spa: u16) -> i32 {
+        let applied = |carried: &Application<'_>| match carried {
+            Application::Record(buff) => buff.spell_id == 90,
+            Application::Landing(effect) => effect.spell_id == 90,
+        };
         self.0
             .iter()
-            .find(|(listed, _)| spell_id == 90 && *listed == spa)
+            .find(|(listed, _)| *listed == spa && carried.iter().any(applied))
             .map_or(0, |(_, value)| *value)
     }
 }
@@ -103,6 +107,69 @@ fn with_totals(world: &mut World, totals: Vec<(u16, i32)>) {
     world
         .sight
         .apply(&WorldEvent::BuffSnapshot(vec![Some(buff)]), Some(PLAYER));
+}
+
+/// A catalog that keeps what each total was asked of.
+#[derive(Debug, Default)]
+struct Asked(Mutex<Vec<(u32, u32, bool)>>);
+
+impl SightCatalog for Asked {
+    fn sees_invisible(&self, _spell_id: u32, _caster_level: u16, _landed: bool) -> bool {
+        false
+    }
+
+    fn effect_total(&self, carried: &[Application<'_>], _spa: u16) -> i32 {
+        *self.0.lock().unwrap() = carried
+            .iter()
+            .map(|carried| match carried {
+                Application::Record(buff) => (buff.spell_id, u32::from(buff.bard_modifier), false),
+                Application::Landing(effect) => {
+                    (u32::from(effect.spell_id), effect.instrument_modifier, true)
+                }
+            })
+            .collect();
+        0
+    }
+}
+
+#[test]
+fn a_total_is_asked_of_every_record_and_landing_at_once() {
+    let catalog = Arc::new(Asked::default());
+    let mut sight = super::sight::Sight::new(Some(catalog.clone()));
+    let buff = |spell_id, bard_modifier| {
+        Some(Buff {
+            spell_id,
+            caster_level: 20,
+            effect_type: 2,
+            bard_modifier,
+            duration_ticks: 3,
+            counters: 0,
+            caster_id: u32::from(PLAYER),
+        })
+    };
+    sight.apply(
+        &WorldEvent::BuffSnapshot(vec![buff(90, 10), None, buff(90, 21), buff(91, 10)]),
+        Some(PLAYER),
+    );
+    sight.apply(
+        &WorldEvent::SpellEffect(SpellEffect {
+            target_id: PLAYER,
+            caster_id: PLAYER,
+            caster_level: 20,
+            instrument_modifier: 30,
+            spell_id: 91,
+            spell_level: 1,
+            effect_flag: 4,
+            push: None,
+        }),
+        Some(PLAYER),
+    );
+    sight.effect_total(0xc3);
+    assert_eq!(
+        *catalog.0.lock().unwrap(),
+        [(90, 10, false), (90, 21, false), (91, 30, true)],
+        "both copies count, and a landing takes its own spell's place"
+    );
 }
 
 fn hit(source_id: u16, kind: u8, amount: u32) -> Damage {
