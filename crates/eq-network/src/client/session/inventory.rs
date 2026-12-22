@@ -46,16 +46,20 @@ use eq_network_game::{
     merchant::{MerchantUpdate, Quotes},
     message::{Message, Part},
     money::{Coin, Wallet},
+    objects::ObjectUpdate,
     request::Request,
     training::TrainingUpdate,
     world::Coins,
-    world::{SpawnKind, WorldEvent},
+    world::{Position, SpawnKind, WorldEvent},
     zoning,
 };
 use eq_network_game::{merchant::MerchantAnswer, stamp::Admitted};
 use eq_network_game::{money::CoinCommand, stamp::Stamp};
 use merchant::{MerchantTrades, OpenMerchant, Refusal};
-use std::time::{Duration, Instant};
+use std::{
+    num::NonZeroU32,
+    time::{Duration, Instant},
+};
 
 /// What lets this feature, and no other, write its part of the shared world.
 pub(super) struct Owner(());
@@ -474,6 +478,10 @@ fn told(update: &InventoryUpdate) -> String {
         InventoryUpdate::GroundDropUncertain(_) => {
             "an uncertain cursor drop (local projection, stale)".into()
         }
+        InventoryUpdate::GroundDropLanded(landed) => format!(
+            "a dropped item landed on the ground, {} items with what it held",
+            landed.len()
+        ),
         InventoryUpdate::LocalReplica(_) => {
             "an in-process inventory replica (including local state)".into()
         }
@@ -637,6 +645,26 @@ impl MoveOrder {
     }
 }
 
+/// A cursor drop sent and not yet seen to land. It lives only while the
+/// inventory still counts something of it ([`Dropped::weighs`]).
+struct Dropped {
+    item: InventoryItem,
+    /// The item and what it held, by item id and serial.
+    instances: Vec<(u32, NonZeroU32)>,
+    /// Where the player stood.
+    at: Position,
+}
+
+impl Dropped {
+    /// Whether a landing has anything left to release: a fresh inventory, a
+    /// new admission and the item coming back all end that.
+    fn weighs(&self, inventory: &Inventory) -> bool {
+        self.instances
+            .iter()
+            .any(|&(id, serial)| inventory.drop_weighs(id, serial))
+    }
+}
+
 /// The player's belongings and the changes to them in flight.
 pub(super) struct Belongings {
     /// What the player may do with them.
@@ -647,6 +675,8 @@ pub(super) struct Belongings {
     moves: MoveOrder,
     /// Moves waiting to settle.
     settlement: Settlement,
+    /// Drops not yet seen to land, oldest first.
+    drops: Vec<Dropped>,
     /// A purchase or sale waiting for the merchant.
     trades: MerchantTrades,
     /// The merchant whose window is open, and what its list costs.
@@ -697,6 +727,7 @@ impl Belongings {
             rules,
             moves: MoveOrder::default(),
             settlement: Settlement::default(),
+            drops: Vec::new(),
             trades: MerchantTrades::default(),
             merchant: OpenMerchant::default(),
             quotes,
@@ -825,6 +856,7 @@ impl Belongings {
 
     /// Submits once, then projects local removal without inventing a receipt.
     fn drop_item(
+        &mut self,
         session_id: u64,
         request: &eq_network_game::inventory::InventoryDrop,
         world: &mut World,
@@ -874,6 +906,21 @@ impl Belongings {
                         })))?;
                     return Err(error);
                 }
+                self.drops.retain(|drop| drop.weighs(&world.inventory));
+                if let Some((_, at)) = world.player_at() {
+                    let held = world.inventory.items().values().filter(|item| {
+                        item.slot == InventorySlot::CURSOR || item.slot.is_in_cursor_bag()
+                    });
+                    self.drops.push(Dropped {
+                        item: request.item.clone(),
+                        instances: held
+                            .filter_map(|item| {
+                                Some((item.details.id, item.rules.ground_drop_serial?))
+                            })
+                            .collect(),
+                        at,
+                    });
+                }
                 world.inventory.write(&OWNER).0.apply(update.clone());
                 (Some(update), None)
             }
@@ -889,6 +936,39 @@ impl Belongings {
                     error,
                 },
             })))
+    }
+
+    /// A drop's only answer is the item lying on the ground, which the server
+    /// tells the whole zone, the dropper included. Without it the item may
+    /// still be carried and keeps its weight, however long that takes.
+    fn drop_landed(
+        &mut self,
+        message: &Message,
+        world: &mut World,
+        out: &mut Out<'_, '_>,
+    ) -> Result<()> {
+        let Message::Event(WorldEvent::Objects(ObjectUpdate::Spawn(object))) = message else {
+            return Ok(());
+        };
+        self.drops.retain(|drop| drop.weighs(&world.inventory));
+        // An older drop may have landed out of reach unseen, so the nearest
+        // one is taken, and the older of two at one place.
+        let away = |drop: &Dropped| {
+            let (at, to) = (drop.at, object.position);
+            (at.x - to.x).hypot(at.y - to.y)
+        };
+        let landed = self
+            .drops
+            .iter()
+            .enumerate()
+            .filter(|(_, drop)| object.is_drop_of(&drop.item.details, drop.at))
+            .min_by(|(_, one), (_, other)| away(one).total_cmp(&away(other)))
+            .map(|(place, _)| place);
+        let Some(landed) = landed else {
+            return Ok(());
+        };
+        let instances = self.drops.remove(landed).instances;
+        change(InventoryUpdate::GroundDropLanded(instances), world, out)
     }
 
     /// Buys or sells; the merchant's echo settles the trade. A purchase the
@@ -1538,7 +1618,7 @@ impl Feature for Belongings {
             ClientCommand::Inventory(Stamped {
                 stamp,
                 command: InventoryCommand::Drop(request),
-            }) => Ok(Self::drop_item(stamp.session_id, request, world, out)?),
+            }) => Ok(self.drop_item(stamp.session_id, request, world, out)?),
             ClientCommand::Coins(Stamped {
                 command: CoinCommand::Move { .. } | CoinCommand::Destroy { .. },
                 ..
@@ -1724,6 +1804,7 @@ impl Feature for Belongings {
         world.saves.write(&OWNER).merchant_open = self.merchant.any_open();
         let observed = self
             .observe_message(message, world, out)
+            .and_then(|()| self.drop_landed(message, world, out))
             .and_then(|()| self.settle_purse(world, out));
         world.saves.write(&OWNER).merchant_open = self.merchant.any_open();
         observed

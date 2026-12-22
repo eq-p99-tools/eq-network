@@ -190,6 +190,7 @@ impl Inventory {
             | InventoryUpdate::DestroyCursor
             | InventoryUpdate::GroundDropProjected(_)
             | InventoryUpdate::GroundDropUncertain(_)
+            | InventoryUpdate::GroundDropLanded(_)
             | InventoryUpdate::LocalReplica(_)
             | InventoryUpdate::Cursor(_)
             | InventoryUpdate::Consume { .. } => true,

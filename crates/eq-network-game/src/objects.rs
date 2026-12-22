@@ -93,20 +93,37 @@ impl GroundObject {
     /// eligibility and authoritative inventory delivery are separate.
     #[must_use]
     pub fn kind(&self) -> ObjectKind {
-        if self.object_type <= 1 && is_item_model(&self.model) {
+        if self.object_type <= 1 && item_model(&self.model).is_some() {
             ObjectKind::Item
         } else {
             ObjectKind::Fixture
         }
     }
+
+    /// Whether this can be the item dropped at `dropped_at`: a loose item of
+    /// that item's model within the pickup reach of there. The server places
+    /// a drop where it last heard the player stand (`EQEmu`'s `Object(Client*,
+    /// ItemInst*)`), a movement report behind them at most, so the height,
+    /// which a jump changes fastest, is not compared.
+    #[must_use]
+    pub fn is_drop_of(&self, item: &crate::items::ItemDetails, dropped_at: Position) -> bool {
+        self.kind() == ObjectKind::Item
+            && item.base_held_model.is_some_and(|model| {
+                item_model(&self.model).is_some_and(|n| n.parse() == Ok(model))
+            })
+            && (self.position.x - dropped_at.x).hypot(self.position.y - dropped_at.y)
+                <= Objects::USE_DISTANCE
+    }
 }
 
-/// Item models are named `IT` and a number, with or without `_ACTORDEF`.
-fn is_item_model(model: &str) -> bool {
+/// The number of an item model, which is named `IT` and a number, with or
+/// without `_ACTORDEF`.
+fn item_model(model: &str) -> Option<String> {
     let name = model.trim().to_ascii_uppercase();
     let name = name.strip_suffix("_ACTORDEF").unwrap_or(&name);
     name.strip_prefix("IT")
-        .is_some_and(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+        .filter(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+        .map(str::to_owned)
 }
 
 /// Validated server object updates.

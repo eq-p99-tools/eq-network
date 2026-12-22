@@ -1265,6 +1265,162 @@ fn ordinary_drop_projects_once_and_allows_another_item_without_readmission() {
     assert!(!world.inventory.items().contains_key(&InventorySlot::CURSOR));
 }
 
+/// Drops the cursor item, which goes out.
+fn drop_cursor(features: &mut Features, world: &mut World) {
+    let item = world.inventory.items()[&InventorySlot::CURSOR].clone();
+    let drop = ClientCommand::Inventory(Stamp::now(world.session_id()).on(InventoryCommand::Drop(
+        Box::new(eq_network_game::inventory::InventoryDrop {
+            own_id: 7,
+            revision: world.inventory.revision(),
+            item,
+        }),
+    )));
+    let output = submit(ServerProtocol::EqEmu, features, world, &drop);
+    assert!(output.result.unwrap() && output.sent.len() == 1);
+}
+
+/// No landing told.
+const NONE: [u32; 0] = [];
+
+/// The serials the host is told have landed when an object of this model and
+/// type appears `away` from `stood`, and far below it.
+fn landed(
+    features: &mut Features,
+    world: &mut World,
+    (model, object_type): (&str, u32),
+    stood: eq_network_game::world::Position,
+    away: f32,
+) -> Vec<u32> {
+    use eq_network_game::objects::{GroundObject, ObjectUpdate};
+
+    let object = Message::Event(WorldEvent::Objects(ObjectUpdate::Spawn(GroundObject {
+        drop_id: 41,
+        model: model.into(),
+        position: eq_network_game::world::Position {
+            x: stood.x + away,
+            z: stood.z - 30.0,
+            ..stood
+        },
+        object_type,
+    })));
+    let wire = servers::server_type(ServerProtocol::EqEmu).wire();
+    let output = testing::run_on(wire, |out| features.observe(&object, world, out));
+    output.result.unwrap();
+    output
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            ClientEvent::World(WorldEvent::Inventory(InventoryUpdate::GroundDropLanded(
+                instances,
+            ))) => Some(instances.iter().map(|(_, serial)| serial.get())),
+            _ => None,
+        })
+        .flatten()
+        .collect()
+}
+
+/// A cursor item of model 63 with this serial and weight.
+fn droppable(serial: u32, weight_tenths: u32) -> InventoryItem {
+    let mut item = stack(30, 1);
+    item.rules.ground_drop_serial = NonZeroU32::new(serial);
+    item.details.weight_tenths = weight_tenths;
+    item.details.base_held_model = std::num::NonZeroU16::new(63);
+    item
+}
+
+fn drop_weight(world: &World) -> u64 {
+    world
+        .inventory
+        .carried_weight_tenths(eq_network_game::GameDialect::Titanium, 0)
+        .unwrap()
+}
+
+/// The server answers a drop only by placing the item in the zone, so its
+/// weight and that of what it holds leave the player then: not in silence, and
+/// not for another item or the same one lying elsewhere.
+#[test]
+fn a_dropped_item_weighs_on_the_player_until_it_lands_beside_them() {
+    let protocol = ServerProtocol::EqEmu;
+    let mut bag = droppable(17, 350);
+    bag.stack_count = None;
+    bag.bag_slots = 4;
+    let mut held = droppable(18, 50);
+    held.slot = InventorySlot(331);
+    let (mut features, mut world) = setup_on(protocol, vec![bag, held], true);
+    let (_, stood) = world.player_at().unwrap();
+    drop_cursor(&mut features, &mut world);
+    let after = Instant::now() + Duration::from_secs(30);
+    testing::run_on(servers::server_type(protocol).wire(), |out| {
+        features.tick(after, &mut world, out)
+    })
+    .result
+    .unwrap();
+    assert_eq!(drop_weight(&world), 400);
+    for (object, away) in [
+        (("IT64_ACTORDEF", 0), 0.0),
+        (("IT63_ACTORDEF", 0), 60.0),
+        (("IT63_ACTORDEF", 17), 0.0),
+    ] {
+        assert_eq!(landed(&mut features, &mut world, object, stood, away), NONE);
+        assert_eq!(drop_weight(&world), 400);
+    }
+    let own = landed(&mut features, &mut world, ("it63", 0), stood, 12.0);
+    assert_eq!(own, [17, 18]);
+    assert_eq!(drop_weight(&world), 0);
+    assert!(!world.inventory.ground_drop_projected());
+    // Another of its kind there is somebody else's.
+    let other = landed(&mut features, &mut world, ("IT63", 0), stood, 0.0);
+    assert_eq!(other, NONE);
+}
+
+/// A drop whose landing was never matched takes no later object that belongs
+/// to another drop, and is forgotten with the weight it could release.
+#[test]
+fn a_drop_never_seen_to_land_claims_no_later_object() {
+    const OBJECT: (&str, u32) = ("IT63_ACTORDEF", 0);
+    let protocol = ServerProtocol::EqEmu;
+    let hold = |features: &mut Features, world: &mut World, update| {
+        observe(protocol, features, world, update);
+    };
+    let (mut features, mut world) = setup_on(protocol, vec![droppable(17, 100)], true);
+    let (_, stood) = world.player_at().unwrap();
+    drop_cursor(&mut features, &mut world);
+    assert_eq!(landed(&mut features, &mut world, OBJECT, stood, 60.0), NONE);
+
+    let next = InventoryUpdate::Set(vec![droppable(18, 200)]);
+    hold(&mut features, &mut world, next);
+    let on = eq_network_game::world::Position {
+        x: stood.x + 10.0,
+        ..stood
+    };
+    world.correct_own(on, Instant::now()).unwrap();
+    drop_cursor(&mut features, &mut world);
+    assert_eq!(drop_weight(&world), 300);
+    let second = landed(&mut features, &mut world, OBJECT, stood, 11.0);
+    assert_eq!(second, [18]);
+    assert_eq!(drop_weight(&world), 100);
+
+    // A fresh inventory, and then the next admission.
+    let fresh = InventoryUpdate::Snapshot(vec![droppable(19, 100)]);
+    hold(&mut features, &mut world, fresh);
+    assert_eq!(landed(&mut features, &mut world, OBJECT, stood, 0.0), NONE);
+    drop_cursor(&mut features, &mut world);
+    let inventory = InventoryUpdate::Snapshot(Vec::new());
+    features
+        .admit(
+            &Message::Event(WorldEvent::Inventory(inventory)),
+            &mut world,
+            Instant::now(),
+        )
+        .unwrap();
+    testing::run_on(servers::server_type(protocol).wire(), |out| {
+        features.admitted(&mut world, out)
+    })
+    .result
+    .unwrap();
+    assert_eq!(landed(&mut features, &mut world, OBJECT, stood, 10.0), NONE);
+}
+
 #[test]
 fn p99_ground_drop_requires_a_verified_instance_and_known_coins() {
     use eq_network_game::{

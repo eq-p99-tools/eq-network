@@ -207,7 +207,12 @@ unsettled move prevents submission.
 Titanium sends an empty `OP_GroundSpawn`. The server chooses the cursor item
 and position. Apply `InventoryUpdate::GroundDropProjected` once at the
 matching admission and revision. It removes the submitted instance and what
-it holds locally, and retains their possible mass as it was carried. A different verified item can be dropped
+it holds locally, and retains their possible mass as it was carried until the
+server says the item lies on the ground: the session matches the first loose
+item of its model that appears where the player stood, and applies
+`InventoryUpdate::GroundDropLanded`. Of several drops it could be, it takes the
+nearest. An item without a readable model keeps
+its mass until a fresh snapshot. A different verified item can be dropped
 through the same checks. A transport failure can leave delivery uncertain.
 `GroundDropUncertain` retains the removal and withdraws inventory readiness.
 Never retry automatically. A bare slot mutation can refer to another item

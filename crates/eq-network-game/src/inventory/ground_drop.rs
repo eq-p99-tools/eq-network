@@ -28,7 +28,8 @@ pub enum NoDrop {
 }
 
 /// Explicit local projection tied to the submitted inventory and instance.
-/// No object broadcast or elapsed refusal window acknowledges this removal.
+/// No elapsed refusal window acknowledges this removal. The item seen lying on
+/// the ground ends only its weight ([`InventoryUpdate::GroundDropLanded`]).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct InventoryDropProjection {
     /// Inventory revision at submission.

@@ -451,6 +451,10 @@ pub enum InventoryUpdate {
     /// Submission may have reached the server. Keep the local removal and
     /// withdraw inventory readiness; never retry or restore it automatically.
     GroundDropUncertain(InventoryDropProjection),
+    /// The server put a submitted item on the ground. These instances, by
+    /// item id and serial, are the item and what it held: they weigh on the
+    /// player no longer. Placement evidence is as it was.
+    GroundDropLanded(Vec<(u32, NonZeroU32)>),
     /// An in-process replica, preserving local predictions as local state.
     LocalReplica(Box<Inventory>),
     /// One server-reported stack unit or charge consumed.
@@ -655,6 +659,12 @@ impl Inventory {
     #[must_use]
     pub fn ground_drop_projected(&self) -> bool {
         !self.drop_mass.is_empty() || self.drop_mass_unknown
+    }
+
+    /// Whether this instance left by a drop and still weighs on the player.
+    #[must_use]
+    pub fn drop_weighs(&self, id: u32, serial: NonZeroU32) -> bool {
+        self.drop_mass.contains_key(&(id, serial))
     }
 
     /// Whether a slot has escaped projection since its last covering record.
@@ -986,6 +996,10 @@ impl Inventory {
             InventoryUpdate::DestroyCursor => self.destroy_with_drop_mass(),
             InventoryUpdate::GroundDropProjected(drop) => self.project_ground_drop(drop),
             InventoryUpdate::GroundDropUncertain(drop) => self.project_uncertain_drop(drop),
+            InventoryUpdate::GroundDropLanded(landed) => {
+                self.drop_mass
+                    .retain(|instance, _| !landed.contains(instance));
+            }
             InventoryUpdate::LocalReplica(_) => unreachable!("replica handled before reduction"),
             InventoryUpdate::Consume { slot, charge } => {
                 let spent_bandage = !charge

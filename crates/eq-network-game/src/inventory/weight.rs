@@ -222,7 +222,7 @@ impl Inventory {
     /// their finite touched-slot footprint, including independent refused or
     /// partial moves. Repeating the same edges adds no weight penalty.
     /// After a Titanium drop projection, retain each locally removed instance
-    /// in full and the heaviest displayed/queued cursor group. A limbo arrival
+    /// in full until it lands on the ground, and the heaviest displayed/queued cursor group. A limbo arrival
     /// may still be queued on the server. This bounds the load without claiming
     /// which item it holds, and can deliberately read heavier.
     ///
@@ -315,9 +315,10 @@ impl Inventory {
             GameDialect::Rof2 => (),
             GameDialect::EqMac => return Err(WeightUnavailable::Inventory),
         }
-        // Retain every distinct submitted instance in full, even if a
-        // later projected move could put it into a reduction bag. This
-        // intentionally overestimates an unreported refusal, never less.
+        // Retain every distinct submitted instance in full until the server
+        // puts it on the ground, even if a later projected move could put it
+        // into a reduction bag. This intentionally overestimates an
+        // unreported refusal, never less.
         let retained: u64 = self
             .drop_mass
             .values()
