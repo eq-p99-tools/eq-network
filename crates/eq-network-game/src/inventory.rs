@@ -945,7 +945,9 @@ impl Inventory {
             self.items
                 .extend(next.into_iter().map(|item| (item.slot, item)));
         }
-        if received_cursor && !self.stale() {
+        // A correction under way concerns other slots, or ends with this
+        // record; a drop waits for it either way.
+        if received_cursor && !self.stale {
             self.record_drop_cursor();
         }
         // The drop serial exists only for positively eligible instances. Do

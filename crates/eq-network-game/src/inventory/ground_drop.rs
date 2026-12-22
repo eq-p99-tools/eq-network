@@ -286,7 +286,15 @@ impl Inventory {
             InventoryUpdate::Cursor(_) => {
                 self.drop_cursor == CursorBasis::Empty && !self.items().contains_key(&cursor)
             }
-            InventoryUpdate::DestroyCursor | InventoryUpdate::Invalidated => {
+            // A destroy is this side's own act, as a drop is: what it leaves
+            // is known. No drop goes before its refusal window ends, as it
+            // is a prediction until then ([`Inventory::predicted`]), and a
+            // refused one comes back as a received record.
+            InventoryUpdate::DestroyCursor => {
+                self.drop_cursor = CursorBasis::Unknown;
+                true
+            }
+            InventoryUpdate::Invalidated => {
                 self.drop_cursor = CursorBasis::Unknown;
                 false
             }
@@ -635,10 +643,14 @@ mod tests {
     fn checked_input_does_not_authorize_submission_after_unresolved_cursor_history() {
         let first = decoded("17", "255", "0");
         let next = decoded("18", "255", "0");
-        let mut inventory = Inventory::default();
-        inventory.apply(InventoryUpdate::Snapshot(vec![first]));
-        inventory.apply(InventoryUpdate::DestroyCursor);
+        let mut inventory = holding(vec![first]);
+        // A slot-only use names no instance.
+        inventory.apply(InventoryUpdate::Consume {
+            slot: InventorySlot::CURSOR,
+            charge: false,
+        });
         inventory.apply(InventoryUpdate::Settled);
+        assert!(inventory.items().is_empty());
         inventory.apply(InventoryUpdate::Cursor(vec![next.clone()]));
         let request = request(&inventory, next);
         assert_eq!(
@@ -652,6 +664,50 @@ mod tests {
                 .to_string(),
             "Wait for the server to identify the current cursor item"
         );
+    }
+
+    #[test]
+    fn an_item_that_follows_a_destroyed_one_can_be_dropped_once_the_destroy_settles() {
+        // A no-drop item has no drop serial, and its place is known too.
+        for destroyed in [decoded("17", "255", "0"), decoded("17", "0", "0")] {
+            let next = decoded("18", "255", "0");
+            let plan = |inventory: &Inventory| {
+                inventory
+                    .plan_ground_drop(&request(inventory, next.clone()))
+                    .map(NonZeroU32::get)
+                    .map_err(|error| error.to_string())
+            };
+            let waits = Err("Wait for current received inventory before dropping an item".into());
+            // The next one arrives before or after the destroy settles, or
+            // waited behind the destroyed one.
+            for arrives in 0..3 {
+                let arrival = InventoryUpdate::Cursor(vec![next.clone()]);
+                let mut updates = vec![InventoryUpdate::DestroyCursor, InventoryUpdate::Settled];
+                updates.insert([2, 1, 0][arrives], arrival);
+                let mut inventory = holding(vec![destroyed.clone()]);
+                for update in updates {
+                    let settled = update == InventoryUpdate::Settled;
+                    inventory.apply(update);
+                    if inventory.items().get(&InventorySlot::CURSOR) == Some(&next) {
+                        let settled = settled || arrives == 0;
+                        let expected = if settled { Ok(18) } else { waits.clone() };
+                        assert_eq!(plan(&inventory), expected, "{arrives}");
+                    }
+                }
+                assert_eq!(plan(&inventory), Ok(18), "{arrives}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_refused_destroy_leaves_the_resent_item_as_the_one_a_drop_takes() {
+        let item = decoded("17", "255", "0");
+        let mut inventory = holding(vec![item.clone()]);
+        inventory.apply(InventoryUpdate::DestroyCursor);
+        inventory.apply(InventoryUpdate::Set(vec![item.clone()]));
+        inventory.apply(InventoryUpdate::Settled);
+        let planned = inventory.plan_ground_drop(&request(&inventory, item));
+        assert_eq!(planned.unwrap().get(), 17);
     }
 
     #[test]
