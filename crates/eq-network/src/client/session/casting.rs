@@ -1101,8 +1101,9 @@ impl Casting {
                     .inventory
                     .click_cast_time_ms(request.slot)
                     .is_some_and(|ms| ms > SONG_CAST_MS);
-                // While a Bard sings, the item cast goes alongside the song,
-                // which stays kept (0x411f3d's item path, read R49-21d).
+                // While a Bard sings, a belt item's cast goes alongside the
+                // song, which stays kept (0x411f3d's item path, read
+                // R49-21d). Any other item use waits for the song's end.
                 let singing = self.singing(world).is_some();
                 self.item_cast = timed;
                 if timed && !singing {

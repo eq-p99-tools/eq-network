@@ -1,6 +1,6 @@
 //! The Titanium program's rules for a Bard's song (read R49-21): what a
-//! song holds, a gem click while singing, the spell book's answers and an
-//! item cast alongside.
+//! song holds, a gem click while singing, the spell book's answers and a
+//! belt item's cast alongside.
 use super::super::actions::Held;
 use super::super::feature::testing;
 use super::*;
@@ -104,6 +104,23 @@ impl Singer {
         })))
     }
 
+    /// Casts a slot's item as the belt does.
+    fn cast_from_belt(&mut self, slot: i32) -> testing::Outcome<Result<()>> {
+        let request = ItemUse {
+            installed_class_spell: Some(false),
+            request_id: 1,
+            revision: self.world.inventory.revision(),
+            slot: InventorySlot(slot),
+            target_id: 7,
+        };
+        let output = testing::run(|out| {
+            self.casting
+                .use_item(5, &request, Source::Belt, &self.world, out)
+        });
+        assert!(output.result.is_ok());
+        output
+    }
+
     /// Why the session's holds refuse this command, if they do.
     fn refusal(&self, command: &ClientCommand) -> Option<&'static str> {
         Held::new(self.casting.holds(&self.world, Instant::now())).conflict(command)
@@ -180,6 +197,15 @@ fn bag_move() -> ClientCommand {
     })))
 }
 
+fn use_belt() -> ClientCommand {
+    ClientCommand::Inventory(Stamp::now(5).on(InventoryCommand::UseBelt(BeltUse {
+        installed_class_spell: Some(false),
+        request_id: 1,
+        belt_slot: 0,
+        target_id: 7,
+    })))
+}
+
 fn memorize() -> ClientCommand {
     ClientCommand::Spellbook(
         Stamp {
@@ -226,7 +252,7 @@ fn scribe() -> ClientCommand {
 fn released(singer: &Singer) -> [ClientCommand; 6] {
     [
         strike(),
-        singer.use_item(22),
+        use_belt(),
         bag_move(),
         memorize(),
         forget(),
@@ -235,12 +261,17 @@ fn released(singer: &Singer) -> [ClientCommand; 6] {
 }
 
 #[test]
-fn a_kept_song_lets_strikes_items_moves_and_the_spell_book_go_at_once() {
+fn a_kept_song_lets_strikes_moves_and_the_spell_book_go_but_no_item_click() {
     let mut bard = Singer::titanium_bard();
     bard.sing();
     assert!(bard.casting.guard.active());
     for command in released(&bard) {
         assert_eq!(bard.refusal(&command), None, "{command:?}");
+    }
+    // The program refuses an item's click effect for as long as the song is
+    // kept (0x51a2f5).
+    for slot in [22, 23] {
+        assert!(bard.refusal(&bard.use_item(slot)).is_some());
     }
     // What the program's side of is unread still waits.
     assert!(bard.refusal(&scribe()).is_some());
@@ -410,11 +441,11 @@ fn a_forgets_answer_stops_the_song_and_a_memorizes_leaves_it() {
 }
 
 #[test]
-fn an_item_cast_goes_alongside_the_song_and_its_end_follows_the_item_flag() {
+fn a_belt_items_cast_goes_alongside_the_song_and_its_end_follows_the_item_flag() {
     // An instant item: its end leaves the song (read R49-21e).
     let mut bard = Singer::titanium_bard();
     bard.sing();
-    let output = bard.run(&bard.use_item(22));
+    let output = bard.cast_from_belt(22);
     assert_eq!(output.sent.len(), 1);
     assert_eq!(bard.casting.guard.pending(), Some(INSTANT_ITEM));
     assert_eq!(bard.casting.song.map(|song| song.spell), Some(SONG));
@@ -428,7 +459,7 @@ fn an_item_cast_goes_alongside_the_song_and_its_end_follows_the_item_flag() {
     // song here, with nothing sent.
     let mut bard = Singer::titanium_bard();
     bard.sing();
-    bard.run(&bard.use_item(23));
+    bard.cast_from_belt(23);
     assert_eq!(bard.casting.song.map(|song| song.spell), Some(SONG));
     let output = bard.hear(&mana_ended(TIMED_ITEM));
     assert_eq!(output.sent, []);

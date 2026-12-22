@@ -180,19 +180,22 @@ The Titanium server types (P99 and Titanium EQEmu) follow read R49-21 while
 a Bard sings, that is, while the session keeps a song of the class's spell
 (a gem's, once its own cast start kept it, or an item's):
 
-- **Nothing is held because of the song.** A strike, `InventoryCommand::Use`,
-  `UseBelt`, any `Move`, `CombatCommand::Ranged` (inferred),
-  `SpellbookCommand::Memorize` and `Forget` (both inferred, R49-48 a) go at once.
-  The rest that wait on a cast still wait. Any other cast, including an
-  item cast started alongside the song, holds as before.
+- **The song holds less than another cast.** A strike, any
+  `InventoryCommand::Move`, `UseBelt` and `CombatCommand::Ranged` (both
+  inferred), and `SpellbookCommand::Memorize` and `Forget` (both inferred,
+  R49-48 a) go at once. The rest that wait on a cast still wait. Any other
+  cast, including a belt item's started alongside the song, holds as before.
+- **An item's click effect (`InventoryCommand::Use`) is refused while the
+  song is kept**, between its pulses too, as the program does (0x51a2f5). It
+  says string 12082 in colour 264 (0x51a306), which is the host's to show.
 - **A gem cast (`CastCommand::Spell`) while singing stops the song** (the
   empty `0x4839`, as `CastCommand::StopSong` sends) **and casts nothing.** The host gets the
   stop's `spells::CastAnswer::SongStopped` (below) and no `CastAnswer::Rejected`. The gem
   timers the program resets on a stop are the host's to reset (6.542).
 - **A forget's answer** (the server's gem clear, mode 2) **stops the song**
   the same way. A memorize's answer leaves it.
-- **An item cast goes alongside the song**, which stays kept. When the
-  server ends an item cast of over 100 ms (the program's item flag), the
+- **A belt item's cast goes alongside the song**, which stays kept
+  (inferred). When the server ends an item cast of over 100 ms (the program's item flag), the
   song ends too, with nothing sent; an instant item's end leaves it (read
   R49-21e).
 
