@@ -146,7 +146,7 @@ fn list(options: &Options) -> Result<()> {
     for (number, session) in sessions.iter().enumerate() {
         let last = session.packets.last().map_or(session.started, |p| p.micros);
         println!(
-            "{number}: {} client port {} -> server port {}, {} packets, {} to {}{}",
+            "{number}: {} client port {} -> server port {}, {} packets, {} to {}{}{}",
             session.stage().word(),
             session.client.port(),
             session.server.port(),
@@ -158,6 +158,10 @@ fn list(options: &Options) -> Result<()> {
                 .as_deref()
                 .map(|e| format!(" (ended: {e})"))
                 .unwrap_or_default(),
+            match session.unreadable {
+                0 => String::new(),
+                records => format!(" (unreadable records: {records})"),
+            },
         );
     }
     Ok(())

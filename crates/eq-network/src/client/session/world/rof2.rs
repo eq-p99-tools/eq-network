@@ -119,7 +119,10 @@ fn world_at(
                     super::super::creation::names::answer(list, request, None, log)?;
                 }
                 Some(Choice::Enter(name, _)) => chosen = Some(name),
-                _ => (),
+                Some(choice @ (Choice::Create(_) | Choice::Delete(_))) => {
+                    choice.dropped("This server does not offer it yet", log)?;
+                }
+                None => (),
             }
             if let Some(name) = chosen.as_deref() {
                 deadline = enter(&mut session, name, log)?;

@@ -232,9 +232,24 @@ impl InventorySlot {
     }
 }
 
+/// What is known of an item that could not be read
+/// ([`InventoryItem::unreadable`]).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct UnreadableItem {
+    /// Why it could not be read.
+    pub reason: String,
+    /// Whether [`ItemDetails::weight_tenths`] still is the item's weight.
+    /// Without it, anything that counts the item has no weight to give.
+    pub weight_known: bool,
+}
+
 /// Placement constraints from the server's item definition.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct ItemPlacement {
+    /// Why the item can only sit where it is: its record did not read, or
+    /// the server changed it in a way that did not. None for any other item.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unreadable: Option<UnreadableItem>,
     /// Class byte from the Titanium item definition, when present and readable.
     #[serde(skip)]
     pub titanium_item_class: Option<u8>,
@@ -311,6 +326,73 @@ impl InventoryItem {
     #[must_use]
     pub fn augmented(&self) -> bool {
         self.augments.iter().any(Option::is_some)
+    }
+
+    /// The place of an item that is in `slot` but could not be read. The slot
+    /// is taken, never empty, and the item can do nothing: its definition
+    /// offers no use, and moving, selling, destroying or trading it is
+    /// refused ([`Inventory::usable`]). What it adds when worn
+    /// is not known, nor is its weight.
+    #[must_use]
+    pub fn unreadable(slot: InventorySlot, reason: &str) -> Self {
+        Self {
+            activation: ItemActivation::default(),
+            scroll_spell: None,
+            book: None,
+            rules: ItemPlacement {
+                unreadable: Some(UnreadableItem {
+                    reason: reason.to_owned(),
+                    weight_known: false,
+                }),
+                // No item type servers use, so that it passes for no weapon,
+                // food or tool.
+                item_type: u8::MAX,
+                ..ItemPlacement::default()
+            },
+            slot,
+            details: ItemDetails {
+                base_held_model: None,
+                equipment: None,
+                bonuses: None,
+                id: 0,
+                name: "Unreadable item".to_owned(),
+                lore: String::new(),
+                weight_tenths: 0,
+                slots: 0,
+                classes: 0,
+                races: 0,
+                flags: Vec::new(),
+                stats: Vec::new(),
+                price: None,
+                icon: None,
+            },
+            stack_count: None,
+            charges: 0,
+            bag_slots: 0,
+            augments: Default::default(),
+        }
+    }
+
+    /// Gives an unreadable item the weight its record still says.
+    fn set_unreadable_weight(&mut self, weight_tenths: u32) {
+        if let Some(unreadable) = &mut self.rules.unreadable {
+            unreadable.weight_known = true;
+            self.details.weight_tenths = weight_tenths;
+        }
+    }
+
+    /// Whether the item could not be read ([`InventoryItem::unreadable`]).
+    #[must_use]
+    pub const fn is_unreadable(&self) -> bool {
+        self.rules.unreadable.is_some()
+    }
+
+    /// Whether the item's weight is known.
+    fn weight_known(&self) -> bool {
+        self.rules
+            .unreadable
+            .as_ref()
+            .is_none_or(|unreadable| unreadable.weight_known)
     }
 
     /// Build a Titanium chat link from the metadata retained with this record.
@@ -395,6 +477,10 @@ pub enum InventoryUpdate {
         /// Units taken from a stack.
         quantity: u32,
     },
+    /// The server used up some of what a slot holds, and how much could not
+    /// be read. What is left there is unreadable until the server says; the
+    /// other slots are as they were.
+    Unknown(InventorySlot),
     /// A mutation needs a refreshed definition before quantities can be trusted.
     Invalidated,
     /// Ordinary moves passed the refusal window. This does not confirm custody.
@@ -698,14 +784,22 @@ impl Inventory {
     /// False does not confirm inventory placement or establish carried weight.
     /// Callers must still require a received, non-stale inventory. An
     /// augmented item worn now is uncertain too, since what its augments add
-    /// is not summed.
+    /// is not summed, and so is an unreadable one.
     #[must_use]
     pub fn equipment_stats_uncertain(&self) -> bool {
         // An augment's stats and effects are not summed yet (6.570 G2).
         self.items
             .iter()
-            .any(|(slot, item)| slot.is_equipment() && item.augmented())
-            || !self.equipment_uncertainty.is_empty()
+            .any(|(slot, item)| slot.is_equipment() && (item.augmented() || item.is_unreadable()))
+            || self.equipment_history_uncertain()
+    }
+
+    /// Whether moves not yet settled leave it open which items are worn: the
+    /// part of [`Inventory::equipment_stats_uncertain`] that no worn item
+    /// can answer for.
+    #[must_use]
+    pub fn equipment_history_uncertain(&self) -> bool {
+        !self.equipment_uncertainty.is_empty()
             || !self.station_equipment_uncertainty.is_empty()
             || self
                 .bandage_stock_uncertain
@@ -730,6 +824,22 @@ impl Inventory {
     #[must_use]
     pub const fn items(&self) -> &BTreeMap<InventorySlot, InventoryItem> {
         &self.items
+    }
+
+    /// The item in a slot, for an action on it; None for an empty slot. The
+    /// one place an action is refused because the item could not be read.
+    /// Whether a slot is taken is for [`Inventory::items`] to say, which
+    /// holds such an item too.
+    ///
+    /// # Errors
+    /// Refuses an item that could not be read, in words for the player.
+    pub fn usable(&self, slot: InventorySlot) -> Result<Option<&InventoryItem>, &'static str> {
+        match self.items.get(&slot) {
+            Some(item) if item.is_unreadable() => {
+                Err("That item could not be read, so it cannot be used")
+            }
+            item => Ok(item),
+        }
     }
 
     /// Whether the server has supplied a complete snapshot.
@@ -874,21 +984,14 @@ impl Inventory {
                 let consumed = self
                     .items
                     .get(&slot)
-                    .filter(|item| !charge && item.stack_count.is_none() && item.bag_slots == 0)
+                    .filter(|item| {
+                        !charge
+                            && !item.is_unreadable()
+                            && item.stack_count.is_none()
+                            && item.bag_slots == 0
+                    })
                     .cloned();
-                match self.items.get_mut(&slot) {
-                    Some(item) if charge => {
-                        if item.charges > 0 {
-                            item.charges -= 1;
-                        }
-                    }
-                    Some(item) if item.stack_count.is_some_and(|count| count > 1) => {
-                        item.stack_count = item.stack_count.map(|count| count - 1);
-                    }
-                    Some(_) => self.remove(slot),
-                    None if charge => self.stale = true,
-                    None => (),
-                }
+                self.consume(slot, charge);
                 if spent_bandage {
                     // An exact late deletion settles the same possible sources
                     // as an in-window deletion. No other stack was spent.
@@ -930,6 +1033,7 @@ impl Inventory {
             }
             InventoryUpdate::Used(slot) => self.use_up(slot),
             InventoryUpdate::Deduct { slot, quantity } => self.deduct(slot, quantity),
+            InventoryUpdate::Unknown(slot) => self.mark_unknown(slot),
             InventoryUpdate::Invalidated => self.stale = true,
             InventoryUpdate::TradeEmptied => {
                 self.items.retain(|slot, _| !slot.is_in_trade());
@@ -1072,11 +1176,34 @@ impl Inventory {
         self.correcting = false;
     }
 
+    /// The server changed what `slot` holds in a way this projection cannot
+    /// follow. Only that slot is in doubt, so only it is withheld, taken by
+    /// an unreadable item until the server names its contents. An item known
+    /// there keeps its name and its weight, which using it up only lowers.
+    fn mark_unknown(&mut self, slot: InventorySlot) {
+        if slot == CURSOR || slot.is_in_cursor_bag() || !(slot.is_held() || slot.is_world()) {
+            // More may wait behind the cursor's item, and a drop or a destroy
+            // may still be out: which item this was about is not known.
+            self.stale = true;
+            return;
+        }
+        let mut unknown = InventoryItem::unreadable(slot, "what is left of it is not known");
+        if let Some(item) = self.items.remove(&slot) {
+            unknown.details.id = item.details.id;
+            unknown.details.icon = item.details.icon;
+            if item.weight_known() && !item.augmented() {
+                unknown.set_unreadable_weight(item.details.weight_tenths);
+            }
+            unknown.details.name = item.details.name;
+        }
+        self.items.insert(slot, unknown);
+    }
+
     /// Units the server took from `slot` without an item update.
     fn deduct(&mut self, slot: InventorySlot, quantity: u32) {
         if !self.items.contains_key(&slot) {
             // The server took something this projection does not have.
-            self.stale = true;
+            self.mark_unknown(slot);
             return;
         }
         // The server took what it held there, and this projection has an
@@ -1089,7 +1216,39 @@ impl Inventory {
             Some(item) if item.stack_count.is_some_and(|count| count > quantity) => {
                 item.stack_count = item.stack_count.map(|count| count - quantity);
             }
-            _ => self.remove(slot),
+            _ => self.spend_last(slot),
+        }
+    }
+
+    /// A charge, or one unit of a stack or the whole item, the server took
+    /// from `slot`.
+    fn consume(&mut self, slot: InventorySlot, charge: bool) {
+        match self.items.get_mut(&slot) {
+            Some(item) if charge => {
+                if item.charges > 0 {
+                    item.charges -= 1;
+                }
+            }
+            Some(item) if item.stack_count.is_some_and(|count| count > 1) => {
+                item.stack_count = item.stack_count.map(|count| count - 1);
+            }
+            Some(_) => self.spend_last(slot),
+            None if charge => self.mark_unknown(slot),
+            None => (),
+        }
+    }
+
+    /// The server used up the last of what `slot` holds, as far as this
+    /// projection knows. How much an unreadable item holds it does not know,
+    /// so that one stays until the server names the slot's contents: an empty
+    /// slot would let a move go onto what is left.
+    fn spend_last(&mut self, slot: InventorySlot) {
+        if !self
+            .items
+            .get(&slot)
+            .is_some_and(InventoryItem::is_unreadable)
+        {
+            self.remove(slot);
         }
     }
 
@@ -1100,12 +1259,12 @@ impl Inventory {
             Some(item) => match item.stack_count {
                 Some(count) if count > 1 => item.stack_count = Some(count - 1),
                 // The server kept a stack this projection counts as one.
-                Some(_) => self.stale = true,
+                Some(_) => self.mark_unknown(slot),
                 None if item.charges > 0 => item.charges -= 1,
                 None => (),
             },
             // The server used up what this projection does not have.
-            None => self.stale = true,
+            None => self.mark_unknown(slot),
         }
     }
 
@@ -1290,6 +1449,8 @@ mod stack_weight;
 
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod unreadable_tests;
 
 /// What became of an item request, for one admission in an
 /// [`Admitted`](crate::stamp::Admitted) envelope.

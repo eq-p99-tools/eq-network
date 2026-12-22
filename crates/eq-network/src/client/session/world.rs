@@ -9,14 +9,17 @@ use super::{
 use crate::{
     assets::{AssetSource, Assets},
     chat,
-    client::{ClientEvent, ClientIdentity, ConnectionStage, Events, GapKind, RecordEvent},
+    client::{
+        selection::{Choice, Selection},
+        ClientEvent, ClientIdentity, ConnectionStage, Events, GapKind, RecordEvent,
+    },
     transport::Session,
     world::WorldEvent,
 };
-use anyhow::{anyhow, ensure, Context, Result};
+use anyhow::{anyhow, bail, ensure, Context, Result};
 use eq_network_game::{channels, rules, zoning::TITANIUM_UNAVAILABLE_OPCODE};
 use std::{
-    net::IpAddr,
+    net::{IpAddr, SocketAddr},
     time::{Duration, Instant},
 };
 use zeroize::Zeroizing;
@@ -462,26 +465,93 @@ fn named(body: &[u8], character: &str, zoning: bool, log: &mut Events<'_>) -> Re
     Ok(())
 }
 
+/// How far Titanium's world stage has come. The client answers each of the
+/// world's messages in its own phase alone, so once each: a repeat, or one
+/// that comes early or late, is told as unread. What ends the attempt (a
+/// refused validation, a zone that is down) is heard in every phase.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum Phase {
+    /// The world login was sent; a protected world challenges it.
+    Opening,
+    /// The challenge came; the world's file notice is next.
+    Challenged,
+    /// The client answered the file manifest; the world's result is next.
+    Answered,
+    /// The world took the client: its characters are listed, created and
+    /// chosen.
+    Selecting,
+    /// The client entered a character; the handoff is next.
+    Entered,
+}
+
+/// The world took the client: asks it for the character list.
+fn select_character(
+    session: &mut dyn eq_network_transport::Transport,
+    log: &mut Events<'_>,
+) -> Result<Phase> {
+    log.send(ClientEvent::Progress(ConnectionStage::SelectingCharacter))?;
+    session.send(0x7752, &0u32.to_le_bytes())?;
+    session.send(0x5e99, &[])?;
+    Ok(Phase::Selecting)
+}
+
+/// Publishes a character list for the player to choose from, or for the
+/// `configured` character, which it returns, to enter at once.
+fn publish_list(
+    context: &CharacterSession<'_>,
+    list: (u16, &[u8]),
+    configured: &str,
+    deletion: &mut super::deletion::Owner,
+    log: &mut Events<'_>,
+) -> Result<(Selection, Option<String>)> {
+    let server = servers::server_type(context.config.protocol);
+    let entries = character_list(server, context.config.protocol.into(), list, log)?;
+    publish_characters(server, entries, configured, deletion, log)
+}
+
+/// [`publish_list`], for a list already read.
+fn publish_characters(
+    server: &dyn servers::ServerType,
+    entries: Vec<eq_network_game::characters::CharacterChoice>,
+    configured: &str,
+    deletion: &mut super::deletion::Owner,
+    log: &mut Events<'_>,
+) -> Result<(Selection, Option<String>)> {
+    let (list, automatic) = Selection::new(
+        entries,
+        configured,
+        server.creation().map(super::creation::Creation::rules),
+        deletion.connection_id(),
+        server.deletion(),
+        log,
+    )?;
+    deletion.observe(&list, log)?;
+    Ok((list, automatic))
+}
+
 /// Titanium's world stage: complete world validation, select the
 /// character, and follow its zone handoff.
-// The linear handshake keeps packet ordering and state transitions together.
-#[allow(clippy::too_many_lines)]
 pub(super) fn titanium(
     context: &CharacterSession<'_>,
     assets: &dyn AssetSource,
     ip: &str,
-    (world_only, zoning): (bool, bool),
+    flags: (bool, bool),
+    log: &mut Events<'_>,
+) -> Result<Option<ZoneDestination>> {
+    let address = crate::client::endpoint(ip, 9000, context.config.local_only, Some(log))?;
+    titanium_at(context, assets, address, flags, log)
+}
+
+/// Runs the world stage at a resolved endpoint.
+fn titanium_at(
+    context: &CharacterSession<'_>,
+    assets: &dyn AssetSource,
+    address: SocketAddr,
+    flags: (bool, bool),
     log: &mut Events<'_>,
 ) -> Result<Option<ZoneDestination>> {
     let mut deletion = super::deletion::Owner::new()?;
-    let result = titanium_owned(
-        context,
-        assets,
-        ip,
-        (world_only, zoning),
-        &mut deletion,
-        log,
-    );
+    let result = titanium_owned(context, assets, address, flags, &mut deletion, log);
     let ended = deletion.ended(log);
     result.and_then(|value| ended.map(|()| value))
 }
@@ -520,7 +590,7 @@ impl TutorialRetry {
 fn titanium_owned(
     context: &CharacterSession<'_>,
     assets: &dyn AssetSource,
-    ip: &str,
+    address: SocketAddr,
     (world_only, zoning): (bool, bool),
     deletion: &mut super::deletion::Owner,
     log: &mut Events<'_>,
@@ -528,16 +598,11 @@ fn titanium_owned(
     let config = &context.config;
     let credentials = context.credentials;
     let stop = context.stop;
-    let mut session = Session::connect_cancellable(
-        crate::client::endpoint(ip, 9000, config.local_only, Some(log))?,
-        true,
-        stop.flag(),
-    )?;
+    let mut session = Session::connect_cancellable(address, true, stop.flag())?;
     let server = servers::server_type(config.protocol);
     let mut shield = open_world(&mut session, server, credentials, zoning)?;
     let mut deadline = Instant::now() + Duration::from_secs(60);
-    let mut accepted = false;
-    let mut entered = false;
+    let mut phase = Phase::Opening;
     let mut tutorial = TutorialRetry::default();
     let mut selection = None;
     // After camping, the world sends the list once, before its empty file notice.
@@ -564,9 +629,9 @@ fn titanium_owned(
         }
         deletion.tick(log)?;
         suggestions.tick(log)?;
-        if !entered {
+        if phase != Phase::Entered {
             let choice = match &selection {
-                Some(list) => crate::client::selection::Selection::poll(
+                Some(list) => Selection::poll(
                     list,
                     context.commands,
                     Some((&context.server_filters, server.wire().dialect())),
@@ -575,30 +640,24 @@ fn titanium_owned(
                 None => None,
             };
             match choice {
-                Some(crate::client::selection::Choice::GenerateName(
-                    list,
-                    request,
-                    race,
-                    gender,
-                )) => {
+                Some(Choice::GenerateName(list, request, race, gender)) => {
                     if creating.is_none() && !deletion.blocked() {
                         suggestions.request((list, request, race, gender), &mut session, log)?;
                     } else {
                         super::creation::names::answer(list, request, None, log)?;
                     }
                 }
-                Some(crate::client::selection::Choice::Enter(name, trade))
-                    if creating.is_none() && !deletion.blocked() =>
-                {
+                Some(Choice::Enter(name, trade)) if creating.is_none() && !deletion.blocked() => {
                     context.player_trade.set(trade);
                     chosen = Some(name);
                 }
-                Some(crate::client::selection::Choice::Create(character))
-                    if creating.is_none() && !deletion.blocked() =>
-                {
+                Some(Choice::Create(character)) if creating.is_none() && !deletion.blocked() => {
                     creating = Creating::start(server.creation(), character, &mut session, log)?;
                 }
-                Some(crate::client::selection::Choice::Delete(request)) => {
+                Some(choice @ (Choice::Enter(..) | Choice::Create(_))) => {
+                    choice.dropped("A character is being created or deleted", log)?;
+                }
+                Some(Choice::Delete(request)) => {
                     if let Some(list) = selection.as_ref() {
                         deletion.request(
                             request,
@@ -609,7 +668,7 @@ fn titanium_owned(
                         )?;
                     }
                 }
-                _ => (),
+                None => (),
             }
             if let Some(name) = chosen.as_ref() {
                 start_choice.enter(name, &mut session)?;
@@ -619,11 +678,11 @@ fn titanium_owned(
                 // on this connection right before OP_EnterWorld).
                 report_the_machine(&mut session, server, context, log)?;
                 deadline = enter_character(&mut session, name, log)?;
-                entered = true;
+                phase = Phase::Entered;
             }
         }
         ensure!(
-            selection.is_some() && !entered || Instant::now() < deadline,
+            selection.is_some() && phase != Phase::Entered || Instant::now() < deadline,
             "world handshake timed out"
         );
         let Some(mut packet) = file_packets
@@ -661,7 +720,7 @@ fn titanium_owned(
                 // A world-only handoff has already left its former zone.
                 if !zoning && context.commands.is_some() {
                     if let Some(list) = selection.as_mut() {
-                        if entered {
+                        if phase == Phase::Entered {
                             let refused = list.entry_for(&log.character);
                             let slot = refused.map(|row| row.slot);
                             if tutorial
@@ -681,7 +740,9 @@ fn titanium_owned(
                                 log,
                             )?;
                             chosen = None;
-                            entered = false;
+                            phase = Phase::Selecting;
+                        } else {
+                            unheard(server.wire(), packet.opcode, &packet.body, log)?;
                         }
                         continue;
                     }
@@ -691,45 +752,34 @@ fn titanium_owned(
                 return Err(error);
             }
             // Only protected servers expect an answer; stock EQEmu's is informational.
-            WorldOpcode::ApprovalChallenge => {
+            WorldOpcode::ApprovalChallenge if phase == Phase::Opening => {
                 if let Some(shield) = shield.as_mut() {
                     session.send(0x3c25, &shield.approve(&packet.body)?)?;
                 }
+                phase = Phase::Challenged;
             }
             // Captured Titanium zoning sessions receive an empty notification here,
             // with no world checksum response. The official client then repeats
             // its character entry before the server sends ZoneHandoff.
-            WorldOpcode::FileManifest if zoning && packet.body.is_empty() => {
-                if !entered {
-                    chosen = Some(config.character.clone());
-                }
+            WorldOpcode::FileManifest
+                if zoning && packet.body.is_empty() && phase != Phase::Entered =>
+            {
+                chosen = Some(config.character.clone());
             }
             // Returning after camp, the world skips file validation (official capture).
-            WorldOpcode::FileManifest if packet.body.is_empty() => {
-                if !accepted {
-                    accepted = true;
-                    log.send(ClientEvent::Progress(ConnectionStage::SelectingCharacter))?;
-                    session.send(0x7752, &0u32.to_le_bytes())?;
-                    session.send(0x5e99, &[])?;
-                    if let Some(body) = early_list.take() {
-                        // The list kept from before the validation came as 0x4513.
-                        let entries =
-                            character_list(server, config.protocol.into(), (0x4513, &body), log)?;
-                        let (list, automatic) = crate::client::selection::Selection::new(
-                            entries,
-                            &config.character,
-                            server.creation().map(super::creation::Creation::rules),
-                            deletion.connection_id(),
-                            server.deletion(),
-                            log,
-                        )?;
-                        deletion.observe(&list, log)?;
-                        selection = Some(list);
-                        chosen = automatic;
-                    }
+            WorldOpcode::FileManifest
+                if !zoning && packet.body.is_empty() && phase < Phase::Selecting =>
+            {
+                phase = select_character(&mut session, log)?;
+                if let Some(body) = early_list.take() {
+                    // The list kept from before the validation came as 0x4513.
+                    let (list, automatic) =
+                        publish_list(context, (0x4513, &body), &config.character, deletion, log)?;
+                    selection = Some(list);
+                    chosen = automatic;
                 }
             }
-            WorldOpcode::FileManifest => {
+            WorldOpcode::FileManifest if !packet.body.is_empty() && phase < Phase::Answered => {
                 if let Some(shield) = shield.as_mut() {
                     shield.manifest(&mut packet.body)?;
                 }
@@ -756,35 +806,33 @@ fn titanium_owned(
                 )?;
                 session.send(0x1251, &response)?;
                 validation_operands = operands;
+                phase = Phase::Answered;
             }
-            WorldOpcode::ValidationResult => {
-                if packet.body != [0]
-                    && !validation_operands.is_empty()
-                    && assets.refused(&validation_operands).is_err()
+            WorldOpcode::ValidationResult if packet.body != [0] => {
+                if !validation_operands.is_empty() && assets.refused(&validation_operands).is_err()
                 {
                     log.diagnostic(
                         "Unable to persist refused client-file cache invalidation".into(),
                     )?;
                 }
-                ensure!(
-                    packet.body == [0],
+                bail!(
                     "world client validation returned {}",
                     hex::encode(&packet.body)
                 );
-                accepted = true;
-                log.send(ClientEvent::Progress(ConnectionStage::SelectingCharacter))?;
+            }
+            WorldOpcode::ValidationResult if phase == Phase::Answered => {
                 log.diagnostic("World accepted native V62 client validation".into())?;
-                session.send(0x7752, &0u32.to_le_bytes())?;
-                session.send(0x5e99, &[])?;
+                phase = select_character(&mut session, log)?;
             }
             // Name approved: send the creation; any refusal ends this attempt.
-            WorldOpcode::ApproveName => {
+            WorldOpcode::ApproveName if creating.is_some() => {
                 if let Some(attempt) = creating.take() {
                     creating = attempt.answered(&packet.body, &mut session, log)?;
                 }
             }
             WorldOpcode::CharacterList
-                if accepted && !entered && creating.as_ref().is_some_and(Creating::requested) =>
+                if phase == Phase::Selecting
+                    && creating.as_ref().is_some_and(Creating::requested) =>
             {
                 let entries = character_list(
                     server,
@@ -796,41 +844,26 @@ fn titanium_owned(
                     start_choice.created(server.start_choice(), attempt.start_choice());
                     attempt.created(&entries, log)?;
                 }
-                let (list, automatic) = crate::client::selection::Selection::new(
-                    entries,
-                    "",
-                    server.creation().map(super::creation::Creation::rules),
-                    deletion.connection_id(),
-                    server.deletion(),
-                    log,
-                )?;
-                deletion.observe(&list, log)?;
+                let (list, automatic) = publish_characters(server, entries, "", deletion, log)?;
                 selection = Some(list);
                 chosen = automatic;
             }
-            WorldOpcode::CharacterList if !accepted && !entered => {
+            WorldOpcode::CharacterList if phase < Phase::Selecting => {
                 early_list = Some(packet.body.clone());
             }
-            WorldOpcode::CharacterList if accepted && !entered && creating.is_none() => {
-                let entries = character_list(
-                    server,
-                    config.protocol.into(),
+            WorldOpcode::CharacterList if phase == Phase::Selecting && creating.is_none() => {
+                let configured = if selection.is_none() {
+                    config.character.as_str()
+                } else {
+                    ""
+                };
+                let (list, automatic) = publish_list(
+                    context,
                     (packet.opcode, &packet.body),
+                    configured,
+                    deletion,
                     log,
                 )?;
-                let (list, automatic) = crate::client::selection::Selection::new(
-                    entries,
-                    if selection.is_none() {
-                        &config.character
-                    } else {
-                        ""
-                    },
-                    server.creation().map(super::creation::Creation::rules),
-                    deletion.connection_id(),
-                    server.deletion(),
-                    log,
-                )?;
-                deletion.observe(&list, log)?;
                 selection = Some(list);
                 chosen = automatic;
             }
@@ -842,7 +875,7 @@ fn titanium_owned(
                 Err(error) => log.diagnostic(format!("Guild list unreadable: {error}"))?,
             },
             WorldOpcode::ZoneHandoff => {
-                ensure!(entered, "unsolicited zone handoff");
+                ensure!(phase == Phase::Entered, "unsolicited zone handoff");
                 let (host, port, checksums) = decode_destination_serviced(
                     shield.as_deref(),
                     &packet.body,
@@ -891,7 +924,7 @@ fn titanium_owned(
             }
         }
         // Stock EQEmu accepts the client without the V62 validation reply.
-        if world_only && accepted {
+        if world_only && phase == Phase::Selecting {
             session.close()?;
             return Ok(None);
         }

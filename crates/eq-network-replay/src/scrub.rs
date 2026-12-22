@@ -5,7 +5,7 @@
 
 use crate::capture::{Direction, Stage};
 use crate::clip::{generation_word, Clip};
-use anyhow::{ensure, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use eq_network_game::{characters, chat, world, zoning, GameDialect};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -177,7 +177,12 @@ fn collect(
         (GameDialect::Titanium, Stage::Zone) => {
             // New spawn, zone spawns, and the player's own zone entry.
             if matches!(opcode, 0x2e78 | 0x1860 | 0x7213) {
-                for spawn in world::titanium_spawns(body)? {
+                let batch = world::titanium_spawns(body)?;
+                // A name in a record that did not read would stay unnoticed.
+                if let Some(reason) = batch.unreadable.first() {
+                    bail!("{reason}");
+                }
+                for spawn in batch.spawns {
                     // An encoded body can pass the decoder's few checks; its
                     // name can't.
                     ensure!(!spawn.name.is_empty(), "a spawn has no name");
@@ -485,6 +490,24 @@ mod tests {
             assert!(error.to_string().contains("does not read"), "{error:#}");
             assert_eq!(clip, before);
         }
+    }
+
+    #[test]
+    fn one_unreadable_spawn_among_others_stops_the_scrub() {
+        let mut body = vec![0; 385 * 2];
+        for record in body.as_chunks_mut::<385>().0 {
+            record[7..15].copy_from_slice(b"Examplar");
+            record[340] = 9;
+        }
+        let mut whole = clip(GameDialect::Titanium, Stage::Zone, 0x1860, &body);
+        assert!(scrub(&mut whole, &[]).is_ok());
+        // The second record has no spawn ID.
+        body[385 + 340] = 0;
+        let mut odd = clip(GameDialect::Titanium, Stage::Zone, 0x1860, &body);
+        let before = odd.clone();
+        let error = scrub(&mut odd, &[]).unwrap_err();
+        assert!(error.to_string().contains("does not read"), "{error:#}");
+        assert_eq!(odd, before);
     }
 
     #[test]

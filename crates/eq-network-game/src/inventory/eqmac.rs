@@ -176,9 +176,9 @@ pub fn decode_with(opcode: u16, body: &[u8], rules: ItemRules) -> Result<Option<
             let place = record.short(184)?;
             ensure!((0..=9).contains(&place), "invalid world container place");
             let slot = InventorySlot(4000 + i32::from(place));
-            Ok(Some(InventoryUpdate::Set(vec![item_at_for(
-                &record, slot, rules,
-            )?])))
+            Ok(Some(InventoryUpdate::Set(vec![
+                record.placed(slot, item_at_for(&record, slot, rules))
+            ])))
         }
         CLEAR_OBJECT_OPCODE => {
             // Both servers set `Clear` to 1; the Mac struct names no place.
@@ -193,12 +193,16 @@ pub fn decode_with(opcode: u16, body: &[u8], rules: ItemRules) -> Result<Option<
                 bail!("invalid EQMac inventory mutation length");
             };
             // From the server, both name a slot and leave the rest all
-            // ones; anything else leaves the inventory unknown.
-            if [to, quantity].iter().any(|word| **word != [0xff; 4]) {
+            // ones. A second slot leaves the inventory unknown, and any other
+            // count what the named slot holds.
+            if *to != [0xff; 4] {
                 return Ok(Some(InventoryUpdate::Invalidated));
             }
             let slot = InventorySlot::from_eqmac(i32::from_le_bytes(*from))
                 .context("unknown EQMac inventory slot")?;
+            if [to, quantity].iter().any(|word| **word != [0xff; 4]) {
+                return Ok(Some(InventoryUpdate::Unknown(slot)));
+            }
             Ok(Some(if opcode == MOVE_OPCODE {
                 InventoryUpdate::Remove(slot)
             } else {
@@ -264,23 +268,29 @@ fn inventory(body: &[u8], rules: ItemRules) -> Result<Vec<InventoryItem>> {
             let record = Record(&tagged[2..]);
             // Each record is tagged with the packet its class would come
             // as, which reads as opcodes do.
-            ensure!(
-                u16::from_be_bytes([tagged[0], tagged[1]]) == record.class()?.opcode(),
-                "EQMac inventory record tagged for another class"
-            );
-            item(&record, rules)
+            let tag = u16::from_be_bytes([tagged[0], tagged[1]]);
+            let slot = record.slot()?;
+            Ok(record.placed(
+                slot,
+                record.class().and_then(|class| {
+                    ensure!(
+                        tag == class.opcode(),
+                        "EQMac inventory record tagged for another class"
+                    );
+                    item_at_for(&record, slot, rules)
+                }),
+            ))
         })
         .collect::<Result<Vec<_>>>()?;
-    let bags: BTreeMap<_, _> = items
-        .iter()
-        .map(|item| (item.slot, item.bag_slots))
-        .collect();
+    let bags: BTreeMap<_, _> = items.iter().map(|item| (item.slot, item)).collect();
     ensure!(bags.len() == items.len(), "duplicate inventory slot");
     ensure!(
-        items.iter().all(|item| item
-            .slot
-            .parent()
-            .is_none_or(|(bag, index)| bags.get(&bag).is_some_and(|slots| index < *slots))),
+        items
+            .iter()
+            .all(|item| item.slot.parent().is_none_or(|(bag, index)| bags
+                .get(&bag)
+                // How much a bag that did not read holds is not known.
+                .is_some_and(|bag| bag.is_unreadable() || index < bag.bag_slots))),
         "item outside container capacity"
     );
     Ok(items)
@@ -361,11 +371,12 @@ fn single(body: &[u8], rules: ItemRules) -> Result<InventoryItem> {
     item(&Record(body), rules)
 }
 
-/// An item record as an item in the slot it names.
+/// An item record as an item in the slot it names, unreadable when only the
+/// slot reads: every record is the same size, so nothing in one touches the
+/// next.
 fn item(record: &Record<'_>, rules: ItemRules) -> Result<InventoryItem> {
-    let slot = InventorySlot::from_eqmac(i32::from(record.short(184)?))
-        .context("unknown EQMac inventory slot")?;
-    super::eqmac_record_at(record.0, slot, rules)
+    let slot = record.slot()?;
+    Ok(record.placed(slot, item_at_for(record, slot, rules)))
 }
 
 /// An item record as an item at `slot`.
@@ -445,6 +456,7 @@ fn item_at_for(
             &record.text(231, 30)?,
         ),
         rules: ItemPlacement {
+            unreadable: None,
             titanium_item_class: None,
             titanium_link_hash: None,
             titanium_light: None,
@@ -713,6 +725,31 @@ impl Record<'_> {
     /// A text field, up to its first NUL.
     fn text(&self, at: usize, length: usize) -> Result<String, Short> {
         read::text(self.0, at, length)
+    }
+    /// The slot the record names.
+    fn slot(&self) -> Result<InventorySlot> {
+        InventorySlot::from_eqmac(i32::from(self.short(184)?))
+            .context("unknown EQMac inventory slot")
+    }
+    /// The item read from this record for `slot`, or an unreadable one there
+    /// with what the record still says: its name, picture and weight.
+    fn placed(&self, slot: InventorySlot, read: Result<InventoryItem>) -> InventoryItem {
+        read.unwrap_or_else(|error| {
+            let mut item = InventoryItem::unreadable(slot, &error.to_string());
+            if let Ok(id) = self.unsigned_short(180) {
+                item.details.id = u32::from(id);
+            }
+            if let Ok(name) = self.text(0, 64) {
+                if !name.is_empty() {
+                    item.details.name = name;
+                }
+            }
+            item.details.icon = self.unsigned_short(182).ok().map(u32::from);
+            if let Ok(weight) = self.byte(174) {
+                item.set_unreadable_weight(u32::from(weight));
+            }
+            item
+        })
     }
     fn class(&self) -> Result<Class> {
         Ok(match self.short(178)? {
