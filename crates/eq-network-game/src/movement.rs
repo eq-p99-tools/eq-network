@@ -345,7 +345,8 @@ pub struct MovementRequest {
     /// player's own velocity led. The program pushes a body it stops at the
     /// start of a frame's move off what it met, which can take a swimmer
     /// briefly backward (EQGraphicsDX9.dll 0x1018f80d); the guard allows a
-    /// turned stroke that much and no more.
+    /// turned stroke one frame's whole travel ([`water::WetCaps::frame`]) and
+    /// no more.
     pub deflected: bool,
 }
 
@@ -1248,15 +1249,16 @@ impl MovementGuard {
                         turn_share(from.heading, to.heading),
                     )
                 });
-                // A solid the stroke touches pushes the body off by up to
-                // that frame's own travel, which can end behind the heading
+                // A solid the stroke touches as a frame starts pushes the
+                // body off by up to that frame's whole travel, its rise
+                // included, which can end behind the heading
                 // (EQGraphicsDX9.dll 0x1018f80d); the next frame swims
                 // forward again, so a sample ends at most one frame back.
                 // Only a step the host says was turned gets that.
+                let share = (elapsed / water::WET_FRAME_SECONDS).min(1.0);
                 let pushed = swim_caps
                     .filter(|_| request.deflected)
-                    .map_or(0.0, |caps| caps.horizontal)
-                    * water::WET_FRAME_SECONDS.min(elapsed);
+                    .map_or(0.0, |caps| caps.frame * share);
                 swim_backing(
                     request.position.heading,
                     delta,

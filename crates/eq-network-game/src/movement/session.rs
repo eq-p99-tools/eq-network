@@ -2045,6 +2045,7 @@ impl MotionSession {
             horizontal: 0.0,
             up: 0.0,
             down: 0.0,
+            frame: 0.0,
         };
         let mut from = start;
         let mut at_created = current;
@@ -2060,6 +2061,7 @@ impl MotionSession {
                     caps.horizontal += span.horizontal * share;
                     caps.up += span.up * share;
                     caps.down += span.down * share;
+                    caps.frame = caps.frame.max(span.frame);
                 }
                 from = to;
             }

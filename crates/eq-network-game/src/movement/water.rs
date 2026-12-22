@@ -153,6 +153,17 @@ pub const JUMP_PUSH: f32 = 0.5;
 /// How long a jump in water pushes (0x4aba14, read R39 B).
 pub const JUMP_PUSH_DURATION: Duration = Duration::from_millis(500);
 
+/// What the hop of a swimmer looking up at dry ground adds to the rise, in
+/// units a tick: actor +0xc0 times 3.0 (0x48a7d1, read R33b 3). That field
+/// is the jump's own 1.35 (actor +0xbc) times 2.5, set once with the body
+/// (0x47fc51-0x47fc6d), so health and weight, which scale a jump, leave the
+/// hop alone.
+pub const SURFACE_HOP_RISE: f32 = 1.35 * 2.5 * 3.0;
+
+/// The hop's push along the heading, in units a tick (0x489c83(0.5), read
+/// R33b 3).
+pub const SURFACE_HOP_PUSH: f32 = 0.5;
+
 /// This client's water frame, in seconds: the program steps once a frame,
 /// here 60 frames a second (inferred, recording checklist 6.483).
 pub const WET_FRAME_SECONDS: f32 = 1.0 / 60.0;
@@ -200,6 +211,10 @@ pub struct WetCaps {
     pub up: f32,
     /// Sinking speed.
     pub down: f32,
+    /// How far one frame's move can go in all, a hop toward dry ground
+    /// included ([`SURFACE_HOP_RISE`]), in world units. A solid that the body
+    /// touches as the frame starts can turn the whole of it aside.
+    pub frame: f32,
 }
 
 impl WetCaps {
@@ -219,10 +234,13 @@ impl WetCaps {
         let stroke = set.vertical_input * vertical_input.max(0.0) / (1.0 - keep);
         let push = keep * JUMP_PUSH / (1.0 - keep);
         let gravity = keep * WET_GRAVITY * WET_FRAME_TICKS / (1.0 - keep);
+        let ahead = horizontal + set.horizontal_keep * SURFACE_HOP_PUSH;
+        let hop = stroke + push + keep * SURFACE_HOP_RISE;
         Self {
             horizontal: horizontal * TICKS_PER_SECOND,
             up: (stroke + push) * TICKS_PER_SECOND,
             down: (stroke + gravity) * TICKS_PER_SECOND,
+            frame: ahead.hypot(hop.max(stroke + gravity)) * WET_FRAME_TICKS,
         }
     }
 
@@ -234,6 +252,7 @@ impl WetCaps {
             horizontal: self.horizontal.max(other.horizontal),
             up: self.up.max(other.up),
             down: self.down.max(other.down),
+            frame: self.frame.max(other.frame),
         }
     }
 }

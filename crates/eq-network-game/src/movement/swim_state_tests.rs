@@ -796,7 +796,11 @@ fn failed_send_does_not_commit_trial_and_stale_receipts_cannot_restore_it() {
 fn only_a_step_turned_by_a_solid_may_end_a_frame_behind_its_heading() {
     let start = Instant::now();
     let caps = calibration(0).swim.unwrap().caps();
-    let frame = caps.horizontal / 60.0;
+    // A rising frame's push is longer than its travel ahead: a hop's first
+    // one rises about 0.7 on top of the stroke.
+    let frame = caps.frame;
+    assert!(frame > caps.horizontal / 60.0 + 0.7, "{frame}");
+    assert!(frame < 1.5, "{frame}");
     let sent = |behind: f32, deflected: bool| {
         let mut session = owner(start, 0);
         let mut step = request(
