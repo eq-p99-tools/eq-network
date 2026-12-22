@@ -10,4 +10,6 @@
   - Showing or hiding the helm tells of the head too, in the client's order.
   - **Breaking:** `Capability` gains `TellingGear`, `SettingCommand` gains
     `TellArmor`, `Request` gains `Wear`, `Message` gains `Dyes`, and
-    `ItemPlacement` gains `titanium_worn`.
+    `ItemPlacement` gains `titanium_worn`. The server rule `held_item_look`
+    and `HeldItemLook` are gone: the session shows a held item at once
+    wherever the rule said a host should.

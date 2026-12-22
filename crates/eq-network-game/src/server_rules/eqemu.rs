@@ -4,8 +4,8 @@
 use super::{
     assumed, decided, program, source, unused, watched, AfterYes, AnonymityChange, AssistAnswer,
     BandageStock, BuffCancel, CoinSplit, CombineClear, CorpseConsent, EmoteText, GemPress,
-    GroupRequests, HeldItemLook, PeerClose, PetOrders, Questions, RangedRank, RollEnds, Server,
-    ServerRules, SkillTraining, StationItems, Worlds,
+    GroupRequests, PeerClose, PetOrders, Questions, RangedRank, RollEnds, Server, ServerRules,
+    SkillTraining, StationItems, Worlds,
 };
 use crate::{
     chat::LinkExpansion,
@@ -102,5 +102,4 @@ pub(super) const RULES: ServerRules = ServerRules {
     emote_text: watched(EmoteText::AsTyped, "checked on a local server with two characters"),
     surname_limits: source(None, "Client::Handle_OP_Surname answers every refusal itself"),
     gem_press: program(GemPress::WhenRefreshed, "the Titanium program's own gem clocks"),
-    held_item_look: assumed(HeldItemLook::AtOnce, "the server reports the look a moment later"),
 };
