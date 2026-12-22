@@ -147,29 +147,6 @@ impl Body {
         self.motion.as_ref().map(MotionSession::position)
     }
 
-    /// A rider who keeps its place aboard reports only its carrier's travel,
-    /// whichever way it turns, even while sitting to camp.
-    pub(super) fn rider_keeps_place(
-        &self,
-        step: &Stamped<StepCommand>,
-        carriers: &eq_network_game::movement::Carriers,
-    ) -> bool {
-        let request = match &step.command {
-            StepCommand::Move(request) => request,
-            StepCommand::Ground { request, state }
-                if !state.forward() && state.velocity().into_iter().all(|speed| speed == 0.) =>
-            {
-                request
-            }
-            StepCommand::Ground { .. } | StepCommand::Swim { .. } | StepCommand::Turn { .. } => {
-                return false
-            }
-        };
-        self.motion
-            .as_ref()
-            .is_some_and(|motion| motion.rider_keeps_place(step.stamp.on(request), carriers))
-    }
-
     /// The admitted movement owner's underworld report, if its accepted soles
     /// lie below the header threshold.
     pub(super) fn underworld_report(
@@ -1028,9 +1005,9 @@ impl Motion {
         })));
     }
 
-    /// Moves the player, standing them up first if they were sitting, or
-    /// crouched where the generation stands a ducking player to move; a
-    /// refused move undoes the host's prediction.
+    /// Moves the player. A step they asked for stands them up first if they
+    /// were sitting, or crouched where the generation stands a ducking
+    /// player to move; a refused move undoes the host's prediction.
     fn step(
         request: Stamped<&MovementRequest>,
         world: &mut World,
@@ -1051,8 +1028,8 @@ impl Motion {
 
     /// Faces the player `heading` at the point the session holds: the
     /// still ground frame the session makes for itself, so that no point of
-    /// the host's can differ from it. Nothing here stands the player, since
-    /// the frame goes nowhere.
+    /// the host's can differ from it. It asks nothing of the legs, so it
+    /// stands no one.
     fn turn(
         stamp: Stamp,
         heading: f32,
@@ -1073,7 +1050,8 @@ impl Motion {
         let mut request = MovementRequest::new(
             eq_network_game::movement::MovementMode::Forward,
             Position { heading, ..at },
-        );
+        )
+        .unasked();
         request.heading = update;
         let still = GroundState::new([0.; 2], false)?;
         Self::step_with_ground(stamp.on(&request), Some(still), now, world, out)
@@ -1198,14 +1176,14 @@ impl Motion {
                     },
                 })));
         }
-        // Titanium's movement, vehicle and physics paths do not call its
-        // posture setter (0x483556; read 6.475, including 0x4bfe0f and
-        // 0x4aba14). Positive damage has a separate stand path (0x4a56e3);
-        // passive displacement alone does not stand the player.
+        // Only the player's own input stands them (0x4a1d74 calls the posture
+        // setter 0x483556 through 0x49dcfa). The program's floor, gravity,
+        // water and vehicle paths never do (0x48b6c5, 0x48bb83, 0x4bfe0f,
+        // 0x4aba14), however far they move the player; damage has its own
+        // stand (0x4a56e3).
+        let asked = ground.map_or(request.asked, GroundState::forward);
         if let (true, Some(player)) = (
-            (!world.control.stunned() || motion.options().walk_while_stunned)
-                && moves
-                && !motion.is_passive(stamped),
+            asked && (!world.control.stunned() || motion.options().walk_while_stunned),
             world.player.as_ref(),
         ) {
             world.posture.stand_to_move(player.spawn_id, out)?;

@@ -1,7 +1,7 @@
 //! Camping: the official client's 30-second timer between `OP_Camp` and `OP_Logout`.
 //!
 //! The server only starts its own camp timer when it receives `OP_Camp`; the client
-//! decides when to log out, and standing or moving abandons the attempt. The
+//! decides when to log out, and a change of posture abandons the attempt. The
 //! Titanium program counts the 30 seconds from its `OP_Camp`, says how long
 //! is left at 25, 20, 15, 10 and 5, sends `OP_Logout` at 30 and closes the
 //! zone connection 3 seconds after that (sitting 9, T18 part one). The
@@ -13,7 +13,7 @@
 //! the existing paced stop to be submitted before the camp packet. Official
 //! stop/camp ordering is unverified; no rate, wire field or ACK is invented.
 use super::{
-    feature::{Feature, Handled, NotDone, Out, Owned, World},
+    feature::{Feature, Handled, NotDone, Out, World},
     ClientCommand, ClientEvent, ZoneExit,
 };
 use anyhow::Result;
@@ -44,20 +44,10 @@ const OWNER: Owner = Owner(());
 /// The seated player's policy during a submitted camp countdown.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Seat {
+    /// A hit stands the player, which ends the camp.
     Inactive,
-    StandOnHit,
+    /// The player chose to camp on through hits.
     KeepOnHit,
-    StoodOnHit,
-}
-
-impl Owned<Seat, Owner> {
-    /// The posture owner calls this only after its normal hit handling
-    /// actually stood the seated player. A repeated hit cannot re-arm it.
-    pub(super) fn stood_on_hit(&mut self) {
-        if **self == Seat::StandOnHit {
-            *self.write(&OWNER) = Seat::StoodOnHit;
-        }
-    }
 }
 
 #[derive(Debug, Default)]
@@ -80,65 +70,11 @@ pub(super) struct Camp {
     phase: Phase,
     /// The policy selected by this request, including while a stop is pending.
     keep_seat: bool,
+    /// How often the player's posture had changed when the camp was asked
+    /// for. Any later change ends it.
+    postures: u64,
     /// The last of [`COUNTDOWN`] already said for this camp.
     said: Option<u8>,
-}
-
-/// A camp that waits for a walk's stop is not ended by the still ground
-/// frames a released Forward key leaves behind while the body settles.
-#[allow(
-    clippy::float_cmp,
-    reason = "An unchanged sampled heading compares exactly"
-)]
-fn settling_ground(command: &ClientCommand, world: &World) -> bool {
-    let ClientCommand::Step(Stamped {
-        command: StepCommand::Ground { request, state },
-        ..
-    }) = command
-    else {
-        return false;
-    };
-    world
-        .body
-        .position()
-        .is_some_and(|at| !state.forward() && at.heading == request.position.heading)
-}
-
-/// Whether a step leaves the player on the spot and asks nothing of the
-/// legs. A [`StepCommand::Turn`] says so itself. A host's own frame does
-/// when it is still and names the very point the session holds, as the
-/// frames made before the host learns the player sat do; nothing near that
-/// point counts, since a seated player's host names none. Titanium's turn
-/// keys only rotate a seated player (0x4a2019, 0x4a2347; no posture call),
-/// and its camp ends only when the player stops sitting (0x423003) or
-/// changes posture (0x483556), so neither a turn nor a still update ends
-/// the camp. A camp still waiting for a walk's stop takes a host's frame
-/// at the point as staying only when it turns: the same point and heading
-/// again is new input, not the stop it waits for.
-fn stays_put(command: &ClientCommand, world: &World, waiting: bool) -> bool {
-    let ClientCommand::Step(Stamped { command: step, .. }) = command else {
-        return false;
-    };
-    let (request, still) = match step {
-        StepCommand::Turn { .. } => return true,
-        StepCommand::Swim { .. } => return false,
-        StepCommand::Move(request) => (request, true),
-        StepCommand::Ground { request, state } => (
-            request,
-            !state.forward() && state.velocity().iter().all(|speed| *speed == 0.),
-        ),
-    };
-    let Some(at) = world.body.position() else {
-        return false;
-    };
-    let to = request.position;
-    still
-        && request.mode == eq_network_game::movement::MovementMode::Forward
-        && request.support.is_none()
-        && request.vertical_speed.is_none()
-        && request.history.is_none()
-        && [to.x, to.y, to.z].map(f32::to_bits) == [at.x, at.y, at.z].map(f32::to_bits)
-        && (!waiting || to.heading.to_bits() != at.heading.to_bits())
 }
 
 impl Camp {
@@ -146,7 +82,7 @@ impl Camp {
         *world.camp_seat.write(&OWNER) = if self.keep_seat {
             Seat::KeepOnHit
         } else {
-            Seat::StandOnHit
+            Seat::Inactive
         };
     }
 
@@ -240,13 +176,16 @@ impl Camp {
         }
     }
 
-    /// Titanium's play loop abandons preparation while its own stun holds
-    /// control (0x422198, string 12683). It does not undo a submitted logout
-    /// or manufacture a Standing appearance for this cause.
+    /// The camp follows the posture: whatever changes it ends the camp
+    /// (0x483556), be it a hit, a feign or the server's word, and nothing
+    /// else that happens to the player does. Titanium's play loop also
+    /// abandons preparation while its own stun holds control (0x422198,
+    /// string 12683). Neither undoes a submitted logout or manufactures a
+    /// Standing appearance.
     fn interrupted(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
         let by = if world.control.stunned() {
             CampEnd::Stunned
-        } else if *world.camp_seat == Seat::StoodOnHit {
+        } else if world.posture.changes() != self.postures {
             CampEnd::Other
         } else {
             return Ok(());
@@ -323,6 +262,7 @@ impl Feature for Camp {
                 command: choice @ (LeaveCommand::Camp | LeaveCommand::CampKeepingSeat),
             }) if *session_id == world.session_id() && !self.active() => {
                 self.keep_seat = *choice == LeaveCommand::CampKeepingSeat;
+                self.postures = world.posture.changes();
                 self.request(out.now, world, out)?;
                 if matches!(self.phase, Phase::Preparing(_)) {
                     self.begin_seat(world);
@@ -348,7 +288,10 @@ impl Feature for Camp {
         }
     }
 
-    /// Standing up, ducking or moving abandons a camp still being prepared.
+    /// The player's own commands that end a camp still being prepared, told
+    /// before their owners carry them out: standing, ducking, asking to move,
+    /// using a door or picking something up. A step the player did not ask
+    /// for ends nothing, wherever it takes them.
     fn notice(
         &mut self,
         command: &ClientCommand,
@@ -356,14 +299,6 @@ impl Feature for Camp {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         let waiting = matches!(self.phase, Phase::WaitingForStop { .. });
-        if self.active()
-            && matches!(command, ClientCommand::Step(step) if world.body.rider_keeps_place(step, &world.carriers))
-        {
-            return Ok(());
-        }
-        if waiting && settling_ground(command, world) {
-            return Ok(());
-        }
         if let (
             Phase::WaitingForStop {
                 session_id,
@@ -389,9 +324,6 @@ impl Feature for Camp {
                 return Ok(());
             }
         }
-        if stays_put(command, world, waiting) {
-            return Ok(());
-        }
         let by = match command {
             ClientCommand::Posture(Stamped {
                 command:
@@ -401,8 +333,8 @@ impl Feature for Camp {
                     },
                 ..
             }) => CampEnd::Standing,
-            ClientCommand::Step(_)
-            | ClientCommand::Zoning(Stamped {
+            ClientCommand::Step(step) if step.command.asked() => CampEnd::Moving,
+            ClientCommand::Zoning(Stamped {
                 command: ZoningCommand::CrossLine { .. },
                 ..
             }) => CampEnd::Moving,
@@ -764,6 +696,7 @@ mod tests {
                     support: None,
                     vertical_speed: None,
                     history: None,
+                    asked: true,
                 },
             )),
         );

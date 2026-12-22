@@ -4,6 +4,7 @@ use eq_network_game::movement::HeadingUpdate;
 use eq_network_game::{command, world::CampStatus, zoning::LeaveCommand};
 
 fn camp_at(origin: Position, to: Position, state: GroundState, stays: bool) {
+    // The request's own word is the default one: the state wins.
     camp_through(
         origin,
         StepCommand::Ground {
@@ -46,7 +47,7 @@ fn camp_through(origin: Position, step: StepCommand, stays: bool) {
         assert_eq!(
             outcome.sent.len(),
             0,
-            "a motionless ground report must not send Standing"
+            "what the player did not ask for must not send Standing"
         );
         assert!(matches!(
             outcome.events.as_slice(),
@@ -102,55 +103,38 @@ fn a_turn_keeps_the_camp() {
 }
 
 #[test]
-fn no_point_near_the_session_point_is_the_same_spot() {
-    // A seated player's host names no point at all (`StepCommand::Turn`),
-    // so the session allows a named one no tolerance.
+fn a_camp_ends_for_what_the_player_asks_and_not_for_where_the_body_goes() {
+    // Its floor and gravity never touch the program's posture (0x48b6c5,
+    // 0x48bb83); its movement input does (0x4a1d74).
     let origin = Position {
         z: 2.995_138_4,
         ..Position::default()
     };
-    let idle = GroundState::new([0.; 2], false).unwrap();
-    for z in [origin.z.next_up(), origin.z.next_down()] {
-        camp_at(origin, Position { z, ..origin }, idle, false);
-    }
-}
-
-#[test]
-fn real_ground_input_and_displacement_still_abandon_camp() {
-    let origin = Position {
-        z: 2.995_138_4,
-        ..Position::default()
-    };
-    let idle = GroundState::new([0.; 2], false).unwrap();
+    let (still, sliding) = ([0.; 2], [1., 0.]);
     for to in [
-        Position { x: 1., ..origin },
+        origin,
         Position {
-            z: origin.z.next_up().next_up(),
+            z: origin.z.next_up(),
             ..origin
         },
         Position {
             z: origin.z + 1.,
             ..origin
         },
+        Position {
+            z: origin.z - 40.,
+            ..origin
+        },
+        Position { x: 1., ..origin },
     ] {
-        camp_at(origin, to, idle, false);
+        for velocity in [still, sliding] {
+            for forward in [false, true] {
+                let state = GroundState::new(velocity, forward).unwrap();
+                camp_at(origin, to, state, !forward);
+            }
+        }
+        let request = MovementRequest::new(MovementMode::Forward, to);
+        camp_through(origin, StepCommand::Move(request.clone()), false);
+        camp_through(origin, StepCommand::Move(request.unasked()), true);
     }
-    camp_at(
-        origin,
-        Position {
-            z: origin.z.next_up(),
-            ..origin
-        },
-        GroundState::new([0.; 2], true).unwrap(),
-        false,
-    );
-    camp_at(
-        origin,
-        Position {
-            z: origin.z.next_up(),
-            ..origin
-        },
-        GroundState::new([1., 0.], false).unwrap(),
-        false,
-    );
 }

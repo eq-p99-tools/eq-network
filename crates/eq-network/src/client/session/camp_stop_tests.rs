@@ -104,8 +104,21 @@ fn request(created: Instant, position: Position) -> ClientCommand {
             support: None,
             vertical_speed: None,
             history: None,
+            asked: true,
         })),
     )
+}
+
+/// The same step, moving a player who asks for nothing.
+fn unasked(mut command: ClientCommand) -> ClientCommand {
+    if let ClientCommand::Step(Stamped {
+        command: StepCommand::Move(request),
+        ..
+    }) = &mut command
+    {
+        request.asked = false;
+    }
+    command
 }
 
 /// Submit through the real movement owner and current generation/sink.
@@ -919,13 +932,13 @@ fn duplicate_camp_keeps_one_intent_and_stationary_repeats_do_not_delay_camp() {
 fn a_turn_in_place_keeps_the_camp_and_stands_no_one() {
     let start = Instant::now();
     let turn = |world: &World, ms| {
-        request(
+        unasked(request(
             at(start, ms),
             Position {
                 heading: 100.0,
                 ..world.body.position().unwrap()
             },
-        )
+        ))
     };
     // While the camp waits for its stop.
     let (mut world, mut camp) = titanium_queued(start);
@@ -957,7 +970,7 @@ fn a_turn_in_place_keeps_the_camp_and_stands_no_one() {
     assert!(matches!(camp.phase, Phase::Preparing(_)));
     assert_eq!(sink.order, Vec::new(), "no Standing appearance");
 
-    // A step that goes somewhere still abandons it.
+    // A step the player asks for still abandons it.
     let step = request(
         at(start, 800),
         Position {
@@ -1029,7 +1042,7 @@ fn a_camp_typed_while_only_turning_goes_at_once_and_outlasts_the_key_release() {
     // the camp goes on, and the player is not stood up.
     let turned = world.body.position().unwrap();
     assert_eq!(turned.heading.to_bits(), (at_rest.heading + 40.0).to_bits());
-    let let_go = request(at(start, 900), turned);
+    let let_go = unasked(request(at(start, 900), turned));
     let sent = sink.order.len();
     let (result, events) = with_out(&Titanium, &mut sink, |out| {
         camp.notice(&let_go, &mut world, out)

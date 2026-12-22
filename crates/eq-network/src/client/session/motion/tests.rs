@@ -4,6 +4,7 @@ use eq_network_game::movement::MovementMode;
 use std::time::Duration;
 
 mod ground_camp;
+mod moved_seat;
 mod ship_camp;
 
 fn at(x: f32) -> Position {

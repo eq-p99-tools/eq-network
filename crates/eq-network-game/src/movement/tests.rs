@@ -43,6 +43,7 @@ fn grounded_stairs_allow_two_units_but_reject_larger_vertical_changes() {
         support: None,
         vertical_speed: None,
         history: None,
+        asked: true,
     });
     assert!(guard.accept(request.as_ref(), now).is_err());
     request.command.position.z = 2.0;
@@ -70,6 +71,7 @@ fn a_grounded_climb_gets_the_players_reach_a_program_step() {
         support: None,
         vertical_speed: None,
         history: None,
+        asked: true,
     });
     // Without the player's climb, one riser a sample however long.
     assert!(guard.accept(request.as_ref(), now).is_err());
@@ -127,6 +129,7 @@ fn falls_descend_at_most_at_terminal_speed_and_never_rise() {
         support: None,
         vertical_speed: None,
         history: None,
+        asked: true,
     });
     // Grounded modes still refuse the drop.
     assert!(guard.accept(request.as_ref(), now).is_err());
@@ -156,6 +159,7 @@ fn rising(z: f32, created: Instant) -> Stamped<MovementRequest> {
         support: None,
         vertical_speed: None,
         history: None,
+        asked: true,
     })
 }
 
@@ -269,6 +273,7 @@ fn forward(x: f32, created: Instant) -> Stamped<MovementRequest> {
         support: None,
         vertical_speed: None,
         history: None,
+        asked: true,
     })
 }
 
@@ -377,6 +382,7 @@ fn optional_bounds_do_not_disable_speed_validation() {
         support: None,
         vertical_speed: None,
         history: None,
+        asked: true,
     });
     assert!(guard.accept(request.as_ref(), now).is_err());
     request.command.position.x = 0.5;
@@ -402,6 +408,7 @@ fn rejects_reconnect_replay_stalls_and_excessive_diagonal_distance() {
         support: None,
         vertical_speed: None,
         history: None,
+        asked: true,
     });
     assert!(guard.accept(request.as_ref(), start).is_err());
     guard
@@ -445,6 +452,7 @@ fn safe_bounds_cannot_drift_and_server_corrections_do_not_reanchor_them() {
         support: None,
         vertical_speed: None,
         history: None,
+        asked: true,
     });
     assert!(guard.accept(request.as_ref(), now).is_err());
     request.command.position.x = 0.5;
@@ -491,6 +499,7 @@ fn idle_time_cannot_be_spent_on_a_teleport() {
                 support: None,
                 vertical_speed: None,
                 history: None,
+                asked: true,
             }))
             .as_ref(),
             now

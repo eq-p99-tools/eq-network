@@ -95,6 +95,7 @@ impl Ride {
     fn request(&self, local: Position) -> MovementRequest {
         MovementRequest::new(MovementMode::Forward, carrier_world(self.boat, local))
             .supported_by(Support::Spawn(self.sample))
+            .unasked()
     }
 
     fn immediate_logout(mut self, step: StepCommand, keeps_camp: bool) {
@@ -167,53 +168,40 @@ fn ship_camp_survives_a_turn_in_place_aboard() {
 }
 
 #[test]
-fn ship_camp_ends_for_the_riders_own_motion_or_unverified_support() {
-    for offset in [
-        Position {
-            x: 1.,
-            ..Position::default()
-        },
-        Position {
-            z: 1.,
-            ..Position::default()
-        },
-    ] {
-        let ride = aboard();
-        let local = Position {
-            x: ride.local.x + offset.x,
-            z: ride.local.z + offset.z,
-            heading: ride.local.heading + offset.heading,
-            ..ride.local
+fn ship_camp_ends_for_the_riders_own_steps_and_not_for_the_decks() {
+    let ground = |request, forward| StepCommand::Ground {
+        request,
+        state: GroundState::new([0.; 2], forward).unwrap(),
+    };
+    for (x, z) in [(0., 0.), (1., 0.), (0., 1.)] {
+        let place = |ride: &Ride| {
+            ride.request(Position {
+                x: ride.local.x + x,
+                z: ride.local.z + z,
+                ..ride.local
+            })
         };
-        let request = ride.request(local);
+        // The deck slides or lifts the rider.
+        let ride = aboard();
+        let request = place(&ride);
+        ride.immediate_logout(StepCommand::Move(request), true);
+        let ride = aboard();
+        let request = place(&ride);
+        ride.immediate_logout(ground(request, false), true);
+        // The rider walks.
+        let ride = aboard();
+        let mut request = place(&ride);
+        request.asked = true;
         ride.immediate_logout(StepCommand::Move(request), false);
+        let ride = aboard();
+        let request = place(&ride);
+        ride.immediate_logout(ground(request, true), false);
     }
-    let ride = aboard();
-    let request = ride.request(ride.local);
-    ride.immediate_logout(
-        StepCommand::Ground {
-            request,
-            state: GroundState::new([0.; 2], true).unwrap(),
-        },
-        false,
-    );
-    let ride = aboard();
-    let mut request = ride.request(ride.local);
-    let mut unknown = ride.sample;
-    unknown.serial = u64::MAX;
-    request.support = Some(Support::Spawn(unknown));
-    ride.immediate_logout(StepCommand::Move(request), false);
-    // Holding a fixed world pose while the deck moves changes the rider's place on it.
+    // A ship that sails on from under a rider it left behind.
     let ride = aboard();
     let mut request = ride.request(ride.local);
     request.position = ride.world.body.position().unwrap();
-    ride.immediate_logout(
-        StepCommand::Ground {
-            request,
-            state: GroundState::new([0.; 2], false).unwrap(),
-        },
-        false,
-    );
+    ride.immediate_logout(ground(request, false), true);
 }
 
 #[test]
@@ -241,7 +229,8 @@ fn a_seated_rider_who_turns_while_the_ship_sails_is_not_stood() {
             },
         ),
     )
-    .supported_by(Support::Spawn(sample)));
+    .supported_by(Support::Spawn(sample))
+    .unasked());
     let outcome =
         testing::run(|out| Motion::step_at(turned.as_ref(), stamp.created, &mut world, out));
     outcome.result.unwrap();

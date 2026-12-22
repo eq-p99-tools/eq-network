@@ -196,6 +196,7 @@ fn move_and_jump(
                     support: None,
                     vertical_speed: None,
                     history: None,
+                    asked: true,
                 })),
             ),
             world,

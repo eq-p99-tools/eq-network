@@ -316,6 +316,7 @@ fn quarm_moves_and_jumps_with_eqmac_packets_and_obeys_corrections() {
                     support: None,
                     vertical_speed: None,
                     history: None,
+                    asked: true,
                 })),
             ),
             &mut world,

@@ -1,8 +1,9 @@
 //! The player's own stance. Titanium servers never echo it (`EQEmu`'s
 //! `Mob::SetAppearance` skips the sender), so the session keeps the stance it
 //! last sent or was told, reports it to the client, and stands the character up
-//! before it moves, as the official client does; a server leaves a seated
-//! character seated while it walks.
+//! before a step the player asks for, as the official client does; a server
+//! leaves a seated character seated while it walks. What else moves the
+//! character leaves the stance alone.
 use std::time::Instant;
 mod health;
 use super::{
@@ -281,11 +282,6 @@ pub(super) fn stand_for_own_damage(
             .posture
             .write(&OWNER)
             .set(spawn_id, Posture::Standing, out)?;
-        if posture == Some(PostureState::Sitting)
-            && world.posture.current() == Some(PostureState::Standing)
-        {
-            world.camp_seat.stood_on_hit();
-        }
     }
     Ok(())
 }
@@ -328,8 +324,7 @@ impl OwnPosture {
             return Ok(());
         }
         out.request_or_end(&Request::FeignDeathPosture)?;
-        self.posture = Some(PostureState::Lying);
-        self.changes += 1;
+        self.note(PostureState::Lying);
         self.stand_owed = false;
         if std::mem::take(&mut self.feign_held) {
             feign_released(out.log)?;
@@ -345,21 +340,27 @@ impl OwnPosture {
         self.posture
     }
 
-    /// How many times the stance changed this admission: each one this
-    /// session sent, and each server report naming another stance than the
-    /// one noted. A report repeating the noted stance is not counted.
+    /// How many times the stance changed this admission, by this session's
+    /// word or the server's. One repeating the noted stance is not counted,
+    /// nor is a first word that the player stands.
     pub(super) const fn changes(&self) -> u64 {
         self.changes
     }
+
+    /// Notes a stance, sent or reported.
+    fn note(&mut self, posture: PostureState) {
+        if self.posture.unwrap_or(PostureState::Standing) != posture {
+            self.changes += 1;
+        }
+        self.posture = Some(posture);
+    }
+
     /// Notes a stance the server reported for the player, which ends a feign
     /// pressed standing as any posture report does. True when that ended a
     /// feign held standing, which the caller reports.
     pub(super) fn observed(&mut self, posture: PostureState) -> bool {
         let posture = posture.reported_over(self.posture);
-        if self.posture != Some(posture) {
-            self.changes += 1;
-        }
-        self.posture = Some(posture);
+        self.note(posture);
         self.stand_owed = false;
         std::mem::take(&mut self.feign_held)
     }
@@ -430,8 +431,7 @@ impl OwnPosture {
 
     /// Notes a stance this session sent, and reports it since the server will not.
     fn sent(&mut self, spawn_id: u16, posture: PostureState, log: &mut Events<'_>) -> Result<()> {
-        self.posture = Some(posture);
-        self.changes += 1;
+        self.note(posture);
         self.stand_owed = false;
         if std::mem::take(&mut self.feign_held) {
             feign_released(log)?;

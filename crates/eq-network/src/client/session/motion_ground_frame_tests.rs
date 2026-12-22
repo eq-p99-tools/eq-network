@@ -56,6 +56,7 @@ fn request(start: Instant, ms: u64, x: f32) -> Stamped<MovementRequest> {
         support: None,
         vertical_speed: None,
         history: None,
+        asked: true,
     })
 }
 

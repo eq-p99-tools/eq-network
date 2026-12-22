@@ -193,7 +193,9 @@ or ducking. All current server policies offer posture independently of
 movement readiness. Hosts should gate stance buttons and hotkeys
 using the command capability, and send the usual sit then camp sequence.
 
-A step stands a seated player first. A ducking player moves ducked where
+A step the player asked for (`StepCommand::asked`) stands a seated player
+first, even one that gets nowhere; any other step leaves the posture alone,
+however far it moves the player. A ducking player moves ducked where
 `GameDialect::ducking().moves_ducked` holds (Titanium and Mac, read 2026-11-24): the
 step sends no stand, and the grant follows the stance when it changes, in
 place, at the sneaking speeds (`SpeedState::ducking`), so a frontend moves at
@@ -314,11 +316,12 @@ boat yaw are absent from the decoded position API. Boat zoning is described
 under [boat riding](#boat-riding); source and synthetic coverage do not
 establish a witnessed ride.
 
-The worker does not call stand-to-move solely for passive fall, lift or carrier
-displacement. Titanium's movement, vehicle and physics paths do not call its
+The worker calls stand-to-move only for a step the player asked for, never for
+a fall, a lift, a carrier, the floor or a server move. Titanium's movement, vehicle and physics paths do not call its
 posture setter at `eqgame.exe` 0x483556 (read 6.475, including movement step
-0x4bfe0f and vehicle placement 0x4aba14). Voluntary movement keeps the existing
-stand-to-move policy; this read establishes no Mac-era rule.
+0x4bfe0f and vehicle placement 0x4aba14), nor do its floor clamp (0x48b6c5) and
+its gravity (0x48bb83) for a seated player. This read establishes no Mac-era
+rule.
 
 Positive own damage has a separate stand path for sitting or kneeling players
 (0x4a56e3, call at 0x4a6d6c); lying is left alone. Both received damage and a
@@ -440,8 +443,8 @@ so a stall there only delays the next update. A host that stops driving
 movement while the player moves must submit that stop first.
 
 Camp retains its own waiting intent while the existing paced stop is pending,
-then starts its countdown only after camp submission succeeds. New movement,
-refusal, withdrawal or admission/lifecycle loss cancels that waiting intent.
+then starts its countdown only after camp submission succeeds. A new step the
+player asks for, a change of posture, refusal, withdrawal or admission/lifecycle loss cancels that waiting intent.
 Cancellation reports `CampStatus::Abandoned { by: CampEnd::Other }` when its
 admission/movement context is lost or a transfer arrives. It clears the local
 intent before notification, so overlapping invalidation/transfer/death events

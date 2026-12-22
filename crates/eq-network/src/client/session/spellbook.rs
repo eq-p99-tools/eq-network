@@ -20,7 +20,6 @@ use consumption::ScribeConsumption;
 use edits::Edit;
 use eq_network_game::command::PostureCommand;
 use eq_network_game::inventory::InventoryCommand;
-use eq_network_game::movement::StepCommand;
 use eq_network_game::spells::CastCommand;
 use eq_network_game::{
     command::Posture,
@@ -613,18 +612,13 @@ impl Feature for Spellbook {
     fn notice(
         &mut self,
         command: &ClientCommand,
-        world: &mut World,
+        _: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         let cancel = match command {
-            ClientCommand::Step(Stamped {
-                command: StepCommand::Ground { request, state },
-                ..
-            }) => {
-                state.forward()
-                    || state.velocity().iter().any(|value| *value != 0.0)
-                    || world.body.position() != Some(request.position)
-            }
+            // Among the steps only one the player asked for, which stands
+            // them; what else moves them leaves them seated.
+            ClientCommand::Step(step) => step.command.asked(),
             ClientCommand::Casting(Stamped {
                 command: CastCommand::Spell { .. },
                 ..
@@ -637,11 +631,7 @@ impl Feature for Spellbook {
                     },
                 ..
             }) => !self.titanium_memorizing(out.wire.dialect()),
-            ClientCommand::Step(Stamped {
-                command: StepCommand::Move(_) | StepCommand::Swim { .. },
-                ..
-            })
-            | ClientCommand::Casting(Stamped {
+            ClientCommand::Casting(Stamped {
                 command: CastCommand::KnightAbility { .. } | CastCommand::Discipline { .. },
                 ..
             })
@@ -653,8 +643,6 @@ impl Feature for Spellbook {
                 command: PostureCommand::Set { .. },
                 ..
             }) => true,
-            // Among the rest, a `StepCommand::Turn`: it keeps the player's
-            // point and asks nothing of the legs.
             _ => false,
         };
         if cancel {

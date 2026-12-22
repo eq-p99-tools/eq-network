@@ -51,6 +51,7 @@ fn step(world: &mut World, now: Instant, position: Position) {
         support: None,
         vertical_speed: None,
         history: None,
+        asked: true,
     };
     world
         .body

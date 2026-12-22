@@ -331,6 +331,16 @@ pub struct MovementRequest {
     /// independent; omitted or invalid paths use the existing endpoint
     /// interpolation without refusing an otherwise admitted move.
     pub history: Option<MovementPath>,
+    /// Whether the player asked for this step: a held movement key, autorun,
+    /// a script's walk or a follow drives it, whether or not it got
+    /// anywhere. False for what moves a player who asks for nothing: a fall,
+    /// the floor, a carrier, a current, a change of size, and the stop that
+    /// ends a walk. Only an asked step stands a seated player and ends a
+    /// camp, as only input does in Titanium (0x4a1d74); its floor clamp and
+    /// gravity never touch the posture (0x48b6c5, 0x48bb83). A
+    /// [`StepCommand::Ground`] frame says the same by its state, which wins
+    /// ([`StepCommand::asked`]).
+    pub asked: bool,
 }
 
 /// A moving thing the player stands on, which may carry them.
@@ -344,7 +354,8 @@ pub enum Support {
 }
 
 impl MovementRequest {
-    /// Proposes a position with the ordinary checked turn-rate intent.
+    /// Proposes a position the player asked for, with the ordinary checked
+    /// turn-rate intent.
     #[must_use]
     pub const fn new(mode: MovementMode, position: Position) -> Self {
         Self {
@@ -354,7 +365,16 @@ impl MovementRequest {
             support: None,
             vertical_speed: None,
             history: None,
+            asked: true,
         }
+    }
+
+    /// The same request, moving a player who asked for nothing
+    /// ([`Self::asked`]).
+    #[must_use]
+    pub const fn unasked(mut self) -> Self {
+        self.asked = false;
+        self
     }
 
     /// The same request, standing on `support`.
@@ -1520,6 +1540,18 @@ pub enum StepCommand {
 }
 
 impl StepCommand {
+    /// Whether the player asked for the step ([`MovementRequest::asked`]). A
+    /// ground frame's observed Forward input answers for it, and a turn asks
+    /// nothing of the legs.
+    #[must_use]
+    pub const fn asked(&self) -> bool {
+        match self {
+            Self::Move(request) | Self::Swim { request, .. } => request.asked,
+            Self::Ground { state, .. } => state.forward(),
+            Self::Turn { .. } => false,
+        }
+    }
+
     /// The command's name, without any payload, for diagnostics.
     #[must_use]
     pub const fn name(&self) -> &'static str {

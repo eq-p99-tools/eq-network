@@ -230,11 +230,21 @@ reported and answered (`MotionAnswer::Sent`) as that frame is, and is refused
 where it would be. A rider's turn is refused: a rider's point is its carrier's
 to move, and a rider keeps sending frames.
 
-A host that sends a seated player's turns and still updates as `Turn` never
-names a point the session could tell from its own. For a host's own frames the
-session allows no tolerance: a still `Move` or `Ground` frame leaves a camp
-alone only at the session's point to the bit, and any other point is a move,
-which stands a seated player and ends a camp.
+`MovementRequest::asked` says whether the player asked for a step: a held
+movement key, autorun, a script's walk or a follow drives it, even one that
+gets nowhere. `MovementRequest::new` says yes; `MovementRequest::unasked` says
+no, for a fall, the floor, a ship, a lift, a current, a change of the body's
+size, a still frame and the stop that ends a walk. A `Ground` frame answers by
+its state's observed Forward input instead (`StepCommand::asked`).
+
+Only an asked step stands a seated player, ends a camp and cancels a
+memorization, as only movement input does in Titanium (0x4a1d74); its floor
+clamp and gravity never touch the posture (0x48b6c5, 0x48bb83). The session
+never works it out from positions: a seated player may be carried, lifted,
+dropped or moved by the server any distance and stays seated. Besides input,
+damage and the player's own commands change the posture. A camp ends whenever
+the posture changes, whoever changed it (`CampEnd::Other` where no command of
+the player's did).
 
 The stamp's admission ties a step to the zone session, and the stamp's time is
 the moment of the sample: the movement guard measures the step over it, and

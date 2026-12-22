@@ -55,6 +55,7 @@ fn request(mode: MovementMode, created: Instant, position: Position) -> Stamped<
         support: None,
         vertical_speed: None,
         history: None,
+        asked: true,
     })
 }
 
