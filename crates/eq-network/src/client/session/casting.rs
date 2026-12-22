@@ -27,6 +27,7 @@ use std::time::{Duration, Instant};
 mod disciplines;
 mod knights;
 pub(super) mod producer;
+mod stopped;
 use eq_network_game::knights::KnightAbility;
 
 /// This library's words for a cast refused while the player lies.
@@ -35,9 +36,10 @@ const LYING: &str = "You can't cast lying down";
 /// Local retry policy, not a protocol timeout. Never resends a request automatically.
 const ACK_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Allow ordered cast results already in flight to arrive. `EQEmu` can stop a
-/// song without sending the Bard an interrupt or spell-bar refresh.
-const SONG_STOP_WAIT: Duration = Duration::from_secs(1);
+/// How much longer a cast waits once an answer came that may have been its
+/// own but went to a stopped cast. The server answers the two as far apart as
+/// they were sent, and the later one went out before that answer came.
+const SHARED_ANSWER_WAIT: Duration = Duration::from_secs(1);
 
 /// The line the program refuses a cast with while the player lies, if it
 /// does (read R19 d and R19cd 2): every spell cast passes 0x411f3d's
@@ -80,15 +82,13 @@ pub(super) fn rejected(command: &ClientCommand, reason: &str) -> Option<crate::w
 enum Phase {
     Awaiting {
         spell: u32,
-        submitted: Instant,
+        /// When the wait for the first answer is given up.
+        until: Instant,
     },
     /// The server began a cast: the spell it names, and the one asked for,
     /// which it can name differently. TAKP begins a Luclin port as spell
     /// 2935 (`Mob::DoCastSpell`) and ends it naming the port.
-    Casting {
-        spell: u32,
-        requested: Option<u32>,
-    },
+    Casting { spell: u32, requested: Option<u32> },
 }
 
 #[derive(Clone, Copy)]
@@ -125,20 +125,14 @@ impl Source {
     }
 }
 
-enum Followup {
-    LateBegin(u32),
-    Superseded(u32),
-}
-
 #[derive(Default)]
 pub(super) struct CastGuard {
     phase: Option<Phase>,
     source: Option<Source>,
-    stop_deadline: Option<Instant>,
     luclin_port_begins: bool,
     /// Request provenance survives the acknowledgement wait without holding casting.
     unconfirmed: Option<(u32, Option<Source>)>,
-    late_begin: Option<u32>,
+    stopped: stopped::StoppedCasts,
 }
 
 impl CastGuard {
@@ -167,16 +161,13 @@ impl CastGuard {
 
     /// Records a request only after successful transport submission.
     pub fn submitted(&mut self, spell: u32, source: Option<Source>, now: Instant) {
-        *self = Self {
-            phase: Some(Phase::Awaiting {
-                spell,
-                submitted: now,
-            }),
-            source,
-            luclin_port_begins: self.luclin_port_begins,
-            late_begin: self.late_begin.filter(|&abandoned| abandoned != spell),
-            ..Self::default()
-        };
+        self.phase = Some(Phase::Awaiting {
+            spell,
+            until: now + ACK_TIMEOUT,
+        });
+        self.source = source;
+        self.unconfirmed = None;
+        self.stopped.submitted(spell);
     }
 
     /// The spell named by the current hold.
@@ -195,30 +186,115 @@ impl CastGuard {
         }
     }
 
-    /// Ends the local hold after a submitted stop received no matching result.
-    fn expire_song_stop(&mut self, now: Instant) -> Option<u32> {
-        if now < self.stop_deadline? {
-            return None;
+    /// Lets go of the held cast as a song stop goes out, and keeps it and the
+    /// song apart from the next cast. Says which cast was held.
+    fn stop(&mut self, song: u32, now: Instant) -> Option<u32> {
+        if !self.answers(song) {
+            self.stopped.stop(
+                stopped::StoppedCast {
+                    spell: song,
+                    requested: None,
+                    source: None,
+                    start_owed: false,
+                },
+                now,
+            );
         }
-        let spell = self.held_spell()?;
-        let late_begin = self.pending();
-        self.clear();
-        self.late_begin = late_begin;
+        let (spell, requested, start_owed) = match self.phase {
+            Some(Phase::Awaiting { spell, .. }) => (spell, None, true),
+            Some(Phase::Casting { spell, requested }) => (spell, requested, false),
+            None => return None,
+        };
+        self.stopped.stop(
+            stopped::StoppedCast {
+                spell,
+                requested,
+                source: self.source,
+                start_owed,
+            },
+            now,
+        );
+        self.release();
         Some(spell)
     }
 
     /// Allows a fresh user attempt after silence; ordinary begun casts stay held.
     pub fn expire(&mut self, now: Instant) -> Option<u32> {
-        let Some(Phase::Awaiting { spell, submitted }) = self.phase else {
+        let Some(Phase::Awaiting { spell, until }) = self.phase else {
+            self.stopped.expire(now);
             return None;
         };
-        if self.stop_deadline.is_some() || now.saturating_duration_since(submitted) < ACK_TIMEOUT {
+        if now < until {
             return None;
         }
         let source = self.source;
-        self.clear();
+        self.release();
         self.unconfirmed = Some((spell, source));
         Some(spell)
+    }
+
+    /// Why this update is kept from the host and the rest of the session: it
+    /// is the answer to a cast that a song stop let go of, and would be taken
+    /// for the cast sent since.
+    fn withholds(
+        &mut self,
+        own_id: u16,
+        update: &SpellUpdate,
+        now: Instant,
+    ) -> Option<&'static str> {
+        match *update {
+            SpellUpdate::Began {
+                caster_id,
+                spell_id,
+                ..
+            } if caster_id == own_id => self
+                .stopped
+                .takes_start(u32::from(spell_id))
+                .then_some("the start of a cast let go by a song stop"),
+            // These name no cast.
+            SpellUpdate::Interrupted { caster_id, .. } if caster_id == u32::from(own_id) => {
+                self.withholds_unnamed(now)
+            }
+            SpellUpdate::Mana {
+                spell_id: u32::MAX,
+                keep_casting: false,
+            } => self.withholds_unnamed(now),
+            SpellUpdate::Mana {
+                spell_id,
+                keep_casting: false,
+            } => {
+                if !self.stopped.takes_end(spell_id, None) {
+                    return None;
+                }
+                self.shorten_wait(spell_id, now);
+                Some(STOPPED_CASTS_END)
+            }
+            // Another spell's refresh still says when its own gem is ready.
+            SpellUpdate::BarRefresh { slot, spell_id, .. } => {
+                (self.stopped.takes_end(spell_id, Some(slot)) && self.shorten_wait(spell_id, now))
+                    .then_some(STOPPED_CASTS_END)
+            }
+            _ => None,
+        }
+    }
+
+    fn withholds_unnamed(&mut self, now: Instant) -> Option<&'static str> {
+        let awaited = self.pending().filter(|_| self.stopped.may_answer())?;
+        self.shorten_wait(awaited, now);
+        Some(STOPPED_CASTS_END)
+    }
+
+    /// Ends the wait for the held cast's first answer soon, where this spell
+    /// is the one waited for: the answer may have come already.
+    fn shorten_wait(&mut self, answered: u32, now: Instant) -> bool {
+        let named = self.answers(answered);
+        match &mut self.phase {
+            Some(Phase::Awaiting { until, .. }) if named => {
+                *until = (*until).min(now + SHARED_ANSWER_WAIT);
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Whether a result for this spell answers the cast held: the spell
@@ -239,14 +315,13 @@ impl CastGuard {
     pub fn clear(&mut self) {
         self.release();
         self.unconfirmed = None;
+        self.stopped.clear();
     }
 
     /// Settles the observed hold independently of any timed-out request.
     fn release(&mut self) {
         self.phase = None;
         self.source = None;
-        self.stop_deadline = None;
-        self.late_begin = None;
     }
 
     fn matches_late_begin(&self, requested: u32, received: u32) -> bool {
@@ -258,8 +333,9 @@ impl CastGuard {
     }
 
     /// Follows own starts and interruptions and matching spell results.
-    /// Reports local provenance to the host before forwarding the received update.
-    fn observe(&mut self, own_id: u16, update: &SpellUpdate) -> Option<Followup> {
+    /// Returns the request a start answers after its wait was given up, for the
+    /// host to hear before the received update.
+    fn observe(&mut self, own_id: u16, update: &SpellUpdate) -> Option<u32> {
         match *update {
             SpellUpdate::Began {
                 caster_id,
@@ -267,28 +343,18 @@ impl CastGuard {
                 ..
             } if caster_id == own_id => {
                 let spell = u32::from(spell_id);
-                if self.stop_deadline.is_some() && !self.answers(spell) {
-                    let stopped = self.held_spell();
-                    self.stop_deadline = None;
-                    self.source = None;
-                    self.late_begin = self.pending().or(self.late_begin);
-                    self.phase = Some(Phase::Casting {
-                        spell,
-                        requested: None,
-                    });
-                    return stopped.map(Followup::Superseded);
-                }
                 if let Some((requested, source)) = self
                     .unconfirmed
                     .filter(|&(requested, _)| self.matches_late_begin(requested, spell))
                 {
                     self.unconfirmed = None;
+                    self.stopped.passed([Some(spell), Some(requested)]);
                     self.source = source;
                     self.phase = Some(Phase::Casting {
                         spell,
                         requested: Some(requested),
                     });
-                    return Some(Followup::LateBegin(requested));
+                    return Some(requested);
                 }
                 let requested = match self.phase {
                     Some(Phase::Awaiting { spell, .. }) => Some(spell),
@@ -301,6 +367,7 @@ impl CastGuard {
                         None
                     }
                 };
+                self.stopped.passed([Some(spell), requested]);
                 self.phase = Some(Phase::Casting { spell, requested });
             }
             SpellUpdate::Interrupted { caster_id, .. } if caster_id == u32::from(own_id) => {
@@ -312,6 +379,7 @@ impl CastGuard {
                 keep_casting: false,
             } => {
                 if self.answers(spell_id) {
+                    self.stopped.passed([Some(spell_id), self.held_spell()]);
                     self.release();
                 }
                 if self.unconfirmed.is_some_and(|(spell, source)| {
@@ -322,6 +390,7 @@ impl CastGuard {
             }
             SpellUpdate::BarRefresh { slot, spell_id, .. } => {
                 if self.answers(spell_id) && Source::accepts_refresh(self.source, slot) {
+                    self.stopped.passed([Some(spell_id), self.held_spell()]);
                     self.release();
                 }
                 if self.unconfirmed.is_some_and(|(spell, source)| {
@@ -656,12 +725,16 @@ impl Casting {
         self.song = None;
         self.item_cast = false;
         self.report_song_stopped(song, world, out)?;
-        if self.guard.active() {
-            self.guard.stop_deadline = Some(out.now + SONG_STOP_WAIT);
-            Ok(())
-        } else {
-            report_unconfirmed_stop(world.session_id(), None, out)
-        }
+        // The program forgets the cast here too (0x40f06d), so the next one
+        // waits for no answer to this one.
+        let released = self.guard.stop(song.spell, out.now);
+        report_unconfirmed_stop(world.session_id(), released, out)?;
+        producer::settle(
+            world.session_id(),
+            self.awaiting_producer.take(),
+            CastProducerOutcome::Unconfirmed,
+            out.log,
+        )
     }
 
     /// Titanium's `/stopcast` (0x46a75a, read R45): with the player's own
@@ -1469,15 +1542,6 @@ impl Feature for Casting {
     /// Releases a local hold when the server sends no matching reply.
     fn tick(&mut self, now: Instant, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
         self.report_singing(world, out)?;
-        if let Some(spell) = self.guard.expire_song_stop(now) {
-            report_unconfirmed_stop(world.session_id(), Some(spell), out)?;
-            return producer::settle(
-                world.session_id(),
-                self.awaiting_producer.take(),
-                CastProducerOutcome::Unconfirmed,
-                out.log,
-            );
-        }
         let Some(spell_id) = self.guard.expire(now) else {
             return Ok(());
         };
@@ -1496,20 +1560,17 @@ impl Feature for Casting {
             .diagnostic("Cast acknowledgement timed out; a manual retry is available".into())
     }
 
-    /// Withholds a start for an abandoned request even while a different
-    /// spell is pending or casting.
-    fn explain(&mut self, message: &mut Message, world: &World, _now: Instant) {
-        let Message::Event(WorldEvent::Spell(SpellUpdate::Began {
-            caster_id,
-            spell_id,
-            ..
-        })) = message
-        else {
+    /// Withholds the answers to a cast that a song stop let go of from every
+    /// reader, so none takes them for the cast sent since.
+    fn explain(&mut self, message: &mut Message, world: &World, now: Instant) {
+        let Message::Event(WorldEvent::Spell(update)) = message else {
             return;
         };
-        if world.is_player(*caster_id) && self.guard.late_begin == Some(u32::from(*spell_id)) {
-            self.guard.late_begin = None;
-            *message = Message::Dropped("the start of a cast given up as unanswered");
+        let Some(own) = world.player.as_ref().map(|player| player.spawn_id) else {
+            return;
+        };
+        if let Some(reason) = self.guard.withholds(own, update, now) {
+            *message = Message::Dropped(reason);
         }
     }
 
@@ -1557,18 +1618,10 @@ impl Feature for Casting {
                 };
                 let pending = self.guard.pending();
                 let event = match self.guard.observe(own, update) {
-                    Some(Followup::LateBegin(requested_spell)) => {
-                        Some(WorldEvent::CastAnswer(Admitted {
-                            session_id: world.session_id(),
-                            event: CastAnswer::LateBegin { requested_spell },
-                        }))
-                    }
-                    Some(Followup::Superseded(spell_id)) => {
-                        Some(WorldEvent::CastAnswer(Admitted {
-                            session_id: world.session_id(),
-                            event: CastAnswer::Superseded { spell_id },
-                        }))
-                    }
+                    Some(requested_spell) => Some(WorldEvent::CastAnswer(Admitted {
+                        session_id: world.session_id(),
+                        event: CastAnswer::LateBegin { requested_spell },
+                    })),
                     None if pending.is_some() && self.guard.pending().is_none() => {
                         Some(WorldEvent::CastAnswer(Admitted {
                             session_id: world.session_id(),
@@ -1611,6 +1664,9 @@ fn class_song(song: Song, world: &World) -> bool {
                 .is_some_and(|p| p.memorized_spells.contains(&Some(song.spell)))
     })
 }
+
+/// Why an end is kept from the session: it answers a cast a song stop let go.
+const STOPPED_CASTS_END: &str = "the end of a cast let go by a song stop";
 
 /// What the log says when a gem click stopped the song instead; the host
 /// is told by `eq_network_game::spells::CastAnswer::SongStopped`.

@@ -60,15 +60,34 @@ impl Bard {
         )
     }
 
-    fn stop(&mut self) -> Instant {
-        let stop = self.stop_command();
-        let output = self.command(&stop);
+    /// Stops the song and checks that this alone lets go of the cast held,
+    /// its press settled if the server had not answered it.
+    fn stop(&mut self) {
+        let answer = |event| {
+            ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                session_id: 5,
+                event,
+            }))
+        };
+        let mut expected = vec![answer(CastAnswer::SongStopUnconfirmed {
+            spell_id: self.casting.guard.held_spell(),
+        })];
+        if self.casting.guard.pending().is_some() {
+            expected.push(answer(CastAnswer::ProducerSettled {
+                producer: CastProducerKey::Gem {
+                    request_id: self.last_press,
+                },
+                outcome: CastProducerOutcome::Unconfirmed,
+            }));
+        }
+        let output = self.command(&self.stop_command());
         output.result.unwrap();
-        assert_eq!(output.sent.len(), 1);
+        assert_eq!(output.sent, [eq_network_game::spells::titanium_stop_song()]);
         assert_eq!(output.sent[0].opcode, 0x4839);
         assert_eq!(output.sent[0].body, [] as [u8; 0]);
-        assert!(output.events.is_empty());
-        self.casting.guard.stop_deadline.unwrap()
+        assert_eq!(format!("{:?}", output.events), format!("{expected:?}"));
+        assert!(!self.casting.guard.active());
+        assert!(self.tick(Instant::now()).is_empty());
     }
 
     fn tick(&mut self, now: Instant) -> Vec<ClientEvent> {
@@ -78,32 +97,43 @@ impl Bard {
         output.events
     }
 
-    fn expect_unconfirmed_press(&mut self, deadline: Instant) {
-        let answer = |event| {
-            WorldEvent::CastAnswer(Admitted {
-                session_id: 5,
-                event,
-            })
-        };
-        let expected = [
-            answer(CastAnswer::SongStopUnconfirmed {
-                spell_id: Some(202),
-            }),
-            answer(CastAnswer::ProducerSettled {
-                producer: CastProducerKey::Gem {
-                    request_id: self.last_press,
-                },
-                outcome: CastProducerOutcome::Unconfirmed,
-            }),
-        ];
-        let events = self.tick(deadline);
-        assert!(
-            matches!(events.as_slice(),
-            [ClientEvent::World(stop), ClientEvent::World(receipt)]
-            if stop == &expected[0] && receipt == &expected[1]),
-            "{events:?}"
+    /// Hears an answer that every reader must take as it came.
+    fn hears(&mut self, message: Message) {
+        let (heard, _) = self.hear(message);
+        assert!(!matches!(heard, Message::Dropped(_)), "{heard:?}");
+    }
+
+    /// Hears an answer to a stopped cast, which changes nothing.
+    fn ignores(&mut self, message: Message) {
+        let before = (
+            self.casting.guard.held_spell(),
+            self.casting.guard.pending(),
+            self.casting.song,
         );
-        assert!(self.tick(deadline).is_empty());
+        let (heard, events) = self.hear(message);
+        assert!(matches!(heard, Message::Dropped(_)), "{heard:?}");
+        assert!(events.is_empty(), "{events:?}");
+        assert_eq!(
+            before,
+            (
+                self.casting.guard.held_spell(),
+                self.casting.guard.pending(),
+                self.casting.song,
+            )
+        );
+    }
+
+    /// The new cast begins, ends and leaves its own song playing.
+    fn plays_through(&mut self, gem: u8, spell: u16) {
+        self.hears(began(7, spell));
+        assert_eq!(self.casting.guard.pending(), None);
+        assert_eq!(self.casting.guard.held_spell(), Some(u32::from(spell)));
+        self.hears(refreshed(u32::from(gem), u32::from(spell)));
+        assert!(!self.casting.guard.active());
+        assert_eq!(
+            self.casting.song.map(|song| song.spell),
+            Some(u32::from(spell))
+        );
     }
 
     fn hear(&mut self, mut message: Message) -> (Message, Vec<ClientEvent>) {
@@ -130,169 +160,348 @@ fn mana_ended(spell_id: u32) -> Message {
     }))
 }
 
-#[test]
-fn a_silent_stop_of_a_begun_song_releases_casting_once_for_a_manual_recast() {
-    let mut bard = Bard::new();
-    bard.cast(0, 202);
-    bard.hear(began(7, 202));
-    let deadline = bard.stop();
-    let stop = bard.stop_command();
-    let duplicate = bard.command(&stop);
-    duplicate.result.unwrap();
-    assert_eq!(duplicate.sent, []);
-    assert_eq!(bard.casting.guard.stop_deadline, Some(deadline));
+fn interrupted() -> Message {
+    Message::Event(WorldEvent::Spell(SpellUpdate::Interrupted {
+        caster_id: 7,
+        message_id: 1,
+        caster_name: None,
+    }))
+}
 
-    let before_deadline = deadline.checked_sub(Duration::from_millis(1)).unwrap();
-    assert!(bard.tick(before_deadline).is_empty());
-    assert!(bard.casting.guard.active());
-    assert!(matches!(
-        bard.tick(deadline).as_slice(),
-        [ClientEvent::World(WorldEvent::CastAnswer(Admitted {
-            session_id: 5,
-            event: CastAnswer::SongStopUnconfirmed {
-                spell_id: Some(202)
-            }
-        }))]
-    ));
-    assert!(bard.tick(deadline).is_empty());
-    bard.cast(1, 203);
-    bard.hear(began(7, 203));
-    bard.hear(Message::Event(WorldEvent::Spell(SpellUpdate::BarRefresh {
-        slot: 1,
-        spell_id: 203,
-        reduction_ms: 0,
-    })));
-    assert!(!bard.casting.guard.active());
+fn died() -> Message {
+    Message::Event(WorldEvent::Death(eq_network_game::zoning::Death {
+        spawn_id: 7,
+        killer_id: 9,
+        corpse_id: 7,
+        bind_zone_id: 2,
+        corpse_name: None,
+    }))
+}
+
+/// How a server can answer a song stop, all before its answer to the next
+/// cast. `EQEmu` says nothing; `EQEmu`'s interrupt of a cast that is no song
+/// and the older servers' stop name the spell, and P99's answer is unread.
+fn stop_answers(spell: u32) -> [Vec<Message>; 6] {
+    [
+        vec![],
+        vec![mana_ended(spell)],
+        vec![interrupted()],
+        vec![interrupted(), mana_ended(spell)],
+        vec![mana_ended(u32::MAX)],
+        // The song's cast ended just before the stop came.
+        vec![refreshed(0, spell), mana_ended(spell)],
+    ]
 }
 
 #[test]
-fn stop_before_begin_preserves_order_and_withholds_an_abandoned_late_start() {
-    let mut bard = Bard::new();
-    bard.cast(0, 202);
-    let deadline = bard.stop();
-    bard.hear(began(7, 202));
-    assert_eq!(bard.casting.guard.stop_deadline, Some(deadline));
-    bard.hear(mana_ended(202));
-    assert!(!bard.casting.guard.active());
-    assert!(bard.tick(deadline).is_empty());
-
-    bard.cast(0, 202);
-    let deadline = bard.stop();
-    bard.expect_unconfirmed_press(deadline);
-    assert!(matches!(bard.hear(began(8, 202)).0, Message::Event(_)));
-    assert!(matches!(bard.hear(began(7, 202)).0, Message::Dropped(_)));
-    assert!(!bard.casting.guard.active());
-    bard.cast(0, 202);
-    assert!(matches!(bard.hear(began(7, 202)).0, Message::Event(_)));
-    assert!(bard.casting.guard.active());
-}
-
-#[test]
-fn a_late_stopped_start_cannot_take_over_a_different_spell_retry() {
-    for new_start_first in [false, true] {
+fn a_stop_lets_go_of_the_cast_at_once_and_only_once() {
+    for begun in [false, true] {
         let mut bard = Bard::new();
         bard.cast(0, 202);
-        let deadline = bard.stop();
-        bard.expect_unconfirmed_press(deadline);
+        if begun {
+            bard.hears(began(7, 202));
+        }
+        bard.stop();
+        nothing_sent(&mut bard, "No song is playing");
+        assert!(bard.tick(Instant::now() + ACK_TIMEOUT).is_empty());
         bard.cast(1, 203);
-
-        if new_start_first {
-            assert!(matches!(bard.hear(began(7, 203)).0, Message::Event(_)));
-        }
-        let (old_start, events) = bard.hear(began(7, 202));
-        assert!(matches!(old_start, Message::Dropped(_)));
-        assert!(events.is_empty());
-        assert_eq!(
-            bard.casting.guard.pending(),
-            if new_start_first { None } else { Some(203) },
-        );
-        bard.hear(mana_ended(202));
-        assert!(bard.casting.guard.answers(203));
-        assert!(!bard.casting.guard.answers(202));
-
-        if !new_start_first {
-            assert!(matches!(bard.hear(began(7, 203)).0, Message::Event(_)));
-        }
-        bard.hear(mana_ended(203));
-        assert!(!bard.casting.guard.active());
+        bard.plays_through(1, 203);
     }
 }
 
 #[test]
-fn a_same_spell_retry_accepts_the_next_matching_start() {
-    let mut bard = Bard::new();
-    bard.cast(0, 202);
-    let deadline = bard.stop();
-    bard.expect_unconfirmed_press(deadline);
-
-    bard.cast(0, 202);
-    assert!(matches!(bard.hear(began(7, 202)).0, Message::Event(_)));
-    assert!(bard.casting.guard.active());
-    assert_eq!(bard.casting.guard.pending(), None);
+fn another_song_after_a_stop_takes_no_answer_to_the_stopped_one() {
+    // The stop is sent before the start is heard, after it, or while the
+    // song plays on with no cast held.
+    for (begun, ended) in [(false, false), (true, false), (true, true)] {
+        for answers in stop_answers(202) {
+            let mut bard = Bard::new();
+            bard.cast(0, 202);
+            if begun {
+                bard.hears(began(7, 202));
+            }
+            if ended {
+                bard.hears(refreshed(0, 202));
+            }
+            bard.stop();
+            bard.cast(1, 203);
+            if !begun {
+                bard.ignores(began(7, 202));
+            }
+            for answer in answers {
+                // The stopped song's own gem still hears of its refresh.
+                if matches!(
+                    answer,
+                    Message::Event(WorldEvent::Spell(SpellUpdate::BarRefresh { .. }))
+                ) {
+                    bard.hears(answer);
+                } else {
+                    bard.ignores(answer);
+                }
+                assert_eq!(bard.casting.guard.pending(), Some(203));
+            }
+            bard.plays_through(1, 203);
+        }
+    }
 }
 
 #[test]
-fn a_different_start_discards_the_stopped_hold_before_forwarding_the_start() {
-    for old_began in [false, true] {
+fn the_same_song_after_a_stop_takes_no_answer_to_the_stopped_one() {
+    for (begun, ended) in [(false, false), (true, false), (true, true)] {
+        for answers in stop_answers(202) {
+            let mut bard = Bard::new();
+            bard.cast(0, 202);
+            if begun {
+                bard.hears(began(7, 202));
+            }
+            if ended {
+                bard.hears(refreshed(0, 202));
+            }
+            bard.stop();
+            bard.cast(0, 202);
+            if !begun {
+                bard.ignores(began(7, 202));
+            }
+            for answer in answers {
+                bard.ignores(answer);
+                assert_eq!(bard.casting.guard.pending(), Some(202));
+            }
+            bard.plays_through(0, 202);
+        }
+    }
+}
+
+#[test]
+fn a_stopped_cast_the_server_refused_owes_no_start() {
+    // The first press missed its note, so the only start is the second's.
+    for next in [(0, 202), (1, 203)] {
         let mut bard = Bard::new();
         bard.cast(0, 202);
-        if old_began {
-            bard.hear(began(7, 202));
-        }
-        let deadline = bard.stop();
+        bard.stop();
+        bard.cast(next.0, next.1);
+        bard.ignores(mana_ended(202));
+        bard.plays_through(next.0, u16::try_from(next.1).unwrap());
+    }
+}
 
-        let (new_start, events) = bard.hear(began(7, 203));
-        assert!(matches!(new_start, Message::Event(_)));
+#[test]
+fn a_refusal_of_the_next_cast_lets_go_of_it() {
+    // Another spell's refusal names it, with an interrupt before it or not.
+    for unnamed_first in [false, true] {
+        let mut bard = Bard::new();
+        bard.cast(0, 202);
+        bard.hears(began(7, 202));
+        bard.stop();
+        bard.cast(1, 203);
+        if unnamed_first {
+            bard.ignores(interrupted());
+        }
+        bard.hears(mana_ended(203));
+        assert!(!bard.casting.guard.active());
+        nothing_sent(&mut bard, "No song is playing");
+    }
+}
+
+#[test]
+fn an_answer_that_could_be_either_casts_shortens_the_wait_for_the_next() {
+    // The same spell's end, or one that names no spell, can be the refusal of
+    // the new cast. It is never taken for it, but the wait is then short.
+    for (next, answer) in [
+        ((0, 202), mana_ended(202)),
+        ((0, 202), refreshed(0, 202)),
+        ((1, 203), interrupted()),
+    ] {
+        let mut bard = Bard::new();
+        bard.cast(0, 202);
+        bard.hears(began(7, 202));
+        bard.stop();
+        bard.cast(next.0, next.1);
+        let before = Instant::now();
+        bard.ignores(answer);
+        let after = Instant::now();
+        assert!(bard
+            .tick(
+                (before + SHARED_ANSWER_WAIT)
+                    .checked_sub(Duration::from_millis(1))
+                    .unwrap()
+            )
+            .is_empty());
+        assert_eq!(bard.casting.guard.pending(), Some(next.1));
+        let events = bard.tick(after + SHARED_ANSWER_WAIT);
+        assert!(
+            matches!(events.first(), Some(ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                event: CastAnswer::RequestUnconfirmed { spell_id }, ..
+            }))) if *spell_id == next.1),
+            "{events:?}"
+        );
+        assert!(!bard.casting.guard.active());
+        // Had it been the stopped cast's after all, the start still counts.
+        let (start, events) = bard.hear(began(7, u16::try_from(next.1).unwrap()));
+        assert!(matches!(start, Message::Event(_)));
         assert!(matches!(
             events.as_slice(),
             [ClientEvent::World(WorldEvent::CastAnswer(Admitted {
-                session_id: 5,
-                event: CastAnswer::Superseded { spell_id: 202 }
+                event: CastAnswer::LateBegin { .. },
+                ..
             }))]
         ));
-        assert_eq!(bard.casting.guard.pending(), None);
-        assert!(bard.tick(deadline).is_empty());
-        if !old_began {
-            assert!(matches!(bard.hear(began(7, 202)).0, Message::Dropped(_)));
-        }
-
-        bard.hear(mana_ended(202));
-        assert!(bard.casting.guard.answers(203));
-        assert!(!bard.casting.guard.answers(202));
-        bard.hear(mana_ended(203));
+        bard.hears(mana_ended(next.1));
         assert!(!bard.casting.guard.active());
     }
 }
 
 #[test]
-fn a_different_own_start_or_death_invalidates_the_old_stop() {
+fn without_a_stopped_cast_an_answer_is_taken_as_before() {
     let mut bard = Bard::new();
+    bard.cast(1, 203);
+    bard.hears(interrupted());
+    assert!(!bard.casting.guard.active());
+    bard.cast(1, 203);
+    bard.hears(mana_ended(203));
+    assert!(!bard.casting.guard.active());
+    // Nor once the new cast has begun: the server is past the stop.
     bard.cast(0, 202);
-    bard.hear(began(7, 202));
-    let deadline = bard.stop();
-    bard.hear(began(7, 203));
-    assert!(bard.tick(deadline).is_empty());
-    let stop = bard.stop_command();
-    let refused = bard.command(&stop);
-    refused.result.unwrap();
-    assert_eq!(refused.sent, []);
-    assert!(bard.casting.guard.active());
+    bard.stop();
+    bard.cast(1, 203);
+    bard.ignores(began(7, 202));
+    bard.hears(began(7, 203));
+    bard.hears(interrupted());
+    assert!(!bard.casting.guard.active());
+}
 
+#[test]
+fn a_stopped_songs_answers_change_nothing_after_the_next_start_either() {
+    // The server answers in order, so these come only if one ever doesn't.
     let mut bard = Bard::new();
     bard.cast(0, 202);
-    let deadline = bard.stop();
-    bard.hear(Message::Event(WorldEvent::Death(
-        eq_network_game::zoning::Death {
-            spawn_id: 7,
-            killer_id: 9,
-            corpse_id: 7,
-            bind_zone_id: 2,
-            corpse_name: None,
+    bard.stop();
+    bard.cast(1, 203);
+    bard.hears(began(7, 203));
+    bard.ignores(began(7, 202));
+    bard.ignores(mana_ended(202));
+    assert!(bard.casting.guard.answers(203));
+    bard.hears(refreshed(1, 203));
+    // Sung again, the first song's answers are its own.
+    bard.stop();
+    bard.cast(0, 202);
+    bard.plays_through(0, 202);
+    bard.hears(mana_ended(202));
+    assert_eq!(bard.casting.song, None);
+}
+
+#[test]
+fn every_stopped_cast_keeps_its_own_answers() {
+    // Pressed and stopped twice before the server's first answer.
+    for (second, third) in [
+        ((0, 202), (0, 202)),
+        ((1, 203), (0, 202)),
+        ((0, 202), (1, 203)),
+    ] {
+        for named in [false, true] {
+            let mut bard = Bard::new();
+            bard.cast(0, 202);
+            bard.stop();
+            bard.cast(second.0, second.1);
+            bard.stop();
+            bard.cast(third.0, third.1);
+            for stopped in [202, second.1] {
+                bard.ignores(began(7, u16::try_from(stopped).unwrap()));
+                if named {
+                    bard.ignores(mana_ended(stopped));
+                }
+            }
+            bard.plays_through(third.0, u16::try_from(third.1).unwrap());
+        }
+    }
+}
+
+#[test]
+fn an_item_used_after_a_stop_takes_no_answer_to_the_song() {
+    use eq_network_game::inventory::{ClickEffect, ClickKind, Inventory, InventoryUpdate};
+    for begun in [false, true] {
+        // The item casts another spell, or the song itself.
+        for spell in [999, 202] {
+            for answers in stop_answers(202) {
+                let mut bard = Bard::new();
+                let slot = InventorySlot(22);
+                let mut item = testing::item(slot.0);
+                item.activation.effect = Some(ClickEffect {
+                    spell_id: spell,
+                    kind: ClickKind::Expendable,
+                    required_level: 0,
+                    effect_level: 1,
+                    cast_time_ms: 1000,
+                    recast_delay_seconds: 0,
+                    recast_type: 0,
+                });
+                item.charges = 1;
+                let mut inventory = Inventory::default();
+                inventory.apply(InventoryUpdate::Snapshot(vec![item]));
+                *bard.world.inventory = inventory.into();
+                bard.cast(0, 202);
+                if begun {
+                    bard.hears(began(7, 202));
+                }
+                bard.stop();
+                let command =
+                    ClientCommand::Inventory(Stamp::now(5).on(InventoryCommand::Use(ItemUse {
+                        installed_class_spell: None,
+                        request_id: 1,
+                        revision: bard.world.inventory.revision(),
+                        slot,
+                        target_id: 7,
+                    })));
+                assert!(!bard.casting.guard.blocks(&command));
+                bard.command(&command).result.unwrap();
+                if !begun {
+                    bard.ignores(began(7, 202));
+                }
+                for answer in answers {
+                    bard.hear(answer);
+                    assert_eq!(bard.casting.guard.pending(), Some(spell));
+                }
+                bard.hears(began(7, u16::try_from(spell).unwrap()));
+                bard.hears(refreshed(u32::from(ITEM_CAST_SLOT), spell));
+                assert!(!bard.casting.guard.active());
+            }
+        }
+    }
+}
+
+#[test]
+fn another_casters_news_is_never_a_stopped_casts() {
+    let mut bard = Bard::new();
+    bard.cast(0, 202);
+    bard.stop();
+    bard.cast(0, 202);
+    bard.hears(began(8, 202));
+    bard.hears(Message::Event(WorldEvent::Spell(
+        SpellUpdate::Interrupted {
+            caster_id: 8,
+            message_id: 1,
+            caster_name: None,
         },
     )));
-    assert!(bard.tick(deadline).is_empty());
+    bard.ignores(began(7, 202));
+    bard.plays_through(0, 202);
+}
+
+#[test]
+fn a_stopped_cast_is_forgotten_in_time_and_at_death() {
+    let mut bard = Bard::new();
+    bard.cast(0, 202);
+    bard.stop();
+    assert!(!bard.casting.guard.stopped.is_empty());
+    bard.tick(Instant::now() + ACK_TIMEOUT);
+    assert!(bard.casting.guard.stopped.is_empty());
+
+    bard.cast(0, 202);
+    bard.stop();
+    bard.cast(1, 203);
+    bard.hear(died());
+    assert!(bard.casting.guard.stopped.is_empty());
     assert!(!bard.casting.guard.active());
-    assert_eq!(bard.casting.guard.late_begin, None);
+    assert!(bard.tick(Instant::now() + ACK_TIMEOUT).is_empty());
 }
 
 #[test]
@@ -323,7 +532,7 @@ fn a_refused_or_failed_song_stop_leaves_the_existing_hold() {
         refused.events.as_slice(),
         [ClientEvent::Diagnostic(_)]
     ));
-    assert!(bard.tick(Instant::now() + SONG_STOP_WAIT).is_empty());
+    assert!(bard.tick(Instant::now() + ACK_TIMEOUT).is_empty());
     assert!(bard.casting.guard.active());
     bard.casting.song_stop = true;
 
@@ -342,7 +551,7 @@ fn a_refused_or_failed_song_stop_leaves_the_existing_hold() {
     });
     assert!(failed.result.is_err());
     assert!(failed.events.is_empty());
-    assert!(bard.tick(Instant::now() + SONG_STOP_WAIT).is_empty());
+    assert!(bard.tick(Instant::now() + ACK_TIMEOUT).is_empty());
     assert!(bard.casting.guard.active());
 }
 

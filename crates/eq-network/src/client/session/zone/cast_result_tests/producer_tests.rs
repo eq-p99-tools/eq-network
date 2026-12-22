@@ -937,7 +937,7 @@ fn producer_hit_interrupt_settles_only_after_existing_cleared_state() {
 }
 
 #[test]
-fn producer_stop_supersession_publishes_replacement_before_settling_old_key_once() {
+fn producer_song_stop_settles_its_key_at_once_and_once() {
     let mut stream = CastStream::new(ServerProtocol::EqEmu, 5);
     let (command, _) = song_clicks(&mut stream);
     submit(&mut stream, command).result.unwrap();
@@ -945,30 +945,15 @@ fn producer_stop_supersession_publishes_replacement_before_settling_old_key_once
     let stopping = submit(&mut stream, stop);
     stopping.result.unwrap();
     assert_eq!(stopping.sent.len(), 1);
-    no_settlement(&stopping.events);
+    settlement(
+        &stopping.events,
+        CastProducerKey::ItemUse { request_id: 1 },
+        &CastProducerOutcome::Unconfirmed,
+    );
+    assert!(!stream.held());
     let output = testing::run(|out| stream.begin(OWN, UNRELATED, out));
     output.result.unwrap();
-    let begin = output
-        .events
-        .iter()
-        .position(|event| {
-            matches!(
-                event,
-                ClientEvent::World(WorldEvent::Spell(SpellUpdate::Began {
-                    spell_id: UNRELATED,
-                    ..
-                }))
-            )
-        })
-        .unwrap();
-    assert!(
-        begin
-            < settlement(
-                &output.events,
-                CastProducerKey::ItemUse { request_id: 1 },
-                &CastProducerOutcome::StatePublished
-            )
-    );
+    no_settlement(&output.events);
     let old = testing::run(|out| stream.mana(REQUESTED, out));
     old.result.unwrap();
     no_settlement(&old.events);

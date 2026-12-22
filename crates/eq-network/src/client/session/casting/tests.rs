@@ -5,7 +5,7 @@ use eq_network_game::targets::TargetCommand;
 use eq_network_game::{spells::SpellbookCommand, stamp::Stamp};
 
 #[test]
-fn a_received_interrupt_resolves_a_requested_song_stop() {
+fn a_song_stop_lets_go_of_the_cast_and_a_later_interrupt_changes_nothing() {
     let mut casting = Casting::with_song_stop();
     let mut world = World::new(5);
     *world.own_spawn = Some(7);
@@ -44,8 +44,7 @@ fn a_received_interrupt_resolves_a_requested_song_stop() {
     assert_eq!(output.sent.len(), 1);
     assert_eq!(output.sent[0].opcode, 0x4839);
     assert_eq!(output.sent[0].body, [] as [u8; 0]);
-    assert!(output.events.is_empty());
-    assert_eq!(casting.guard.pending(), Some(202));
+    assert_eq!(casting.guard.pending(), None);
 
     let duplicate = testing::run(|out| casting.handle(&stop, &mut world, out));
     duplicate.result.unwrap();
@@ -62,11 +61,6 @@ fn a_received_interrupt_resolves_a_requested_song_stop() {
             reduction_ms: 0,
         }))
     };
-    testing::run(|out| casting.observe(&refresh(1), &mut world, out))
-        .result
-        .unwrap();
-    assert_eq!(casting.guard.pending(), Some(202));
-
     let interrupted = Message::Event(WorldEvent::Spell(SpellUpdate::Interrupted {
         caster_id: 7,
         message_id: 1,
@@ -82,7 +76,7 @@ fn a_received_interrupt_resolves_a_requested_song_stop() {
     let output = testing::run(|out| casting.handle(&stop, &mut world, out));
     output.result.unwrap();
     assert_eq!(output.sent, []);
-    let output = testing::run(|out| casting.tick(Instant::now() + SONG_STOP_WAIT, &mut world, out));
+    let output = testing::run(|out| casting.tick(Instant::now() + ACK_TIMEOUT, &mut world, out));
     output.result.unwrap();
     assert!(output.events.is_empty());
 
@@ -106,8 +100,12 @@ fn a_received_interrupt_resolves_a_requested_song_stop() {
         [ClientEvent::Diagnostic(reason)] if reason == "Only Bards can stop a song"
     ));
 
-    // The requested gem's refresh still completes the normal cast path.
+    // Only the requested gem's refresh completes the normal cast path.
     casting.guard.submitted(202, Some(Source::Gem(2)), now);
+    testing::run(|out| casting.observe(&refresh(1), &mut world, out))
+        .result
+        .unwrap();
+    assert_eq!(casting.guard.pending(), Some(202));
     testing::run(|out| casting.observe(&refresh(2), &mut world, out))
         .result
         .unwrap();

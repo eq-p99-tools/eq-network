@@ -84,7 +84,7 @@ The admission moved from each event's `session_id` field to the envelope.
 | `MerchantAnswer(Admitted<merchant::MerchantAnswer>)` | `Refused`, `Unanswered` | `MerchantRefused`, `MerchantUnanswered` |
 | `CorpseAnswer(Admitted<corpses::CorpseAnswer>)` | `AutoConsentSent`, `Refused` | `CorpseAutoConsentSent`, `CorpseRefused` |
 | `ListingAnswer(Admitted<listing::ListingAnswer>)` | `Set`, `Requested`, `Refused` | `ListingSet`, `ListingRequested`, `ListingRefused` |
-| `CastAnswer(Admitted<spells::CastAnswer>)` | `Memorization`, `Pending`, `RequestUnconfirmed`, `LateBegin`, `Superseded`, `SongStopUnconfirmed`, `Singing`, `SongStopped`, `Rejected`, `Cleared` | `MemorizationProgress`, `CastPending`, `CastRequestUnconfirmed`, `CastLateBegin`, `CastSuperseded`, `SongStopUnconfirmed`, `Singing`, `SongStopped`, `CastRejected`, `CastCleared` |
+| `CastAnswer(Admitted<spells::CastAnswer>)` | `Memorization`, `Pending`, `RequestUnconfirmed`, `LateBegin`, `SongStopUnconfirmed`, `Singing`, `SongStopped`, `Rejected`, `Cleared` | `MemorizationProgress`, `CastPending`, `CastRequestUnconfirmed`, `CastLateBegin`, `SongStopUnconfirmed`, `Singing`, `SongStopped`, `CastRejected`, `CastCleared` |
 | `ZoningAnswer(Admitted<zoning::ZoningAnswer>)` | `LineZones`, `LineRejected`, `LocalPadRefused`, `DeathBind`, `TransferRejected` | `ZoneLineZones`, `ZoneLineRejected`, `LocalPadRefused`, `DeathBind`, `ZoneTransferRejected` |
 | `AdvancementAnswer(Admitted<alternate_advancement::AdvancementAnswer>)` | `Updated`, `Refused` | `AlternateAdvancement`, `AlternateAdvancementRefused` |
 | `AbilityAnswer(Admitted<abilities::AbilityAnswer>)` | `Used`, `Refused` | `AbilityUsed`, `AbilityRefused` |

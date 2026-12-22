@@ -986,13 +986,8 @@ pub enum CastAnswer {
         /// Spell of the latest unanswered submission, before any retry.
         requested_spell: u32,
     },
-    /// A different own cast began while a song stop was pending.
-    /// Discard this hold before applying the new start.
-    Superseded {
-        /// Spell that was held before the new start.
-        spell_id: u32,
-    },
-    /// The local `EQEmu` song stop has no matching server confirmation.
+    /// A song stop went out, and the session let go of any cast it held
+    /// without waiting for the server's answer.
     SongStopUnconfirmed {
         /// The cast released locally, or None if there was no cast to release.
         spell_id: Option<u32>,

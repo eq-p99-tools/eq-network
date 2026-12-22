@@ -100,26 +100,43 @@ Both Titanium policies offer `Capability::StoppingSongs` and handle an explicit
 The wire request is empty `OP_ManaChange` (`0x4839`), as implemented by the
 [server handler](https://github.com/EQEmu/EQEmu/blob/master/zone/client_packet.cpp)
 and [Titanium opcode table](https://github.com/EQEmu/EQEmu/blob/master/utils/patches/patch_Titanium.conf).
-After submitting a stop for a tracked gem cast, the worker allows one
-second for matching cast news. An own interrupt or matching mana or gem
-refresh follows the ordinary cast path. With no such update, the worker
-releases its local hold and emits `spells::CastAnswer::SongStopUnconfirmed` with
-the admission and released spell. When no cast is held, submission emits
-the same event without a spell. This event reports local state only. It
-leaves buffs and cooldowns to the existing server updates, and a retry
-requires a fresh user command. An active item cast or a cast of unknown
-source blocks song stop. A duplicate while the worker awaits the cast update
-produces a diagnostic without another send. P99 also offers the existing
-Titanium `Capability::StoppingCasts` path; attended verification remains pending.
+The program forgets its cast as it sends the stop (0x40f06d), and so does the
+worker: the next cast can go at once. It emits
+`spells::CastAnswer::SongStopUnconfirmed` with the admission and the spell
+released, and settles that press as `Unconfirmed`. When no cast is held, the
+event has no spell. It reports local state only. It leaves buffs and cooldowns
+to the existing server updates, and a retry requires a fresh user command. A
+second stop finds no song and sends nothing. P99 also offers the existing
+Titanium `Capability::StoppingCasts` path; attended verification remains
+pending.
 
-An own start for a different spell during the stop wait supersedes the
-stopped hold. The worker emits `spells::CastAnswer::Superseded` with the
-old spell before forwarding the new start. Consumers should discard the
-identified hold and its request alias while preserving a different pending
-spell. A late start for an abandoned
-pending spell is withheld during a retry of a different spell.
-Titanium has no cast request ID for distinguishing same-spell starts
-after a same-spell retry.
+### Answers to a stopped cast
+
+No answer names the request it is for. The server takes requests in order,
+though, so all its answers to a stopped cast come before its first answer to
+the cast after it. `EQEmu` can stop a song without a word; how P99 answers
+one is unread. The worker therefore looks for answers to a stopped cast for
+five seconds, or until the server answers a later cast. Once another cast has
+gone out:
+
+- A start that the stopped cast still owes is withheld, also when the new cast
+  is of the same spell. A stopped cast that the server refused owes none.
+- An end that names the stopped spell is withheld. A gem refresh is withheld
+  only when the new cast is of the same spell, since otherwise it says when its
+  own gem is ready and nothing more.
+- An own interrupt, or an end for spell -1, names no spell. It is withheld while
+  the new cast has no answer yet.
+
+Withheld means that neither the host nor the session's own state sees it; it is
+counted like any dropped message.
+
+An end of the same spell, or one that names no spell, can also be the server's
+refusal of the new cast, and the two look the same. It is then still taken as
+the stopped cast's, but the new cast waits only one more second for its answer
+instead of five. After that it is given up as any unanswered cast is
+(`RequestUnconfirmed`), and a start that comes later still counts
+(`LateBegin`). So a missed note right after stopping the same song can hold
+casting for up to a second.
 
 ## Local casting action policy
 
