@@ -226,10 +226,7 @@ fn a_rof2_configuration_is_refused_before_anything_is_sent() {
     };
     assert!(configured(ServerProtocol::EqEmu).is_ok());
     let refused = configured(ServerProtocol::EqEmuRof2).err().unwrap();
-    assert_eq!(
-        refused.to_string(),
-        "the RoF2 client generation cannot log in yet"
-    );
+    assert_eq!(refused.to_string(), eq_network_game::ROF2_REFUSAL);
     let mut datagram = [0; 512];
     let received = server.recv_from(&mut datagram).unwrap_err();
     assert!(

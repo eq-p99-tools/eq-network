@@ -56,8 +56,11 @@ server's rules, not copy them.
 5. **The server type.** A `ServerProtocol` variant (with `default_endpoint`, its generation in
    `From<ServerProtocol> for GameDialect`, and a `FromStr` name once it can log in) and a
    `ServerType` implementation
-   whose `wire()` returns the new wire. It offers no features until each one is checked on a live
-   server of that type, as every server type starts. Server-software rules are shared, as above.
+   whose `wire()` returns the new wire. Offer a feature once the server's source, a recording or a
+   live check shows how that server handles it, and say which in the method's comment. A missing
+   live check is noted there and does not withhold the feature on its own. The README's
+   capability table needs a column for the type, and `zone/readme_tests.rs` holds it to the code.
+   Server-software rules are shared, as above.
    `ServerType::item_rules()` keeps its default: it only says how the shared `EQMac` inventory
    records are read, and is inert for any other generation's wire.
 6. **eq-client.** Repin, then follow the compiler there too. See eq-client's ARCHITECTURE.md,
@@ -65,8 +68,22 @@ server's rules, not copy them.
 
 ## RoF2 status: placeholder
 
-`GameDialect::Rof2` and `ServerProtocol::EqEmuRof2` exist so every decision above has an answer,
-and nothing of RoF2 is built:
+`GameDialect::Rof2` and `ServerProtocol::EqEmuRof2` exist in every build, so every decision above
+has an answer. What has been written for RoF2 beyond those answers is behind the Cargo feature
+`rof2`, off by default, in eq-network-game and eq-network:
+
+- Behind the feature: the `rof2_*` packet modules, `message/rof2.rs`, `characters/rof2.rs`, `chat/rof2.rs`,
+  `world_login.rs`, the login, world and admission stages, the coverage table, and the matching
+  methods of the `Rof2` wire. A new RoF2 file goes behind it too.
+- Without the feature, the wire keeps the trait's refusals, and `rof2_off.rs` stands in for the
+  readers shared code calls. No `match` differs between the two builds, so an ordinary change
+  still answers for RoF2 and never needs a `cfg`.
+- `contrib/check.ps1` lints and tests both builds, so neither can rot. eq-client and its releases
+  use the default one.
+- A configuration for `EqEmuRof2` is refused in both builds. Without the feature the refusal names
+  it. To start work on RoF2, build with `--features rof2` and follow the list below.
+
+With the feature on, the state is:
 
 - `ClientConfig` validation refuses `EqEmuRof2`, so no session starts and nothing is sent. The
   variant has no `FromStr` name, so no setting can choose it.

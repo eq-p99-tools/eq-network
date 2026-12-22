@@ -143,17 +143,31 @@ pub mod reports;
 pub mod resurrection;
 /// What a quest or a task gives the player.
 pub mod rewards;
+#[cfg(feature = "rof2")]
 pub mod rof2_answers;
+#[cfg(feature = "rof2")]
 pub mod rof2_buffs;
+#[cfg(feature = "rof2")]
 pub mod rof2_casting;
+#[cfg(feature = "rof2")]
 pub mod rof2_looks;
+#[cfg(feature = "rof2")]
 pub mod rof2_loot_titles;
+#[cfg(feature = "rof2")]
 pub mod rof2_news;
+#[cfg(feature = "rof2")]
 pub mod rof2_notices;
+#[cfg(not(feature = "rof2"))]
+mod rof2_off;
+#[cfg(feature = "rof2")]
 pub mod rof2_player;
+#[cfg(feature = "rof2")]
 pub mod rof2_pools;
+#[cfg(feature = "rof2")]
 pub mod rof2_socials;
+#[cfg(feature = "rof2")]
 pub mod rof2_spellbook;
+#[cfg(feature = "rof2")]
 pub mod rof2_world;
 /// A world's rules, and the expansions it lets the account play.
 pub mod rules;
@@ -199,6 +213,7 @@ pub mod who;
 /// Renderer-independent world-state packet decoding.
 pub mod world;
 /// The login info a client generation opens the world with.
+#[cfg(feature = "rof2")]
 pub mod world_login;
 /// Zone numbers and short names.
 pub mod zones;
@@ -211,6 +226,12 @@ pub mod message;
 pub mod request;
 
 use serde::{Deserialize, Serialize};
+
+/// Why a configuration for the `RoF2` client is refused.
+#[cfg(feature = "rof2")]
+pub const ROF2_REFUSAL: &str = "the RoF2 client generation cannot log in yet";
+#[cfg(not(feature = "rof2"))]
+pub use rof2_off::ROF2_REFUSAL;
 
 /// Game packet layout used by a client generation.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]

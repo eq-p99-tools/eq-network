@@ -1015,6 +1015,15 @@ pub enum ItemHitPoints {
     LeftOutOfCurrent,
 }
 
+/// Which of a spawn's pools a message gives.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub enum Pool {
+    /// Mana.
+    Mana,
+    /// Endurance.
+    Endurance,
+}
+
 /// Changes delivered to a graphical consumer, independent of its rendering engine.
 ///
 /// Exhaustive on purpose: a front end should handle every kind of news, so a
@@ -1436,7 +1445,7 @@ pub enum WorldEvent {
         /// server sends then.
         spawn_id: u16,
         /// Which pool.
-        pool: crate::rof2_pools::Pool,
+        pool: Pool,
         /// The current value, as sent. It can stand above the maximum in
         /// the instant a maximum drops, and a host must not assume
         /// otherwise; the reader does not clamp it.
@@ -1450,7 +1459,7 @@ pub enum WorldEvent {
         /// Zone-local entity identifier.
         spawn_id: u16,
         /// Which pool.
-        pool: crate::rof2_pools::Pool,
+        pool: Pool,
         /// The server's own rounded 0..100 percentage, validated.
         percent: u8,
     },

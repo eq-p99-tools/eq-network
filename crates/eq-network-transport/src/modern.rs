@@ -22,6 +22,9 @@ const MAX_APPLICATION: usize = 16 * 1024 * 1024;
 /// would fit a datagram uncompressed, and no UDP datagram is larger.
 const MAX_INFLATED: usize = 65_536;
 const WINDOW: u16 = 2048;
+/// The most datagrams sent in answer to one. A combined datagram of the 512
+/// bytes the client asks for holds fewer reliable packets than this.
+const MAX_ANSWERS: usize = 128;
 /// How long a read of the socket waits for a datagram.
 const READ_TIMEOUT: Duration = Duration::from_millis(50);
 // Local retry policy. The native stream's effective timer and byte-budget
@@ -127,6 +130,8 @@ pub struct Session {
     ack_pending: bool,
     last_ack: Instant,
     reorder: Reorder,
+    /// How many answers the datagram being handled has had.
+    answers: usize,
     pending: VecDeque<Pending>,
     fragment: Option<(usize, Vec<u8>)>,
     applications: VecDeque<Application>,
@@ -336,6 +341,7 @@ impl Session {
             ack_pending: false,
             last_ack: clock::now(),
             reorder: Reorder::for_datagrams_of(max_datagram),
+            answers: 0,
             pending: VecDeque::new(),
             fragment: None,
             applications: VecDeque::new(),
@@ -445,6 +451,47 @@ impl Session {
         Ok(applications)
     }
 
+    /// The datagrams one captured record holds: usually the record itself,
+    /// but a receiving computer can join datagrams that arrive together, all
+    /// of one size but for a shorter last one, before its capture sees them.
+    /// The program that owns the socket still gets them one by one. `None`
+    /// when neither the record nor any such split of it carries the
+    /// session's CRC throughout.
+    #[cfg(feature = "replay")]
+    #[must_use]
+    pub fn recorded_datagrams<'a>(&self, record: &'a [u8]) -> Option<Vec<&'a [u8]>> {
+        // An out-of-session notice and the negotiation response, which the
+        // client sends back, carry no CRC.
+        if matches!(record, [0, 0x02 | 0x1d, ..]) || self.sealed(record) {
+            return Some(vec![record]);
+        }
+        // One hash runs along the record, so that a long unreadable one is
+        // not read again for every size tried.
+        let mut hash = keyed(self.crc_seed);
+        for (end, byte) in record.iter().enumerate() {
+            let size = end + self.crc_bytes;
+            if size >= record.len() {
+                break;
+            }
+            let expected = hash.clone().finalize().to_be_bytes();
+            if end >= 2
+                && record[end..size] == expected[4 - self.crc_bytes..]
+                && record.chunks(size).all(|part| self.sealed(part))
+            {
+                return Some(record.chunks(size).collect());
+            }
+            hash.update(&[*byte]);
+        }
+        None
+    }
+
+    /// How many reliable packets wait for one before them that never came.
+    #[cfg(feature = "replay")]
+    #[must_use]
+    pub fn held_behind_a_gap(&self) -> usize {
+        self.reorder.len()
+    }
+
     fn datagram(&self, opcode: u16, body: &[u8]) -> Vec<u8> {
         let mut packet = opcode.to_be_bytes().to_vec();
         if self.compression {
@@ -468,6 +515,19 @@ impl Session {
         self.socket.send(&self.datagram(opcode, body))?;
         self.sent_count.set(self.sent_count.get() + 1);
         Ok(())
+    }
+
+    /// Answers a part of the datagram being handled. Past the limit nothing
+    /// is sent, and the server repeats what it still wants answered.
+    fn answer(&mut self, opcode: u16, body: &[u8]) -> Result<()> {
+        self.answers += 1;
+        if self.answers > MAX_ANSWERS {
+            if self.answers == MAX_ANSWERS + 1 {
+                log::warn!("One datagram asked for more than {MAX_ANSWERS} answers");
+            }
+            return Ok(());
+        }
+        self.control(opcode, body)
     }
 
     /// Send one reliable application packet, fragmenting it when necessary.
@@ -675,8 +735,7 @@ impl Session {
 
     /// Whether a datagram ends in this session's CRC of the rest of it. One
     /// that does not is dropped unread.
-    #[must_use]
-    pub fn sealed(&self, datagram: &[u8]) -> bool {
+    fn sealed(&self, datagram: &[u8]) -> bool {
         let Some(end) = datagram.len().checked_sub(self.crc_bytes) else {
             return false;
         };
@@ -687,6 +746,7 @@ impl Session {
     /// Handles one datagram from the server.
     fn accept(&mut self, packet: &[u8]) -> Result<Option<Application>> {
         self.received_count += 1;
+        self.answers = 0;
         if packet.starts_with(&[0, 0x1d]) {
             if SessionTermination::out_of_session(packet) {
                 self.terminate(SessionTermination::OutOfSession);
@@ -793,10 +853,9 @@ impl Session {
                     if !self.reorder.hold(sequence, opcode, part) {
                         // Without a receipt the server sends it again, and
                         // by then the missing packet may have come.
-                        log::debug!("No room to hold packet {sequence} for the one before it");
                         return Ok(true);
                     }
-                    self.control(0x11, &sequence.to_be_bytes())?;
+                    self.answer(0x11, &sequence.to_be_bytes())?;
                 } else {
                     self.ordered(opcode, part)?;
                     self.next_receive = self.next_receive.wrapping_add(1);
@@ -878,7 +937,7 @@ impl Session {
                 reply.extend_from_slice(&body[22..38]);
                 reply.extend_from_slice(&self.sent_count.get().to_be_bytes());
                 reply.extend_from_slice(&self.received_count.to_be_bytes());
-                self.control(8, &reply)?;
+                self.answer(8, &reply)?;
             }
             _ => (),
         }
@@ -1021,9 +1080,14 @@ impl Drop for Session {
 fn be32(b: &[u8]) -> u32 {
     u32::from_be_bytes(b.try_into().unwrap())
 }
-fn checksum(seed: u32, packet: &[u8]) -> u32 {
+/// A session's CRC, before the packet it is of.
+fn keyed(seed: u32) -> crc32fast::Hasher {
     let mut hash = crc32fast::Hasher::new();
     hash.update(&seed.to_le_bytes());
+    hash
+}
+fn checksum(seed: u32, packet: &[u8]) -> u32 {
+    let mut hash = keyed(seed);
     hash.update(packet);
     hash.finalize()
 }
@@ -1059,6 +1123,7 @@ mod tests {
                 ack_pending: false,
                 last_ack: Instant::now(),
                 reorder: Reorder::for_datagrams_of(512),
+                answers: 0,
                 pending: VecDeque::new(),
                 fragment: None,
                 applications: VecDeque::new(),
@@ -1335,6 +1400,8 @@ mod ping_tests;
 
 #[cfg(test)]
 mod receive_clock_tests;
+#[cfg(all(test, feature = "replay"))]
+mod recorded_tests;
 #[cfg(test)]
 mod reorder_tests;
 #[cfg(test)]

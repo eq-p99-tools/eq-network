@@ -19,10 +19,12 @@
 //! sender list: recognizing it does not establish that any server sends it.
 
 mod eqmac;
+#[cfg(feature = "rof2")]
 mod rof2;
 mod titanium;
 
 pub(super) use eqmac::eqmac;
+#[cfg(feature = "rof2")]
 pub(super) use rof2::rof2;
 pub(super) use titanium::titanium;
 
@@ -245,6 +247,10 @@ pub(super) enum Step {
     /// Group roles and raids.
     Raids,
     /// `RoF2`'s catch-up: what its entry and zone leave unread.
+    #[cfg_attr(
+        not(feature = "rof2"),
+        expect(dead_code, reason = "its rows are built with the `rof2` feature")
+    )]
     Rof2,
 }
 
@@ -274,8 +280,6 @@ const EQMAC: &[ServerProtocol] = &[ServerProtocol::Takp, ServerProtocol::Quarm];
 const TAKP: &[ServerProtocol] = &[ServerProtocol::Takp];
 /// Quarm's alone.
 const QUARM: &[ServerProtocol] = &[ServerProtocol::Quarm];
-/// Stock `EQEmu`'s, to the `RoF2` client.
-const ROF2: &[ServerProtocol] = &[ServerProtocol::EqEmuRof2];
 
 /// What the session leaves unread of Titanium's profile. The bandolier
 /// sets and the potion belt are read (6.559), on every Titanium server.

@@ -132,7 +132,7 @@ fn capture() -> Vec<u8> {
     frames.extend([
         frame(SERVER, CLIENT, &seal(&reliable(0, 0x1004, &said), true)),
         frame(SERVER, CLIENT, &seal(&combined, true)),
-        frame(CLIENT, SERVER, &seal(&reliable(0, 0x4dd0, &[9; 8]), false)),
+        frame(CLIENT, SERVER, &seal(&reliable(0, 0x14cb, &[9; 8]), false)),
         frame(SERVER, CLIENT, &corrupt),
     ]);
     frames.extend(
@@ -164,7 +164,7 @@ fn a_capture_reads_back_into_its_packets() {
             (Direction::Server, 0x1004, 148 + 32),
             (Direction::Server, 0x4444, 9),
             (Direction::Server, 0x0920, 4),
-            (Direction::Client, 0x4dd0, 8),
+            (Direction::Client, 0x14cb, 8),
             (Direction::Server, 0x5555, 1500),
         ]
     );
@@ -205,14 +205,18 @@ fn datagrams_joined_into_one_record_are_read_one_by_one() {
             .collect::<Vec<_>>()
     };
     let whole = session_of(&joined);
-    assert_eq!((whole.unreadable, &whole.ended), (0, &None));
+    assert_eq!((whole.missing(), &whole.ended), (None, &None));
     assert_eq!(whole.packets.len(), 2);
     assert_eq!(read(&whole), read(&session_of(&apart)));
 
     // One byte wrong anywhere in the record, and none of it is trusted.
     *datagrams[1].last_mut().unwrap() ^= 0xff;
     let damaged = session_of(&[datagrams.concat(), after]);
-    assert_eq!(damaged.unreadable, 1);
+    assert_eq!((damaged.unreadable, damaged.held), (1, 1));
+    assert_eq!(
+        damaged.missing().as_deref(),
+        Some("unreadable records: 1, packets unread behind a gap: 1")
+    );
     assert_eq!(damaged.packets, []);
 }
 

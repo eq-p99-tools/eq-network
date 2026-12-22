@@ -371,6 +371,7 @@ fn a_repeated_or_early_login_message_is_left_unread() {
     }
 }
 
+#[cfg(feature = "rof2")]
 #[test]
 fn rof2_logs_in_through_its_own_login_server_opcodes() {
     use crate::client::ServerProtocol;
