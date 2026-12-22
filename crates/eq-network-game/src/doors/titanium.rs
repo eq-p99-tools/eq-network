@@ -105,9 +105,8 @@ const fn closes_once_open(door: &Door) -> bool {
 ///   action and again from arrival. Whether arrival re-arms +0x98 isn't in
 ///   read R49-28b.
 /// - A [`closes_once_open`] door goes back closing at its arrival at the
-///   open end, if nothing sent it back sooner. Only a vertical door's
-///   arrival is known; one that swings or slides keeps its timer alone
-///   (its swing's time isn't stepped here, recording checklist 6.424).
+///   open end, if nothing sent it back sooner. One whose motion isn't known
+///   keeps its timer alone.
 fn timed_return(door: &Door, at: Instant, arrival: Instant) -> Option<(Instant, bool)> {
     if mover_skips(door) {
         return None;
@@ -132,9 +131,8 @@ fn timed_return(door: &Door, at: Instant, arrival: Instant) -> Option<(Instant, 
             }),
     }
     .map(|when| (when, return_action(door) == OPEN));
-    let once_open =
-        (closes_once_open(door) && Vertical::of(door).is_some() && endpoint(door) == Some(true))
-            .then_some((arrival, false));
+    let once_open = (closes_once_open(door) && moves(door) && endpoint(door) == Some(true))
+        .then_some((arrival, false));
     match (timer, once_open) {
         (Some(timer), Some(once_open)) => Some(if once_open.0 < timer.0 {
             once_open
@@ -298,6 +296,67 @@ impl Slide {
     }
 }
 
+/// What a turning door turns about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TurnAxis {
+    /// The vertical, as a hinged door swings: the turn adds to its heading.
+    Heading,
+    /// The door's own level axis, at right angles to the way it faces, as a
+    /// drawbridge or a lever tips: the turn adds to [`Door::incline`], and a
+    /// positive one raises the side the door faces.
+    Incline,
+}
+
+/// A door that turns about its own position when it opens.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Turn {
+    /// What it turns about.
+    pub axis: TurnAxis,
+    /// How far it turns when fully open, in 512ths of a turn.
+    pub by: f32,
+    /// 512ths of a turn a second while opening.
+    pub open_speed: f32,
+    /// 512ths of a turn a second while closing.
+    pub close_speed: f32,
+}
+
+impl Turn {
+    /// The door's turn as the program steps it (0x4368b3): a quarter turn for
+    /// every type but 130, a pendulum's, which swings nearly half round. Of
+    /// those that tip, 36 goes the other way from the rest.
+    ///
+    /// Two things are inferred. Which of a type's two rates opens it is from
+    /// their order, the same as the other mechanisms'. That the rest lower the
+    /// side they face is from where zones place them: a drawbridge stands up
+    /// on the edge of the gap it faces, a trapdoor lies over its shaft, and a
+    /// lever on a wall leans out into the room it faces.
+    #[must_use]
+    pub const fn of(door: &Door) -> Option<Self> {
+        use TurnAxis::{Heading, Incline};
+        let (axis, by, open, close) = match door.open_type {
+            0..=4 | 8 => (Heading, 128.0, 8.0, 8.0),
+            5..=7 => (Heading, -128.0, 8.0, 8.0),
+            30 => (Incline, -128.0, 10.0, 4.0),
+            35 => (Incline, -128.0, 16.0, 8.0),
+            36 => (Incline, 128.0, 16.0, 8.0),
+            40 => (Incline, -128.0, 8.0, 8.0),
+            130 => (Incline, -248.0, 16.0, 16.0),
+            _ => return None,
+        };
+        Some(Self {
+            axis,
+            by,
+            open_speed: open * UNITS_PER_RATE,
+            close_speed: close * UNITS_PER_RATE,
+        })
+    }
+}
+
+/// Whether the door's motion is known: it rises, sinks, slides or turns.
+fn moves(door: &Door) -> bool {
+    Vertical::of(door).is_some() || Slide::of(door).is_some() || Turn::of(door).is_some()
+}
+
 /// Whether a door holds the player up, stops the player walking, or both.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Solidity {
@@ -367,14 +426,16 @@ pub fn returns_after(door: &Door) -> Option<Duration> {
 }
 
 /// How long a door takes to reach its other end, which restarts its return
-/// timer: the longer of its rise and its slide. A hinged door's swing time is
-/// not read, so it counts as none (recording checklist 6.424).
+/// timer: the longest of its rise, its slide and its turn.
 fn travel_time(door: &Door, from: f32, to: f32) -> Duration {
     let vertical = Vertical::of(door).map_or(Duration::ZERO, |motion| motion.time(from, to));
     let slide = Slide::of(door).map_or(Duration::ZERO, |slide| {
         Duration::from_secs_f32(slide.distance / slide.open_speed)
     });
-    vertical.max(slide)
+    let turn = Turn::of(door).map_or(Duration::ZERO, |turn| {
+        Duration::from_secs_f32(turn.by.abs() / turn.open_speed)
+    });
+    vertical.max(slide).max(turn)
 }
 
 /// When a door spawned, or moved by an action, at `at` goes back on its
