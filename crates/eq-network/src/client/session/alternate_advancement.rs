@@ -297,6 +297,10 @@ impl Feature for AlternateAdvancement {
         self.sends && matches!(command, ClientCommand::Advancement(_))
     }
 
+    fn hears(&self, message: &Message, _world: &World) -> bool {
+        matches!(message, Message::AlternateAdvancement(_))
+    }
+
     fn admit(&mut self, message: &Message, _world: &mut World, _now: Instant) -> Result<()> {
         if let Message::AlternateAdvancement(update) = message {
             if self.staged.len() == MAX_STAGED {

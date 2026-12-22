@@ -14,7 +14,7 @@ use eq_network_game::{spells::SpellbookCommand, stamp::Stamped};
 
 use super::admission::{Handshake, HandshakeComplete, Zone};
 use super::coverage::{Stage, Unheard};
-use crate::client::PlayerAdmissionError;
+use crate::client::{GapKind, PlayerAdmissionError};
 use eq_network_game::{
     message::{Message, Part},
     objects::ObjectUpdate,
@@ -165,6 +165,13 @@ impl Features {
             }
         }
         Ok(())
+    }
+
+    /// Whether any feature takes the message for itself.
+    fn hears(&self, message: &Message, world: &World) -> bool {
+        self.provided
+            .iter()
+            .any(|feature| feature.hears(message, world))
     }
 
     /// Has every feature tell the host what it staged before admission.
@@ -722,6 +729,16 @@ fn run_connected_owner(
         )? {
             continue;
         }
+        // From here on, whatever takes the packet says so; what nothing took
+        // by the end of the turn is a gap.
+        log.open_packet(
+            packet.opcode,
+            server
+                .wire()
+                .coverage(packet.opcode)
+                .map(|message| message.name),
+            packet.body.len(),
+        );
         // What the generation's client answers by itself, at any time.
         if let Some(reply) = server
             .wire()
@@ -729,6 +746,7 @@ fn run_connected_owner(
             .filter(|_| session.termination().is_none())
         {
             session.send(reply.opcode, &reply.body)?;
+            log.take_packet();
         }
         if !world.ready() && !recording_only {
             log.diagnostic(format!(
@@ -737,9 +755,7 @@ fn run_connected_owner(
                 packet.body.len()
             ))?;
         }
-        // What the zone leaves unread still leaves a trace, once a session.
-        unheard.tell(server.wire(), packet.opcode, &packet.body, log)?;
-        if let Some(HandshakeComplete { player, zone }) = admission.read(
+        let admitted = admission.read(
             &mut packet,
             &mut world,
             &mut Handshake {
@@ -750,7 +766,11 @@ fn run_connected_owner(
                 log: &mut *log,
                 filters: &filters,
             },
-        )? {
+        )?;
+        if admission.took() {
+            log.take_packet();
+        }
+        if let Some(HandshakeComplete { player, zone }) = admitted {
             let player = match player {
                 Ok(player) => player,
                 Err(error) => {
@@ -792,7 +812,7 @@ fn run_connected_owner(
         }
         // Everything else is read once, in the server's client generation, the
         // same way before and after admission, and heard by every feature;
-        // a kind no server is known to send leaves a trace, once a session.
+        // a kind nothing reads leaves a trace, once a session.
         // What the handshake keeps to itself is not read again.
         let messages = if admission.kept() {
             Received::ordinary(Vec::new())
@@ -821,7 +841,11 @@ fn run_connected_owner(
         let speaker = sender(&config.character, &world);
         if recording_only {
             // Keep the communication stream without giving the player
-            // features a live world or ignoring an explicit logout.
+            // features a live world or ignoring an explicit logout. That
+            // the rest goes unheard is this mode's own choice, no gap.
+            if !messages.messages().is_empty() {
+                log.take_packet();
+            }
             if !reported_recording_offer {
                 let offer = messages
                     .messages()
@@ -878,9 +902,13 @@ fn run_connected_owner(
             .wire()
             .chat(packet.opcode, &packet.body, config.include_raw)
         {
-            Ok(Some(event)) => log.record(&zone, RecordEvent::Chat(event))?,
+            Ok(Some(event)) => {
+                log.take_packet();
+                log.record(&zone, RecordEvent::Chat(event))?;
+            }
             Ok(None) => (),
             Err(error) => {
+                log.take_packet();
                 log.gap(
                     packet.opcode,
                     None,
@@ -898,6 +926,7 @@ fn run_connected_owner(
                 )?;
             }
         }
+        unheard.tell(server.wire(), packet.opcode, &packet.body, log)?;
     }
 }
 
@@ -1069,7 +1098,11 @@ fn hear_received(
         // Only the single validated spawn constructor can supply this.
         // Consume it on the root turn before any explain, continue or local news.
         let tails = root_tails.take();
+        // What the decoder could not read is counted already; what turns out
+        // unreadable for the session's state is counted here.
+        let counted = matches!(message, Message::Unreadable { .. });
         features.explain(&mut message, world, out.now);
+        account(&message, counted, features, world, out.log)?;
         // Mac 0x4e06ef does nothing for an equal/lower character level.
         // Drop it before other consumers or the host see a fictitious loss,
         // experience change or practice-point change. Appearance remains news.
@@ -1081,6 +1114,8 @@ fn hear_received(
             && matches!(&message, Message::Event(WorldEvent::Level { current, .. })
                 if world.player.as_ref().is_some_and(|player| *current <= player.level))
         {
+            out.log
+                .skipped("a level no higher than the player's changes nothing")?;
             continue;
         }
         let own_open = match &message {
@@ -1136,7 +1171,11 @@ fn hear_received(
                 _ => true,
             };
             if publish {
+                out.log.take_packet();
                 out.log.send(ClientEvent::World(event))?;
+            } else {
+                out.log
+                    .dropped("a container opened that the player did not ask for")?;
             }
         }
         let made = world.take_news();
@@ -1147,6 +1186,36 @@ fn hear_received(
         }
     }
     Ok(None)
+}
+
+/// Accounts for one message of the packet being read, as the features
+/// explained it: turned away, empty, unreadable after all, or taken by the
+/// feature it is for. An event the host hears is accounted for as it is told.
+///
+/// # Errors
+/// Returns an error when the host's event handler fails.
+fn account(
+    message: &Message,
+    counted: bool,
+    features: &Features,
+    world: &World,
+    log: &mut Events<'_>,
+) -> Result<()> {
+    match message {
+        Message::Dropped(reason) => log.dropped(reason),
+        Message::Skipped(reason) => log.skipped(reason),
+        Message::Unreadable { part, error } if !counted => log.leave(GapKind::Unreadable {
+            part: part.to_string(),
+            error: error.clone(),
+        }),
+        _ => {
+            // Whoever withholds a message passes it on, or tells of it.
+            if matches!(message, Message::Withheld) || features.hears(message, world) {
+                log.take_packet();
+            }
+            Ok(())
+        }
+    }
 }
 
 /// How the session ends once a step into the features decided it, or else
@@ -1425,6 +1494,8 @@ mod command_batch_tests;
 mod belt_use_tests;
 #[cfg(test)]
 mod cast_result_tests;
+#[cfg(test)]
+mod hears_tests;
 
 #[cfg(test)]
 mod stun_tests;

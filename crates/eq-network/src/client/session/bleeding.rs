@@ -104,6 +104,10 @@ impl Feature for BleedingOut {
         vec![Capability::BleedingOut]
     }
 
+    fn hears(&self, message: &Message, world: &World) -> bool {
+        matches!(message, Message::Event(WorldEvent::HitPoints { spawn_id, .. }) if world.is_player(*spawn_id))
+    }
+
     fn admit(&mut self, message: &Message, world: &mut World, _now: Instant) -> Result<()> {
         self.note(message, world);
         Ok(())

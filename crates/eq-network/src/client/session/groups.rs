@@ -258,7 +258,7 @@ impl Feature for Groups {
                 .is_some_and(|own| own.name.eq_ignore_ascii_case(player))
             || inviter.is_empty()
         {
-            *message = Message::Withheld;
+            *message = Message::Dropped("a group invitation the player cannot answer");
             return;
         }
         let refusal = if self.invitation.is_some() {
@@ -279,7 +279,7 @@ impl Feature for Groups {
             self.next_generation = next.get();
             *id = Some(next);
         } else {
-            *message = Message::Withheld;
+            *message = Message::Dropped("a group invitation past the most one zone visit numbers");
         }
     }
 
@@ -384,6 +384,20 @@ impl Feature for Groups {
             self.project_group(world);
         }
         Ok(())
+    }
+
+    fn hears(&self, message: &Message, _world: &World) -> bool {
+        matches!(
+            message,
+            Message::Event(WorldEvent::Group(
+                GroupUpdate::Members { .. }
+                    | GroupUpdate::Leader { .. }
+                    | GroupUpdate::Joined { .. }
+                    | GroupUpdate::Left { .. }
+                    | GroupUpdate::Formed { .. }
+                    | GroupUpdate::Disbanded
+            ))
+        )
     }
 
     fn admit(&mut self, message: &Message, _world: &mut World, _now: Instant) -> Result<()> {

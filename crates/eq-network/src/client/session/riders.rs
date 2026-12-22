@@ -446,13 +446,14 @@ impl Riders {
             .is_some_and(|saved| transfer.names(saved));
         if !names || !world.ready() || world.lifecycle.blocks_motion() {
             // Another boat, or no boat saved: the program does nothing.
-            return Ok(());
+            return out
+                .log
+                .dropped("a vehicle's transfer the player is not riding into");
         }
         let Ok(zone_id) = u16::try_from(transfer.zone_id) else {
-            return out.log.diagnostic(format!(
-                "Ignored a vehicle transfer to zone {}, which no zone id can name",
-                transfer.zone_id
-            ));
+            return out
+                .log
+                .dropped("a vehicle's transfer to a zone no zone id can name");
         };
         let from_wait = matches!(*world.arrival, Some(Pending::Waiting { .. }));
         // The program passes the profile's last saved position; this
@@ -566,6 +567,14 @@ impl Feature for Riders {
             return Ok(());
         };
         Ok(Self::placed(self.dialect, *position, *created, world, out)?)
+    }
+
+    fn hears(&self, message: &Message, world: &World) -> bool {
+        match message {
+            Message::VehicleName(_) => !world.ready(),
+            Message::VehicleTransfer(_) => world.ready(),
+            _ => false,
+        }
     }
 
     fn admit(&mut self, message: &Message, world: &mut World, _now: Instant) -> Result<()> {

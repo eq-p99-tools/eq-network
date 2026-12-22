@@ -539,6 +539,14 @@ impl Feature for Spellbook {
         offered
     }
 
+    fn hears(&self, message: &Message, world: &World) -> bool {
+        match message {
+            Message::Event(WorldEvent::SpellBook(_)) => true,
+            Message::BookLevelRefused { .. } => world.ready(),
+            _ => false,
+        }
+    }
+
     /// The book arrives with the player's profile, before the zone admits them.
     fn admit(&mut self, message: &Message, _world: &mut World, _now: Instant) -> Result<()> {
         if let Message::Event(WorldEvent::SpellBook(book)) = message {

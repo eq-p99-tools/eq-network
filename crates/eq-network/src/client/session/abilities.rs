@@ -669,6 +669,18 @@ impl Feature for Abilities {
         Ok(())
     }
 
+    fn hears(&self, message: &Message, _world: &World) -> bool {
+        matches!(
+            message,
+            Message::UnwordedAskReply
+                | Message::Event(
+                    WorldEvent::AskAnswered(_)
+                        | WorldEvent::SkillReady(_)
+                        | WorldEvent::HideAndSneakEnded
+                )
+        )
+    }
+
     /// Authoritative reset frees the shared recovery group, not just the
     /// named button. Stealth cancellation changes state, never cooldowns.
     /// A bandaging's end leaves Bind Wound's timer running: the official

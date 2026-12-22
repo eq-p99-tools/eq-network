@@ -377,7 +377,7 @@ impl Feature for Exchanges {
             let Some(exchange) = world.exchange.filter(|exchange| {
                 exchange.partner == Partner::Player && !matches!(exchange.stage, Stage::Asked(_))
             }) else {
-                *message = Message::Withheld;
+                *message = Message::Dropped("a trade click with no trade open");
                 return;
             };
             // Titanium's handler reads the flag for the current peer; the
@@ -419,7 +419,7 @@ impl Feature for Exchanges {
             }
         });
         if !current {
-            *message = Message::Withheld;
+            *message = Message::Dropped("trade news that fits no trade under way");
         }
     }
 

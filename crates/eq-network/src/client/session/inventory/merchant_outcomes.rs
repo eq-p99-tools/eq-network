@@ -597,7 +597,7 @@ fn titanium_results_and_removals_keep_their_wire_merchant_identity() {
     removal[8..].copy_from_slice(&3_u32.to_le_bytes());
     let mut news = message::titanium(merchant::DELETE_OPCODE, &removal).remove(0);
     belongings.explain(&mut news, &world, Instant::now());
-    assert!(matches!(news, Message::Withheld));
+    assert!(matches!(news, Message::Dropped(_)));
 
     sent(&mut belongings, &mut world, &buy(3));
     let accepted = |merchant_id| {
@@ -607,7 +607,7 @@ fn titanium_results_and_removals_keep_their_wire_merchant_identity() {
     };
     let mut stale = accepted(8);
     belongings.explain(&mut stale, &world, Instant::now());
-    assert!(matches!(stale, Message::Withheld));
+    assert!(matches!(stale, Message::Dropped(_)));
     assert!(belongings.trades.active());
     assert_eq!(world.coins.purse, Some(Coins::from_copper(1000)));
 
