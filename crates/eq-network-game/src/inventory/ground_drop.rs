@@ -13,8 +13,18 @@ pub struct InventoryDrop {
     pub own_id: u16,
     /// Inventory revision seen by the caller.
     pub revision: u64,
-    /// The whole observed item or stack, including its instance serial.
+    /// The whole observed item or stack, including its instance serial. A
+    /// container goes with everything the revision holds in it.
     pub item: InventoryItem,
+}
+
+/// What on the cursor the server's definitions keep from being dropped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoDrop {
+    /// The cursor item itself.
+    Item,
+    /// Something in the container on the cursor.
+    Contents,
 }
 
 /// Explicit local projection tied to the submitted inventory and instance.
@@ -92,7 +102,7 @@ impl Inventory {
             self.stale = true;
             return;
         };
-        if item.slot != InventorySlot::CURSOR || item.bag_slots != 0 || item.augmented() {
+        if item.slot != InventorySlot::CURSOR || item.augmented() {
             self.stale = true;
             return;
         }
@@ -104,7 +114,13 @@ impl Inventory {
                 current.rules.ground_drop_serial == Some(serial)
                     && InventoryItem::same_slot_contents(Some(current), Some(&item))
             });
-        self.retain_drop_mass(item);
+        if matches {
+            self.retain_cursor_group();
+        } else {
+            // What a container held is only known while it is on the cursor.
+            self.drop_mass_unknown |= item.bag_slots != 0;
+            self.retain_drop_mass(item);
+        }
         if matches {
             self.remove(InventorySlot::CURSOR);
             self.projected_custody
@@ -121,18 +137,38 @@ impl Inventory {
         self.stale = true;
     }
 
+    /// The contents of the container on the cursor, in every place it has,
+    /// past its size too (`MoveRules::bag_places`).
+    fn cursor_contents(&self) -> impl Iterator<Item = &InventoryItem> {
+        self.items().values().filter(|i| i.slot.is_in_cursor_bag())
+    }
+
+    /// Retains the cursor item and what it holds, each at the weight it
+    /// adds there, so that removing the group leaves the bound as it was.
+    fn retain_cursor_group(&mut self) {
+        let Some(root) = self.items().get(&InventorySlot::CURSOR).cloned() else {
+            return;
+        };
+        let reduction = u32::from(root.rules.bag_weight_reduction.min(100));
+        let mut group: Vec<_> = self.cursor_contents().cloned().collect();
+        for item in &mut group {
+            item.details.weight_tenths -= item.details.weight_tenths * reduction / 100;
+        }
+        group.push(root);
+        for item in group {
+            self.retain_drop_mass(item);
+        }
+    }
+
     /// Include a whole locally removed instance once, at its heaviest known
     /// mass. Unknown identities cannot establish a reusable finite bound.
-    pub(super) fn retain_drop_mass(&mut self, item: InventoryItem) {
+    fn retain_drop_mass(&mut self, item: InventoryItem) {
         let Some(serial) = item.rules.ground_drop_serial else {
             self.drop_mass_unknown = true;
             return;
         };
         let key = (item.details.id, serial);
-        if item.bag_slots != 0
-            || item.augmented()
-            || self.drop_mass.len() >= 1024 && !self.drop_mass.contains_key(&key)
-        {
+        if item.augmented() || self.drop_mass.len() >= 1024 && !self.drop_mass.contains_key(&key) {
             self.drop_mass_unknown = true;
             return;
         }
@@ -169,7 +205,7 @@ impl Inventory {
             _ => false,
         };
         if changing {
-            self.retain_drop_mass(current.clone());
+            self.retain_cursor_group();
         }
     }
 
@@ -177,9 +213,7 @@ impl Inventory {
     /// destruction must retain its mass beyond ordinary local settlement.
     pub(super) fn destroy_with_drop_mass(&mut self) {
         if self.ground_drop_projected() {
-            if let Some(item) = self.items.get(&InventorySlot::CURSOR).cloned() {
-                self.retain_drop_mass(item);
-            }
+            self.retain_cursor_group();
         }
         self.predict_destruction();
     }
@@ -279,7 +313,26 @@ impl Inventory {
         };
     }
 
-    /// Validates one eligible ordinary item at the current identified cursor.
+    /// Whether the cursor item, or something it holds, is known to be no-drop
+    /// or attuned. `eqgame.exe` 0x4b1ee3 asks this of every ground drop and
+    /// says string 12921 for the item and 12922 for its contents.
+    #[must_use]
+    pub fn cursor_no_drop(&self) -> Option<NoDrop> {
+        if !self.received() || self.stale() {
+            return None;
+        }
+        let item = self.items().get(&InventorySlot::CURSOR)?;
+        if item.rules.no_drop {
+            Some(NoDrop::Item)
+        } else {
+            self.cursor_contents()
+                .any(|item| item.rules.no_drop)
+                .then_some(NoDrop::Contents)
+        }
+    }
+
+    /// Validates the droppable item at the current identified cursor, with
+    /// everything it holds.
     ///
     /// # Errors
     /// Refuses stale, predicted, queued or ambiguous inventory, and items
@@ -300,7 +353,9 @@ impl Inventory {
     ///
     /// # Errors
     /// Refuses stale/predicted state, changed identity/revision, unknown instance
-    /// eligibility, quantities, cursor contents, queue or carried weight.
+    /// eligibility of the item or of anything it holds, quantities, queue or
+    /// carried weight. `EQEmu` deletes a whole container that holds one
+    /// no-drop item (`Client::DropItem`), so unknown contents are refused.
     pub fn check_ground_drop_input(&self, request: &InventoryDrop) -> Result<NonZeroU32> {
         ensure!(
             self.received() && !self.stale() && !self.predicted(),
@@ -321,20 +376,30 @@ impl Inventory {
             "The cursor item changed; select it again"
         );
         ensure!(
-            item.bag_slots == 0
-                && self.queued().next().is_none()
-                && !self.items().keys().any(|slot| slot.is_in_cursor_bag()),
-            "Ground dropping needs one ordinary cursor item without contents"
+            self.queued().next().is_none(),
+            "Another item waits behind the cursor item"
         );
         ensure!(
-            item.stack_count
-                .is_none_or(|count| count > 0 && count <= item.rules.stack_size),
+            item.bag_slots > 0 || self.cursor_contents().next().is_none(),
+            "The cursor item cannot hold what is recorded in it"
+        );
+        ensure!(
+            std::iter::once(item)
+                .chain(self.cursor_contents())
+                .all(|item| item
+                    .stack_count
+                    .is_none_or(|count| count > 0 && count <= item.rules.stack_size)),
             "The cursor stack quantity is unavailable"
         );
         let serial = item
             .rules
             .ground_drop_serial
             .context("The cursor item is not a verified droppable instance")?;
+        ensure!(
+            self.cursor_contents()
+                .all(|item| item.rules.ground_drop_serial.is_some()),
+            "The cursor container holds an item that is not verified droppable"
+        );
         ensure!(
             self.carried_weight_tenths(crate::GameDialect::Titanium, 0)
                 .is_ok(),
@@ -362,6 +427,36 @@ mod tests {
             header.join("|"),
             definition.join("|")
         )
+    }
+
+    /// A bag of four places that takes half the weight off, with these
+    /// children by place.
+    fn bag(no_drop: &str, children: &[(usize, String)]) -> Vec<InventoryItem> {
+        let mut definition = vec!["0"; 159];
+        definition[0] = "1";
+        definition[1] = "Synthetic bag";
+        definition[4] = "43";
+        definition[5] = "10";
+        definition[7] = no_drop;
+        definition[97] = "4";
+        definition[99] = "50";
+        let header = ["0", "0", "30", "0", "1", "0", "17", "0", "0", "0", "0"];
+        let mut record = format!("{}|\"{}\"", header.join("|"), definition.join("|"));
+        for place in 0..10 {
+            record.push('|');
+            if let Some((_, child)) = children.iter().find(|(at, _)| *at == place) {
+                let child = child.trim_end_matches('\0').replace('"', "\\\"");
+                record.extend(["\"", child.as_str(), "\""]);
+            }
+        }
+        record.push('\0');
+        parse_items(record.as_bytes()).unwrap()
+    }
+
+    fn holding(items: Vec<InventoryItem>) -> Inventory {
+        let mut inventory = Inventory::default();
+        inventory.apply(InventoryUpdate::Snapshot(items));
+        inventory
     }
 
     fn decoded(serial: &str, no_drop: &str, attuned: &str) -> InventoryItem {
@@ -412,6 +507,73 @@ mod tests {
             .is_err());
         inventory.apply(InventoryUpdate::Set(vec![replacement]));
         assert!(inventory.plan_ground_drop(&drop).is_err());
+    }
+
+    #[test]
+    fn a_container_drops_only_when_it_and_all_it_holds_are_droppable() {
+        let good = || serialized("18", "255", "0");
+        // The seventh place is past the bag's size, and still goes with it.
+        for (items, no_drop, dropped) in [
+            (bag("255", &[]), None, true),
+            (bag("255", &[(0, good()), (6, good())]), None, true),
+            (bag("0", &[]), Some(NoDrop::Item), false),
+            (bag("0", &[(0, good())]), Some(NoDrop::Item), false),
+            (
+                bag("255", &[(0, good()), (6, serialized("19", "0", "0"))]),
+                Some(NoDrop::Contents),
+                false,
+            ),
+            (
+                bag("255", &[(1, serialized("19", "255", "1"))]),
+                Some(NoDrop::Contents),
+                false,
+            ),
+            // No serial: not known to be no-drop, and not known droppable.
+            (bag("255", &[(1, serialized("0", "255", "0"))]), None, false),
+        ] {
+            let root = items[0].clone();
+            let inventory = holding(items);
+            assert_eq!(inventory.cursor_no_drop(), no_drop);
+            let planned = inventory.plan_ground_drop(&request(&inventory, root));
+            assert_eq!(planned.is_ok(), dropped, "{planned:?}");
+        }
+        let unreadable = InventoryItem::unreadable(InventorySlot(332), "test");
+        let mut items = bag("255", &[]);
+        let root = items[0].clone();
+        items.push(unreadable);
+        let inventory = holding(items);
+        assert!(inventory
+            .plan_ground_drop(&request(&inventory, root))
+            .is_err());
+        assert_eq!(
+            holding(vec![decoded("17", "0", "0")]).cursor_no_drop(),
+            Some(NoDrop::Item)
+        );
+        assert_eq!(Inventory::default().cursor_no_drop(), None);
+    }
+
+    #[test]
+    fn a_dropped_container_takes_its_contents_and_keeps_its_weight_until_received() {
+        let mut heavy = serialized("18", "255", "0");
+        heavy = heavy.replacen("Synthetic drop fixture|0|0|42|0|", "Heavy|0|0|42|31|", 1);
+        let items = bag("255", &[(2, heavy)]);
+        let mut inventory = holding(items.clone());
+        let weight = |inventory: &Inventory| {
+            inventory
+                .carried_weight_tenths(crate::GameDialect::Titanium, 0)
+                .unwrap()
+        };
+        // Half of 31, rounded as the server does, and the bag's 10.
+        assert_eq!(weight(&inventory), 26);
+        let drop = request(&inventory, items[0].clone());
+        inventory.apply(InventoryUpdate::GroundDropProjected((&drop).into()));
+        assert!(inventory.items().is_empty());
+        assert_eq!(weight(&inventory), 26);
+        // Picked up again, it is counted once.
+        inventory.apply(InventoryUpdate::Set(items));
+        assert_eq!(inventory.items().len(), 2);
+        assert!(!inventory.ground_drop_projected());
+        assert_eq!(weight(&inventory), 26);
     }
 
     #[test]

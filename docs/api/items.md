@@ -192,16 +192,22 @@ After explicit user consent, pass the own spawn, inventory revision and
 exact received cursor item in `InventoryDrop` under the current admission's
 stamp. Submission requires current
 carried item and coin evidence sufficient to bound the load.
-`Inventory::plan_ground_drop` requires a positively identified ordinary
-droppable instance and an unqueued cursor. After a move settles, the
+`Inventory::plan_ground_drop` requires a positively identified droppable
+instance and an unqueued cursor. A container goes empty or full, as in the
+original program (`eqgame.exe` 0x4b1ee3), and everything in it, past its size
+too, must be positively droppable: EQEmu
+[deletes a container](https://github.com/EQEmu/EQEmu/blob/4aceae18b94ffaafc08e2b17bc41cd72c77f795d/zone/inventory.cpp#L684-L717)
+with its contents when one of them is no-drop. `Inventory::cursor_no_drop`
+says which of the two is known to be no-drop or attuned, for the program's own
+refusal: string 12921 for the item, 12922 for its contents. After a move settles, the
 owner must still know the cursor instance. A missing serial, an unknown drop flag or an
 unsettled move prevents submission.
 [EQEmu move and persistence](https://github.com/EQEmu/EQEmu/blob/4aceae18b94ffaafc08e2b17bc41cd72c77f795d/zone/inventory.cpp#L2210-L2230)
 
 Titanium sends an empty `OP_GroundSpawn`. The server chooses the cursor item
 and position. Apply `InventoryUpdate::GroundDropProjected` once at the
-matching admission and revision. It removes the submitted instance locally
-and retains its possible mass. A different verified item can be dropped
+matching admission and revision. It removes the submitted instance and what
+it holds locally, and retains their possible mass as it was carried. A different verified item can be dropped
 through the same checks. A transport failure can leave delivery uncertain.
 `GroundDropUncertain` retains the removal and withdraws inventory readiness.
 Never retry automatically. A bare slot mutation can refer to another item

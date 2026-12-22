@@ -461,6 +461,7 @@ fn item_at_for(
             titanium_link_hash: None,
             titanium_light: None,
             ground_drop_serial: None,
+            no_drop: false,
             eqmac: if common {
                 Some(EqMacItemRules {
                     stack_flag: EqMacStackFlag::of(record.byte(276)?),

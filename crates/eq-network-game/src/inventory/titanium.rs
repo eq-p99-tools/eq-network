@@ -248,10 +248,10 @@ impl<'a> Record<'a> {
         ensure!(bag_slots <= 10, "too many bag slots");
         // SerializeItem supplies the serial and attuned flag in the instance
         // header. The static NoDrop byte is nonzero for droppable items.
-        let ground_drop_serial = (class == "0"
-            && bag_slots == 0
-            && field(7)?.parse::<u8>().is_ok_and(|flag| flag > 0)
-            && header[9] == "0")
+        // The program asks them of every class alike (0x5e06a0).
+        let droppable = field(7)?.parse::<u8>().map(|flag| flag > 0);
+        let attuned = header[9].parse::<u8>().map(|flag| flag > 0);
+        let ground_drop_serial = (droppable == Ok(true) && attuned == Ok(false))
             .then(|| header[6].parse().ok())
             .flatten();
         Ok(InventoryItem {
@@ -278,6 +278,7 @@ impl<'a> Record<'a> {
                     _ => None,
                 },
                 ground_drop_serial,
+                no_drop: droppable == Ok(false) || attuned == Ok(true),
                 eqmac: None,
                 stack_size: number(131)?,
                 size: u8::try_from(number(8)?)?,

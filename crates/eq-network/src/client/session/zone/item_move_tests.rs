@@ -1314,6 +1314,43 @@ fn p99_ground_drop_requires_a_verified_instance_and_known_coins() {
 }
 
 #[test]
+fn a_full_bag_drops_once_and_one_that_holds_a_no_drop_item_never_goes_out() {
+    use eq_network_game::inventory::{titanium_ground_drop, InventoryDrop};
+
+    for protocol in [ServerProtocol::EqEmu, ServerProtocol::Project1999] {
+        for no_drop in [false, true] {
+            let mut bag = stack(30, 1);
+            bag.stack_count = None;
+            bag.bag_slots = 8;
+            bag.rules.ground_drop_serial = NonZeroU32::new(17);
+            let mut held = stack(331, 3);
+            held.rules.no_drop = no_drop;
+            held.rules.ground_drop_serial = NonZeroU32::new(18).filter(|_| !no_drop);
+            let (mut features, mut world) = setup_on(protocol, vec![bag.clone(), held], true);
+            let before = world.inventory.clone();
+            let drop = ClientCommand::Inventory(Stamp::now(world.session_id()).on(
+                InventoryCommand::Drop(Box::new(InventoryDrop {
+                    own_id: 7,
+                    revision: world.inventory.revision(),
+                    item: bag,
+                })),
+            ));
+            let output = submit(protocol, &mut features, &mut world, &drop);
+            assert!(output.result.unwrap());
+            if no_drop {
+                assert_eq!(output.sent, []);
+                assert_eq!(&**world.inventory, &before);
+            } else {
+                assert_eq!(output.sent, [titanium_ground_drop()]);
+                assert!(world.inventory.items().is_empty());
+                let repeated = submit(protocol, &mut features, &mut world, &drop);
+                assert!(repeated.result.unwrap() && repeated.sent.is_empty());
+            }
+        }
+    }
+}
+
+#[test]
 fn direct_drop_command_is_refused_on_unoffered_providers() {
     use eq_network_game::inventory::InventoryDrop;
 

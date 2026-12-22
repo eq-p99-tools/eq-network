@@ -26,7 +26,7 @@ pub use eqmac::{
     move_item as eqmac_move, takp_item_hit_points, EqMacItemRules, EqMacStackFlag,
     ItemHitPointCount, ItemRules, UnsettledItem, Wearer,
 };
-pub use ground_drop::{titanium_ground_drop, InventoryDrop, InventoryDropProjection};
+pub use ground_drop::{titanium_ground_drop, InventoryDrop, InventoryDropProjection, NoDrop};
 pub use titanium::decode;
 pub(crate) use titanium::{parse as parse_items, parse_at};
 pub use weight::{DisplayWeight, WeightUnavailable, MAX_CARRIED_WEIGHT};
@@ -265,6 +265,10 @@ pub struct ItemPlacement {
     /// the ordinary drop action. Unknown or restricted items have no value.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ground_drop_serial: Option<NonZeroU32>,
+    /// Whether the received Titanium record says no-drop, by its definition
+    /// or because the instance is attuned. False also where that is unknown.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub no_drop: bool,
     /// Common-item `EQMac` restrictions, retaining unknown values for inspection.
     pub eqmac: Option<EqMacItemRules>,
     /// Maximum stack quantity from the server definition; zero means unknown.
