@@ -105,6 +105,7 @@ fn request(created: Instant, position: Position) -> ClientCommand {
             vertical_speed: None,
             history: None,
             asked: true,
+            deflected: false,
         })),
     )
 }

@@ -964,6 +964,7 @@ fn a_singing_bards_movement_is_untouched() {
             vertical_speed: None,
             history: None,
             asked: true,
+            deflected: false,
         })),
     );
     assert_eq!(

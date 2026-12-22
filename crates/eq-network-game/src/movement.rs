@@ -341,6 +341,12 @@ pub struct MovementRequest {
     /// [`StepCommand::Ground`] frame says the same by its state, which wins
     /// ([`StepCommand::asked`]).
     pub asked: bool,
+    /// Whether a solid or another body turned this step from where the
+    /// player's own velocity led. The program pushes a body it stops at the
+    /// start of a frame's move off what it met, which can take a swimmer
+    /// briefly backward (EQGraphicsDX9.dll 0x1018f80d); the guard allows a
+    /// turned stroke that much and no more.
+    pub deflected: bool,
 }
 
 /// A moving thing the player stands on, which may carry them.
@@ -366,6 +372,7 @@ impl MovementRequest {
             vertical_speed: None,
             history: None,
             asked: true,
+            deflected: false,
         }
     }
 
@@ -374,6 +381,13 @@ impl MovementRequest {
     #[must_use]
     pub const fn unasked(mut self) -> Self {
         self.asked = false;
+        self
+    }
+
+    /// The same request, turned by something it met ([`Self::deflected`]).
+    #[must_use]
+    pub const fn turned_aside(mut self) -> Self {
+        self.deflected = true;
         self
     }
 
@@ -1234,10 +1248,19 @@ impl MovementGuard {
                         turn_share(from.heading, to.heading),
                     )
                 });
+                // A solid the stroke touches pushes the body off by up to
+                // that frame's own travel, which can end behind the heading
+                // (EQGraphicsDX9.dll 0x1018f80d); the next frame swims
+                // forward again, so a sample ends at most one frame back.
+                // Only a step the host says was turned gets that.
+                let pushed = swim_caps
+                    .filter(|_| request.deflected)
+                    .map_or(0.0, |caps| caps.horizontal)
+                    * water::WET_FRAME_SECONDS.min(elapsed);
                 swim_backing(
                     request.position.heading,
                     delta,
-                    backward.mul_add(elapsed, carried),
+                    backward.mul_add(elapsed, carried + pushed),
                 )?;
             }
         } else if let MovementMode::GroundedDiagonal(diagonal) = request.mode {

@@ -697,6 +697,7 @@ mod tests {
                     vertical_speed: None,
                     history: None,
                     asked: true,
+                    deflected: false,
                 },
             )),
         );

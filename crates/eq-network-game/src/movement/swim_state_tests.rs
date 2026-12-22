@@ -793,6 +793,29 @@ fn failed_send_does_not_commit_trial_and_stale_receipts_cannot_restore_it() {
 }
 
 #[test]
+fn only_a_step_turned_by_a_solid_may_end_a_frame_behind_its_heading() {
+    let start = Instant::now();
+    let caps = calibration(0).swim.unwrap().caps();
+    let frame = caps.horizontal / 60.0;
+    let sent = |behind: f32, deflected: bool| {
+        let mut session = owner(start, 0);
+        let mut step = request(
+            Position::default(),
+            [0., -behind, 0.],
+            0.,
+            start + Duration::from_millis(100),
+        );
+        step.command.deflected = deflected;
+        session
+            .send_swim_sample(step.as_ref(), None, step.stamp.created, |_| Ok(()))
+            .is_ok()
+    };
+    assert!(!sent(frame * 0.9, false));
+    assert!(sent(frame * 0.9, true));
+    assert!(!sent(frame * 1.1 + 0.02, true));
+}
+
+#[test]
 fn uncertainty_does_not_gain_directional_credit_even_inside_the_total_cap() {
     for heading in [12., 64., 128., 256.] {
         let start = Instant::now();

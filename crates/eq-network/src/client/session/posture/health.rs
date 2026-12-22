@@ -353,6 +353,7 @@ mod tests {
                 vertical_speed: None,
                 history: None,
                 asked: true,
+                deflected: false,
             })),
         );
         assert!(world.posture.input_refusal(&old_move).is_some());

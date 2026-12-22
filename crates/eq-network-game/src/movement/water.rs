@@ -251,15 +251,40 @@ pub struct WetVelocity {
 
 /// The factors for a due water-clock frame (Titanium `0x4bfe0f`).
 ///
-/// Air is the unsupported dry part of a surface swim: gravity and 0.99
-/// damping, without new input. It does not model ordinary jumps or falls.
+/// The two kinds of air are the unsupported dry part of a surface swim:
+/// gravity and 0.99 damping, without new input. They do not model ordinary
+/// jumps or falls.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum WetFrameMedium {
     /// A resolved liquid's existing wet factors.
     Water(WetCoefficients),
-    /// Unsupported air, with no new input or jump push.
+    /// Unsupported air with the soles still in the liquid, where the program
+    /// keeps the swim or tread pose and [`surface_rise`] holds the body at
+    /// the surface.
     Air,
+    /// Unsupported air with the soles out of the liquid too. The program
+    /// picks an ordinary pose there, so the body keeps its rise.
+    ClearAir,
+}
+
+/// The vertical speed a dry frame leaves a body that still plays its swim or
+/// tread pose, in world units a tick: a rise slower than one unit a tick is
+/// cleared, so a swimmer looking up slides along the surface rather than
+/// leaving the water and falling back.
+///
+/// Titanium clears it after the frame's damping and before its move
+/// (`0x4c08ad`-`0x4c08fa`: a player with its origin dry, playing animation
+/// 0x25 or 0x19). The pose picker chooses those two for a moving and an idle
+/// body in the water and keeps them while the soles are wet (`0x44fa8f`,
+/// `0x450022`).
+#[must_use]
+pub fn surface_rise(vertical: f32) -> f32 {
+    if vertical > 0.0 && vertical < 1.0 {
+        0.0
+    } else {
+        vertical
+    }
 }
 
 /// A read-only view of a velocity's existing carried frame phase.
@@ -338,8 +363,8 @@ impl WetVelocity {
     /// and input. A piece ending inside it only integrates the current
     /// velocity; it does not apply a fractional update or refresh medium.
     /// Water uses the same private step as [`Self::advance`]; air uses the
-    /// `0x4bfe0f` dry factors, without its unread animation clear. The fixed
-    /// 60 Hz choice remains inferred, as for [`WET_FRAME_SECONDS`].
+    /// `0x4bfe0f` dry factors, and [`surface_rise`] while the soles are wet.
+    /// The fixed 60 Hz choice remains inferred, as for [`WET_FRAME_SECONDS`].
     ///
     /// The caller supplies the stored medium until `completes_frame`, then
     /// observes the collision owner's endpoint for the next frame. Changing
@@ -365,7 +390,11 @@ impl WetVelocity {
         if starts_frame {
             match medium {
                 WetFrameMedium::Water(set) => self.step(set, input),
-                WetFrameMedium::Air => self.air_frame(),
+                WetFrameMedium::Air => {
+                    self.air_frame();
+                    self.vertical = surface_rise(self.vertical);
+                }
+                WetFrameMedium::ClearAir => self.air_frame(),
             }
             self.due += WET_FRAME_SECONDS;
         }
@@ -394,6 +423,12 @@ impl WetVelocity {
             vertical: vertical / TICKS_PER_SECOND,
             due: 0.0,
         }
+    }
+
+    /// Ends a rise and keeps the frame phase: the program puts back a move
+    /// that went nowhere and clears its vertical speed (Titanium `0x48b3cd`).
+    pub fn stop_rise(&mut self) {
+        self.vertical = self.vertical.min(0.0);
     }
 
     /// The velocity in world units a second: horizontal, then vertical.

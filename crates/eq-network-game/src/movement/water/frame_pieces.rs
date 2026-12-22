@@ -66,11 +66,15 @@ fn dry_surface_frame_matches_read_and_ignores_new_input() {
     let expected_horizontal = a.horizontal.map(|v| v * 0.99);
     let expected_vertical = (a.vertical - WET_GRAVITY * WET_FRAME_TICKS) * 0.99;
     let first = a
-        .advance_piece(WetFrameMedium::Air, WetInput::default(), WET_FRAME_SECONDS)
+        .advance_piece(
+            WetFrameMedium::ClearAir,
+            WetInput::default(),
+            WET_FRAME_SECONDS,
+        )
         .unwrap();
     let other = b
         .advance_piece(
-            WetFrameMedium::Air,
+            WetFrameMedium::ClearAir,
             WetInput {
                 jump: true,
                 ..input(85.0)
@@ -85,6 +89,51 @@ fn dry_surface_frame_matches_read_and_ignores_new_input() {
         expected_horizontal.map(f32::to_bits)
     );
     assert_eq!(a.vertical.to_bits(), expected_vertical.to_bits());
+}
+
+#[test]
+fn a_swimmer_out_to_its_middle_loses_a_small_rise_and_keeps_a_large_one() {
+    // 0x4c08ad-0x4c08fa: cleared strictly between 0 and 1 a tick, after the
+    // frame's gravity and damping.
+    for (before, kept) in [
+        (0.5, false),
+        (1.14, false),
+        (1.15, true),
+        (2.0, true),
+        (0.1, true),
+        (-0.5, true),
+    ] {
+        let mut air = WetVelocity {
+            vertical: before,
+            ..WetVelocity::default()
+        };
+        let mut clear = air;
+        air.advance_piece(WetFrameMedium::Air, input(85.0), WET_FRAME_SECONDS)
+            .unwrap();
+        clear
+            .advance_piece(WetFrameMedium::ClearAir, input(85.0), WET_FRAME_SECONDS)
+            .unwrap();
+        let ordinary = (before - WET_GRAVITY * WET_FRAME_TICKS) * 0.99;
+        assert_eq!(clear.vertical.to_bits(), ordinary.to_bits(), "{before}");
+        let expected = if kept { ordinary } else { 0.0 };
+        assert_eq!(air.vertical.to_bits(), expected.to_bits(), "{before}");
+    }
+}
+
+#[test]
+fn a_swimmer_looking_up_slides_along_the_surface() {
+    // Ten seconds against the recurrence of the read with its pose clear:
+    // the body stays near the surface and keeps about half its speed.
+    for (pitch, least) in [(15.0, 100.0), (45.0, 85.0), (60.0, 80.0)] {
+        let mut swimmer = Surface::default();
+        let mut highest = f64::MIN;
+        for _ in 0..600 {
+            swimmer.advance(WET_FRAME_SECONDS, pitch);
+            highest = highest.max(swimmer.z);
+        }
+        assert!(swimmer.x > least, "{pitch}: {}", swimmer.x);
+        assert!(highest < 1.0, "{pitch}: {highest}");
+    }
 }
 
 #[test]
