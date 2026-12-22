@@ -321,9 +321,8 @@ fn motion(generation: Generation, state: &SpeedState) -> Option<MotionCalibratio
     } else {
         DiagonalRates::default()
     };
-    // The programs cut the field toward zero. Whether Titanium's conversion
-    // truncates is read from its routine's shape only (0x60e98c), and the
-    // product is taken in single precision.
+    // The programs cut the field toward zero (Titanium's 0x60e98c, whatever
+    // the rounding mode), and the product is taken in single precision.
     #[allow(clippy::cast_possible_truncation)] // Held to the field's range first.
     let byte = |input: f32| {
         (input.clamp(WIRE_INPUTS.0, WIRE_INPUTS.1) * generation.animation_per_input) as i16

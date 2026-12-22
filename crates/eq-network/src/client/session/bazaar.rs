@@ -33,10 +33,9 @@
 //! session sends one only in zone 151 there too, our own stricter rule,
 //! taken because the servers flag it.
 //!
-//! Offered on TAKP and Quarm from their source, not live yet (6.580a).
-//! Stock `EQEmu` stages search only on endpoint-constrained `local_only`
-//! sessions for its still-owed attended row (6.550a). Ordinary sessions and
-//! trader browsing remain unlisted until their live rows pass (6.558a).
+//! Offered on stock `EQEmu`, TAKP and Quarm from their source, not live yet
+//! (6.550a, 6.580a). Trader browsing remains unlisted until its live row
+//! passes (6.558a).
 #![cfg_attr(
     not(test),
     expect(

@@ -132,7 +132,7 @@ fn capture() -> Vec<u8> {
     frames.extend([
         frame(SERVER, CLIENT, &seal(&reliable(0, 0x1004, &said), true)),
         frame(SERVER, CLIENT, &seal(&combined, true)),
-        frame(CLIENT, SERVER, &seal(&reliable(0, 0x14cb, &[9; 8]), false)),
+        frame(CLIENT, SERVER, &seal(&reliable(0, 0x372f, &[9; 8]), false)),
         frame(SERVER, CLIENT, &corrupt),
     ]);
     frames.extend(
@@ -164,7 +164,7 @@ fn a_capture_reads_back_into_its_packets() {
             (Direction::Server, 0x1004, 148 + 32),
             (Direction::Server, 0x4444, 9),
             (Direction::Server, 0x0920, 4),
-            (Direction::Client, 0x14cb, 8),
+            (Direction::Client, 0x372f, 8),
             (Direction::Server, 0x5555, 1500),
         ]
     );

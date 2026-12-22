@@ -9,8 +9,7 @@ use eq_network_game::{alternate_advancement::AdvancementCommand, stamp::Stamp};
 use eq_network_game::{food::AutoEat, listing::ListingChange, world::WorldEvent};
 
 fn features() -> Features {
-    let mut setup = servers::Setup::new("Tester", AutoEat::default());
-    setup.local_only = true;
+    let setup = servers::Setup::new("Tester", AutoEat::default());
     Features::from_setup(servers::server_type(ServerProtocol::Takp), &setup)
 }
 

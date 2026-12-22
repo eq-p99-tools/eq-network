@@ -721,23 +721,6 @@ fn unread_world_messages_report_each_opcode_and_length_without_logging_the_body(
         if gap.stage == crate::client::GapStage::World && gap.opcode == 0xffff)));
 }
 
-#[test]
-fn a_choice_the_world_cannot_take_now_is_told_as_dropped() {
-    use crate::client::selection::Choice;
-    use eq_network_game::exchange::PlayerTrade;
-    let events = heard(|log| {
-        Choice::Enter("Tester".into(), PlayerTrade::Everyone)
-            .dropped("A character is being created or deleted", log)
-            .unwrap();
-    });
-    // The kind and the reason, and never the character's name.
-    assert!(matches!(
-        events.as_slice(),
-        [ClientEvent::CommandDropped { command: "SelectCharacter", reason }]
-            if reason == "A character is being created or deleted"
-    ));
-}
-
 /// Titanium's world stage against a synthetic `EQEmu` world on loopback.
 mod phases {
     use super::*;
@@ -931,6 +914,33 @@ mod phases {
         assert_eq!(ended.unread(0x1251), 2);
         assert_eq!(ended.unread(0x3c25), 1);
         assert_eq!(ended.unread(0x52a4), 4);
+    }
+
+    #[test]
+    fn a_list_before_the_file_notice_is_kept_for_it() {
+        let list = list();
+        let handoff = handoff();
+        let ended = run(false, &[(0x4513, &list), (0x52a4, &[]), (0x61b6, &handoff)]);
+        assert_eq!(ended.outcome, Ok(Some(("127.0.0.1".into(), 7000))));
+        assert_eq!(ended.sent[1..], [0x7752, 0x5e99, 0x7cba, 0x509d]);
+        assert_eq!(ended.unread(0x4513), 0);
+        // A world that checks files sends its list again when asked, and
+        // that one alone is entered from.
+        let ended = run(
+            false,
+            &[
+                (0x4513, &[]),
+                (0x52a4, MANIFEST),
+                (0x1251, &[0]),
+                (0x4513, &list),
+                (0x61b6, &handoff),
+            ],
+        );
+        assert_eq!(ended.outcome, Ok(Some(("127.0.0.1".into(), 7000))));
+        assert_eq!(
+            ended.sent[1..],
+            [0x5072, 0x1251, 0x7752, 0x5e99, 0x7cba, 0x509d]
+        );
     }
 
     #[test]

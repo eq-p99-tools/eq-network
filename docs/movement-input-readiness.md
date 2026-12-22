@@ -137,8 +137,8 @@ These calculation and authority rules do not offer inventory actions by
 themselves. The [server policy](../crates/eq-network/src/client/session/servers.rs)
 separately selects item/coin moves, merchants, meals, splitting and banker change.
 P99 and Titanium EQEmu offer splitting/banker change; Quarm offers merchants and
-meals but not those two actions or exchanges. Cursor dropping is offered only
-for local-only Titanium EQEmu, and submission also checks the current admission,
+meals but not those two actions or exchanges. Cursor dropping is offered
+for P99 and Titanium EQEmu, and submission also checks the current admission,
 actor, item and carried-coin prerequisites.
 
 The item decoders retain bag weight reduction (EQMac byte 272; Titanium serialized

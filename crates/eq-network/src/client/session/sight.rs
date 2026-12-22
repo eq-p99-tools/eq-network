@@ -1,12 +1,16 @@
 //! Received own-player observations and effective Titanium See Invisible.
-use eq_network_game::{buffs::Buff, vision::SightCatalog, world::WorldEvent};
+use eq_network_game::{
+    buffs::{Buff, SpellEffect},
+    vision::{Application, SightCatalog},
+    world::WorldEvent,
+};
 use std::{collections::BTreeMap, sync::Arc};
 
 #[derive(Debug, Default)]
 pub(super) struct Sight {
     catalog: Option<Arc<dyn SightCatalog>>,
     slots: BTreeMap<u32, Buff>,
-    landings: BTreeMap<u16, u16>,
+    landings: BTreeMap<u16, SpellEffect>,
     published: bool,
 }
 
@@ -67,7 +71,7 @@ impl Sight {
                 // spell ID so a replay that arrives later can classify it.
                 let id = u32::from(effect.spell_id);
                 self.slots.retain(|_, buff| buff.spell_id != id);
-                self.landings.insert(effect.spell_id, effect.caster_level);
+                self.landings.insert(effect.spell_id, effect.clone());
             }
             _ => (),
         }
@@ -77,10 +81,9 @@ impl Sight {
         self.catalog.as_ref().is_some_and(|catalog| {
             self.slots.values().any(|buff| {
                 catalog.sees_invisible(buff.spell_id, u16::from(buff.caster_level), false)
-            }) || self
-                .landings
-                .iter()
-                .any(|(&spell, &level)| catalog.sees_invisible(u32::from(spell), level, true))
+            }) || self.landings.iter().any(|(&spell, landing)| {
+                catalog.sees_invisible(u32::from(spell), landing.caster_level, true)
+            })
         })
     }
 
@@ -90,10 +93,9 @@ impl Sight {
         self.catalog.as_ref().is_some_and(|catalog| {
             self.slots.values().any(|buff| {
                 catalog.grants_divine_aura(buff.spell_id, u16::from(buff.caster_level), false)
-            }) || self
-                .landings
-                .iter()
-                .any(|(&spell, &level)| catalog.grants_divine_aura(u32::from(spell), level, true))
+            }) || self.landings.iter().any(|(&spell, landing)| {
+                catalog.grants_divine_aura(u32::from(spell), landing.caster_level, true)
+            })
         })
     }
 
@@ -105,20 +107,19 @@ impl Sight {
             .is_some_and(|catalog| catalog.bind_slot(u32::from(spell_id)).is_some())
     }
 
-    /// The total of an SPA's values over the player's buffs, as far as the
-    /// host's catalog knows (0x4106a3's buff part, 0x417b9c; read R49-50b).
+    /// The total of an SPA over the player's buffs, as far as the host's
+    /// catalog knows (0x4106a3's buff part, 0x417b9c; read R49-50b).
     /// Worn items (0x417bcf) are not counted: the session has no item
     /// effects yet, so they count 0 (inferred).
     pub(super) fn effect_total(&self, spa: u16) -> i32 {
         self.catalog.as_ref().map_or(0, |catalog| {
-            let slots = self.slots.values().map(|buff| {
-                catalog.effect_total(buff.spell_id, u16::from(buff.caster_level), false, spa)
-            });
-            let landings = self
-                .landings
-                .iter()
-                .map(|(&spell, &level)| catalog.effect_total(u32::from(spell), level, true, spa));
-            slots.chain(landings).fold(0, i32::saturating_add)
+            let carried: Vec<_> = self
+                .slots
+                .values()
+                .map(Application::Record)
+                .chain(self.landings.values().map(Application::Landing))
+                .collect();
+            catalog.effect_total(&carried, spa)
         })
     }
 

@@ -83,8 +83,10 @@ pub(super) struct Setup<'a> {
     pub(super) character: &'a str,
     /// What the session may eat and drink on its own.
     pub(super) auto_eat: eq_network_game::food::AutoEat,
-    /// The connection is constrained to local endpoints.
-    pub(super) local_only: bool,
+    /// Whether the session may send requests that can crash a stock
+    /// server's zone
+    /// ([`ClientConfig::may_risk_the_server`](crate::client::ClientConfig::may_risk_the_server)).
+    pub(super) zone_crash_risk: bool,
     /// The character's chat server link, where the zone session has one.
     pub(super) chat: Option<std::sync::Arc<super::chat_link::ChatLink>>,
     /// The character's one pace for all chat, kept across zones
@@ -100,7 +102,7 @@ impl<'a> Setup<'a> {
         Self {
             character,
             auto_eat,
-            local_only: false,
+            zone_crash_risk: false,
             chat: None,
             chat_pace: super::chat_pace::SharedPace::default(),
             guild_roster: super::guilds::RosterTransfer::default(),
@@ -519,11 +521,10 @@ pub(super) trait ServerType: Sync {
     }
 
     /// Searching the Bazaar, read only. P99's era has no Bazaar, and
-    /// `RoF2`'s search is unread. TAKP and Quarm offer the Mac-era search
-    /// from their source (6.580, [`shared::eqmac_bazaar`]), not live yet:
-    /// its row 6.580a stays open, and its first use on either server is
-    /// attended. Stock `EQEmu` offers `offer(Box::new(Bazaar::titanium()))`
-    /// once its local live row passes (6.550a).
+    /// `RoF2`'s search is unread. Stock `EQEmu` offers Titanium's search,
+    /// and TAKP and Quarm the Mac-era one (6.580,
+    /// [`shared::eqmac_bazaar`]), from their source and not live yet: rows
+    /// 6.550a and 6.580a stay open, and the first use on each is attended.
     fn bazaar(&self, _setup: &Setup<'_>) -> Provided {
         None
     }
@@ -1415,14 +1416,9 @@ impl ServerType for EqEmu {
         true
     }
 
-    /// Read-only search is staged on endpoint-constrained local sessions until
-    /// its attended row passes (6.550a). Public sessions remain unlisted.
-    fn bazaar(&self, setup: &Setup<'_>) -> Provided {
-        if setup.local_only {
-            offer(Box::new(super::bazaar::Bazaar::titanium()))
-        } else {
-            None
-        }
+    /// The read-only search, from its source (6.550a).
+    fn bazaar(&self, _setup: &Setup<'_>) -> Provided {
+        offer(Box::new(super::bazaar::Bazaar::titanium()))
     }
 
     fn purchases(&self) -> Provided {
@@ -1435,19 +1431,12 @@ impl ServerType for EqEmu {
         true
     }
 
-    /// The AA requests, local only until the local live rows pass (6.547,
-    /// 6.556; checklist 6.581); then a one-line follow-up lists them on
-    /// every stock `EQEmu` session. Every session reads the facts, unlisted,
-    /// so that the air counter works drowning out as on any Titanium server
-    /// ([`TITANIUM_HAZARDS`], 6.491).
-    fn environmental_aa(&self, setup: &Setup<'_>) -> Provided {
-        if setup.local_only {
-            offer(Box::new(
-                super::alternate_advancement::AlternateAdvancement::listed(),
-            ))
-        } else {
-            offer(Box::<super::alternate_advancement::AlternateAdvancement>::default())
-        }
+    /// The AA facts, which the air counter also needs ([`TITANIUM_HAZARDS`],
+    /// 6.491), and the player's requests (6.547, 6.556, 6.581).
+    fn environmental_aa(&self, _setup: &Setup<'_>) -> Provided {
+        offer(Box::new(
+            super::alternate_advancement::AlternateAdvancement::listed(),
+        ))
     }
 
     fn dialogs(&self) -> Provided {
@@ -1521,7 +1510,7 @@ impl ServerType for EqEmu {
             self.inventory_move_rules()?,
             Quotes::WithRate,
             Allowances {
-                ground_drop: setup.local_only,
+                ground_drop: true,
                 splitting: true,
                 banker_change: true,
                 // `Client::OPMoveCoin`'s slot -1 (checklist 6.512); other
@@ -1699,11 +1688,11 @@ impl ServerType for EqEmu {
     /// senders around it build it, from source; not yet checked live
     /// (checklist 6.546).
     ///
-    /// The player's task requests (checklist 6.555) only on a local
-    /// session until the live row passes: a wrong acceptance can bring
-    /// down a zone other players share.
+    /// The player's task requests (6.555) only where the session may risk
+    /// a zone crash ([`Setup::zone_crash_risk`]): an acceptance whose giver
+    /// has just left brings the zone down.
     fn journal(&self, setup: &Setup<'_>) -> Provided {
-        offer(Box::new(if setup.local_only {
+        offer(Box::new(if setup.zone_crash_risk {
             super::journal::Journal::with_requests()
         } else {
             super::journal::Journal::default()
@@ -2199,18 +2188,14 @@ impl ServerType for Takp {
     }
 
     /// TAKP's AA ranks, points, experience and timers (checklist 6.548),
-    /// and the split request (6.562), local only until a local TAKP row
-    /// passes; Train and Activate stay refused on the Mac client until
-    /// R49-41b (checklist 6.581). Quarm shares the decoding "assumed as
-    /// TAKP" but isn't offered it until its own attended row.
-    fn environmental_aa(&self, setup: &Setup<'_>) -> Provided {
-        if setup.local_only {
-            offer(Box::new(
-                super::alternate_advancement::AlternateAdvancement::listed(),
-            ))
-        } else {
-            None
-        }
+    /// and the split request (6.562); Train and Activate stay refused on
+    /// the Mac client until R49-41b (checklist 6.581). Quarm shares the
+    /// decoding "assumed as TAKP" but isn't offered it until its own
+    /// attended row.
+    fn environmental_aa(&self, _setup: &Setup<'_>) -> Provided {
+        offer(Box::new(
+            super::alternate_advancement::AlternateAdvancement::listed(),
+        ))
     }
 
     fn inventory_move_rules(&self) -> Option<MoveRules> {
