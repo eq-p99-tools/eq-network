@@ -1,6 +1,6 @@
 //! The choices a player makes for their character that the server keeps or
 //! the session answers by: the chat filters, automatic list presence
-//! replies, the helm shown and looking for a group.
+//! replies, the helm and armor shown and looking for a group.
 
 /// What the player chooses for their character on the server. Each arrives
 /// under one [`Stamp`](crate::stamp::Stamp) in a
@@ -30,6 +30,15 @@ pub enum SettingCommand {
         /// Whether the helm shows.
         show: bool,
     },
+    /// Whether other players hear of a change to the armor the player wears
+    /// from the neck down; they always hear of the head and hands. The
+    /// Titanium client tells them where its character draws with one of the
+    /// newer models (Luclin's), and never with a classic one (program read
+    /// of 0x4845d8). Each admission starts with false.
+    TellArmor {
+        /// Whether others hear of it.
+        on: bool,
+    },
     /// Say the player looks for a group, or no longer: `/lfg`. `on` sets
     /// it; None turns it the other way (checklist 6.515, the word forms
     /// pending R49-6i).
@@ -47,6 +56,7 @@ impl SettingCommand {
             Self::ServerFilters { .. } => "SetServerFilters",
             Self::ListPolls { .. } => "AnswerListPolls",
             Self::ShowHelm { .. } => "ShowHelm",
+            Self::TellArmor { .. } => "TellArmor",
             Self::LookForGroup { .. } => "LookForGroup",
         }
     }

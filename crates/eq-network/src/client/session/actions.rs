@@ -579,7 +579,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Inspect(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Group(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Listing(Stamped { stamp: Stamp { session_id, .. }, .. })
-        | ClientCommand::Setting(Stamped { stamp: Stamp { session_id, .. }, command: SettingCommand::LookForGroup { .. } | SettingCommand::ShowHelm { .. } })
+        | ClientCommand::Setting(Stamped { stamp: Stamp { session_id, .. }, command: SettingCommand::LookForGroup { .. } | SettingCommand::ShowHelm { .. } | SettingCommand::TellArmor { .. } })
         | ClientCommand::Social(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Name(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Advancement(Stamped { stamp: Stamp { session_id, .. }, .. })
@@ -803,7 +803,10 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
         }),
         ClientCommand::Listing(_)
         | ClientCommand::Setting(Stamped {
-            command: SettingCommand::LookForGroup { .. } | SettingCommand::ShowHelm { .. },
+            command:
+                SettingCommand::LookForGroup { .. }
+                | SettingCommand::ShowHelm { .. }
+                | SettingCommand::TellArmor { .. },
             ..
         }) => WorldEvent::ListingAnswer(Admitted {
             session_id,

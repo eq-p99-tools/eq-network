@@ -26,6 +26,7 @@ mod duel;
 mod entities;
 mod exchange;
 pub(super) mod feature;
+mod gear;
 mod groups;
 mod guilds;
 pub(super) mod hazards;

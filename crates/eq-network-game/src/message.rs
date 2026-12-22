@@ -116,6 +116,8 @@ pub enum Message {
     /// The player's bind point, from their profile: where a client that asks
     /// for its own way home after death asks to go.
     Bind(zoning::BindPoint),
+    /// The dyes on the player's armor, from a Titanium profile.
+    Dyes(inventory::Dyes),
     /// Ability-slot reuse received in a Titanium knight profile.
     KnightRefresh(std::time::Duration),
     /// A Titanium task journal message, which the session's journal
@@ -479,6 +481,10 @@ fn titanium_profile_messages(body: &[u8], messages: &mut Vec<Message>) -> Messag
             .map(|update| Message::PointPurchases(crate::purchases::Message::Update(update))),
     );
     messages.extend(crate::knights::titanium_profile(body).map(Message::KnightRefresh));
+    messages.push(
+        inventory::Dyes::titanium_profile(body)
+            .map_or_else(|error| unreadable(Part::World, &error), Message::Dyes),
+    );
     messages.push(Message::VehicleName(
         crate::boats::riders::titanium_profile_name(body),
     ));

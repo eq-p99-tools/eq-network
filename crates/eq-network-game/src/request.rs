@@ -207,6 +207,14 @@ pub enum Request {
     SetAnonymity(Anonymity),
     /// Whether the player's helm shows to others.
     ShowHelm(bool),
+    /// What one of the player's texture slots shows now
+    /// ([`crate::appearance::titanium_wear`]).
+    Wear {
+        /// The slot that changed.
+        slot: crate::appearance::TextureSlot,
+        /// What it shows, the default for nothing.
+        look: inventory::WornLook,
+    },
     /// Say the player looks for a group (true), or no longer.
     SetLooking(bool),
     /// Say the player is seen again, as a Titanium client answers the
@@ -775,6 +783,9 @@ pub fn titanium(request: &Request, sender: Sender<'_>) -> Result<EncodedCommand>
             listing::titanium_anonymity(sender.spawn(), *anonymity)?
         }
         Request::ShowHelm(show) => listing::titanium_show_helm(sender.spawn(), *show)?,
+        Request::Wear { slot, look } => {
+            crate::appearance::titanium_wear(sender.spawn(), *slot, *look)?
+        }
         Request::SetLooking(on) => listing::titanium_looking(*on),
         Request::Unhide => abilities::titanium_unhide(sender.spawn())?,
         Request::YellForHelp => socials::titanium_yell(),

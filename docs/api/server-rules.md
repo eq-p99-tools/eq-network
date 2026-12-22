@@ -59,7 +59,6 @@ the code and fails when the two differ.
 | `group_requests` | How group requests are sent | `Native` | `Stock` | `Stock` | `Stock` |
 | `pet_orders` | Which pet orders are taken | `Classic` | `Expanded` | `EqMac` | `EqMac` |
 | `gem_press` | When a spell gem may be pressed again | `WithinCastTime` | `WhenRefreshed` | `WhenRefreshed` | `WhenRefreshed` |
-| `held_item_look` | When an item moved to a hand is drawn there | `AtOnce` | `AtOnce` | `WhenReported` | `WhenReported` |
 <!-- end of rules -->
 
 ## What each rule rests on
@@ -127,7 +126,6 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `group_requests` | client program | the Titanium program's senders (0x49d3cc, 0x49d654, 0x49d7b6, 0x49d8bd) |
 | `pet_orders` | assumed | the classic orders; whether hold, feign, no cast and focus work there is not checked |
 | `gem_press` | assumed | a press goes out early; whether the server always takes it is not checked |
-| `held_item_look` | assumed | as on EQEmu |
 
 ### EQEmu
 
@@ -185,7 +183,6 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `group_requests` | watched there | checked on a local server with two characters |
 | `pet_orders` | server source | Client::Handle_OP_PetCommands |
 | `gem_press` | client program | the Titanium program's own gem clocks |
-| `held_item_look` | assumed | the server reports the look a moment later |
 
 ### TAKP
 
@@ -243,7 +240,6 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `group_requests` | watched there | checked on a local server with two characters |
 | `pet_orders` | server source | Handle_OP_PetCommands and zone/pets.h |
 | `gem_press` | assumed | this client's own clocks; the Mac program's are not read |
-| `held_item_look` | assumed | drawing it earlier was not tried there |
 
 ### Quarm
 
@@ -301,6 +297,5 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `group_requests` | server source | Client::Handle_OP_GroupInvite2 and its neighbours |
 | `pet_orders` | server source | Handle_OP_PetCommands and zone/pets.h |
 | `gem_press` | assumed | this client's own clocks; the Mac program's are not read |
-| `held_item_look` | assumed | drawing it earlier was not tried there |
 
 <!-- end of evidence -->

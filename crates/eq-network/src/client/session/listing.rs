@@ -246,43 +246,6 @@ impl Feature for Listing {
     }
 }
 
-/// The Titanium client's show-helm option: sent on every change of it, as
-/// the program sends it (sitting 8f). Nothing comes back; the server shows
-/// the helm, or not, to everyone else.
-pub(super) struct Helm;
-
-impl Feature for Helm {
-    fn capabilities(&self) -> Vec<crate::world::Capability> {
-        vec![crate::world::Capability::ShowingHelm]
-    }
-
-    fn owns(&self, command: &ClientCommand) -> bool {
-        matches!(
-            command,
-            ClientCommand::Setting(Stamped {
-                command: SettingCommand::ShowHelm { .. },
-                ..
-            })
-        )
-    }
-
-    fn carry_out(
-        &mut self,
-        command: &ClientCommand,
-        _world: &mut World,
-        out: &mut Out<'_, '_>,
-    ) -> Handled {
-        let ClientCommand::Setting(Stamped {
-            command: SettingCommand::ShowHelm { show, .. },
-            ..
-        }) = *command
-        else {
-            return Ok(());
-        };
-        out.request(&Request::ShowHelm(show))
-    }
-}
-
 /// Saying the player looks for a group, `/lfg` (checklist 6.515). `EQEmu`
 /// tells every client but the sender (`Client::Handle_OP_LFGCommand`), so
 /// the state is kept here: from the player's spawn record at admission,
@@ -698,25 +661,6 @@ mod tests {
             run(&mut feature, &mut world, &roleplay),
             sent(Anonymity::Roleplaying)
         );
-    }
-
-    #[test]
-    fn the_helm_option_sends_type_43_on_each_change() {
-        let mut world = World::new(5);
-        for show in [false, true] {
-            let outcome = testing::run(|out| {
-                Helm.handle(
-                    &ClientCommand::Setting(Stamp::now(5).on(SettingCommand::ShowHelm { show })),
-                    &mut world,
-                    out,
-                )
-            });
-            assert_eq!(
-                outcome.sent,
-                [listing::titanium_show_helm(7, show).unwrap()]
-            );
-            assert_eq!(&outcome.sent[0].body[2..4], &43u16.to_le_bytes());
-        }
     }
 
     #[test]

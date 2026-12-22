@@ -473,7 +473,10 @@ fn a_refusal_answers_its_command_and_only_a_fatal_error_ends_the_batch() {
 #[test]
 fn a_request_the_generation_cannot_carry_refuses_its_command_and_the_batch_goes_on() {
     let mut features = Features {
-        provided: vec![Box::new(super::super::listing::Helm), Box::new(Picky)],
+        provided: vec![
+            Box::new(super::super::gear::Gear::default()),
+            Box::new(Picky),
+        ],
         choices: Vec::new(),
         server: eq_network_game::server_rules::Server::EqEmu,
         answers_list_polls: false,

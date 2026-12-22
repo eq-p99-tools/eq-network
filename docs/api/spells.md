@@ -135,9 +135,12 @@ An end of the same spell, or one that names no spell, can also be the server's
 refusal of the new cast, such as a missed note, and the two look the same. Time
 tells them apart. The server answers the stop and the new cast about as far
 apart as they were sent, so if the new cast's start hasn't come that long after
-such an answer, and 250 ms more, the answer was the new cast's. The worker then
-hands it to the host and the session as if it came at that moment. This takes a
-second at most, and an end that names another stopped spell settles it at once.
+such an answer, and 250 ms more, the answer was the new cast's. A song can also
+end by itself just before the stop reaches the server, and that answer comes
+early, so the worker waits at least the connection's round trip, and 250 ms
+more, from when the new cast was sent. It then hands the answer to the host and
+the session as if it came at that moment. This takes a second at most, and an
+end that names another stopped spell settles it at once.
 A missed note right after stopping the same song is thus heard that much later,
 and casting is held until then.
 

@@ -296,6 +296,7 @@ impl<'a> Record<'a> {
                     "1" | "2" => Some(0),
                     _ => None,
                 },
+                titanium_worn: super::WornLook::titanium(fields).ok(),
                 ground_drop_serial,
                 no_drop: no_drop == Some(true),
                 eqmac: None,

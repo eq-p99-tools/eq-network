@@ -144,6 +144,9 @@ pub(super) struct CastGuard {
     /// Request provenance survives the acknowledgement wait without holding casting.
     unconfirmed: Option<(u32, Option<Source>)>,
     stopped: stopped::StoppedCasts,
+    /// The connection's round trip when the last request went out: zero where
+    /// it isn't measured.
+    round_trip: Duration,
 }
 
 impl CastGuard {
@@ -319,14 +322,16 @@ impl CastGuard {
 
     /// Keeps an answer that is a stopped cast's, whose request went out at
     /// `asked`, or else the refusal of the cast held. If it is the stopped
-    /// one's, the held cast's own follows it as the requests did.
+    /// one's, the held cast's own follows it as the requests did, and no sooner
+    /// than a round trip after the press.
     fn share(&mut self, update: &SpellUpdate, asked: Instant, now: Instant) {
         if let Some(Phase::Awaiting {
             submitted, shared, ..
         }) = &mut self.phase
         {
             let apart = submitted.saturating_duration_since(asked) + ANSWER_SPREAD;
-            let until = now + apart.min(SHARED_ANSWER_WAIT);
+            let soonest = *submitted + self.round_trip + ANSWER_SPREAD;
+            let until = (now + apart).max(soonest).min(now + SHARED_ANSWER_WAIT);
             let shared = shared.get_or_insert_with(|| Shared {
                 answers: Vec::new(),
                 until,
@@ -1301,6 +1306,10 @@ impl Casting {
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         self.guard.submitted(spell_id, Some(source), out.now);
+        self.guard.round_trip = out.sink.ping_times().map_or(Duration::ZERO, |times| {
+            // The latest one is measured only every 30 seconds.
+            Duration::from_millis(u64::from(times.last.max(times.reliable_average)))
+        });
         out.log
             .send(ClientEvent::World(WorldEvent::CastAnswer(Admitted {
                 session_id: world.session_id(),
