@@ -1540,6 +1540,9 @@ impl PostureCommand {
 }
 
 #[cfg(test)]
+mod contract_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

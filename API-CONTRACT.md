@@ -165,7 +165,7 @@ that never does:
 
 `Hazard` is its own case: `Environmental` never grows stale, and `Liquid` is as
 old as its `observation.sampled_at`. Each `expires` names every command of its
-group, so a new one must choose.
+group, so a new one must choose. A test holds the table to the code.
 
 The commands outside a group are the world-stage choices (`SelectServer`,
 `SelectCharacter`, `ChooseServerFilters`, `GenerateName`, `CreateCharacter`
