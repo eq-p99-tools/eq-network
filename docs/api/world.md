@@ -213,11 +213,13 @@ diagnostic and no wire change; the next revision is the host's signal to
 sample again. An accepted report is sent as the Titanium environmental
 record with damage type 251 (drowning) or 250 (lava), 244 for zone 200's
 lava, laid out as the Titanium program builds it (read R49-3 c). `PlayerState.titanium_environment` carries the profile's
-zone, base fire resistance and whether any alternate advancement rank is
-present. Titanium `eqgame.exe` copies the profile dword at byte 12876 at
-0x4b9f3c and uses it at 0x418756. The cited EQEmu Titanium encoder writes
-a constant 25 there through its `unknown12864` block copy. The decoder
-retains the received dword. The server owns effective resistance, health
+zone, base fire and cold resistance and whether any alternate advancement
+rank is present. Titanium `eqgame.exe` copies them from its record's dwords
+0x324c (0x4b9f3c) and 0x3248 (0x4b9f1e). The record starts behind the
+profile's 4-byte checksum, so they are the profile's bytes 12880 and 12876.
+The cited EQEmu Titanium encoder writes a constant 25 in both through its
+`unknown12864` block copy. The decoder retains the received dwords. The
+server owns effective resistance, health
 and death. [Profile layout][titanium-profile] [EQEmu encoder][titanium-encoder]
 
 [titanium-profile]: https://github.com/EQEmu/EQEmu/blob/4aceae18b94ffaafc08e2b17bc41cd72c77f795d/common/patches/titanium_structs.h#L883

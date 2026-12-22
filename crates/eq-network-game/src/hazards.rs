@@ -59,23 +59,19 @@ const EQMAC_SIZE: usize = 24;
 pub struct TitaniumEnvironment {
     /// Zone ID from this admission's profile.
     pub zone_id: u16,
-    /// Profile fire resistance before racial, class and active modifiers.
-    /// Titanium `eqgame.exe` copies the dword at byte 12876 at 0x4b9f3c
-    /// and uses it in the base calculation at 0x418756. The cited
-    /// [`EQEmu` encoder][encoder] writes 25 in its constant block copy.
-    /// This field retains the received value. Server-side resist is separate.
+    /// Profile fire resistance before racial, class and active modifiers, as
+    /// received. Titanium `eqgame.exe` copies its record's dword 0x324c
+    /// (0x4b9f3c) and uses it in the base calculation at 0x418756. The record
+    /// starts behind the profile's checksum, so that is the body's byte
+    /// 12880. The cited [`EQEmu` encoder][encoder] writes 25 there in its
+    /// constant block copy. Server-side resist is separate.
     ///
     /// [encoder]: https://github.com/EQEmu/EQEmu/blob/4aceae18b94ffaafc08e2b17bc41cd72c77f795d/common/patches/titanium.cpp#L1600-L1606
     pub base_fire_resistance: i32,
-    /// Profile cold resistance before racial, class and active modifiers.
-    /// Titanium `eqgame.exe`'s profile routine copies the dword at byte
-    /// 12872 (0x4b9741), and its base getter 0x4188ef reads it for the
-    /// cold total 0x41897d (read R49-3c). The cited encoder's constant
-    /// block puts 1050 there, so on stock `EQEmu` the cold total is far
-    /// past 120 and every cold tick is the floor of 10: that is what the
-    /// program reports with the same profile, so it's parity, not a fault.
-    /// This field retains the received value. Server-side resist is
-    /// separate.
+    /// Profile cold resistance before racial, class and active modifiers, as
+    /// received: the record's dword 0x3248 (0x4b9f1e), the body's byte 12876,
+    /// which the base getter 0x4188ef reads for the cold total 0x41897d. The
+    /// cited encoder writes 25 there too. Server-side resist is separate.
     pub base_cold_resistance: i32,
     /// A rank is present in the profile's alternate advancement array.
     pub has_alternate_advancement: bool,
@@ -117,10 +113,12 @@ pub struct LiquidObservation {
 pub(crate) fn titanium_environment(
     profile: &[u8],
 ) -> Result<TitaniumEnvironment, crate::read::Short> {
+    // The program numbers its record's fields from behind the checksum.
+    let recorded = |offset: usize| signed_word(profile, offset + 4);
     Ok(TitaniumEnvironment {
         zone_id: half(profile, 13276)?,
-        base_fire_resistance: signed_word(profile, 12876)?,
-        base_cold_resistance: signed_word(profile, 12872)?,
+        base_fire_resistance: recorded(0x324c)?,
+        base_cold_resistance: recorded(0x3248)?,
         has_alternate_advancement: between(profile, 304, 2224)?
             .as_chunks::<8>()
             .0
@@ -457,22 +455,25 @@ mod tests {
 
     #[test]
     fn titanium_environment_retains_base_resist_and_rank_presence() {
-        // A synthetic zero-filled profile, then the cited encoder's value.
+        // A synthetic zero-filled profile, then values.
         let mut profile = vec![0; 19592];
         assert_eq!(
             titanium_environment(&profile).unwrap().base_fire_resistance,
             0
         );
-        profile[12876..12880].copy_from_slice(&25i32.to_le_bytes());
-        // The cited encoder's block puts 1050 in the cold dword.
-        profile[12872..12876].copy_from_slice(&1050i32.to_le_bytes());
+        // The start of the cited encoder's block, at byte 12864: two other
+        // bases of 1050 stand right before the resists.
+        for (place, value) in [888, 1050, 1050, 25, 26].into_iter().enumerate() {
+            let at = 12864 + place * 4;
+            profile[at..at + 4].copy_from_slice(&i32::to_le_bytes(value));
+        }
         profile[13276..13278].copy_from_slice(&27u16.to_le_bytes());
         assert_eq!(
             titanium_environment(&profile).unwrap(),
             TitaniumEnvironment {
                 zone_id: 27,
-                base_fire_resistance: 25,
-                base_cold_resistance: 1050,
+                base_fire_resistance: 26,
+                base_cold_resistance: 25,
                 has_alternate_advancement: false,
             }
         );
