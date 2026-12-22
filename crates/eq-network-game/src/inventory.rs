@@ -7,6 +7,7 @@ mod eqmac;
 mod ground_drop;
 mod titanium;
 mod weight;
+mod worn;
 pub use actions::{
     titanium_move, InventoryActor, InventoryMove, MoveQuantity, MoveRules, MoveSequence,
     MOVE_OPCODE,
@@ -30,6 +31,7 @@ pub use ground_drop::{titanium_ground_drop, InventoryDrop, InventoryDropProjecti
 pub use titanium::decode;
 pub(crate) use titanium::{parse as parse_items, parse_at};
 pub use weight::{DisplayWeight, WeightUnavailable, MAX_CARRIED_WEIGHT};
+pub use worn::{Dyes, WornLook};
 
 use crate::items::ItemDetails;
 use serde::Serialize;
@@ -261,6 +263,12 @@ pub struct ItemPlacement {
     /// a known non-common item. Missing/malformed metadata stays unavailable.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub titanium_light: Option<u8>,
+    /// The item's own material and color, from its Titanium record; its
+    /// model is [`ItemDetails::base_held_model`]. Used for the player's look
+    /// only ([`Inventory::titanium_worn`]), never for inventory
+    /// reconciliation.
+    #[serde(skip)]
+    pub titanium_worn: Option<WornLook>,
     /// Titanium instance serial when its received definition is eligible for
     /// the ordinary drop action. Unknown or restricted items have no value.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -417,13 +425,15 @@ impl InventoryItem {
                 if left.details.base_held_model != right.details.base_held_model
                     || left.rules.ground_drop_serial != right.rules.ground_drop_serial
                     || left.rules.titanium_link_hash != right.rules.titanium_link_hash
-                    || left.rules.titanium_light != right.rules.titanium_light =>
+                    || left.rules.titanium_light != right.rules.titanium_light
+                    || left.rules.titanium_worn != right.rules.titanium_worn =>
             {
                 let mut comparable = left.clone();
                 comparable.details.base_held_model = right.details.base_held_model;
                 comparable.rules.ground_drop_serial = right.rules.ground_drop_serial;
                 comparable.rules.titanium_link_hash = right.rules.titanium_link_hash;
                 comparable.rules.titanium_light = right.rules.titanium_light;
+                comparable.rules.titanium_worn = right.rules.titanium_worn;
                 &comparable == right
             }
             _ => left == right,

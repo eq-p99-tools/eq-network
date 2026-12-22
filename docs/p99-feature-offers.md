@@ -20,6 +20,7 @@ listing a feature does not send one. This page records no live result.
 | Looking for group | Existing `/lfg`; verify local submission and observer state separately. |
 | Regeneration ticks | Existing received-regeneration projection; verify timing without treating an estimate as a server grant. |
 | Show helm | Existing appearance request; verify observer appearance and repeated choice. |
+| Worn gear | The Titanium client's own wear changes for the hands and head, and for other armor as the host asks; verify what an observer sees after a weapon change and a helm on and off. |
 | Merchant offers | Existing price projection; compare with actual proceeds and preserve received inventory/coin authority. |
 | Chat channels | Enabled only from an actual world chat offer and live link; verify unavailable/malformed offers remain unavailable. |
 | Hiding reply | Existing Titanium response to ended hiding; verify observer visibility. |

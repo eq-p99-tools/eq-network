@@ -51,7 +51,7 @@ use eq_network_game::{guild::GuildCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 
 /// How many kinds of command there are.
-const KINDS: usize = 182;
+const KINDS: usize = 183;
 
 /// The kinds the login and world servers take, before any zone session.
 const BEFORE_ZONES: [usize; 5] = [0, 1, 70, 75, 113];
@@ -725,6 +725,10 @@ fn kind(command: &ClientCommand) -> usize {
             command: SettingCommand::ShowHelm { .. },
             ..
         }) => 73,
+        ClientCommand::Setting(Stamped {
+            command: SettingCommand::TellArmor { .. },
+            ..
+        }) => 182,
         ClientCommand::Motion(Stamped {
             command: MotionCommand::ClimbReach { .. },
             ..
@@ -1752,6 +1756,7 @@ pub(super) fn zone_commands() -> Vec<ClientCommand> {
         ClientCommand::Listing(Stamp::now(session_id).on(ListingCommand::ToggleAnonymous)),
         ClientCommand::Listing(Stamp::now(session_id).on(ListingCommand::ToggleRoleplay)),
         ClientCommand::Setting(Stamp::now(session_id).on(SettingCommand::ShowHelm { show: true })),
+        ClientCommand::Setting(Stamp::now(session_id).on(SettingCommand::TellArmor { on: true })),
         ClientCommand::Motion(
             Stamp::now(session_id).on(MotionCommand::ClimbReach { per_step: 3.15 }),
         ),
@@ -2295,7 +2300,9 @@ fn owned_before_the_gates(command: &ClientCommand, servers: &[Features]) -> bool
             }));
             true
         }
-        SettingCommand::ShowHelm { .. } | SettingCommand::LookForGroup { .. } => false,
+        SettingCommand::ShowHelm { .. }
+        | SettingCommand::TellArmor { .. }
+        | SettingCommand::LookForGroup { .. } => false,
     }
 }
 
@@ -3499,6 +3506,7 @@ fn a_titanium_zone_reports_everything_its_features_offer() {
         Capability::Raiding,
         Capability::ServerTicks,
         Capability::ShowingHelm,
+        Capability::TellingGear,
     ] {
         assert!(eqemu.contains(&capability));
         assert!(p99.contains(&capability));

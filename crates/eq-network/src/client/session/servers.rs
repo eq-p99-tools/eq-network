@@ -36,12 +36,13 @@ use super::{
     entities::Entities,
     exchange::Exchanges,
     feature::Feature,
+    gear::Gear,
     groups::Groups,
     guilds::Guilds,
     hazards::Hazards,
     hiding::HideAnswer,
     inventory::{Allowances, Belongings},
-    listing::{Helm, Listing, Looking},
+    listing::{Listing, Looking},
     looting::Looting,
     map::Map,
     motion::Motion,
@@ -474,9 +475,9 @@ pub(super) trait ServerType: Sync {
         None
     }
 
-    /// Showing or hiding the player's helm, where the client generation has
-    /// the option.
-    fn helm(&self, _setup: &Setup<'_>) -> Provided {
+    /// Telling others what the player wears, and showing or hiding their
+    /// helm, where the client generation does.
+    fn gear(&self, _setup: &Setup<'_>) -> Provided {
         None
     }
 
@@ -594,7 +595,7 @@ pub(super) trait ServerType: Sync {
             self.environmental_aa(setup),
             self.purchases(),
             self.ticks(setup),
-            self.helm(setup),
+            self.gear(setup),
             self.looking(setup),
             self.journal(setup),
             self.reports(setup),
@@ -696,11 +697,11 @@ impl Shield for WorldCodec {
 mod shared {
     use super::{
         offer, Abilities, Ability, Allowances, Belongings, BleedingOut, Camp, Character, Clock,
-        Combat, Corpses, Doors, Edits, Entities, Exchanges, Feature, GameDialect, GroundObjects,
-        Groups, Hazard, Hazards, Helm, HideAnswer, Home, ItemCount, Listing, Looking, Looting, Map,
-        Marks, MerchantOffers, Motion, Pets, Provided, Quotes, Raids, Reading, Resurrection,
-        Sacrifice, ServerRules, Setup, Socials, Spellbook, Surnames, Talk, Targeting, Ticks,
-        Tradeskills, Training, Transfers, Translocate, Who,
+        Combat, Corpses, Doors, Edits, Entities, Exchanges, Feature, GameDialect, Gear,
+        GroundObjects, Groups, Hazard, Hazards, HideAnswer, Home, ItemCount, Listing, Looking,
+        Looting, Map, Marks, MerchantOffers, Motion, Pets, Provided, Quotes, Raids, Reading,
+        Resurrection, Sacrifice, ServerRules, Setup, Socials, Spellbook, Surnames, Talk, Targeting,
+        Ticks, Tradeskills, Training, Transfers, Translocate, Who,
     };
 
     pub(super) fn spellbook(edits: Edits) -> Box<dyn Feature> {
@@ -891,8 +892,8 @@ mod shared {
         Box::new(Surnames::new(rules.surname_limits.value))
     }
 
-    pub(super) fn helm() -> Box<dyn Feature> {
-        Box::new(Helm)
+    pub(super) fn gear() -> Box<dyn Feature> {
+        Box::<Gear>::default()
     }
 
     pub(super) fn looking() -> Box<dyn Feature> {
@@ -989,8 +990,8 @@ impl ServerType for Project1999 {
         EqEmu.ticks(setup)
     }
 
-    fn helm(&self, setup: &Setup<'_>) -> Provided {
-        EqEmu.helm(setup)
+    fn gear(&self, setup: &Setup<'_>) -> Provided {
+        EqEmu.gear(setup)
     }
 
     fn merchant_offers(&self, setup: &Setup<'_>) -> Provided {
@@ -1475,11 +1476,13 @@ impl ServerType for EqEmu {
         offer(shared::listing(self.rules(), true))
     }
 
-    /// The Titanium client's show-helm option (sitting 8f, read); `EQEmu`
-    /// takes appearance type 43 from the player's own spawn
-    /// (`Client::Handle_OP_SpawnAppearance`), not yet checked live.
-    fn helm(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::helm())
+    /// The Titanium client tells the zone what its player puts on and takes
+    /// off, which `EQEmu` passes on (`Client::Handle_OP_WearChange`), and
+    /// its show-helm option (sitting 8f, read), which `EQEmu` takes as
+    /// appearance type 43 from the player's own spawn
+    /// (`Client::Handle_OP_SpawnAppearance`).
+    fn gear(&self, _setup: &Setup<'_>) -> Provided {
+        offer(shared::gear())
     }
 
     /// Titanium's `OP_LFGCommand` as `Client::Handle_OP_LFGCommand` reads

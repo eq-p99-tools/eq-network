@@ -1083,7 +1083,7 @@ fn p99_offers_existing_titanium_features_without_an_attended_gate() {
         ("raids", p99.raids(&setup), eqemu.raids(&setup)),
         ("looking", p99.looking(&setup), eqemu.looking(&setup)),
         ("ticks", p99.ticks(&setup), eqemu.ticks(&setup)),
-        ("helm", p99.helm(&setup), eqemu.helm(&setup)),
+        ("gear", p99.gear(&setup), eqemu.gear(&setup)),
         (
             "merchant_offers",
             p99.merchant_offers(&setup),
