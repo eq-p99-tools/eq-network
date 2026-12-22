@@ -56,8 +56,11 @@ server's rules, not copy them.
 5. **The server type.** A `ServerProtocol` variant (with `default_endpoint`, its generation in
    `From<ServerProtocol> for GameDialect`, and a `FromStr` name once it can log in) and a
    `ServerType` implementation
-   whose `wire()` returns the new wire. It offers no features until each one is checked on a live
-   server of that type, as every server type starts. Server-software rules are shared, as above.
+   whose `wire()` returns the new wire. Offer a feature once the server's source, a recording or a
+   live check shows how that server handles it, and say which in the method's comment. A missing
+   live check is noted there and does not withhold the feature on its own. The README's
+   capability table needs a column for the type, and `zone/readme_tests.rs` holds it to the code.
+   Server-software rules are shared, as above.
    `ServerType::item_rules()` keeps its default: it only says how the shared `EQMac` inventory
    records are read, and is inert for any other generation's wire.
 6. **eq-client.** Repin, then follow the compiler there too. See eq-client's ARCHITECTURE.md,

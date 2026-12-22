@@ -17,5 +17,5 @@
     `Casting(Stamped<spells::CastCommand>)`,
     `Container(Stamped<tradeskills::ContainerCommand>)`,
     `Poison(Stamped<poisons::PoisonCommand>)` and
-    `Consent(Stamped<confirmations::ConsentCommand>)`. `API-CONTRACT.md` lists
+    `Consent(Stamped<confirmations::ConsentCommand>)`. `docs/api/renamed.md` lists
     each group's sub-commands.

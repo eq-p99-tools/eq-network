@@ -12,5 +12,5 @@
     `Answer(Stamped<confirmations::AnswerCommand>)`,
     `Boat(Stamped<boats::BoatCommand>)`, `Pet(Stamped<pets::PetRequest>)`,
     `Purchase(Stamped<purchases::PurchaseCommand>)` and
-    `Buff(Stamped<buffs::BuffCommand>)`. `API-CONTRACT.md` lists each
+    `Buff(Stamped<buffs::BuffCommand>)`. `docs/api/renamed.md` lists each
     group's sub-commands.
