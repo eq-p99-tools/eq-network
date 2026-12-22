@@ -21,7 +21,10 @@ use anyhow::{ensure, Result};
 use serde::Serialize;
 
 pub mod cancel;
+mod carried;
 pub mod placement;
+
+pub use carried::{total_with, Carried};
 
 /// Scales an evaluated movement-related buff magnitude using its received
 /// instrument modifier. Both dialects use 10 as neutral. This projection

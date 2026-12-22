@@ -147,7 +147,7 @@ impl HitRoller {
 
     /// The program's roll for a hit it rolls for.
     pub(super) fn roll(&mut self, facts: &Facts) -> HitRoll {
-        let threshold = 55 - if facts.bash { facts.chance } else { 0 };
+        let threshold = 55_i32.saturating_sub(if facts.bash { facts.chance } else { 0 });
         let first = self.dice.roll(0, 100).max(1);
         if first < 99 && first <= threshold {
             return if self.dice.roll(0, 9) > 1 {
