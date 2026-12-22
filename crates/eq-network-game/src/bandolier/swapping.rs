@@ -104,6 +104,7 @@ pub fn swap(set: &BandolierSet, inventory: &Inventory) -> Result<Vec<InventoryIt
     {
         let Some(named) = named else { continue };
         if let Some(slot) = find(&items, named.item_id)? {
+            inventory.usable(InventorySlot(slot))?;
             let mut item = items.remove(&slot).ok_or(UNKNOWN)?;
             if SPLIT_PLACES.contains(&place) {
                 if let Some(count) = item.stack_count {

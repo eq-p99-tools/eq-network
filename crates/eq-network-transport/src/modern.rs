@@ -673,9 +673,19 @@ impl Session {
         }
     }
 
+    /// Whether a datagram ends in this session's CRC of the rest of it. One
+    /// that does not is dropped unread.
+    #[must_use]
+    pub fn sealed(&self, datagram: &[u8]) -> bool {
+        let Some(end) = datagram.len().checked_sub(self.crc_bytes) else {
+            return false;
+        };
+        let expected = checksum(self.crc_seed, &datagram[..end]).to_be_bytes();
+        end >= 2 && datagram[end..] == expected[4 - self.crc_bytes..]
+    }
+
     /// Handles one datagram from the server.
     fn accept(&mut self, packet: &[u8]) -> Result<Option<Application>> {
-        let n = packet.len();
         self.received_count += 1;
         if packet.starts_with(&[0, 0x1d]) {
             if SessionTermination::out_of_session(packet) {
@@ -684,18 +694,10 @@ impl Session {
             }
             return Ok(None);
         }
-        if n < 2 + self.crc_bytes {
+        if packet.starts_with(&[0, 2]) || !self.sealed(packet) {
             return Ok(None);
         }
-        if packet[..2] == [0, 2] {
-            return Ok(None);
-        }
-        let end = n - self.crc_bytes;
-        let expected = checksum(self.crc_seed, &packet[..end]).to_be_bytes();
-        if packet[end..n] != expected[4 - self.crc_bytes..] {
-            return Ok(None);
-        }
-        if self.process(&packet[..end], false, 0)? && !self.closed {
+        if self.process(&packet[..packet.len() - self.crc_bytes], false, 0)? && !self.closed {
             self.last_receive = clock::now();
         }
         self.received()

@@ -360,7 +360,7 @@ fn cursor_item(world: &World) -> Option<HeldItem> {
     if !inventory.received() || inventory.stale() {
         return None;
     }
-    let item = inventory.items().get(&InventorySlot::CURSOR)?;
+    let item = inventory.usable(InventorySlot::CURSOR).ok()??;
     let skill = if item.rules.item_type == LOCKPICK_ITEM_TYPE && item.bag_slots == 0 {
         world
             .player

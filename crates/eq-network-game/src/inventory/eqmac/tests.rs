@@ -371,7 +371,7 @@ fn stacks_follow_takps_rule_and_count_their_units() {
     // A stack cannot hold fewer than none.
     rations[246] = 20;
     rations[278] = 0xff;
-    assert!(decode(PLACED_OPCODE, &rations).is_err());
+    assert!(single_item(PLACED_OPCODE, &rations).is_unreadable());
 }
 
 #[test]
@@ -403,7 +403,7 @@ fn bags_and_books_read_their_own_middles() {
     );
     assert!(item.book.is_none());
     bag[269] = 11;
-    assert!(decode(PLACED_OPCODE, &bag).is_err());
+    assert!(single_item(PLACED_OPCODE, &bag).is_unreadable());
 
     let mut book = record(2, 82, 24);
     book[228] = 1;
@@ -429,7 +429,7 @@ fn bags_and_books_read_their_own_middles() {
     put(&mut note, 231, b"SynthText\0");
     assert!(single_item(PLACED_OPCODE, &note).book.is_none());
     put(&mut note, 178, &3i16.to_le_bytes());
-    assert!(decode(PLACED_OPCODE, &note).is_err());
+    assert!(single_item(PLACED_OPCODE, &note).is_unreadable());
 }
 
 #[test]
@@ -452,19 +452,34 @@ fn flags_name_no_rent_no_drop_and_lore() {
 }
 
 #[test]
-fn records_without_identity_or_with_bad_numbers_are_refused() {
+fn records_without_identity_or_with_bad_numbers_take_their_slot_unread() {
     for (at, bytes) in [
         (180, 0i16.to_le_bytes().to_vec()),
         (180, (-5i16).to_le_bytes().to_vec()),
         (0, vec![0]),
         (352, (-1i16).to_le_bytes().to_vec()),
         (192, (-1i32).to_le_bytes().to_vec()),
-        (184, 31i16.to_le_bytes().to_vec()),
     ] {
         let mut item = record(0, 86, 22);
+        item[174] = 25;
         put(&mut item, at, &bytes);
-        assert!(decode(PLACED_OPCODE, &item).is_err(), "offset {at}");
+        let read = single_item(PLACED_OPCODE, &item);
+        assert!(read.is_unreadable(), "offset {at}");
+        assert_eq!(read.slot, InventorySlot(22));
+        // What the record still says is kept.
+        assert_eq!(read.details.weight_tenths, 25);
+        assert!(read.weight_known());
+        // In a full inventory it costs no other item.
+        let body = inventory_body(&[item, record(0, 87, 23)]);
+        let Some(InventoryUpdate::Snapshot(items)) = decode(INVENTORY_OPCODE, &body).unwrap()
+        else {
+            panic!("not a snapshot");
+        };
+        assert_eq!(items[0], read);
+        assert_eq!(items[1], single_item(PLACED_OPCODE, &record(0, 87, 23)));
     }
+    // Without a slot there is no place to take.
+    assert!(decode(PLACED_OPCODE, &record(0, 86, 31)).is_err());
     assert!(decode(PLACED_OPCODE, &record(0, 86, 22)[..359]).is_err());
 }
 
@@ -522,13 +537,30 @@ fn a_full_inventory_that_does_not_add_up_is_refused() {
         assert!(decode(INVENTORY_OPCODE, &inventory_body(&records)).is_err());
     }
     assert!(decode(INVENTORY_OPCODE, &inventory_body(&[bag.clone(), inside(1)])).is_ok());
-    // A record tagged for another class.
+    // How much a bag that did not read holds is not known, so what is in it
+    // stays.
+    let mut odd = bag.clone();
+    odd[269] = 11;
+    let Some(InventoryUpdate::Snapshot(items)) =
+        decode(INVENTORY_OPCODE, &inventory_body(&[odd, inside(2)])).unwrap()
+    else {
+        panic!("not a snapshot");
+    };
+    assert!(items[0].is_unreadable());
+    assert_eq!(
+        (items[1].slot, items[1].is_unreadable()),
+        (InventorySlot(23).child(2).unwrap(), false)
+    );
+    // A record tagged for another class is the wrong item's.
     let mut body = inventory_body(&[bag]);
     let mut data = miniz_oxide::inflate::decompress_to_vec_zlib(&body[2..]).unwrap();
     data[0] = 0x64;
     body.truncate(2);
     body.extend(miniz_oxide::deflate::compress_to_vec_zlib(&data, 4));
-    assert!(decode(INVENTORY_OPCODE, &body).is_err());
+    let Some(InventoryUpdate::Snapshot(items)) = decode(INVENTORY_OPCODE, &body).unwrap() else {
+        panic!("not a snapshot");
+    };
+    assert!(items[0].is_unreadable());
     // A partial record, a broken stream, and a lone count.
     data.pop();
     let mut partial = vec![1, 0];
@@ -585,6 +617,13 @@ fn the_server_empties_slots_and_uses_up_units() {
         decode(MOVE_OPCODE, &change(22, 23, 0)).unwrap(),
         Some(InventoryUpdate::Invalidated)
     );
+    // An odd count leaves one slot unknown.
+    for opcode in [MOVE_OPCODE, DELETE_CHARGE_OPCODE] {
+        assert_eq!(
+            decode(opcode, &change(22, u32::MAX, 3)).unwrap(),
+            Some(InventoryUpdate::Unknown(InventorySlot(22)))
+        );
+    }
     assert!(decode(MOVE_OPCODE, &change(8000, u32::MAX, u32::MAX)).is_err());
     assert!(decode(DELETE_CHARGE_OPCODE, &[0; 8]).is_err());
 }

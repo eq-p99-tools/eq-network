@@ -59,7 +59,8 @@ pub struct DisplayWeight {
 /// A weight that cannot be established from this inventory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WeightUnavailable {
-    /// No complete snapshot, a stale/correcting one, or an unbounded drop state.
+    /// No complete snapshot, a stale/correcting one, a counted item whose
+    /// weight could not be read, or an unbounded drop state.
     Inventory,
     /// Pending moves change the carried weight.
     Prediction,
@@ -363,6 +364,9 @@ fn total(
         if counted && item.augmented() {
             return Err(WeightUnavailable::Augments);
         }
+        if counted && !item.weight_known() {
+            return Err(WeightUnavailable::Inventory);
+        }
         if slot.is_equipment() || slot.is_pack() || slot == InventorySlot::CURSOR {
             if item.bag_slots > 0 && item.rules.bag_weight_reduction > 100 {
                 return Err(WeightUnavailable::Container);
@@ -372,8 +376,10 @@ fn total(
             let (parent, _) = slot.parent().ok_or(WeightUnavailable::Container)?;
             let bag = items.get(&parent).ok_or(WeightUnavailable::Container)?;
             // `Client::CalcCurrentWeight` counts every place of a bag,
-            // past its size too (`MoveRules::bag_places`).
-            if bag.bag_slots == 0 || bag.rules.bag_weight_reduction > 100 {
+            // past its size too (`MoveRules::bag_places`). What a bag that
+            // did not read holds weighs in full, never lighter.
+            if (bag.bag_slots == 0 && !bag.is_unreadable()) || bag.rules.bag_weight_reduction > 100
+            {
                 return Err(WeightUnavailable::Container);
             }
             let raw = u64::from(item.details.weight_tenths);

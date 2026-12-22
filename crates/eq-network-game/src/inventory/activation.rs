@@ -261,7 +261,7 @@ impl super::Inventory {
             !self.bandage_stock_uncertain(slot),
             "Wait for current stock in the affected bandage slot",
         )?;
-        let item = self.items.get(&slot).ok_or("The item slot is empty")?;
+        let item = self.usable(slot)?.ok_or("The item slot is empty")?;
         let effect = item
             .activation
             .effect

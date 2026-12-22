@@ -13,8 +13,9 @@ for bytes it cannot read.
 | `transport`      | Datagrams through the reliable transport session the client runs live: combined datagrams, ordering, fragments, compression |
 | `login`          | Session responses, combined datagrams, fragments, login requests and results, and the server list, as the login stage and the login proxy read them |
 
-The fuzz crate is not a member of the workspace: it needs nightly Rust and
-cargo-fuzz.
+The fuzz crate is not a member of the workspace: running a target needs nightly
+Rust and cargo-fuzz. `contrib/check.ps1 -Test` still compiles every target with
+stable Rust, so a decoder change can't break them unseen.
 
 ```console
 cargo install cargo-fuzz
