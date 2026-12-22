@@ -30,7 +30,7 @@ fn from_config(config: &ClientConfig) -> (World, Features) {
 }
 
 #[test]
-fn local_only_adds_only_what_could_harm_another_s_server() {
+fn local_only_offers_the_same_and_allows_only_the_test_command() {
     for protocol in PROTOCOLS {
         let (world, anywhere) = from_config(&config(protocol, false));
         assert!(!world.local_eqemu(), "{protocol:?}");
@@ -41,15 +41,7 @@ fn local_only_adds_only_what_could_harm_another_s_server() {
             protocol == ServerProtocol::EqEmu,
             "{protocol:?}"
         );
-        // Stock EQEmu's task requests can crash a zone.
-        let mut capabilities = local.capabilities();
-        assert_eq!(
-            capabilities.contains(&Capability::Tasks),
-            protocol == ServerProtocol::EqEmu,
-            "{protocol:?}"
-        );
-        capabilities.retain(|capability| *capability != Capability::Tasks);
-        assert_eq!(anywhere.capabilities(), capabilities);
+        assert_eq!(anywhere.capabilities(), local.capabilities());
         assert_eq!(anywhere.choices(), local.choices());
     }
 }
@@ -69,6 +61,7 @@ fn requests_once_kept_local_are_offered_wherever_the_server_has_them() {
                 ServerProtocol::Quarm,
             ],
         ),
+        (Capability::Tasks, &[ServerProtocol::EqEmu]),
         (
             Capability::GroundDropping,
             &[ServerProtocol::EqEmu, ServerProtocol::Project1999],

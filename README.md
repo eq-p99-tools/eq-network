@@ -35,9 +35,8 @@ that server's original client does.
 This table lists every capability and what each server type's sessions list on
 `main`. A test (`session/zone/readme_tests.rs`) holds it to
 [`servers.rs`](crates/eq-network/src/client/session/servers.rs), which decides,
-so a change there edits a row here. **Yes** is offered, **Local only** is
-offered only when `ClientConfig::local_only` restricts the session to the local
-network, and **Left to the player** is listed among the player's choices.
+so a change there edits a row here. **Yes** is offered, and **Left to the
+player** is listed among the player's choices.
 
 P99 offers the existing Titanium features without waiting for a check on P99;
 [P99 Titanium feature offers](docs/p99-feature-offers.md) lists the ones whose
@@ -149,7 +148,7 @@ each.
 | `DecliningDuels` | EQMac's `/decline` of a waiting challenge (source-derived) | – | – | Yes | Yes |
 | `CorpseAutoConsent` | Corpse consent for the whole group, raid or guild | Yes | Yes | – | – |
 | `ServerDialogs` | Answering server dialogs | Yes | Yes | – | – |
-| `Tasks` | Taking and cancelling tasks and asking for task timers (source-derived; a wrong acceptance can crash a stock EQEmu zone) | – | Local only | – | – |
+| `Tasks` | Taking and cancelling tasks and asking for task timers (source-derived) | – | Yes | – | – |
 | `BleedingOut` | Reporting a death the server leaves to the client | – | – | – | Yes |
 | `ServerTicks` | Showing when the regeneration tick lands | Yes | Yes | – | – |
 | `ShowingHelm` | Showing or hiding your helm to others | Yes | Yes | – | – |

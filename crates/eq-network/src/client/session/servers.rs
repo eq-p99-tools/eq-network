@@ -83,10 +83,6 @@ pub(super) struct Setup<'a> {
     pub(super) character: &'a str,
     /// What the session may eat and drink on its own.
     pub(super) auto_eat: eq_network_game::food::AutoEat,
-    /// Whether the session may send requests that can crash a stock
-    /// server's zone
-    /// ([`ClientConfig::may_risk_the_server`](crate::client::ClientConfig::may_risk_the_server)).
-    pub(super) zone_crash_risk: bool,
     /// The character's chat server link, where the zone session has one.
     pub(super) chat: Option<std::sync::Arc<super::chat_link::ChatLink>>,
     /// The character's one pace for all chat, kept across zones
@@ -102,7 +98,6 @@ impl<'a> Setup<'a> {
         Self {
             character,
             auto_eat,
-            zone_crash_risk: false,
             chat: None,
             chat_pace: super::chat_pace::SharedPace::default(),
             guild_roster: super::guilds::RosterTransfer::default(),
@@ -1495,17 +1490,9 @@ impl ServerType for EqEmu {
     }
     /// The task journal as `TaskManager::SendActiveTaskToClient` and the
     /// senders around it build it, from source; not yet checked live
-    /// (checklist 6.546).
-    ///
-    /// The player's task requests (6.555) only where the session may risk
-    /// a zone crash ([`Setup::zone_crash_risk`]): an acceptance whose giver
-    /// has just left brings the zone down.
-    fn journal(&self, setup: &Setup<'_>) -> Provided {
-        offer(Box::new(if setup.zone_crash_risk {
-            super::journal::Journal::with_requests()
-        } else {
-            super::journal::Journal::default()
-        }))
+    /// (checklist 6.546), with the player's task requests (6.555).
+    fn journal(&self, _setup: &Setup<'_>) -> Provided {
+        offer(Box::new(super::journal::Journal::default()))
     }
 
     /// Stock `EQEmu`'s `Handle_OP_Petition` and `Handle_OP_Bug`; feedback has

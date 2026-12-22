@@ -161,7 +161,7 @@ fn sent_nothing(outcome: &(Vec<(u16, Vec<u8>)>, Option<String>)) -> bool {
 
 #[test]
 fn an_accept_goes_only_for_an_offered_task_while_its_npc_giver_is_held() {
-    let mut journal = Journal::with_requests();
+    let mut journal = Journal::default();
     let mut world = World::new(5);
     assert!(sent_nothing(&run(
         &mut journal,
@@ -185,7 +185,7 @@ fn an_accept_goes_only_for_an_offered_task_while_its_npc_giver_is_held() {
     // The giver isn't a spawn the session holds: refused, and the offer goes.
     let gone = run(&mut journal, &mut world, &accept(1, 1000));
     assert!(sent_nothing(&gone), "{gone:?}");
-    assert!(journal.requests.as_ref().unwrap().offer.is_none());
+    assert!(journal.requests.offer.is_none());
 
     // A corpse is no giver either.
     hear(&mut journal, &mut world, &offer(&[1000, 1001]));
@@ -216,7 +216,7 @@ fn an_accept_goes_only_for_an_offered_task_while_its_npc_giver_is_held() {
 
 #[test]
 fn an_offer_in_the_players_own_name_is_taken_from_them() {
-    let mut journal = Journal::with_requests();
+    let mut journal = Journal::default();
     let mut world = World::new(5);
     *world.own_spawn = Some(12);
     let of_own = hear_generation(&mut journal, &mut world, 12);
@@ -252,7 +252,7 @@ fn hear_generation(journal: &mut Journal, world: &mut World, giver: u32) -> u64 
 #[test]
 fn a_queued_accept_cannot_take_a_replacement_even_for_the_same_task() {
     for giver in [77_u8, 78] {
-        let mut journal = Journal::with_requests();
+        let mut journal = Journal::default();
         let mut world = World::new(5);
         world.spawns.insert(testing::spawn(77, SpawnKind::Npc));
         world
@@ -283,7 +283,7 @@ fn declined() -> (Vec<(u16, Vec<u8>)>, Option<String>) {
 
 #[test]
 fn a_queued_decline_cannot_dismiss_an_identical_reoffer() {
-    let mut journal = Journal::with_requests();
+    let mut journal = Journal::default();
     let mut world = World::new(5);
     let decline =
         |generation| ClientCommand::Task(Stamp::now(5).on(TaskCommand::DeclineAll { generation }));
@@ -299,7 +299,7 @@ fn a_queued_decline_cannot_dismiss_an_identical_reoffer() {
 
 #[test]
 fn a_task_already_held_is_not_accepted_again() {
-    let mut journal = Journal::with_requests();
+    let mut journal = Journal::default();
     let mut world = World::new(5);
     world.spawns.insert(testing::spawn(77, SpawnKind::Npc));
     hear(&mut journal, &mut world, &described(3, 1000));
@@ -309,17 +309,17 @@ fn a_task_already_held_is_not_accepted_again() {
         &mut world,
         &accept(1, 1000)
     )));
-    assert!(journal.requests.as_ref().unwrap().offer.is_some());
+    assert!(journal.requests.offer.is_some());
 }
 
 #[test]
 fn an_offer_before_the_admission_is_refused_and_not_kept() {
-    let mut journal = Journal::with_requests();
+    let mut journal = Journal::default();
     let mut world = World::new(5);
     journal
         .admit(&offer(&[1000]), &mut world, Instant::now())
         .unwrap();
-    assert!(journal.requests.as_ref().unwrap().offer.is_none());
+    assert!(journal.requests.offer.is_none());
     let told = testing::run(|out| journal.admitted(&mut world, out));
     told.result.unwrap();
     let gaps: Vec<_> = told
@@ -341,7 +341,7 @@ fn an_offer_before_the_admission_is_refused_and_not_kept() {
 
 #[test]
 fn a_decline_answers_with_task_zero_once_even_with_the_giver_gone() {
-    let mut journal = Journal::with_requests();
+    let mut journal = Journal::default();
     let mut world = World::new(5);
     let decline = ClientCommand::Task(Stamp::now(5).on(TaskCommand::DeclineAll { generation: 1 }));
     assert!(sent_nothing(&run(&mut journal, &mut world, &decline)));
@@ -358,7 +358,7 @@ fn a_decline_answers_with_task_zero_once_even_with_the_giver_gone() {
 
 #[test]
 fn a_cancel_needs_a_held_entry_and_goes_once_until_the_removal() {
-    let mut journal = Journal::with_requests();
+    let mut journal = Journal::default();
     let mut world = World::new(5);
     assert!(sent_nothing(&run(
         &mut journal,
@@ -400,10 +400,10 @@ fn a_cancel_needs_a_held_entry_and_goes_once_until_the_removal() {
         1
     );
 
-    // A new zone holds no cancel and no offer, and still takes requests.
+    // A new zone holds no cancel and no offer.
     hear(&mut journal, &mut world, &offer(&[1000]));
     journal.connection_ended(&mut world);
-    let requests = journal.requests.as_ref().unwrap();
+    let requests = &journal.requests;
     assert!(requests.cancelling.is_empty() && requests.offer.is_none());
 }
 
@@ -423,7 +423,7 @@ fn entry_generation(journal: &mut Journal, world: &mut World, slot: u32, task_id
 #[test]
 fn a_queued_cancel_cannot_reach_the_slot_s_next_entry_even_of_the_same_task() {
     for next_task in [1000, 1001] {
-        let mut journal = Journal::with_requests();
+        let mut journal = Journal::default();
         let mut world = World::new(5);
         let first = entry_generation(&mut journal, &mut world, 3, 1000);
         let queued = cancel(first, QUEST_3);
@@ -441,7 +441,7 @@ fn a_queued_cancel_cannot_reach_the_slot_s_next_entry_even_of_the_same_task() {
 
 #[test]
 fn an_entry_described_again_keeps_its_generation_and_another_task_does_not() {
-    let mut journal = Journal::with_requests();
+    let mut journal = Journal::default();
     let mut world = World::new(5);
     let first = entry_generation(&mut journal, &mut world, 3, 1000);
     // The server describes an entry again after each of its steps.
@@ -460,7 +460,7 @@ fn an_entry_described_again_keeps_its_generation_and_another_task_does_not() {
 
 #[test]
 fn an_entry_told_at_the_admission_can_be_cancelled_by_its_generation() {
-    let mut journal = Journal::with_requests();
+    let mut journal = Journal::default();
     let mut world = World::new(5);
     journal
         .admit(&described(3, 1000), &mut world, Instant::now())
@@ -480,7 +480,7 @@ fn an_entry_told_at_the_admission_can_be_cancelled_by_its_generation() {
 
 #[test]
 fn a_history_names_a_listed_task_and_is_paced() {
-    let mut journal = Journal::with_requests();
+    let mut journal = Journal::default();
     let mut world = World::new(5);
     assert!(sent_nothing(&run(&mut journal, &mut world, &history(0))));
     hear(&mut journal, &mut world, &completed(2));
@@ -490,7 +490,7 @@ fn a_history_names_a_listed_task_and_is_paced() {
         (vec![(0x5df4, vec![1, 0, 0, 0])], None)
     );
     assert!(sent_nothing(&run(&mut journal, &mut world, &history(0))));
-    journal.requests.as_mut().unwrap().history_sent = Instant::now().checked_sub(PACE);
+    journal.requests.history_sent = Instant::now().checked_sub(PACE);
     assert_eq!(run(&mut journal, &mut world, &history(0)).0.len(), 1);
 
     let reply = Record::default().word(1).word(0).0;
@@ -508,41 +508,13 @@ fn a_history_names_a_listed_task_and_is_paced() {
 
 #[test]
 fn task_timers_are_paced() {
-    let mut journal = Journal::with_requests();
+    let mut journal = Journal::default();
     let mut world = World::new(5);
     assert_eq!(
         run(&mut journal, &mut world, &timers()),
         (vec![(0x6a1d, vec![])], None)
     );
     assert!(sent_nothing(&run(&mut journal, &mut world, &timers())));
-    journal.requests.as_mut().unwrap().timers_sent = Instant::now().checked_sub(PACE);
+    journal.requests.timers_sent = Instant::now().checked_sub(PACE);
     assert_eq!(run(&mut journal, &mut world, &timers()).0.len(), 1);
-}
-
-#[test]
-fn a_journal_without_requests_owns_none_and_still_tells_offers() {
-    let mut journal = Journal::default();
-    let mut world = World::new(5);
-    assert_eq!(journal.capabilities(), vec![]);
-    for command in [
-        accept(1, 1),
-        ClientCommand::Task(Stamp::now(5).on(TaskCommand::DeclineAll { generation: 1 })),
-        cancel(1, QUEST_3),
-        history(0),
-        timers(),
-    ] {
-        assert!(!journal.owns(&command), "{command:?}");
-    }
-    let events = hear(&mut journal, &mut world, &offer(&[1000]));
-    assert!(matches!(
-        &events[..],
-        [ClientEvent::World(WorldEvent::TaskAnswer(Admitted {
-            event: TaskAnswer::Offered { generation: 1, .. },
-            ..
-        }))]
-    ));
-    assert_eq!(
-        Journal::with_requests().capabilities(),
-        vec![crate::world::Capability::Tasks]
-    );
 }

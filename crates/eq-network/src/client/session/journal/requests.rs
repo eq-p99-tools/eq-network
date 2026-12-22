@@ -1,20 +1,22 @@
 //! What the player asks of the journal: to take an offered task, decline
 //! an offer, cancel an entry, a finished task's steps, and `/tasktimers`
-//! (checklist 6.555). A wrong acceptance can bring down a zone, so only a
-//! session on the player's own network offers them
-//! (`Setup::zone_crash_risk`), and each is checked here first.
+//! (checklist 6.555). Every stock `EQEmu` session offers them, and each is
+//! checked here first.
 //!
 //! Each guard answers a fault in stock `EQEmu`'s handlers
 //! (`zone/client_packet.cpp`, `zone/task_client_state.cpp`):
 //!
 //! - `ClientTaskState::CanAcceptNewTask` does
-//!   `entity_list.GetID(giver)->CastToNPC()` without checking for null, so
-//!   an acceptance after the giver has left the zone dereferences null.
+//!   `entity_list.GetID(giver)->CastToNPC()` and looks for null only after
+//!   it. In a normal build the cast passes null on and the server drops the
+//!   acceptance; one built with `_EQDEBUG` reads through it and crashes
+//!   (`zone/entity.cpp`, read from source).
 //!   The session sends one only for a task in the current offer, heard in
 //!   this admission, while the giver is an NPC spawn it still holds, or the
 //!   player's own character: `Client::TaskSelector` and a player's or an
 //!   item's quest offer tasks in the player's own name. An NPC that leaves
-//!   between this check and the server's read can't be guarded here.
+//!   between this check and the server's read can't be guarded here, as it
+//!   can't in Titanium.
 //! - `ClientTaskState::RemoveTask` doesn't check that the slot holds a task:
 //!   for a quest it empties `m_active_quests[slot]` and lowers the count of
 //!   active quests, so a slot past 18 writes past the array and a second

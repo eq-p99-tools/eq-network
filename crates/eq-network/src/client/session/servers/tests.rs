@@ -142,23 +142,19 @@ fn only_stock_eqemu_keeps_a_task_journal() {
 }
 
 #[test]
-fn only_stock_eqemu_takes_task_requests_and_only_where_a_zone_crash_harms_no_one() {
-    let mut setup = Setup::new("Tester", AutoEat::default());
-    assert!(!setup.zone_crash_risk);
-    for risk in [false, true] {
-        setup.zone_crash_risk = risk;
-        for (protocol, takes) in [
-            (ServerProtocol::EqEmu, risk),
-            (ServerProtocol::Project1999, false),
-            (ServerProtocol::Quarm, false),
-            (ServerProtocol::Takp, false),
-            (ServerProtocol::EqEmuRof2, false),
-        ] {
-            let offered = server_type(protocol)
-                .journal(&setup)
-                .is_some_and(|journal| journal.feature.capabilities().contains(&Capability::Tasks));
-            assert_eq!(offered, takes, "{protocol:?} risk {risk}");
-        }
+fn only_stock_eqemu_takes_task_requests() {
+    let setup = Setup::new("Tester", AutoEat::default());
+    for (protocol, takes) in [
+        (ServerProtocol::EqEmu, true),
+        (ServerProtocol::Project1999, false),
+        (ServerProtocol::Quarm, false),
+        (ServerProtocol::Takp, false),
+        (ServerProtocol::EqEmuRof2, false),
+    ] {
+        let offered = server_type(protocol)
+            .journal(&setup)
+            .is_some_and(|journal| journal.feature.capabilities().contains(&Capability::Tasks));
+        assert_eq!(offered, takes, "{protocol:?}");
     }
 }
 
@@ -1167,11 +1163,7 @@ fn p99_feature_offers_remain_in_the_single_server_policy_owner() {
         .split("impl ServerType for EqEmu {")
         .next()
         .unwrap();
-    for stale_gate in [
-        "until checked",
-        "until an attended",
-        "setup.zone_crash_risk",
-    ] {
+    for stale_gate in ["until checked", "until an attended"] {
         assert!(
             !policy.contains(stale_gate),
             "P99 allowance gate: {stale_gate}"

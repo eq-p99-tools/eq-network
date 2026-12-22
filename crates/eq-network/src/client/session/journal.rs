@@ -79,19 +79,11 @@ pub(super) struct Journal {
     /// Increases for every entry that takes a slot, so that a slot's next
     /// entry is never mistaken for its last.
     entry_generation: u64,
-    /// The player's requests, where the session offers them.
-    requests: Option<requests::Requests>,
+    /// The player's requests (6.555).
+    requests: requests::Requests,
 }
 
 impl Journal {
-    /// A journal that also takes the player's requests (6.555).
-    pub(super) fn with_requests() -> Self {
-        Self {
-            requests: Some(requests::Requests::default()),
-            ..Self::default()
-        }
-    }
-
     /// Applies one message, returning the event the host hears, or the
     /// refusal to tell.
     fn apply(
@@ -109,9 +101,7 @@ impl Journal {
                     .checked_add(1)
                     .ok_or("task offer generation exhausted")?;
                 self.offer_generation = generation;
-                if let Some(requests) = &mut self.requests {
-                    requests.offer = Some((generation, offers.clone()));
-                }
+                self.requests.offer = Some((generation, offers.clone()));
                 Ok(WorldEvent::TaskAnswer(Admitted {
                     session_id,
                     event: TaskAnswer::Offered {
@@ -171,9 +161,7 @@ impl Journal {
             }
             News::Removed(at) => {
                 self.entries.remove(at);
-                if let Some(requests) = &mut self.requests {
-                    requests.cancelling.remove(at);
-                }
+                self.requests.cancelling.remove(at);
                 Ok(WorldEvent::TaskAnswer(Admitted {
                     session_id,
                     event: TaskAnswer::Removed { at: *at },
@@ -240,15 +228,11 @@ impl Journal {
 
 impl Feature for Journal {
     fn capabilities(&self) -> Vec<crate::world::Capability> {
-        if self.requests.is_some() {
-            vec![crate::world::Capability::Tasks]
-        } else {
-            Vec::new()
-        }
+        vec![crate::world::Capability::Tasks]
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
-        self.requests.is_some() && requests::Requests::owns(command)
+        requests::Requests::owns(command)
     }
 
     fn carry_out(
@@ -257,10 +241,7 @@ impl Feature for Journal {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Handled {
-        let Some(requests) = &mut self.requests else {
-            return Ok(());
-        };
-        requests.handle(
+        self.requests.handle(
             command,
             &self.entries,
             self.completed.as_deref(),
@@ -360,11 +341,7 @@ impl Feature for Journal {
     /// Each zone sends the whole journal again as it admits the player,
     /// and a new zone holds no offer and no cancel.
     fn connection_ended(&mut self, _world: &mut World) {
-        let requests = self.requests.is_some();
         *self = Self::default();
-        if requests {
-            self.requests = Some(requests::Requests::default());
-        }
     }
 }
 

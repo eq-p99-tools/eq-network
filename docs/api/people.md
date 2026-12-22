@@ -551,19 +551,17 @@ heard only after the admission, its words in the event alone:
 - `tasks::TaskAnswer::History { history }`: a finished task's done steps, as
   asked for.
 
-`Capability::Tasks` covers five commands. A wrong acceptance can crash a
-stock `EQEmu` zone, so it is offered there only with
-`ClientConfig::local_only`, where no one else's zone is at risk; a live check
-doesn't lift that. Each refusal is
-`tasks::TaskAnswer::Refused { reason }`, and nothing is sent:
+`Capability::Tasks` covers five commands, on every stock `EQEmu` session.
+Each refusal is `tasks::TaskAnswer::Refused { reason }`, and nothing is sent:
 
 - `TaskCommand::Accept { generation, task_id }` sends `OP_AcceptNewTask` (12 bytes:
   the kind as offered, the task and the giver) only for a task in the
   current offer, not already held, while the giver is an NPC spawn the
   session holds or the player's own character, in whose name a player's or an
-  item's quest offers tasks. `EQEmu`'s `CanAcceptNewTask` dereferences the giver
-  without a null check, so a giver gone from the zone is refused here; one
-  that leaves between this check and the server's read can't be guarded.
+  item's quest offers tasks. A giver gone from the zone is refused here. One
+  that leaves between this check and the server's read can't be guarded: a
+  normal `EQEmu` build drops that acceptance, and one built with `_EQDEBUG`
+  crashes its zone (from source).
   One send ends the offer, as `EQEmu` clears its own.
 - `TaskCommand::DeclineAll { generation }` sends `OP_AcceptNewTask` once for
   the matching offer with task zero, the kind and giver as offered, as

@@ -17,9 +17,8 @@ const COLUMNS: [ServerProtocol; 4] = [
 ];
 
 /// The features of a session whose world offered a chat server.
-fn features(protocol: ServerProtocol, local_only: bool) -> Features {
+fn features(protocol: ServerProtocol) -> Features {
     let mut setup = servers::Setup::new("Tester", AutoEat::default());
-    setup.zone_crash_risk = local_only;
     setup.chat = Some(Arc::new(ChatLink::with(Arc::new(|_, _, _| {
         Err(LinkLoss::Connect)
     }))));
@@ -28,9 +27,8 @@ fn features(protocol: ServerProtocol, local_only: bool) -> Features {
 
 /// What the table says of each capability on one server type.
 fn column(protocol: ServerProtocol) -> BTreeMap<String, &'static str> {
-    let public = features(protocol, false);
-    let (offered, choices) = (public.capabilities(), public.choices());
-    let local = features(protocol, true).capabilities();
+    let features = features(protocol);
+    let (offered, choices) = (features.capabilities(), features.choices());
     Capability::ALL
         .into_iter()
         .map(|capability| {
@@ -38,8 +36,6 @@ fn column(protocol: ServerProtocol) -> BTreeMap<String, &'static str> {
                 "Yes"
             } else if choices.contains(&capability) {
                 "Left to the player"
-            } else if local.contains(&capability) {
-                "Local only"
             } else {
                 "–"
             };

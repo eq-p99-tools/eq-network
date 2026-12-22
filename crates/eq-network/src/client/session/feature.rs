@@ -514,7 +514,7 @@ impl World {
     pub(super) fn for_zone(session_id: u64, config: &ClientConfig) -> Self {
         let rules = config.protocol.rules();
         Self {
-            local_eqemu: config.may_risk_the_server()
+            local_eqemu: config.local_only
                 && match config.protocol {
                     ServerProtocol::EqEmu => true,
                     // RoF2's server type offers no local fixtures yet.

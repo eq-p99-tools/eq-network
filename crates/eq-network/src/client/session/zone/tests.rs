@@ -2312,7 +2312,6 @@ fn exactly_one_feature_owns_each_command_a_zone_takes() {
     .into_iter()
     .map(|protocol| {
         let mut setup = servers::Setup::new("Tester", eq_network_game::food::AutoEat::default());
-        setup.zone_crash_risk = true;
         // A zone offers chat channels only while the world opened a link.
         setup.chat =
             (protocol == crate::client::ServerProtocol::EqEmu).then(std::sync::Arc::default);

@@ -279,9 +279,8 @@ pub struct ClientConfig {
     pub reconnect_delay: Duration,
     /// Limit login, world and zone connections to loopback, private, link-local
     /// or shared IPv4 space. The address alone does not authenticate the peer.
-    /// A session offers the same with it or without, but for what could harm
-    /// another's server and so needs it: stock `EQEmu`'s task requests, which
-    /// can crash a zone, and the test command `TargetCommand::DepopLocalNpc`.
+    /// A session offers the same with it or without. Only the test command
+    /// `TargetCommand::DepopLocalNpc` needs it.
     pub local_only: bool,
     /// What the session eats and drinks on its own for a hungry or thirsty
     /// player; by default nothing with modifiers.
@@ -329,15 +328,6 @@ pub struct ClientConfig {
 }
 
 impl ClientConfig {
-    /// Whether a session may send what could harm the server it is on, such
-    /// as a request that can crash a zone: only where the login is limited to
-    /// the player's own network, so that no one else's server is at risk. This
-    /// is about the harm, not about what is tested yet, so a live check
-    /// doesn't lift it.
-    pub(super) const fn may_risk_the_server(&self) -> bool {
-        self.local_only
-    }
-
     /// Configure a character with the default login endpoint and all chat channels.
     pub fn new(
         user: impl Into<String>,
