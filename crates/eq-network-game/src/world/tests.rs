@@ -950,3 +950,10 @@ fn deaths_turn_entities_into_matching_corpses_and_coins_total_copper() {
     assert_eq!(titanium_coins(&profile).unwrap().gold, 3);
     assert!(titanium_coins(&profile[1..]).is_err());
 }
+
+#[test]
+fn an_event_stays_small_enough_to_queue_by_the_thousand() {
+    // Clients keep deep queues of these; a larger variant belongs in a box.
+    let size = std::mem::size_of::<super::WorldEvent>();
+    assert!(size <= 192, "{size} bytes");
+}

@@ -643,7 +643,7 @@ pub fn eqmac_with(opcode: u16, body: &[u8], item_rules: inventory::ItemRules) ->
         }
         crate::items::EQMAC_LINK_OPCODE => vec![crate::items::eqmac_response(body).map_or_else(
             |error| unreadable(Part::World, &error),
-            |details| Message::Event(WorldEvent::ItemDetails(details)),
+            |details| Message::Event(WorldEvent::ItemDetails(Box::new(details))),
         )],
         crate::merchant::EQMAC_STOCK_OPCODE => {
             vec![

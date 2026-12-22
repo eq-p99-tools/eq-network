@@ -1206,7 +1206,7 @@ pub enum WorldEvent {
     /// by itself; consumers still honor `MotionAnswer::State` and lifecycle withdrawals.
     SpeedInputsAccepted(crate::movement::SpeedInputAcceptance),
     /// Server-provided item definition for a clicked chat link.
-    ItemDetails(crate::items::ItemDetails),
+    ItemDetails(Box<crate::items::ItemDetails>),
     /// Server death notification; consumers compare its ID with their own spawn.
     Death(crate::zoning::Death),
     /// A corpse moved, on `EQMac`: summoned, returned, a game master's
@@ -1998,9 +1998,9 @@ pub fn titanium_update(opcode: u16, body: &[u8]) -> Result<Option<WorldEvent>> {
                 value: word(body, 4)?,
             }
         }
-        0x667c => WorldEvent::ItemDetails(crate::items::response(body)?),
+        0x667c => WorldEvent::ItemDetails(Box::new(crate::items::response(body)?)),
         0x3397 if body.get(..4) == Some(&[0, 0, 0, 0]) => {
-            WorldEvent::ItemDetails(crate::items::response(body)?)
+            WorldEvent::ItemDetails(Box::new(crate::items::response(body)?))
         }
         0x6160 => WorldEvent::Death(crate::zoning::death(body)?),
         crate::combat::CONSIDER_OPCODE => {
