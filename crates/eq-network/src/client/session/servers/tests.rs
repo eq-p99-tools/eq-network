@@ -24,52 +24,29 @@ impl ServerType for Empty {
 }
 
 #[test]
-fn aa_facts_are_read_on_every_titanium_session_and_requests_listed_only_locally() {
-    let mut setup = Setup::new("Tester", AutoEat::default());
-    // The air counter needs the facts on every Titanium server (6.491);
-    // TAKP reads them only locally, and Quarm and RoF2 not at all.
-    for local_only in [false, true] {
-        setup.local_only = local_only;
-        for protocol in [ServerProtocol::EqEmu, ServerProtocol::Project1999] {
-            assert!(
-                server_type(protocol).environmental_aa(&setup).is_some(),
-                "{protocol:?} local {local_only}"
-            );
-        }
-        assert_eq!(Takp.environmental_aa(&setup).is_some(), local_only);
-        for protocol in [ServerProtocol::Quarm, ServerProtocol::EqEmuRof2] {
-            assert!(server_type(protocol).environmental_aa(&setup).is_none());
-        }
-    }
-    // The AA requests share the facts' gate (6.581): listed only on
-    // local `EQEmu` and local TAKP, never on public sessions, P99,
-    // Quarm or RoF2, local or not.
-    for local_only in [false, true] {
-        setup.local_only = local_only;
-        for protocol in [
-            ServerProtocol::EqEmu,
-            ServerProtocol::Project1999,
-            ServerProtocol::Takp,
-            ServerProtocol::Quarm,
-            ServerProtocol::EqEmuRof2,
-        ] {
-            let lists = server_type(protocol)
-                .features(&setup)
-                .iter()
-                .flat_map(|provided| provided.feature.capabilities())
-                .any(|capability| capability == Capability::AlternateAdvancement);
-            let expected =
-                local_only && matches!(protocol, ServerProtocol::EqEmu | ServerProtocol::Takp);
-            assert_eq!(lists, expected, "{protocol:?} local {local_only}");
-        }
+fn aa_facts_are_read_on_every_titanium_session_and_takp() {
+    let setup = Setup::new("Tester", AutoEat::default());
+    // The air counter needs the facts on every Titanium server (6.491).
+    // P99 reads them and lists no request.
+    for (protocol, reads, lists) in [
+        (ServerProtocol::EqEmu, true, true),
+        (ServerProtocol::Project1999, true, false),
+        (ServerProtocol::Takp, true, true),
+        (ServerProtocol::Quarm, false, false),
+        (ServerProtocol::EqEmuRof2, false, false),
+    ] {
+        let provided = server_type(protocol).environmental_aa(&setup);
+        assert_eq!(provided.is_some(), reads, "{protocol:?}");
+        let listed = provided.is_some_and(|provided| {
+            provided.feature.capabilities() == [Capability::AlternateAdvancement]
+        });
+        assert_eq!(listed, lists, "{protocol:?}");
     }
 }
 
-/// The hazards a server type's policy takes reports of, with the
-/// session on the local network or not.
-fn hazard_capabilities(protocol: ServerProtocol, local_only: bool) -> Vec<Capability> {
-    let mut setup = Setup::new("Tester", AutoEat::default());
-    setup.local_only = local_only;
+/// The hazards a server type's policy takes reports of.
+fn hazard_capabilities(protocol: ServerProtocol) -> Vec<Capability> {
+    let setup = Setup::new("Tester", AutoEat::default());
     server_type(protocol)
         .hazards(&setup)
         .map(|provided| provided.feature.capabilities())
@@ -78,27 +55,25 @@ fn hazard_capabilities(protocol: ServerProtocol, local_only: bool) -> Vec<Capabi
 
 #[test]
 fn every_titanium_server_takes_falls_drowning_and_lava_as_the_program_reports_them() {
-    for local_only in [false, true] {
-        for protocol in [ServerProtocol::EqEmu, ServerProtocol::Project1999] {
-            assert_eq!(
-                hazard_capabilities(protocol, local_only),
-                [
-                    Capability::EnvironmentalDamage,
-                    Capability::Drowning,
-                    Capability::LavaHeat,
-                    Capability::ColdWater
-                ],
-                "{protocol:?} local {local_only}"
-            );
-        }
-        // The Mac-era program's liquid reports are not read.
-        for protocol in [ServerProtocol::Quarm, ServerProtocol::Takp] {
-            assert_eq!(
-                hazard_capabilities(protocol, local_only),
-                [Capability::EnvironmentalDamage],
-                "{protocol:?} local {local_only}"
-            );
-        }
+    for protocol in [ServerProtocol::EqEmu, ServerProtocol::Project1999] {
+        assert_eq!(
+            hazard_capabilities(protocol),
+            [
+                Capability::EnvironmentalDamage,
+                Capability::Drowning,
+                Capability::LavaHeat,
+                Capability::ColdWater
+            ],
+            "{protocol:?}"
+        );
+    }
+    // The Mac-era program's liquid reports are not read.
+    for protocol in [ServerProtocol::Quarm, ServerProtocol::Takp] {
+        assert_eq!(
+            hazard_capabilities(protocol),
+            [Capability::EnvironmentalDamage],
+            "{protocol:?}"
+        );
     }
 }
 
@@ -161,30 +136,22 @@ fn only_stock_eqemu_keeps_a_task_journal() {
 }
 
 #[test]
-fn only_a_local_stock_eqemu_session_takes_task_requests() {
-    use crate::client::ServerProtocol;
-    use crate::world::Capability;
+fn only_stock_eqemu_takes_task_requests_and_only_where_a_zone_crash_harms_no_one() {
     let mut setup = Setup::new("Tester", AutoEat::default());
-    for local in [false, true] {
-        setup.local_only = local;
-        for protocol in [
-            ServerProtocol::Project1999,
-            ServerProtocol::EqEmu,
-            ServerProtocol::Quarm,
-            ServerProtocol::Takp,
-            ServerProtocol::EqEmuRof2,
+    assert!(!setup.zone_crash_risk);
+    for risk in [false, true] {
+        setup.zone_crash_risk = risk;
+        for (protocol, takes) in [
+            (ServerProtocol::EqEmu, risk),
+            (ServerProtocol::Project1999, false),
+            (ServerProtocol::Quarm, false),
+            (ServerProtocol::Takp, false),
+            (ServerProtocol::EqEmuRof2, false),
         ] {
-            let takes = match protocol {
-                ServerProtocol::EqEmu => local,
-                ServerProtocol::Project1999
-                | ServerProtocol::Quarm
-                | ServerProtocol::Takp
-                | ServerProtocol::EqEmuRof2 => false,
-            };
             let offered = server_type(protocol)
                 .journal(&setup)
                 .is_some_and(|journal| journal.feature.capabilities().contains(&Capability::Tasks));
-            assert_eq!(offered, takes, "{protocol:?} local {local}");
+            assert_eq!(offered, takes, "{protocol:?} risk {risk}");
         }
     }
 }
@@ -222,9 +189,7 @@ fn a_new_server_type_starts_with_every_feature_off() {
 fn the_rof2_placeholder_offers_nothing_on_the_refusing_wire() {
     let rof2 = server_type(ServerProtocol::EqEmuRof2);
     assert_eq!(rof2.wire().dialect(), eq_network_game::GameDialect::Rof2);
-    let mut setup = Setup::new("Tester", AutoEat::default());
-    assert!(rof2.features(&setup).is_empty());
-    setup.local_only = true;
+    let setup = Setup::new("Tester", AutoEat::default());
     assert!(rof2.features(&setup).is_empty());
     assert_eq!(rof2.inventory_move_rules(), None);
     assert_eq!(rof2.titanium_chat_link_expansion(), None);
@@ -491,15 +456,20 @@ fn eqmac_servers_provide_the_features_built_for_them() {
         ]
     );
     let takp = server_type(ServerProtocol::Takp);
-    assert_eq!(takp.features(&setup).len(), 39);
-    // TAKP offers what Quarm does, and the bleed-out report after the
-    // environmental damage.
+    assert_eq!(takp.features(&setup).len(), 40);
+    // TAKP offers what Quarm does, the bleed-out report after the
+    // environmental damage, and its AAs.
     let mut expected = offers(quarm);
     let at = expected
         .iter()
         .position(|offered| *offered == Capability::EnvironmentalDamage)
         .unwrap();
     expected.insert(at + 1, Capability::BleedingOut);
+    let at = expected
+        .iter()
+        .position(|offered| *offered == Capability::DisciplineReuse)
+        .unwrap();
+    expected.insert(at, Capability::AlternateAdvancement);
     assert_eq!(offers(takp), expected);
     for server in [quarm, takp] {
         assert_eq!(
@@ -764,7 +734,7 @@ fn p99_and_eqemu_provide_every_feature_one_each() {
     // and both read the AA facts the air counter needs (6.491).
     for (protocol, count) in [
         (ServerProtocol::Project1999, 51),
-        (ServerProtocol::EqEmu, 55),
+        (ServerProtocol::EqEmu, 56),
     ] {
         let server = server_type(protocol);
         let setup = Setup::new("Tester", AutoEat::default());
@@ -841,55 +811,33 @@ fn only_eqemu_lists_the_title_list_and_choice() {
 }
 
 #[test]
-fn only_the_mac_era_servers_offer_the_bazaar_search_from_source() {
-    // TAKP and Quarm from their source (6.580); stock EQEmu once its
-    // local live row passes (6.550a); P99's era has no Bazaar.
+fn stock_eqemu_and_the_mac_servers_offer_the_bazaar_search_from_source() {
+    // Stock EQEmu (6.550a), TAKP and Quarm (6.580); P99's era has no
+    // Bazaar.
     for (protocol, offered) in [
-        (ServerProtocol::EqEmu, false),
+        (ServerProtocol::EqEmu, true),
         (ServerProtocol::Project1999, false),
         (ServerProtocol::Quarm, true),
         (ServerProtocol::Takp, true),
         (ServerProtocol::EqEmuRof2, false),
     ] {
+        let server = server_type(protocol);
+        let setup = Setup::new("Tester", AutoEat::default());
+        // The player is not asked to turn it on.
+        assert!(server.bazaar(&setup).is_none_or(|search| !search.choice));
+        let capabilities = offers(server);
         assert_eq!(
-            offers(server_type(protocol)).contains(&Capability::BazaarSearching),
+            capabilities.contains(&Capability::BazaarSearching),
             offered,
             "{protocol:?}"
         );
+        assert!(!capabilities.contains(&Capability::BazaarBrowsing));
     }
     for bazaar in [
         super::super::bazaar::Bazaar::titanium(),
         super::super::bazaar::Bazaar::eqmac(),
     ] {
         assert_eq!(bazaar.capabilities(), [Capability::BazaarSearching]);
-    }
-}
-
-#[test]
-fn only_local_titanium_eqemu_adds_the_staged_read_only_search() {
-    let mut setup = Setup::new("Tester", AutoEat::default());
-    for local_only in [false, true] {
-        setup.local_only = local_only;
-        for (protocol, expected) in [
-            (ServerProtocol::EqEmu, local_only),
-            (ServerProtocol::Project1999, false),
-            (ServerProtocol::EqEmuRof2, false),
-            (ServerProtocol::Quarm, true),
-            (ServerProtocol::Takp, true),
-        ] {
-            let server = server_type(protocol);
-            let search = server.bazaar(&setup);
-            assert_eq!(
-                search.is_some(),
-                expected,
-                "{protocol:?} local {local_only}"
-            );
-            if let Some(search) = search {
-                assert!(!search.choice);
-                assert_eq!(search.feature.capabilities(), [Capability::BazaarSearching]);
-            }
-            assert!(server.trader_browsing(&setup).is_none());
-        }
     }
 }
 
@@ -1105,88 +1053,82 @@ fn only_spawn_packets_are_decrypted_with_the_session_key() {
 
 #[test]
 fn p99_offers_existing_titanium_features_without_an_attended_gate() {
-    for local_only in [false, true] {
-        let mut setup = Setup::new("Tester", AutoEat::default());
-        setup.local_only = local_only;
-        let p99 = server_type(ServerProtocol::Project1999);
-        let eqemu = server_type(ServerProtocol::EqEmu);
-        for (name, offered, reference) in [
-            ("boats", p99.boats(&setup), eqemu.boats(&setup)),
-            ("duel", p99.duel(&setup), eqemu.duel(&setup)),
-            ("surnames", p99.surnames(&setup), eqemu.surnames(&setup)),
-            ("shielding", p99.shielding(&setup), eqemu.shielding(&setup)),
-            ("raids", p99.raids(&setup), eqemu.raids(&setup)),
-            ("looking", p99.looking(&setup), eqemu.looking(&setup)),
-            ("ticks", p99.ticks(&setup), eqemu.ticks(&setup)),
-            ("helm", p99.helm(&setup), eqemu.helm(&setup)),
-            (
-                "merchant_offers",
-                p99.merchant_offers(&setup),
-                eqemu.merchant_offers(&setup),
-            ),
-            (
-                "hide_answer",
-                p99.hide_answer(&setup),
-                eqemu.hide_answer(&setup),
-            ),
-            ("reports", p99.reports(&setup), eqemu.reports(&setup)),
-        ] {
-            let offered = offered.unwrap_or_else(|| panic!("P99 {name} local={local_only}"));
-            let reference = reference.expect("existing Titanium implementation");
-            assert!(!offered.choice, "P99 {name} is offered directly");
-            assert_eq!(
-                offered.feature.capabilities(),
-                reference.feature.capabilities(),
-                "{name}"
-            );
-        }
-        assert!(p99.character_preview());
-        assert!(p99.chat_channels());
-        assert!(p99.start_choice());
-        assert_eq!(p99.spell_landing_flag(), eqemu.spell_landing_flag());
-        assert_eq!(p99.spell_landing_flag(), Some(4));
-        assert!(p99
-            .casting(&setup)
-            .unwrap()
-            .feature
-            .capabilities()
-            .contains(&Capability::StoppingCasts));
-        // Enabling the provider cannot invent a chat-server offer or up link.
-        assert!(p99.channels(&setup).is_none());
+    let setup = Setup::new("Tester", AutoEat::default());
+    let p99 = server_type(ServerProtocol::Project1999);
+    let eqemu = server_type(ServerProtocol::EqEmu);
+    for (name, offered, reference) in [
+        ("boats", p99.boats(&setup), eqemu.boats(&setup)),
+        ("duel", p99.duel(&setup), eqemu.duel(&setup)),
+        ("surnames", p99.surnames(&setup), eqemu.surnames(&setup)),
+        ("shielding", p99.shielding(&setup), eqemu.shielding(&setup)),
+        ("raids", p99.raids(&setup), eqemu.raids(&setup)),
+        ("looking", p99.looking(&setup), eqemu.looking(&setup)),
+        ("ticks", p99.ticks(&setup), eqemu.ticks(&setup)),
+        ("helm", p99.helm(&setup), eqemu.helm(&setup)),
+        (
+            "merchant_offers",
+            p99.merchant_offers(&setup),
+            eqemu.merchant_offers(&setup),
+        ),
+        (
+            "hide_answer",
+            p99.hide_answer(&setup),
+            eqemu.hide_answer(&setup),
+        ),
+        ("reports", p99.reports(&setup), eqemu.reports(&setup)),
+    ] {
+        let offered = offered.unwrap_or_else(|| panic!("P99 {name}"));
+        let reference = reference.expect("existing Titanium implementation");
+        assert!(!offered.choice, "P99 {name} is offered directly");
+        assert_eq!(
+            offered.feature.capabilities(),
+            reference.feature.capabilities(),
+            "{name}"
+        );
     }
+    assert!(p99.character_preview());
+    assert!(p99.chat_channels());
+    assert!(p99.start_choice());
+    assert_eq!(p99.spell_landing_flag(), eqemu.spell_landing_flag());
+    assert_eq!(p99.spell_landing_flag(), Some(4));
+    assert!(p99
+        .casting(&setup)
+        .unwrap()
+        .feature
+        .capabilities()
+        .contains(&Capability::StoppingCasts));
+    // Enabling the provider cannot invent a chat-server offer or up link.
+    assert!(p99.channels(&setup).is_none());
 }
 
 #[test]
 fn p99_known_era_absences_and_refused_spell_deletion_stay_unoffered() {
     let p99 = server_type(ServerProtocol::Project1999);
-    for local_only in [false, true] {
-        let mut setup = Setup::new("Tester", AutoEat::default());
-        setup.local_only = local_only;
-        assert!(p99.bazaar(&setup).is_none());
-        assert!(p99.trader_browsing(&setup).is_none());
-        assert!(p99.journal(&setup).is_none());
-        assert!(p99.titles(&setup).is_none());
-        assert!(p99.purchases().is_none());
-        assert!(p99.sacrifice(&setup).is_none());
-        let offered: Vec<_> = p99
-            .features(&setup)
-            .into_iter()
-            .flat_map(|provided| provided.feature.capabilities())
-            .collect();
-        for absent in [
-            Capability::DeletingSpells,
-            Capability::Bandoliers,
-            Capability::BandolierSwap,
-            Capability::PotionBelt,
-            Capability::UsingPotionBelt,
-        ] {
-            assert!(!offered.contains(&absent), "{absent:?} local={local_only}");
-        }
-        // Profile observation remains reader-only rather than becoming an action grant.
-        assert_eq!(p99.bandolier(&setup).unwrap().feature.capabilities(), []);
-        assert!(listed(p99, true).contains(&Capability::Map));
-        assert!(!offers(p99).contains(&Capability::Map));
+    let setup = Setup::new("Tester", AutoEat::default());
+    assert!(p99.bazaar(&setup).is_none());
+    assert!(p99.trader_browsing(&setup).is_none());
+    assert!(p99.journal(&setup).is_none());
+    assert!(p99.titles(&setup).is_none());
+    assert!(p99.purchases().is_none());
+    assert!(p99.sacrifice(&setup).is_none());
+    let offered: Vec<_> = p99
+        .features(&setup)
+        .into_iter()
+        .flat_map(|provided| provided.feature.capabilities())
+        .collect();
+    for absent in [
+        Capability::DeletingSpells,
+        Capability::Bandoliers,
+        Capability::BandolierSwap,
+        Capability::PotionBelt,
+        Capability::UsingPotionBelt,
+    ] {
+        assert!(!offered.contains(&absent), "{absent:?}");
     }
+    // Profile observation remains reader-only rather than becoming an action grant.
+    assert_eq!(p99.bandolier(&setup).unwrap().feature.capabilities(), []);
+    assert!(listed(p99, true).contains(&Capability::Map));
+    assert!(!offers(p99).contains(&Capability::Map));
 }
 
 #[test]
@@ -1199,7 +1141,11 @@ fn p99_feature_offers_remain_in_the_single_server_policy_owner() {
         .split("impl ServerType for EqEmu {")
         .next()
         .unwrap();
-    for stale_gate in ["until checked", "until an attended", "setup.local_only"] {
+    for stale_gate in [
+        "until checked",
+        "until an attended",
+        "setup.zone_crash_risk",
+    ] {
         assert!(
             !policy.contains(stale_gate),
             "P99 allowance gate: {stale_gate}"
@@ -1215,27 +1161,21 @@ fn p99_feature_offers_remain_in_the_single_server_policy_owner() {
 }
 
 #[test]
-fn p99_offers_existing_titanium_manual_subfeatures_in_both_endpoint_modes() {
-    for local_only in [false, true] {
-        let mut setup = Setup::new("Tester", AutoEat::default());
-        setup.local_only = local_only;
-        for protocol in [ServerProtocol::Project1999, ServerProtocol::EqEmu] {
-            let capabilities: Vec<_> = server_type(protocol)
-                .features(&setup)
-                .into_iter()
-                .flat_map(|provided| provided.feature.capabilities())
-                .collect();
-            for feature in [
-                Capability::CorpseAutoConsent,
-                Capability::WeaponStances,
-                Capability::ServerReports,
-                Capability::DestroyingCoins,
-            ] {
-                assert!(
-                    capabilities.contains(&feature),
-                    "{protocol:?} {feature:?} local={local_only}"
-                );
-            }
+fn p99_offers_existing_titanium_manual_subfeatures() {
+    let setup = Setup::new("Tester", AutoEat::default());
+    for protocol in [ServerProtocol::Project1999, ServerProtocol::EqEmu] {
+        let capabilities: Vec<_> = server_type(protocol)
+            .features(&setup)
+            .into_iter()
+            .flat_map(|provided| provided.feature.capabilities())
+            .collect();
+        for feature in [
+            Capability::CorpseAutoConsent,
+            Capability::WeaponStances,
+            Capability::ServerReports,
+            Capability::DestroyingCoins,
+        ] {
+            assert!(capabilities.contains(&feature), "{protocol:?} {feature:?}");
         }
     }
 }

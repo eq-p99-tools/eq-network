@@ -269,6 +269,10 @@ impl Feature for Journal {
         )
     }
 
+    fn hears(&self, message: &Message, _world: &World) -> bool {
+        matches!(message, Message::Journal { .. })
+    }
+
     fn admit(&mut self, message: &Message, world: &mut World, _now: Instant) -> Result<()> {
         if let Message::Journal { news, length } = message {
             if let Err(why) = self.apply(news, world.session_id(), false) {

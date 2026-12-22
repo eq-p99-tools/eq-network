@@ -22,12 +22,14 @@ fn table(entries: &[(u32, u16)]) -> Message {
 fn projected(events: &[ClientEvent], session: u64, entries: &[(u32, u16)]) {
     let [ClientEvent::World(WorldEvent::ZoningAnswer(Admitted {
         session_id,
-        event: ZoningAnswer::LineZones { zones },
+        event: ZoningAnswer::LineZones { zones, pads },
     }))] = events
     else {
         panic!("expected one zone mapping event: {events:?}");
     };
     assert_eq!(*session_id, session);
+    // These sessions take no same-zone line, so none is offered as a pad.
+    assert_eq!(*pads, zoning::PadLines::default());
     assert_eq!(*zones, entries.iter().copied().collect::<BTreeMap<_, _>>());
 }
 
@@ -92,4 +94,71 @@ fn a_new_zone_without_a_table_publishes_no_previous_zone_references() {
     let outcome = testing::run(|out| next.admitted(&mut next_world, out));
     outcome.result.unwrap();
     projected(&outcome.events, 6, &[]);
+}
+
+#[test]
+fn a_session_that_takes_same_zone_lines_tells_where_its_own_zone_s_pads_land() {
+    use crate::client::{ClientConfig, InstalledZoneBoundaries, ServerProtocol};
+
+    #[derive(Debug)]
+    struct Boundaries;
+    impl InstalledZoneBoundaries for Boundaries {
+        fn entered(
+            &self,
+            _: &str,
+            _: Position,
+            _: Position,
+        ) -> Option<zoning::ZoneLineDestination> {
+            None
+        }
+    }
+
+    // The table's zone points name instance 7.
+    for (protocol, zone, expected) in [
+        (ServerProtocol::Project1999, (54, 7), Some(3)),
+        (ServerProtocol::Project1999, (54, 0), None),
+        (ServerProtocol::EqEmu, (61, 7), Some(54)),
+        (ServerProtocol::Quarm, (54, 7), None),
+    ] {
+        let mut config = ClientConfig::new("Example", "Example", "Example", "Tester");
+        config.protocol = protocol;
+        config.installed_zone_boundaries = Some(std::sync::Arc::new(Boundaries));
+        let mut world = World::for_zone(5, &config);
+        *world.zone = zone;
+        let mut feature = Transfers::new("Tester", Home::Offered);
+        feature
+            .admit(&table(&[(3, 54), (54, 61)]), &mut world, Instant::now())
+            .unwrap();
+        let outcome = testing::run(|out| feature.admitted(&mut world, out));
+        outcome.result.unwrap();
+        let [ClientEvent::World(WorldEvent::ZoningAnswer(Admitted {
+            event: ZoningAnswer::LineZones { zones, pads },
+            ..
+        }))] = outcome.events.as_slice()
+        else {
+            panic!("{:?}", outcome.events);
+        };
+        assert_eq!(zones.len(), 2);
+        let entry = Position {
+            x: 1.0,
+            y: 2.0,
+            z: 3.0,
+            heading: 64.0,
+        };
+        for number in [3, 54] {
+            let landing = pads.landing(&zoning::ZoneLineDestination::Reference(number), entry);
+            // The table leaves one axis and the heading to the entry.
+            let there = Position {
+                x: 700.0,
+                y: 2.0,
+                z: -42.0,
+                heading: 64.0,
+            };
+            assert_eq!(
+                landing,
+                (expected == Some(number)).then_some(there),
+                "{protocol:?} {zone:?}"
+            );
+        }
+    }
 }

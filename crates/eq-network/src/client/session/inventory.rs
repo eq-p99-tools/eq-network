@@ -1335,6 +1335,24 @@ impl Feature for Belongings {
         offered
     }
 
+    fn hears(&self, message: &Message, _world: &World) -> bool {
+        matches!(
+            message,
+            Message::PurseAdded(_)
+                | Message::SplitRefused
+                | Message::MerchantScoped { .. }
+                | Message::MerchantList(_)
+                | Message::Event(
+                    WorldEvent::Inventory(_)
+                        | WorldEvent::Nourishment(_)
+                        | WorldEvent::Coins(_)
+                        | WorldEvent::CoinsChanged(_)
+                        | WorldEvent::CoinsElsewhere { .. }
+                        | WorldEvent::AutoSplit(_)
+                )
+        )
+    }
+
     /// Item updates and the profile's coins before admission build the
     /// inventory and the ledger the admission reports.
     fn admit(&mut self, message: &Message, world: &mut World, _now: Instant) -> Result<()> {
@@ -1607,7 +1625,7 @@ impl Feature for Belongings {
             *message = if current {
                 Message::Event(WorldEvent::Merchant(update.clone()))
             } else {
-                Message::Withheld
+                Message::Dropped("a merchant answer that fits no open merchant or trade")
             };
         }
         let Message::Event(WorldEvent::Merchant(update)) = message else {
@@ -1729,7 +1747,7 @@ impl Belongings {
                 let Some(gone) = self.merchant.replace(&mut items, self.quotes) else {
                     return out
                         .log
-                        .diagnostic("Merchant list with no merchant window open dropped".into());
+                        .dropped("a merchant's list with no merchant window open");
                 };
                 for slot in gone {
                     out.log.send(ClientEvent::World(WorldEvent::Merchant(

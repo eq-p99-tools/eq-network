@@ -490,7 +490,7 @@ fn malformed_unaddressed_preadmission_and_exhausted_offers_send_nothing() {
         group::decode(packet.opcode, &packet.body).unwrap().unwrap(),
     ));
     groups.explain(&mut message, &world, Instant::now());
-    assert!(matches!(message, Message::Withheld));
+    assert!(matches!(message, Message::Dropped(_)));
     let mut own = testing::player(7);
     own.name = "SomeoneElse".into();
     world.player.admit(own);
@@ -498,7 +498,7 @@ fn malformed_unaddressed_preadmission_and_exhausted_offers_send_nothing() {
         group::decode(packet.opcode, &packet.body).unwrap().unwrap(),
     ));
     groups.explain(&mut message, &world, Instant::now());
-    assert!(matches!(message, Message::Withheld));
+    assert!(matches!(message, Message::Dropped(_)));
     let result = testing::run(|out| groups.observe(&message, &mut world, out));
     result.result.unwrap();
     assert_eq!(result.sent, []);

@@ -92,10 +92,6 @@ pub(in crate::client) trait Admission {
     /// Whether the handshake used the packet [`Admission::read`] took last:
     /// false for one it does not read, and for one it reads only at another
     /// step or has already.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the zone's gap records are its first reader")
-    )]
     fn took(&self) -> bool;
 }
 

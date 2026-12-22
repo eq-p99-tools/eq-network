@@ -17,6 +17,10 @@ pub(super) struct Clock {
 }
 
 impl Feature for Clock {
+    fn hears(&self, message: &Message, _world: &World) -> bool {
+        matches!(message, Message::Event(WorldEvent::TimeOfDay(_)))
+    }
+
     fn admit(&mut self, message: &Message, _world: &mut World, _now: Instant) -> Result<()> {
         if let Message::Event(WorldEvent::TimeOfDay(time)) = message {
             self.staged = Some(*time);

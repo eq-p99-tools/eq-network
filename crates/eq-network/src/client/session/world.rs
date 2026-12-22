@@ -822,8 +822,8 @@ fn titanium_owned(
                 );
             }
             WorldOpcode::ValidationResult if phase == Phase::Answered => {
-                log.diagnostic("World accepted native V62 client validation".into())?;
                 phase = select_character(&mut session, log)?;
+                log.diagnostic("World accepted native V62 client validation".into())?;
             }
             // Name approved: send the creation; any refusal ends this attempt.
             WorldOpcode::ApproveName if creating.is_some() => {
@@ -849,6 +849,9 @@ fn titanium_owned(
                 selection = Some(list);
                 chosen = automatic;
             }
+            // Kept, neither read nor answered yet: the empty file notice
+            // publishes it. A world that checks files instead sends a list
+            // of its own once it is asked, and the kept one goes unused.
             WorldOpcode::CharacterList if phase < Phase::Selecting => {
                 early_list = Some(packet.body.clone());
             }

@@ -434,6 +434,63 @@ mod tests {
     }
 
     #[test]
+    fn a_dropped_choice_is_told_by_its_command_s_own_name_alone() {
+        use eq_network_game::{creation::NewCharacter, deletion};
+        let selection = Selection {
+            id: 9,
+            connection_id: 1,
+            deletion: None,
+            characters: vec![CharacterChoice {
+                slot: 3,
+                name: "Example".into(),
+                level: None,
+                zone_id: None,
+                look: None,
+            }],
+        };
+        for command in [
+            ClientCommand::SelectCharacter {
+                selection_id: 9,
+                slot: 3,
+                player_trade: eq_network_game::exchange::PlayerTrade::Everyone,
+            },
+            ClientCommand::CreateCharacter {
+                selection_id: 9,
+                character: NewCharacter::with_points_in("Example", (1, 2, 0), (212, 2), 4).unwrap(),
+            },
+            ClientCommand::GenerateName {
+                selection_id: 9,
+                request_id: 1,
+                race: 1,
+                gender: 0,
+            },
+            ClientCommand::DeleteCharacter(
+                deletion::Request::new(selection.scope(), 1, "Example", "Example").unwrap(),
+            ),
+        ] {
+            let name = command.name();
+            let choice = selection.choose(command).unwrap();
+            let config = ClientConfig::new("ACCOUNT", "PASSWORD", "Example Up", "");
+            let mut events = Vec::new();
+            let mut handler = |event| {
+                events.push(event);
+                Ok(())
+            };
+            let mut log = Events::new(&config, &mut handler);
+            choice.dropped("Not now", &mut log).unwrap();
+            drop(log);
+            assert!(
+                matches!(
+                    events.as_slice(),
+                    [ClientEvent::CommandDropped { command, reason }]
+                        if *command == name && reason == "Not now"
+                ),
+                "{name}: {events:?}"
+            );
+        }
+    }
+
+    #[test]
     fn only_current_occupied_slots_can_enter_world() {
         let selection = Selection {
             id: 9,

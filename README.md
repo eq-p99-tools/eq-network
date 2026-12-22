@@ -64,7 +64,7 @@ each.
 | `Camping` | Camping to the character list | Yes | Yes | Yes | Yes |
 | `Doors` | Opening doors | Yes | Yes | Yes | Yes |
 | `GroundItems` | Picking up items from the ground | Yes | Yes | Yes | Yes |
-| `GroundDropping` | Putting an item from the cursor on the ground | Yes | Local only | – | – |
+| `GroundDropping` | Putting an item from the cursor on the ground | Yes | Yes | – | – |
 | `BoatRiding` | Riding a boat and zoning with it | Yes | Yes | – | – |
 | `BoatControl` | Taking and releasing a boat you stand on | Yes | Yes | – | – |
 | `Map` | The in-game map, drawn from the installation's map files | Left to the player | Yes | – | – |
@@ -92,7 +92,7 @@ each.
 | `Melody` | A Bard's `/melody`, played by the host | Yes | Yes | – | – |
 | `BardRefreshTimers` | The Titanium program's gem timers for a Bard, kept by the host | Yes | Yes | – | – |
 | `SpellScribeUtility` | Titanium's guarded `/spellscribe` (see [the note](docs/spellscribe.md)) | Yes | Yes | – | – |
-| `AlternateAdvancement` | Training and activating AAs and setting the experience split; on TAKP only the split | – | Local only | – | Local only |
+| `AlternateAdvancement` | Training and activating AAs and setting the experience split; on TAKP only the split (source-derived, not yet checked live) | – | Yes | – | Yes |
 | `PointPurchases` | Adventure and leadership point purchases | – | Yes | – | – |
 | **Items and coin** | | | | | |
 | `Inventory` | Moving and using items in the inventory and the bank | Yes | Yes | Yes | Yes |
@@ -108,7 +108,7 @@ each.
 | `BankerChange` | Changing coins at a banker | Yes | Yes | – | – |
 | `DestroyingCoins` | Destroying coins on the cursor | Yes | Yes | – | – |
 | `Splitting` | Sharing coin with the group (source-derived on TAKP and Quarm, not yet checked live) | Yes | Yes | Yes | Yes |
-| `BazaarSearching` | Searching the Bazaar's traders, read only (source-derived on TAKP and Quarm, not yet checked live) | – | Local only | Yes | Yes |
+| `BazaarSearching` | Searching the Bazaar's traders, read only (source-derived, not yet checked live) | – | Yes | Yes | Yes |
 | `BazaarBrowsing` | Browsing a trader's wares, read only | – | – | – | – |
 | `Bandoliers` | Saving and clearing bandolier sets | – | – | – | – |
 | `BandolierSwap` | Swapping to a bandolier set | – | – | – | – |
@@ -149,7 +149,7 @@ each.
 | `DecliningDuels` | EQMac's `/decline` of a waiting challenge (source-derived) | – | – | Yes | Yes |
 | `CorpseAutoConsent` | Corpse consent for the whole group, raid or guild | Yes | Yes | – | – |
 | `ServerDialogs` | Answering server dialogs | Yes | Yes | – | – |
-| `Tasks` | Taking and cancelling tasks and asking for task timers (source-derived) | – | Local only | – | – |
+| `Tasks` | Taking and cancelling tasks and asking for task timers (source-derived; a wrong acceptance can crash a stock EQEmu zone) | – | Local only | – | – |
 | `BleedingOut` | Reporting a death the server leaves to the client | – | – | – | Yes |
 | `ServerTicks` | Showing when the regeneration tick lands | Yes | Yes | – | – |
 | `ShowingHelm` | Showing or hiding your helm to others | Yes | Yes | – | – |

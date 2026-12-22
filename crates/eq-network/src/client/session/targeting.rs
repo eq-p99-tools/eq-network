@@ -235,6 +235,14 @@ impl Feature for Targeting {
         Ok(())
     }
 
+    fn hears(&self, message: &Message, world: &World) -> bool {
+        match message {
+            Message::AssistSelection(_) => world.ready(),
+            Message::Event(WorldEvent::Target(_)) => true,
+            _ => false,
+        }
+    }
+
     fn admit(&mut self, message: &Message, world: &mut World, _now: Instant) -> Result<()> {
         if let Message::Event(event) = message {
             if !Self::apply(event, world) {

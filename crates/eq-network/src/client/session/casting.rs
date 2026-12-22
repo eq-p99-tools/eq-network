@@ -1326,6 +1326,21 @@ impl Feature for Casting {
         )
     }
 
+    fn hears(&self, message: &Message, _world: &World) -> bool {
+        match message {
+            Message::KnightRefresh(_) => self.knights.is_some(),
+            Message::Event(WorldEvent::Spell(SpellUpdate::BarRefresh { slot, .. })) => {
+                self.knights.is_some() && *slot == u32::from(eq_network_game::knights::CAST_SLOT)
+            }
+            Message::Event(
+                WorldEvent::DisciplineReuse(_)
+                | WorldEvent::LinkedReuse(_)
+                | WorldEvent::Discipline(_),
+            ) => true,
+            _ => false,
+        }
+    }
+
     fn admit(&mut self, message: &Message, world: &mut World, now: Instant) -> Result<()> {
         if let (Some(reuse), Message::KnightRefresh(remaining)) = (&mut self.knights, message) {
             reuse.received(*remaining, now);
@@ -1470,7 +1485,7 @@ impl Feature for Casting {
         };
         if world.is_player(*caster_id) && self.guard.late_begin == Some(u32::from(*spell_id)) {
             self.guard.late_begin = None;
-            *message = Message::Withheld;
+            *message = Message::Dropped("the start of a cast given up as unanswered");
         }
     }
 

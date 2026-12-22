@@ -551,9 +551,10 @@ heard only after the admission, its words in the event alone:
 - `tasks::TaskAnswer::History { history }`: a finished task's done steps, as
   asked for.
 
-`Capability::Tasks` covers five commands. It is offered only on a local
-stock `EQEmu` session until its live row passes, because a wrong
-acceptance can bring down a zone other players share. Each refusal is
+`Capability::Tasks` covers five commands. A wrong acceptance can crash a
+stock `EQEmu` zone, so it is offered there only with
+`ClientConfig::local_only`, where no one else's zone is at risk; a live check
+doesn't lift that. Each refusal is
 `tasks::TaskAnswer::Refused { reason }`, and nothing is sent:
 
 - `TaskCommand::Accept { generation, task_id }` sends `OP_AcceptNewTask` (12 bytes:

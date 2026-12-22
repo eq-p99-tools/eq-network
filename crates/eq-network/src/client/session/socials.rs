@@ -226,7 +226,10 @@ impl Feature for Socials {
             *message = answer
                 .target
                 .filter(|id| current && world.visible(*id))
-                .map_or(Message::Withheld, Message::AssistSelection);
+                .map_or(
+                    Message::Dropped("an assist answer to nothing current"),
+                    Message::AssistSelection,
+                );
         } else if let Some(pending) = &mut self.assist {
             pending.superseded |= world.owns_death(event)
                 || matches!(event, WorldEvent::Despawn(id) if *id == pending.assistee)

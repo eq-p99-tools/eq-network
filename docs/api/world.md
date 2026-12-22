@@ -253,7 +253,7 @@ timer, not a deadline. The session does no timer arithmetic and keeps no
 timers; it publishes each as received. Points, experience and timers change
 no effect, so they bring no `hazards::HazardAnswer::LiquidRevision`.
 
-Since checklist 6.548 a local TAKP session publishes `EQMac`'s AA facts the
+Since checklist 6.548 a TAKP session publishes `EQMac`'s AA facts the
 same way, from TAKP's layouts, keyed by the Mac AA id the client knows:
 `OP_RespondAA` 0x1542 (227 bytes: a first byte TAKP fills with the points
 spent, inferred from its use, then 226 rank bytes, id `r + 1` at `r + 1`;
@@ -265,15 +265,14 @@ sent, which TAKP makes the rank times 16) as `Update::MacSelections` and its
 `OP_AAAction` 0x1442, keyed by the Mac AA id, as `Update::MacTimer`. `EQMac`
 servers send no definitions, so no Mac fact enters the environmental sums.
 Quarm shares the decoding, assumed as TAKP, but isn't offered it until its
-own attended row; remote TAKP waits for the local row. An unreadable Mac
+own attended row. An unreadable Mac
 packet withdraws as its Titanium kind does, and a timer withdraws nothing.
 
 Since checklist 6.556 the session can send Titanium's AA requests. Since
-6.581 `Capability::AlternateAdvancement` is listed under the same gate as
-the facts: only on a local stock `EQEmu` or local TAKP session, until their
-live rows (6.556, 6.562) pass. Public `EQEmu`, P99, Quarm and RoF2 never
-list it, local or not, and there the three commands are refused as not
-offered. On a local TAKP session only the split goes (below): Train and
+6.581 `Capability::AlternateAdvancement` is listed on every stock `EQEmu`
+and TAKP session, from source; their live rows (6.556, 6.562) are owed. P99,
+Quarm and RoF2 never list it, and there the three commands are refused as
+not offered. On TAKP only the split goes (below): Train and
 Activate stay refused until the client's AA data is read (R49-41b).
 `AdvancementCommand::Train { rank_id }` buys a
 rank, `AdvancementCommand::Activate { rank_id, target }` uses an owned
@@ -333,9 +332,9 @@ own selection does not prove. Turning the split on needs a known level of
 51 or more (`Refusal::LevelTooLow`, or `Refusal::Unknown` when the level
 isn't known): TAKP takes `on N` at any level and turns it off again below
 51 at the next experience change, so ours is 51, inferred until R49-41.
-Turning it off goes at any level. The capability waits for a local TAKP
-live row; Quarm, assumed as TAKP, waits for its own attended row, and P99
-is never offered it.
+Turning it off goes at any level. TAKP offers it from source, its live row
+owed; Quarm, assumed as TAKP, waits for its own attended row, and P99 is
+never offered it.
 
 Malformed packets withdraw their affected observation. An unreadable
 profile withdraws its points with its selections (`Update::Points(None)`),
@@ -347,9 +346,7 @@ malformed definition withdraws cached definitions; `OP_ClearAA` withdraws the
 whole AA view until replacement facts arrive. These withdrawals never supply
 an empty selection. The local effect-list bound is 256 records per definition;
 staging and definition retention are separately bounded at 4096. Exceeding a
-bound withholds observations. This feature sends no packets, offers no AA
-commands, and is absent from P99, Quarm, RoF2, remote EQEmu and remote TAKP
-feature sets.
+bound withholds observations.
 
 [EQEmu Titanium AA layouts](https://github.com/EQEmu/EQEmu/blob/f5ec714c8835b2afd2be1812bb9033ff70a17a64/common/patches/titanium_structs.h#L3229-L3261)
 [EQEmu AA encoders](https://github.com/EQEmu/EQEmu/blob/f5ec714c8835b2afd2be1812bb9033ff70a17a64/common/patches/titanium.cpp#L1749-L1816)
@@ -442,19 +439,26 @@ servers read.
 ## Server message gaps
 
 `ClientEvent::Gap(Box<Gap>)` tells of a server message the session dropped
-or could not read. `Gap` names its `stage` (login, world or zone), the
-configured `server`, its `dialect`, the short `zone` (empty at the login
-and the world, and at a zone until that zone has named itself), the `opcode`, the generation's table `name` where one lists it, and
-the `kind`:
+or could not read. A packet is judged once everything has had its chance to
+take it: whatever nothing took is a gap, and the generation's table only says
+why. `Gap` names its `stage` (login, world or zone), the configured `server`,
+its `dialect`, the short `zone` (empty at the login and the world, and at a
+zone until that zone has named itself), the `opcode`, the generation's table
+`name` where one lists it, and the `kind`:
 
 - `Unlisted`: no table row lists the opcode.
 - `Unread { reason }`: listed, and left unread for the row's reason.
 - `ReadElsewhere`: listed as read only at another stage.
 - `PartlyRead { parts }`: read all but these parts, which work to come reads.
-- `UnknownKind { kind }`: a kind of the message no server is known to send.
+  Counted once a stage, since every arrival leaves the same parts.
+- `UnknownKind { kind }`: a kind of the message nothing reads.
   A stage counts at most `MOST_KINDS` (4,096) kinds apart; the rest are
   counted under `MORE_KINDS`.
 - `Unreadable { part, error }`: the decoders could not read it.
+- `Dropped { reason }`: the stage reads it, but nothing took this one, or the
+  part that reads it turned it away: a repeat, an answer to nothing asked, a
+  message in the wrong phase. The reason is fixed words, and the record never
+  carries a sample.
 - `Skipped { reason }`: listed as holding nothing worth reading. Counted, but
   `GapKind::is_gap` is false.
 
@@ -466,8 +470,8 @@ gap in an attempt carries `sample`, the first `SAMPLE_BYTES` (256) of the body
 in hex, at the zone only; login and world records never carry one, and their
 `Unreadable` errors are the decoders' fixed words. A zone sample may hold what
 other players said or their names, so a host keeps it local. No record names
-a host, an address, the account or a character. The diagnostic lines the
-session wrote before are unchanged.
+a host, an address, the account or a character. The first message of an opcode
+that nothing took also writes a diagnostic line.
 
 
 ## Local EQEmu fixture cleanup

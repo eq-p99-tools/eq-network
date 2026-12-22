@@ -1,8 +1,8 @@
 //! What the player asks of the journal: to take an offered task, decline
 //! an offer, cancel an entry, a finished task's steps, and `/tasktimers`
-//! (checklist 6.555). Only a local `EQEmu` session offers them until the
-//! live row passes, because a wrong acceptance can bring down a zone that
-//! other players share.
+//! (checklist 6.555). A wrong acceptance can bring down a zone, so only a
+//! session on the player's own network offers them
+//! (`Setup::zone_crash_risk`), and each is checked here first.
 //!
 //! Each guard answers a fault in stock `EQEmu`'s handlers
 //! (`zone/client_packet.cpp`, `zone/task_client_state.cpp`):
