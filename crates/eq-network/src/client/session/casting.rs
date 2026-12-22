@@ -529,13 +529,16 @@ impl Casting {
     }
 
     /// Titanium policies with the class ability casting slot.
-    pub(super) fn with_titanium_combat(song_stop: bool, knight_estimate: Duration) -> Self {
+    pub(super) fn with_titanium_combat(
+        song_stop: bool,
+        knight_estimate: impl Into<Option<Duration>>,
+    ) -> Self {
         let mut casting = if song_stop {
             Self::with_song_stop()
         } else {
             Self::default()
         };
-        casting.knights = Some(knights::Reuse::new(knight_estimate));
+        casting.knights = knight_estimate.into().map(knights::Reuse::new);
         casting.use_disciplines = DisciplineUse::Titanium;
         casting.song_rules = SongRules::Titanium;
         casting
@@ -574,11 +577,12 @@ impl Casting {
         self
     }
 
-    /// Stock `EQMacEmu` rewrites the received start of selected Luclin ports.
-    pub(super) fn with_luclin_port_begins() -> Self {
+    /// Takes the start of some Luclin ports under another number, where the
+    /// server sends it so.
+    pub(super) fn with_luclin_port_begins(renamed: bool) -> Self {
         Self {
             guard: CastGuard {
-                luclin_port_begins: true,
+                luclin_port_begins: renamed,
                 ..CastGuard::default()
             },
             ..Self::default()

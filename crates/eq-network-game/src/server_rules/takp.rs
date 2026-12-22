@@ -1,10 +1,14 @@
 //! Stock TAKP (`EQMacEmu`), from its source at 44afcbf.
 
-use super::{decided, program, source, unused, PeerClose, Server, ServerRules, Worlds};
+use super::{
+    assumed, decided, program, source, unused, CoinSplit, PeerClose, PetOrders, Server,
+    ServerRules, Worlds,
+};
 use crate::{
     inventory::{ItemRules, MoveRules},
     spell_tables::ProviderPolicy,
 };
+use std::time::Duration;
 
 pub(super) const RULES: ServerRules = ServerRules {
     server: Server::Takp,
@@ -51,6 +55,11 @@ pub(super) const RULES: ServerRules = ServerRules {
         false,
         "what the EQMac program does there is not read, so it is refused",
     ),
+    same_zone_bind_reply: assumed(
+        None,
+        "not read; Quarm's stand-in was read in its own source only",
+    ),
+    bind_offer_means_death: assumed(false, "not read; a death packet is waited for"),
     spell_landing_flag: source(
         Some(0),
         "zone/spells.cpp sends 0 to everyone near as a spell lands, before its last checks",
@@ -65,4 +74,24 @@ pub(super) const RULES: ServerRules = ServerRules {
         Some(MoveRules::Takp),
         "ItemInstance::IsSlotAllowed, and Client::SwapItemResync disconnects after a refused move",
     ),
+    coin_split: source(
+        CoinSplit::Answered,
+        "Client::Handle_OP_Split: a refusal's line, then four additions to the purse",
+    ),
+    loot_empty_cursor: source(
+        true,
+        "the rule CheckCursorEmptyWhenLooting defaults to true",
+    ),
+    loot_item_pace: source(
+        Some(Duration::from_millis(10)),
+        "zone/corpse.cpp loot_cooldown_timer; Corpse::LootCorpseItem ends the loot for one sooner",
+    ),
+    ranged_rank: unused(None, "ranged attacks are not offered there yet"),
+    knight_reuse: unused(None, "the session has no such timer there"),
+    luclin_port_begins: source(true, "Mob::DoCastSpell reports them as 2935"),
+    own_death_report: source(
+        Some(-11),
+        "zone/attack.cpp Mob::HasDied takes below -10 as dead; no report goes out yet",
+    ),
+    pet_orders: source(PetOrders::EqMac, "Handle_OP_PetCommands and zone/pets.h"),
 };

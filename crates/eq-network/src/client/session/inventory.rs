@@ -34,6 +34,7 @@ use eq_network_game::merchant::MerchantCommand;
 use eq_network_game::money::CoinAnswer;
 use eq_network_game::poisons::PoisonCommand;
 use eq_network_game::poisons::PoisoningAnswer;
+use eq_network_game::server_rules::ServerRules;
 use eq_network_game::{bandolier::BandolierCommand, stamp::Stamped};
 use eq_network_game::{
     exchange::ExchangeUpdate,
@@ -669,29 +670,32 @@ impl Belongings {
     #[cfg(test)]
     pub(super) fn new(auto_eat: eq_network_game::food::AutoEat) -> Self {
         Self::under(
-            MoveRules::EqEmu,
+            eq_network_game::server_rules::Server::EqEmu.rules(),
             Quotes::WithRate,
             Allowances::STANDARD,
             auto_eat,
         )
+        .unwrap()
     }
 
-    /// Belongings whose items the player moves under a server type's
-    /// `rules`, with what else it `allows`, and merchant packets priced as
+    /// Belongings whose items the player moves under a server's `rules`, or
+    /// none where it has none for them, with what else it `allows`, and merchant packets priced as
     /// `quotes` says. Without meals the session never eats; with them it
     /// eats and drinks when the server's own client would, by the rules'
     /// threshold.
     pub(super) fn under(
-        rules: MoveRules,
+        rules: &ServerRules,
         quotes: Quotes,
         allows: Allowances,
         auto_eat: eq_network_game::food::AutoEat,
-    ) -> Self {
+    ) -> Option<Self> {
+        let sharing = sharing::Sharing::new(rules.coin_split.value);
+        let rules = rules.inventory_moves.value?;
         let hungry = match rules {
             MoveRules::EqEmu => eq_network_game::food::HUNGRY,
             MoveRules::Takp | MoveRules::Quarm => eq_network_game::food::TAKP_HUNGRY,
         };
-        Self {
+        Some(Self {
             allows,
             rules,
             moves: MoveOrder::default(),
@@ -700,13 +704,10 @@ impl Belongings {
             merchant: OpenMerchant::default(),
             quotes,
             meals: meals::Meals::new(auto_eat, hungry),
-            sharing: match rules {
-                MoveRules::EqEmu => sharing::Sharing::default(),
-                MoveRules::Takp | MoveRules::Quarm => sharing::Sharing::eqmac(),
-            },
+            sharing,
             poisons: poisons::Poisons::default(),
             heard: false,
-        }
+        })
     }
 
     /// Moves an item, predicting where it lands until the server refuses the
@@ -1341,7 +1342,7 @@ pub(super) fn merchant_view(message: &mut Message) {
 impl Feature for Belongings {
     #[cfg(test)]
     fn kept_rules(&self) -> Vec<(&'static str, String)> {
-        vec![("coin_split", self.sharing.split_rule().into())]
+        vec![("coin_split", format!("{:?}", self.sharing.split_rule()))]
     }
 
     /// A bandolier swap's moves are predicted by its own feature, and

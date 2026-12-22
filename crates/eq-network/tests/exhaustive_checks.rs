@@ -185,7 +185,6 @@ const NAMED_FIELDS: &[&str] = &[
     "eq-network/src/client/session/character.rs",
     "eq-network/src/client/session/confirmations.rs",
     "eq-network/src/client/session/duel.rs",
-    "eq-network/src/client/session/inventory/sharing.rs",
     "eq-network/src/client/session/listing.rs",
     "eq-network/src/client/session/resurrection.rs",
     "eq-network/src/client/session/socials.rs",

@@ -20,6 +20,7 @@ use crate::{
     GameDialect,
 };
 use serde::Serialize;
+use std::time::Duration;
 
 mod eqemu;
 mod eqemu_rof2;
@@ -302,6 +303,14 @@ server_rules! {
     peer_close: PeerClose,
     /// Whether a zone line inside the zone moves the player locally
     same_zone_line: bool,
+    /// The zone number that stands for this zone when a bind move is approved
+    ///
+    /// None where the approval names the zone itself.
+    same_zone_bind_reply: Option<u16>,
+    /// Whether an unasked move to the bind point says the player died
+    ///
+    /// Before, or in place of, a death packet.
+    bind_offer_means_death: bool,
     /// The effect flag that says a spell landed
     ///
     /// On the server's spell action, so that a front end can draw it.
@@ -322,6 +331,76 @@ server_rules! {
     ///
     /// The session checks moves by it and a front end plans them by it.
     inventory_moves: Option<MoveRules>,
+    /// Whether a split of coins is answered
+    coin_split: CoinSplit,
+    /// Whether looting needs an empty cursor
+    loot_empty_cursor: bool,
+    /// The least time between two item requests on a corpse
+    ///
+    /// The server ends the loot for one sent sooner.
+    loot_item_pace: Option<Duration>,
+    /// What a ranged attack needs to know of the skill
+    ///
+    /// None where the session offers no ranged attacks.
+    ranged_rank: Option<RangedRank>,
+    /// How long Lay on Hands and Harm Touch take to come back
+    ///
+    /// Shown until the server says. None where the session has no such timer.
+    knight_reuse: Option<Duration>,
+    /// Whether the server renames the start of some Luclin port spells
+    luclin_port_begins: bool,
+    /// The hit points at which the client reports its own death
+    ///
+    /// None where the server names every death itself.
+    own_death_report: Option<i32>,
+    /// Which pet orders are taken
+    pet_orders: PetOrders,
+}
+
+/// What the server says after the player splits coins with the group.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CoinSplit {
+    /// Only the player's own share, once it goes through. A refusal says
+    /// nothing.
+    Silent,
+    /// A refusal, or what each kind of coin came to; one split at a time.
+    Answered,
+}
+
+/// What must be known of a skill before a ranged attack is sent.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RangedRank {
+    /// Nothing: the server checks the cap of the class and level, which the
+    /// profile does not carry. The rank it reports can be zero for a first
+    /// use it allows.
+    ServerCap,
+    /// A positive rank in the profile.
+    ReportedRank,
+}
+
+/// The pet orders a server takes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PetOrders {
+    /// The classic ones
+    /// ([`PetCommand::in_classic_order_set`](crate::pets::PetCommand::in_classic_order_set)).
+    Classic,
+    /// Every one.
+    Expanded,
+    /// Those TAKP and Quarm know
+    /// ([`PetCommand::on_eqmac`](crate::pets::PetCommand::on_eqmac)).
+    EqMac,
+}
+
+impl PetOrders {
+    /// Whether the server takes the order.
+    #[must_use]
+    pub const fn allows(self, order: crate::pets::PetCommand) -> bool {
+        match self {
+            Self::Classic => order.in_classic_order_set(),
+            Self::Expanded => true,
+            Self::EqMac => order.on_eqmac(),
+        }
+    }
 }
 
 /// The worlds of a login server's list that belong to a server.

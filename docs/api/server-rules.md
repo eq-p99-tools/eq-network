@@ -84,11 +84,21 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `event_saves` | assumed | as on EQEmu; the Titanium program sends them |
 | `peer_close` | watched there | a finished camp ends in a close with no reason |
 | `same_zone_line` | client program | the Titanium program moves the player itself (0x48aaa6) |
+| `same_zone_bind_reply` | assumed | as on EQEmu |
+| `bind_offer_means_death` | assumed | as on EQEmu |
 | `spell_landing_flag` | assumed | as on EQEmu |
 | `considers_by_level` | assumed | as on EQEmu: the reply carries the color |
 | `chat_link_growth` | not used | how its chat handler treats a link is not known, so nothing is held back |
 | `eqmac_item_records` | not used | only EQMac items are read by it |
 | `inventory_moves` | assumed | as on EQEmu |
+| `coin_split` | assumed | as on EQEmu |
+| `loot_empty_cursor` | assumed | as on EQEmu |
+| `loot_item_pace` | assumed | as on EQEmu |
+| `ranged_rank` | assumed | whether a first use at rank zero is allowed there is not known, so none is sent |
+| `knight_reuse` | assumed | once in a game day, as the classic abilities were (6.399) |
+| `luclin_port_begins` | assumed | as on EQEmu |
+| `own_death_report` | not used | the session makes no such report there |
+| `pet_orders` | assumed | the classic orders; whether hold, feign, no cast and focus work there is not checked |
 
 ### EQEmu
 
@@ -107,11 +117,21 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `event_saves` | server source | zone/client_packet.cpp saves on any OP_Save |
 | `peer_close` | server source | the server answers a logout, and that reply ends the camp |
 | `same_zone_line` | client program | the Titanium program moves the player itself (0x48aaa6) |
+| `same_zone_bind_reply` | assumed | no other number was ever read or seen |
+| `bind_offer_means_death` | assumed | a death is named by its own packet; what else moves a player home is not read |
 | `spell_landing_flag` | server source | Mob::SpellOnTarget sends 4 for each target it lands on |
 | `considers_by_level` | server source | the reply carries the color |
 | `chat_link_growth` | server source | TitaniumToServerSayLink grows each link, and ChannelMessageReceived has a 4,096-byte buffer |
 | `eqmac_item_records` | not used | only EQMac items are read by it |
 | `inventory_moves` | server source | Client::SwapItem |
+| `coin_split` | server source | Client::Handle_OP_Split and Group::SplitMoney |
+| `loot_empty_cursor` | assumed | no such check was read; the server judges each item |
+| `loot_item_pace` | assumed | no such timer was read |
+| `ranged_rank` | server source | the server checks the skill's cap for the class and level |
+| `knight_reuse` | server source | common/features.h LayOnHandsReuseTime and HarmTouchReuseTime |
+| `luclin_port_begins` | assumed | no renamed start was ever seen |
+| `own_death_report` | not used | the session makes no such report there |
+| `pet_orders` | server source | Client::Handle_OP_PetCommands |
 
 ### TAKP
 
@@ -130,11 +150,21 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `event_saves` | not used | whether the EQMac program saves on events is not read |
 | `peer_close` | server source | the server answers a logout, and that reply ends the camp |
 | `same_zone_line` | not used | what the EQMac program does there is not read, so it is refused |
+| `same_zone_bind_reply` | assumed | not read; Quarm's stand-in was read in its own source only |
+| `bind_offer_means_death` | assumed | not read; a death packet is waited for |
 | `spell_landing_flag` | server source | zone/spells.cpp sends 0 to everyone near as a spell lands, before its last checks |
 | `considers_by_level` | server source | the reply carries the color |
 | `chat_link_growth` | not used | how its chat handler treats a link is not read |
 | `eqmac_item_records` | server source | the item's type and charges say whether it stacks |
 | `inventory_moves` | server source | ItemInstance::IsSlotAllowed, and Client::SwapItemResync disconnects after a refused move |
+| `coin_split` | server source | Client::Handle_OP_Split: a refusal's line, then four additions to the purse |
+| `loot_empty_cursor` | server source | the rule CheckCursorEmptyWhenLooting defaults to true |
+| `loot_item_pace` | server source | zone/corpse.cpp loot_cooldown_timer; Corpse::LootCorpseItem ends the loot for one sooner |
+| `ranged_rank` | not used | ranged attacks are not offered there yet |
+| `knight_reuse` | not used | the session has no such timer there |
+| `luclin_port_begins` | server source | Mob::DoCastSpell reports them as 2935 |
+| `own_death_report` | server source | zone/attack.cpp Mob::HasDied takes below -10 as dead; no report goes out yet |
+| `pet_orders` | server source | Handle_OP_PetCommands and zone/pets.h |
 
 ### Quarm
 
@@ -153,10 +183,20 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `event_saves` | not used | whether the EQMac program saves on events is not read |
 | `peer_close` | server source | the server answers a logout, and that reply ends the camp |
 | `same_zone_line` | not used | what the EQMac program does there is not read, so it is refused |
+| `same_zone_bind_reply` | server source | zone/worldserver.cpp puts zone 185 in the approval of a bind move within the zone |
+| `bind_offer_means_death` | server source | its only unasked move to the bind point is the one a death makes |
 | `spell_landing_flag` | assumed | as on TAKP, whose server this one comes from |
 | `considers_by_level` | server source | the reply carries the color |
 | `chat_link_growth` | not used | how its chat handler treats a link is not read |
 | `eqmac_item_records` | server source | byte 276 of the item says whether it stacks |
 | `inventory_moves` | server source | its own SwapItem checks |
+| `coin_split` | server source | Client::Handle_OP_Split: a refusal's line, then four additions to the purse |
+| `loot_empty_cursor` | server source | the rule CheckCursorEmptyWhenLooting defaults to true |
+| `loot_item_pace` | server source | zone/corpse.cpp loot_cooldown_timer; Corpse::LootCorpseItem ends the loot for one sooner |
+| `ranged_rank` | not used | ranged attacks are not offered there yet |
+| `knight_reuse` | not used | the session has no such timer there |
+| `luclin_port_begins` | assumed | not read there, though TAKP's server does it |
+| `own_death_report` | not used | whether it leaves deaths to the client is not read |
+| `pet_orders` | server source | Handle_OP_PetCommands and zone/pets.h |
 
 <!-- end of evidence -->

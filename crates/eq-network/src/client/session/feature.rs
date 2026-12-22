@@ -846,8 +846,8 @@ pub(super) trait Feature {
         self.observe(message, world, out)
     }
 
-    /// The server's rules this feature keeps for itself, by name, for the
-    /// table of every server's rules (`servers/rule_table_tests.rs`).
+    /// The server's rules this feature was built with, by name, for the test
+    /// that holds them to its server's own (`servers/rule_table_tests.rs`).
     #[cfg(test)]
     fn kept_rules(&self) -> Vec<(&'static str, String)> {
         Vec::new()

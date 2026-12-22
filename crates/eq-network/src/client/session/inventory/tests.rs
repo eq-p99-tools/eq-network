@@ -1,6 +1,7 @@
 use super::super::{actions::Held, feature::testing};
 use super::*;
 use eq_network_game::exchange::TradeCommand;
+use eq_network_game::server_rules::{CoinSplit, Server};
 use eq_network_game::spells::CastCommand;
 use eq_network_game::stamp::Stamp;
 use eq_network_game::{
@@ -123,11 +124,12 @@ fn an_observer_keeps_inventory_and_coins_without_sending_actions() {
 #[test]
 fn an_observer_distinguishes_an_empty_snapshot_from_no_inventory() {
     let mut belongings = Belongings::under(
-        MoveRules::Takp,
+        Server::Takp.rules(),
         Quotes::of(eq_network_game::GameDialect::EqMac),
         Allowances::default(),
         eq_network_game::food::AutoEat::default(),
-    );
+    )
+    .unwrap();
     let mut world = World::new(5);
     assert!(!world.inventory.received());
     belongings
@@ -1273,11 +1275,12 @@ fn the_admission_reports_the_inventory_staged_before_it() {
 /// (23).
 fn admitted_on_takp() -> (Belongings, World) {
     let mut belongings = Belongings::under(
-        MoveRules::Takp,
+        Server::Takp.rules(),
         Quotes::BeforeRate,
         Allowances::STANDARD,
         eq_network_game::food::AutoEat::default(),
-    );
+    )
+    .unwrap();
     let mut world = World::new(5);
     let mut ration = item(22);
     ration.rules.item_type = 14;
@@ -3054,7 +3057,7 @@ fn eqmac_split(
 ) {
     let (mut belongings, mut world, _) = with_gold();
     belongings.allows.splitting = true;
-    belongings.sharing = sharing::Sharing::eqmac();
+    belongings.sharing = sharing::Sharing::new(CoinSplit::Answered);
     *world.grouped = true;
     world.coins.wallet.purse = Some(purse);
     let command = ClientCommand::Coins(Stamp::now(5).on(CoinCommand::Split { coins: asked }));

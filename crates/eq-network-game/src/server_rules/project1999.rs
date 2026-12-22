@@ -2,9 +2,10 @@
 //! public, so a rule here rests on the client program, on what was watched
 //! there, or on a choice; what is only borrowed from stock `EQEmu` says so.
 
-use super::Worlds;
 use super::{assumed, decided, eqemu, program, unused, watched, PeerClose, Server, ServerRules};
+use super::{PetOrders, RangedRank, Worlds};
 use crate::{inventory::ItemRules, spell_tables::ProviderPolicy};
+use std::time::Duration;
 
 /// Its rules come from these where nothing better is known.
 const EQEMU: ServerRules = eqemu::RULES;
@@ -56,6 +57,8 @@ pub(super) const RULES: ServerRules = ServerRules {
         true,
         "the Titanium program moves the player itself (0x48aaa6)",
     ),
+    same_zone_bind_reply: assumed(EQEMU.same_zone_bind_reply.value, "as on EQEmu"),
+    bind_offer_means_death: assumed(EQEMU.bind_offer_means_death.value, "as on EQEmu"),
     spell_landing_flag: assumed(EQEMU.spell_landing_flag.value, "as on EQEmu"),
     considers_by_level: assumed(
         EQEMU.considers_by_level.value,
@@ -67,4 +70,21 @@ pub(super) const RULES: ServerRules = ServerRules {
     ),
     eqmac_item_records: unused(ItemRules::Takp, "only EQMac items are read by it"),
     inventory_moves: assumed(EQEMU.inventory_moves.value, "as on EQEmu"),
+    coin_split: assumed(EQEMU.coin_split.value, "as on EQEmu"),
+    loot_empty_cursor: assumed(EQEMU.loot_empty_cursor.value, "as on EQEmu"),
+    loot_item_pace: assumed(EQEMU.loot_item_pace.value, "as on EQEmu"),
+    ranged_rank: assumed(
+        Some(RangedRank::ReportedRank),
+        "whether a first use at rank zero is allowed there is not known, so none is sent",
+    ),
+    knight_reuse: assumed(
+        Some(Duration::from_mins(72)),
+        "once in a game day, as the classic abilities were (6.399)",
+    ),
+    luclin_port_begins: assumed(EQEMU.luclin_port_begins.value, "as on EQEmu"),
+    own_death_report: unused(None, "the session makes no such report there"),
+    pet_orders: assumed(
+        PetOrders::Classic,
+        "the classic orders; whether hold, feign, no cast and focus work there is not checked",
+    ),
 };

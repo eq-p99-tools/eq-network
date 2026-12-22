@@ -1,11 +1,12 @@
 //! Project Quarm, from its source at fc75fcf.
 
-use super::Worlds;
 use super::{assumed, decided, program, source, takp, unused, PeerClose, Server, ServerRules};
+use super::{CoinSplit, PetOrders, Worlds};
 use crate::{
     inventory::{ItemRules, MoveRules},
     spell_tables::ProviderPolicy,
 };
+use std::time::Duration;
 
 pub(super) const RULES: ServerRules = ServerRules {
     server: Server::Quarm,
@@ -49,6 +50,14 @@ pub(super) const RULES: ServerRules = ServerRules {
         false,
         "what the EQMac program does there is not read, so it is refused",
     ),
+    same_zone_bind_reply: source(
+        Some(185),
+        "zone/worldserver.cpp puts zone 185 in the approval of a bind move within the zone",
+    ),
+    bind_offer_means_death: source(
+        true,
+        "its only unasked move to the bind point is the one a death makes",
+    ),
     spell_landing_flag: assumed(
         takp::RULES.spell_landing_flag.value,
         "as on TAKP, whose server this one comes from",
@@ -60,4 +69,21 @@ pub(super) const RULES: ServerRules = ServerRules {
         "byte 276 of the item says whether it stacks",
     ),
     inventory_moves: source(Some(MoveRules::Quarm), "its own SwapItem checks"),
+    coin_split: source(
+        CoinSplit::Answered,
+        "Client::Handle_OP_Split: a refusal's line, then four additions to the purse",
+    ),
+    loot_empty_cursor: source(
+        true,
+        "the rule CheckCursorEmptyWhenLooting defaults to true",
+    ),
+    loot_item_pace: source(
+        Some(Duration::from_millis(10)),
+        "zone/corpse.cpp loot_cooldown_timer; Corpse::LootCorpseItem ends the loot for one sooner",
+    ),
+    ranged_rank: unused(None, "ranged attacks are not offered there yet"),
+    knight_reuse: unused(None, "the session has no such timer there"),
+    luclin_port_begins: assumed(false, "not read there, though TAKP's server does it"),
+    own_death_report: unused(None, "whether it leaves deaths to the client is not read"),
+    pet_orders: source(PetOrders::EqMac, "Handle_OP_PetCommands and zone/pets.h"),
 };

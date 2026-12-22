@@ -1,12 +1,16 @@
 //! Stock `EQEmu`, played with the Titanium client. File names are the
 //! server's own.
 
-use super::{decided, program, source, unused, PeerClose, Server, ServerRules, Worlds};
+use super::{
+    assumed, decided, program, source, unused, CoinSplit, PeerClose, PetOrders, RangedRank, Server,
+    ServerRules, Worlds,
+};
 use crate::{
     chat::LinkExpansion,
     inventory::{ItemRules, MoveRules},
     spell_tables::ProviderPolicy,
 };
+use std::time::Duration;
 
 pub(super) const RULES: ServerRules = ServerRules {
     server: Server::EqEmu,
@@ -32,6 +36,11 @@ pub(super) const RULES: ServerRules = ServerRules {
     event_saves: source(true, "zone/client_packet.cpp saves on any OP_Save"),
     peer_close: source(PeerClose::Failure, "the server answers a logout, and that reply ends the camp"),
     same_zone_line: program(true, "the Titanium program moves the player itself (0x48aaa6)"),
+    same_zone_bind_reply: assumed(None, "no other number was ever read or seen"),
+    bind_offer_means_death: assumed(
+        false,
+        "a death is named by its own packet; what else moves a player home is not read",
+    ),
     spell_landing_flag: source(Some(4), "Mob::SpellOnTarget sends 4 for each target it lands on"),
     considers_by_level: source(false, "the reply carries the color"),
     chat_link_growth: source(
@@ -40,4 +49,18 @@ pub(super) const RULES: ServerRules = ServerRules {
     ),
     eqmac_item_records: unused(ItemRules::Takp, "only EQMac items are read by it"),
     inventory_moves: source(Some(MoveRules::EqEmu), "Client::SwapItem"),
+    coin_split: source(CoinSplit::Silent, "Client::Handle_OP_Split and Group::SplitMoney"),
+    loot_empty_cursor: assumed(false, "no such check was read; the server judges each item"),
+    loot_item_pace: assumed(None, "no such timer was read"),
+    ranged_rank: source(
+        Some(RangedRank::ServerCap),
+        "the server checks the skill's cap for the class and level",
+    ),
+    knight_reuse: source(
+        Some(Duration::from_secs(4300)),
+        "common/features.h LayOnHandsReuseTime and HarmTouchReuseTime",
+    ),
+    luclin_port_begins: assumed(false, "no renamed start was ever seen"),
+    own_death_report: unused(None, "the session makes no such report there"),
+    pet_orders: source(PetOrders::Expanded, "Client::Handle_OP_PetCommands"),
 };

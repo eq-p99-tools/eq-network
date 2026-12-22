@@ -1,6 +1,7 @@
 use super::*;
 use crate::world::Capability;
 use eq_network_game::chat::LinkExpansion;
+use eq_network_game::inventory::MoveRules;
 use eq_network_game::movement::MotionCommand;
 use eq_network_game::{
     command::titanium_camp,

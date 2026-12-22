@@ -156,7 +156,11 @@ fn rules(protocol: ServerProtocol) -> BTreeMap<&'static str, String> {
     let player = eq_network_game::food::AutoEat::default();
     for provided in server.features(&Setup::new("Tester", player)) {
         for (name, value) in provided.feature.kept_rules() {
-            assert!(rules.insert(name, value).is_none(), "{name} is kept twice");
+            // A feature built with a rule holds its own server's.
+            match rules.get(name) {
+                Some(listed) => assert_eq!(*listed, value, "{protocol:?} {name}"),
+                None => _ = rules.insert(name, value),
+            }
         }
     }
     rules
