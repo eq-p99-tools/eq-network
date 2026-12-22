@@ -224,8 +224,9 @@ impl OpenContainer {
         }
         if request.to.is_world() {
             let items = world.inventory.items();
-            let source = items
-                .get(&request.from)
+            let source = world
+                .inventory
+                .usable(request.from)?
                 .ok_or("Choose an item on the cursor")?;
             Refused::unless(
                 request.from == InventorySlot::CURSOR
@@ -990,8 +991,11 @@ fn station_ingredients(
     if items.peek().is_none() {
         return Err("Place the ingredients in the world container first.");
     }
-    if items.any(|item| item.stack_count.is_some_and(|count| count != 1)) {
-        return Err("Place one unit of each ingredient in its own slot.");
+    for item in items {
+        inventory.usable(item.slot)?;
+        if item.stack_count.is_some_and(|count| count != 1) {
+            return Err("Place one unit of each ingredient in its own slot.");
+        }
     }
     Ok(())
 }

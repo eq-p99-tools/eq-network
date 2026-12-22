@@ -40,6 +40,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Lint all targets
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      # A default build leaves out the RoF2 client.
+      - name: Clippy with default features
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test with default features
+        run: cargo test --workspace --all-targets
       - name: Test all targets
         run: cargo test --workspace --all-targets --all-features
       # --all-targets leaves the doctests out.
@@ -70,6 +75,11 @@ jobs:
           shared-key: windows
       - name: Lint all targets
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      # A default build leaves out the RoF2 client.
+      - name: Clippy with default features
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test with default features
+        run: cargo test --workspace --all-targets
       - name: Test all targets
         run: cargo test --workspace --all-targets --all-features
       # --all-targets leaves the doctests out.

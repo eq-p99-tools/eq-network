@@ -6,6 +6,12 @@ use std::fmt;
 
 #[cfg(test)]
 mod eqmac_level_tests;
+#[cfg(feature = "rof2")]
+mod rof2;
+#[cfg(not(feature = "rof2"))]
+pub use crate::rof2_off::read as rof2;
+#[cfg(feature = "rof2")]
+pub use rof2::{read as rof2, READS as ROF2_READS};
 
 /// `OP_LogoutReply`: the server ends the session after a logout. Sent by
 /// `EQEmu` (`zone/client_process.cpp`, `zone/client_packet.cpp`
@@ -166,6 +172,10 @@ pub enum Part {
     Spells,
     /// The inventory, which can no longer be trusted.
     Inventory,
+    /// Single items of the inventory. Their slots are known to be taken
+    /// ([`inventory::InventoryItem::unreadable`]) and the rest of the
+    /// inventory stands.
+    Item,
     /// The zone's numbered destinations.
     ZonePoints,
     /// The server's offer to move the player.
@@ -181,156 +191,12 @@ impl fmt::Display for Part {
         formatter.write_str(match self {
             Self::Spells => "Spell notification",
             Self::Inventory => "Inventory update",
+            Self::Item => "Inventory item",
             Self::ZonePoints => "Zone-point table",
             Self::ZoneOffer => "Zone transfer offer",
             Self::ZoneAnswer => "Zone transfer answer",
             Self::World => "World update",
         })
-    }
-}
-
-/// The numbers [`rof2`] reads, for the session's coverage table.
-pub const ROF2_READS: [u16; 67] = [
-    crate::rof2_player::SPAWN_OPCODE,
-    crate::rof2_player::POSITION_OPCODE,
-    crate::rof2_player::DESPAWN_OPCODE,
-    crate::rof2_looks::APPEARANCE_OPCODE,
-    crate::rof2_looks::SIZE_OPCODE,
-    crate::rof2_looks::HIT_POINTS_OPCODE,
-    crate::rof2_looks::HEALTH_OPCODE,
-    crate::rof2_looks::WEAR_CHANGE_OPCODE,
-    crate::rof2_looks::ANIMATION_OPCODE,
-    crate::rof2_looks::STATES_ADDED_OPCODE,
-    crate::rof2_looks::STATES_REMOVED_OPCODE,
-    crate::rof2_news::DEATH_OPCODE,
-    crate::rof2_news::LEVEL_OPCODE,
-    crate::rof2_news::EXPERIENCE_OPCODE,
-    crate::rof2_news::STAMINA_OPCODE,
-    crate::rof2_news::MONEY_OPCODE,
-    crate::rof2_news::TIME_OPCODE,
-    crate::rof2_news::MANA_OPCODE,
-    crate::rof2_news::DAMAGE_OPCODE,
-    crate::rof2_news::CONSIDER_OPCODE,
-    crate::rof2_news::SKILL_OPCODE,
-    crate::rof2_casting::BEGIN_CAST_OPCODE,
-    crate::rof2_casting::ACTION_OPCODE,
-    crate::rof2_casting::INTERRUPT_OPCODE,
-    crate::rof2_casting::STUN_OPCODE,
-    crate::rof2_casting::ILLUSION_OPCODE,
-    crate::rof2_casting::FACE_OPCODE,
-    crate::rof2_buffs::UPDATE_OPCODE,
-    crate::rof2_buffs::ICONS_OPCODE,
-    crate::rof2_buffs::TARGET_ICONS_OPCODE,
-    crate::rof2_buffs::PET_OPCODE,
-    crate::rof2_spellbook::MEMORIZE_OPCODE,
-    crate::rof2_spellbook::SWAP_OPCODE,
-    crate::rof2_spellbook::DELETE_OPCODE,
-    crate::rof2_pools::MANA_OPCODE,
-    crate::rof2_pools::ENDURANCE_OPCODE,
-    crate::rof2_pools::MANA_PERCENT_OPCODE,
-    crate::rof2_pools::ENDURANCE_PERCENT_OPCODE,
-    crate::rof2_world::SPAWN_DOOR_OPCODE,
-    crate::rof2_world::MOVE_DOOR_OPCODE,
-    crate::rof2_world::GROUND_SPAWN_OPCODE,
-    crate::rof2_world::CLICK_OBJECT_OPCODE,
-    crate::rof2_world::WEATHER_OPCODE,
-    crate::rof2_socials::ROLL_OPCODE,
-    crate::rof2_socials::ASSIST_OPCODE,
-    crate::rof2_socials::YELL_OPCODE,
-    crate::rof2_socials::LEVEL_APPEARANCE_OPCODE,
-    crate::rof2_socials::CAMERA_EFFECT_OPCODE,
-    crate::rof2_socials::PLAY_MP3_OPCODE,
-    crate::rof2_socials::SPELL_EFFECT_OPCODE,
-    crate::rof2_answers::TARGET_OPCODE,
-    crate::rof2_answers::TARGET_OF_TARGET_OPCODE,
-    crate::rof2_answers::CHARM_OPCODE,
-    crate::rof2_answers::CASH_REWARD_OPCODE,
-    crate::rof2_answers::LINKED_REUSE_OPCODE,
-    crate::rof2_answers::BEGGING_OPCODE,
-    crate::rof2_answers::PICK_POCKET_OPCODE,
-    crate::rof2_answers::BIND_WOUND_OPCODE,
-    crate::rof2_notices::SOUND_OPCODE,
-    crate::rof2_notices::RENAME_OPCODE,
-    crate::rof2_notices::NEW_TITLES_OPCODE,
-    crate::rof2_notices::BANKER_CHANGE_OPCODE,
-    crate::rof2_loot_titles::MONEY_OPCODE,
-    crate::rof2_loot_titles::LOOT_COMPLETE_OPCODE,
-    crate::rof2_loot_titles::SURNAME_OPCODE,
-    crate::rof2_loot_titles::TITLE_LIST_OPCODE,
-    crate::rof2_loot_titles::TITLE_OPCODE,
-];
-
-/// What one `RoF2` zone packet says. Only its spawn records (6.510), its
-/// spawns' movement and removal (6.514), how they look and how hurt they
-/// are (6.518), the player's own news and the combat records (6.519), and
-/// casting, stuns and illusions (6.522), buffs (6.527), the spell book and
-/// gems (6.532), the mana and endurance pools (6.538), doors, ground objects
-/// and the weather (6.539), rolls, assists, yells and effects (6.541), and
-/// targets, charms, rewards, reuse and skill answers (6.544), and quest
-/// rewards, renames, new titles and the banker's change (6.549), and corpse
-/// money and the loot close, the surname answer and titles (6.552) are read
-/// yet; a body a reader refuses is unreadable, told by its opcode and length
-/// only.
-#[must_use]
-pub fn rof2(opcode: u16, body: &[u8]) -> Vec<Message> {
-    match opcode {
-        crate::rof2_player::SPAWN_OPCODE => vec![crate::rof2_player::spawn(body).map_or_else(
-            |error| unreadable(Part::World, &error),
-            |spawn| Message::Event(WorldEvent::Spawns(vec![spawn])),
-        )],
-        crate::rof2_player::POSITION_OPCODE => vec![crate::rof2_player::position(body)
-            .map_or_else(|error| unreadable(Part::World, &error), Message::Event)],
-        crate::rof2_player::DESPAWN_OPCODE => vec![crate::rof2_player::despawn(body)
-            .map_or_else(|error| unreadable(Part::World, &error), Message::Event)],
-        _ => rof2_readers(opcode, body).unwrap_or_default(),
-    }
-}
-
-/// What `RoF2`'s readers past the spawn records say of a packet, each with
-/// Titanium's part for its message; None when no reader takes its opcode.
-fn rof2_readers(opcode: u16, body: &[u8]) -> Option<Vec<Message>> {
-    let events = |read: anyhow::Result<Option<Vec<WorldEvent>>>, part| match read {
-        Ok(Some(events)) => Some(events.into_iter().map(Message::Event).collect()),
-        Ok(None) => None,
-        Err(error) => Some(vec![unreadable(part, &error)]),
-    };
-    let one = |read: anyhow::Result<Option<WorldEvent>>, part| {
-        events(read.map(|event| event.map(|event| vec![event])), part)
-    };
-    let spell = |read: anyhow::Result<Option<crate::spells::SpellUpdate>>| {
-        one(
-            read.map(|update| update.map(WorldEvent::Spell)),
-            Part::Spells,
-        )
-    };
-    events(crate::rof2_news::read(opcode, body), Part::World)
-        .or_else(|| one(crate::rof2_looks::read(opcode, body), Part::World))
-        .or_else(|| one(crate::rof2_buffs::read(opcode, body), Part::World))
-        .or_else(|| one(crate::rof2_pools::read(opcode, body), Part::World))
-        .or_else(|| one(crate::rof2_world::read(opcode, body), Part::World))
-        .or_else(|| one(crate::rof2_socials::read(opcode, body), Part::World))
-        .or_else(|| one(crate::rof2_answers::read(opcode, body), Part::World))
-        .or_else(|| one(crate::rof2_notices::read(opcode, body), Part::World))
-        .or_else(|| one(crate::rof2_loot_titles::read(opcode, body), Part::World))
-        .or_else(|| spell(crate::rof2_spellbook::read(opcode, body)))
-        .or_else(|| rof2_casting(opcode, body).map(|message| vec![message]))
-}
-
-/// What one of `RoF2`'s casting messages says, with Titanium's parts: a
-/// spell's beginning or interruption is the spells part's, the rest the
-/// world's. None for another opcode.
-fn rof2_casting(opcode: u16, body: &[u8]) -> Option<Message> {
-    let part = match opcode {
-        crate::rof2_casting::BEGIN_CAST_OPCODE | crate::rof2_casting::INTERRUPT_OPCODE => {
-            Part::Spells
-        }
-        _ => Part::World,
-    };
-    match crate::rof2_casting::read(opcode, body) {
-        Ok(None) => None,
-        Ok(Some(crate::rof2_casting::Casting::Event(event))) => Some(Message::Event(event)),
-        Ok(Some(crate::rof2_casting::Casting::Action(read))) => Some(action(Ok(read))),
-        Err(error) => Some(unreadable(part, &error)),
     }
 }
 
@@ -438,7 +304,7 @@ pub fn titanium(opcode: u16, body: &[u8]) -> Vec<Message> {
             messages.extend(crate::clock::titanium_zone_sky(body).map(sky));
             described(crate::zones::titanium_description(body))
         }
-        _ => match titanium_other(opcode, body) {
+        _ => match titanium_other(opcode, body, &mut messages) {
             Some(message) => message,
             None => return messages,
         },
@@ -477,8 +343,9 @@ fn titanium_raid_news(opcode: u16, body: &[u8], message: Message, messages: &mut
 }
 
 /// What a Titanium packet no other reader took says: the task journal, the
-/// inventory, or the rest of the world; None when nothing reads it.
-fn titanium_other(opcode: u16, body: &[u8]) -> Option<Message> {
+/// spawns, the inventory, or the rest of the world; None when nothing reads
+/// it. What the packet's records skipped is told in `messages`, before it.
+fn titanium_other(opcode: u16, body: &[u8], messages: &mut Vec<Message>) -> Option<Message> {
     use crate::abilities::{BEGGING_OPCODE, PICK_POCKET_OPCODE};
     if opcode == crate::raid::find_pc::REPLY_OPCODE {
         return Some(Message::FindGeometry(
@@ -508,8 +375,14 @@ fn titanium_other(opcode: u16, body: &[u8]) -> Option<Message> {
             },
         ));
     }
+    if crate::world::TITANIUM_SPAWN_OPCODES.contains(&opcode) {
+        return Some(spawns(crate::world::titanium_spawns(body), messages));
+    }
     match inventory::decode(opcode, body) {
-        Ok(Some(update)) => Some(Message::Event(WorldEvent::Inventory(update))),
+        Ok(Some(update)) => {
+            messages.extend(unreadable_items(&update));
+            Some(Message::Event(WorldEvent::Inventory(update)))
+        }
         Err(error) => Some(unreadable(Part::Inventory, &error)),
         Ok(None) => match crate::world::titanium_update(opcode, body) {
             Ok(Some(WorldEvent::Merchant(crate::merchant::MerchantUpdate::Item(item)))) => {
@@ -750,14 +623,27 @@ pub fn eqmac_with(opcode: u16, body: &[u8], item_rules: inventory::ItemRules) ->
         _ if let Some(message) = eqmac_crafts_and_boats(opcode, body) => vec![message],
         _ if let Some(message) = eqmac_objects(opcode, body) => vec![message],
         _ if let Some(message) = eqmac_exchange(opcode, body) => vec![message],
-        _ => match inventory::decode_eqmac_with(opcode, body, item_rules) {
-            Ok(Some(update)) => vec![Message::Event(WorldEvent::Inventory(update))],
-            Err(error) => vec![unreadable(Part::Inventory, &error)],
-            Ok(None) => crate::quarm::updates(opcode, body).map_or_else(
-                |error| vec![unreadable(Part::World, &error)],
-                |events| events.into_iter().map(Message::Event).collect(),
-            ),
-        },
+        _ => eqmac_other(opcode, body, item_rules),
+    }
+}
+
+/// What an `EQMac` packet no other reader took says: spawns, the inventory, or
+/// the player's news. What its records skipped is told first.
+fn eqmac_other(opcode: u16, body: &[u8], rules: inventory::ItemRules) -> Vec<Message> {
+    let mut messages = Vec::new();
+    if let crate::quarm::SPAWN_OPCODE | crate::quarm::SPAWNS_OPCODE = opcode {
+        let message = spawns(crate::quarm::spawns(body), &mut messages);
+        messages.push(message);
+        return messages;
+    }
+    match inventory::decode_eqmac_with(opcode, body, rules) {
+        Ok(Some(update)) => {
+            messages.extend(unreadable_items(&update));
+            messages.push(Message::Event(WorldEvent::Inventory(update)));
+            messages
+        }
+        Err(error) => vec![unreadable(Part::Inventory, &error)],
+        Ok(None) => events(Part::World, crate::quarm::updates(opcode, body)),
     }
 }
 
@@ -979,6 +865,71 @@ fn events(part: Part, read: anyhow::Result<Vec<WorldEvent>>) -> Vec<Message> {
         |error| vec![unreadable(part, &error)],
         |events| events.into_iter().map(Message::Event).collect(),
     )
+}
+
+/// The spawns a packet's records give, after one gap in `messages` for those
+/// that did not read. A packet of which nothing read is only the gap.
+fn spawns(batch: anyhow::Result<crate::world::SpawnBatch>, messages: &mut Vec<Message>) -> Message {
+    let batch = match batch {
+        Ok(batch) => batch,
+        Err(error) => return unreadable(Part::World, &error),
+    };
+    match skipped(Part::World, "spawn records", &batch.unreadable) {
+        Some(gap) if batch.spawns.is_empty() => gap,
+        gap => {
+            messages.extend(gap);
+            Message::Event(WorldEvent::Spawns(batch.spawns))
+        }
+    }
+}
+
+/// One gap for what an inventory update brings that could not be read.
+fn unreadable_items(update: &inventory::InventoryUpdate) -> Option<Message> {
+    use inventory::InventoryUpdate;
+    let items = match update {
+        InventoryUpdate::Snapshot(items)
+        | InventoryUpdate::Set(items)
+        | InventoryUpdate::Cursor(items) => items
+            .iter()
+            .filter_map(|item| {
+                let unreadable = item.rules.unreadable.as_ref()?;
+                Some(format!(
+                    "slot {} (item {}): {}",
+                    item.slot.0, item.details.id, unreadable.reason
+                ))
+            })
+            .collect(),
+        InventoryUpdate::Unknown(slot) => {
+            vec![format!(
+                "slot {}: how much of it was used up did not read",
+                slot.0
+            )]
+        }
+        _ => return None,
+    };
+    skipped(Part::Item, "items", &items)
+}
+
+/// One gap for the records of a packet that did not read, naming the first
+/// few; None when all did.
+fn skipped(part: Part, what: &str, reasons: &[String]) -> Option<Message> {
+    const NAMED: usize = 4;
+    if reasons.is_empty() {
+        return None;
+    }
+    let named: Vec<_> = reasons.iter().take(NAMED).map(String::as_str).collect();
+    let more = match reasons.len() - named.len() {
+        0 => String::new(),
+        more => format!("; and {more} more"),
+    };
+    Some(Message::Unreadable {
+        part,
+        error: format!(
+            "{} of its {what} did not read: {}{more}",
+            reasons.len(),
+            named.join("; ")
+        ),
+    })
 }
 
 fn unreadable(part: Part, error: &anyhow::Error) -> Message {

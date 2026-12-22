@@ -152,6 +152,10 @@ fn confirmed_quiver_weight_reduction(inventory: &Inventory) -> Option<u8> {
         let Some(item) = inventory.items().get(&slot) else {
             continue;
         };
+        if item.is_unreadable() {
+            // It could itself be the first quiver.
+            return None;
+        }
         let rules = &item.rules;
         if rules.bag_type == QUIVER_BAG_TYPE && rules.bag_weight_reduction > 0 {
             // An earlier unreadable class could itself be the first quiver.

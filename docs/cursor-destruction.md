@@ -36,6 +36,6 @@ first to settle.
 
 Currency destruction needs its own native wire, denomination/amount, purse and
 cursor custody, confirmation, and refusal/recovery contract. The separate
-[ordinary ground drop](../API-CONTRACT.md#ordinary-cursor-drops) uses the
+[ordinary ground drop](api/items.md#ordinary-cursor-drops) uses the
 received cursor and the existing world-object owner. EQMac destruction is
 unavailable.

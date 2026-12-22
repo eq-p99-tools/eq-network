@@ -15,8 +15,8 @@ eq-network-login = { path = "../crates/eq-network-login" }
 eq-network-replay = { path = "../crates/eq-network-replay" }
 eq-network-transport = { path = "../crates/eq-network-transport", features = ["replay"] }
 
-# Not a member of the repository's workspace: it builds only with nightly
-# and cargo-fuzz.
+# Not a member of the repository's workspace: running a target needs nightly
+# and cargo-fuzz. The full check still compiles them with stable Rust.
 [workspace]
 members = ["."]
 

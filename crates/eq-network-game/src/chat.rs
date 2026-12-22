@@ -17,6 +17,13 @@ const STML_ENTITIES: &[(&[u8], char)] = &[
     (b"&NBSP;", ' '),
 ];
 
+#[cfg(feature = "rof2")]
+mod rof2;
+#[cfg(not(feature = "rof2"))]
+use crate::rof2_off::chat as rof2;
+#[cfg(feature = "rof2")]
+pub use rof2::READS as ROF2_READS;
+
 /// A server chat handler that rewrites each Titanium item-link body before
 /// copying the message into its own fixed buffer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -331,12 +338,6 @@ impl Layout {
     }
 }
 
-/// The numbers `RoF2`'s chat reads (6.521), for the session's coverage
-/// table.
-pub const ROF2_READS: [u16; 9] = [
-    0x0c22, 0x2b2d, 0x373b, 0x0083, 0x1024, 0x213f, 0x3e13, 0x4f1f, 0x43af,
-];
-
 /// The chat packet layouts this module reads, one for each client
 /// generation. `RoF2`'s are stock `EQEmu`'s (6.521): its channel message is
 /// its own, and its other lines keep Titanium's shape with links of 56
@@ -459,7 +460,7 @@ pub fn encode_outbound(message: &OutboundChat, sender: &str) -> Result<Vec<u8>> 
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum CommunicationOpcode {
+pub(crate) enum CommunicationOpcode {
     Motd,
     ChannelMessage,
     Emote,
@@ -507,19 +508,7 @@ impl CommunicationOpcode {
                 crate::spells::EQMAC_INTERRUPT_OPCODE => Self::DisciplineReady,
                 value => Self::Unknown(value),
             },
-            // Stock `EQEmu`'s (`utils/patches/patch_RoF2.conf`; 6.521).
-            Reading::Rof2 => match value {
-                0x0c22 => Self::Motd,
-                0x2b2d => Self::ChannelMessage,
-                0x373b => Self::Emote,
-                0x0083 => Self::SpecialMessage,
-                0x1024 => Self::FormattedMessage,
-                0x213f => Self::SimpleMessage,
-                0x3e13 => Self::GuildMotd,
-                0x4f1f => Self::GuildMotdReply,
-                0x43af => Self::ColoredText,
-                value => Self::Unknown(value),
-            },
+            Reading::Rof2 => rof2::opcode(value),
         }
     }
 }
@@ -996,7 +985,7 @@ fn guild_motd(
 
 /// A channel message: the recipient, the sender, the language, the channel,
 /// two unknown words and the skill, then the text; `RoF2`'s is its own
-/// ([`rof2_channel_message`]).
+/// ([`rof2::channel_message`]).
 fn channel_message(
     layout: Reading,
     opcode: u16,
@@ -1026,7 +1015,7 @@ fn channel_message(
             u32::from(half(body, 128)?),
             u32::from(half(body, 134)?),
         ),
-        Reading::Rof2 => return rof2_channel_message(opcode, body, include_raw),
+        Reading::Rof2 => return rof2::channel_message(opcode, body, include_raw),
     };
     Ok(channel_event(
         ChannelParts {
@@ -1071,70 +1060,6 @@ fn channel_event(parts: ChannelParts<'_>, include_raw: bool) -> ChatEvent {
     event.language = Some(u8::try_from(parts.language).unwrap_or(u8::MAX));
     event.language_skill = Some(u8::try_from(parts.skill).unwrap_or(u8::MAX));
     event
-}
-
-/// The longest name the server's 64-byte fields hold, its terminator aside.
-const ROF2_NAME_LIMIT: usize = 63;
-
-/// The bytes after a `RoF2` channel message's text: `ENCODE(OP_ChannelMessage)`
-/// writes three words, a 16-bit word and a byte, all zero.
-const ROF2_CHANNEL_TAIL: usize = 15;
-
-/// `RoF2`'s channel message, as `ENCODE(OP_ChannelMessage)` writes it
-/// (6.521): the sender and the target, each ended by a NUL; a word the
-/// encoder writes as 0, the language, the channel, another 0 word and a 0
-/// byte; the skill; the text, ended by a NUL; and 15 zero bytes. The
-/// encoder's zeros carry nothing from the server and are not read, the
-/// tail's included: its length is checked, and a nonzero byte there is
-/// ignored, as the encoder writes only zeros. Each
-/// name comes from a 64-byte field of the server's, so one past 63 bytes
-/// cannot come from it.
-///
-/// # Errors
-/// Refuses a name or text that does not end inside the body, a name past 63
-/// bytes, a cut field, and a body that is not exactly the text's end and
-/// the 15-byte tail.
-fn rof2_channel_message(opcode: u16, body: &[u8], include_raw: bool) -> Result<ChatEvent> {
-    let ended = |from: usize| -> Option<usize> {
-        body.get(from..)?
-            .iter()
-            .position(|&byte| byte == 0)
-            .map(|length| from + length)
-    };
-    let sender_end =
-        ended(0).ok_or_else(|| anyhow::anyhow!("unterminated RoF2 channel message name"))?;
-    let target_end = ended(sender_end + 1)
-        .ok_or_else(|| anyhow::anyhow!("unterminated RoF2 channel message name"))?;
-    ensure!(
-        sender_end <= ROF2_NAME_LIMIT && target_end - sender_end - 1 <= ROF2_NAME_LIMIT,
-        "RoF2 channel message name too long"
-    );
-    let fixed = target_end + 1;
-    let text_start = fixed + 21;
-    ensure!(body.len() > text_start, "truncated RoF2 channel message");
-    let text_end = ended(text_start)
-        .ok_or_else(|| anyhow::anyhow!("unterminated RoF2 channel message text"))?;
-    ensure!(
-        body.len() == text_end + 1 + ROF2_CHANNEL_TAIL,
-        "invalid RoF2 channel message length"
-    );
-    Ok(channel_event(
-        ChannelParts {
-            opcode,
-            body,
-            message: message_for(
-                Reading::Rof2,
-                between(body, text_start, text_end + 1)?,
-                include_raw,
-            ),
-            channel: word(body, fixed + 8)?,
-            sender: text(between(body, 0, sender_end)?),
-            target: nonempty_text(between(body, sender_end + 1, target_end)?),
-            language: word(body, fixed + 4)?,
-            skill: word(body, fixed + 17)?,
-        },
-        include_raw,
-    ))
 }
 
 /// Decode communication packets for the selected server protocol.
@@ -1305,7 +1230,7 @@ pub enum ChatAnswer {
     },
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "rof2"))]
 mod rof2_tests;
 
 #[cfg(test)]

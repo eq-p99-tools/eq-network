@@ -1,7 +1,7 @@
 //! Validated carried, equipment, personal-bank and trade moves. No destroy sentinel is encoded.
 use super::{Inventory, InventoryItem, InventorySlot, InventoryUpdate};
 use crate::command::EncodedCommand;
-use anyhow::{ensure, Context, Result};
+use anyhow::{ensure, Context, Error, Result};
 use std::num::NonZeroU32;
 
 /// Requested quantity; whole items use Titanium's zero-count move/swap form.
@@ -359,14 +359,14 @@ impl Inventory {
             check_world(request, self.items.contains_key(&request.to))?;
         }
         let source = self
-            .items
-            .get(&request.from)
+            .usable(request.from)
+            .map_err(Error::msg)?
             .context("Source slot is empty")?;
         if rules == MoveRules::Quarm {
             self.check_quarm_source(request, source)?;
         }
         self.check_source_container(rules, request.from)?;
-        if let Some(destination) = self.items.get(&request.to) {
+        if let Some(destination) = self.usable(request.to).map_err(Error::msg)? {
             if let MoveQuantity::Count(amount) = request.quantity {
                 return self.plan_merge(rules, request, source, destination, amount.get(), actor);
             }
@@ -628,32 +628,48 @@ impl Inventory {
             if matches!(rules, MoveRules::Takp | MoveRules::Quarm) {
                 self.check_takp_worn(slot, item)?;
             }
-            if slot.0 == 13 && matches!(item.rules.item_type, 1 | 4 | 35) {
+            self.check_hands(rules, slot, item, actor)?;
+        }
+        Ok(())
+    }
+
+    /// What each hand allows in the other.
+    fn check_hands(
+        &self,
+        rules: MoveRules,
+        slot: InventorySlot,
+        item: &InventoryItem,
+        actor: InventoryActor,
+    ) -> Result<()> {
+        if let 13 | 14 = slot.0 {
+            self.usable(InventorySlot(27 - slot.0))
+                .map_err(Error::msg)?;
+        }
+        if slot.0 == 13 && matches!(item.rules.item_type, 1 | 4 | 35) {
+            ensure!(
+                !self.items.contains_key(&InventorySlot(14)),
+                "Empty your secondary slot first"
+            );
+        }
+        if slot.0 == 14 {
+            ensure!(
+                !matches!(item.rules.item_type, 1 | 4 | 35),
+                "Two-handed weapons cannot be equipped in the secondary slot"
+            );
+            if matches!(item.rules.item_type, 0 | 2 | 3 | 45) {
                 ensure!(
-                    !self.items.contains_key(&InventorySlot(14)),
-                    "Empty your secondary slot first"
+                    matches!(actor.class, Some(1 | 4 | 7 | 8 | 9 | 15))
+                        && rules.trained_skill(actor.dual_wield),
+                    "A trained dual-wield skill is required for an off-hand weapon"
                 );
             }
-            if slot.0 == 14 {
-                ensure!(
-                    !matches!(item.rules.item_type, 1 | 4 | 35),
-                    "Two-handed weapons cannot be equipped in the secondary slot"
-                );
-                if matches!(item.rules.item_type, 0 | 2 | 3 | 45) {
-                    ensure!(
-                        matches!(actor.class, Some(1 | 4 | 7 | 8 | 9 | 15))
-                            && rules.trained_skill(actor.dual_wield),
-                        "A trained dual-wield skill is required for an off-hand weapon"
-                    );
-                }
-                ensure!(
-                    !self
-                        .items
-                        .get(&InventorySlot(13))
-                        .is_some_and(|primary| matches!(primary.rules.item_type, 1 | 4 | 35)),
-                    "Unequip the two-handed weapon first"
-                );
-            }
+            ensure!(
+                !self
+                    .items
+                    .get(&InventorySlot(13))
+                    .is_some_and(|primary| matches!(primary.rules.item_type, 1 | 4 | 35)),
+                "Unequip the two-handed weapon first"
+            );
         }
         Ok(())
     }
@@ -671,15 +687,17 @@ impl Inventory {
             MoveQuantity::Whole => ensure!(!occupied, "That trade slot is taken"),
             MoveQuantity::Count(_) => ensure!(occupied, "Hand over the whole stack on the cursor"),
         }
-        ensure!(
-            actor.trade_no_drop
-                || !self.items.iter().any(|(slot, item)| {
-                    (*slot == request.from
-                        || slot.parent().is_some_and(|(bag, _)| bag == request.from))
-                        && item.details.flags.iter().any(|flag| flag == "NO DROP")
-                }),
-            "NO DROP items cannot be traded"
-        );
+        // The item and what it holds.
+        let handed = self.items.iter().filter(|(slot, _)| {
+            **slot == request.from || slot.parent().is_some_and(|(bag, _)| bag == request.from)
+        });
+        for (slot, item) in handed {
+            self.usable(*slot).map_err(Error::msg)?;
+            ensure!(
+                actor.trade_no_drop || !item.details.flags.iter().any(|flag| flag == "NO DROP"),
+                "NO DROP items cannot be traded"
+            );
+        }
         Ok(())
     }
 

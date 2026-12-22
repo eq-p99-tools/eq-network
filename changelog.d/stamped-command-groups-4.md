@@ -12,5 +12,5 @@
     `Leave(Stamped<zoning::LeaveCommand>)`,
     `Food(Stamped<food::FoodCommand>)`,
     `Door(Stamped<doors::DoorCommand>)` and
-    `Motion(Stamped<movement::MotionCommand>)`. `API-CONTRACT.md` lists each
+    `Motion(Stamped<movement::MotionCommand>)`. `docs/api/renamed.md` lists each
     group's sub-commands.

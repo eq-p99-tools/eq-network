@@ -87,9 +87,29 @@ pub struct Conversation {
     /// Why reading stopped early, if it did: what a live session would
     /// have failed with.
     pub ended: Option<String>,
+    /// Captured records that no session datagram could be read from, whole
+    /// or split: damaged, or cut short by the capture.
+    pub unreadable: usize,
+    /// Reliable packets left out of `packets`, because one before them is
+    /// not in the capture. Nothing reliable after such a gap can be read.
+    pub held: usize,
 }
 
 impl Conversation {
+    /// What of the session could not be read, if anything: a clip cut from
+    /// it, or a look at its packets, may miss some.
+    #[must_use]
+    pub fn missing(&self) -> Option<String> {
+        let mut missing = Vec::new();
+        if self.unreadable > 0 {
+            missing.push(format!("unreadable records: {}", self.unreadable));
+        }
+        if self.held > 0 {
+            missing.push(format!("packets unread behind a gap: {}", self.held));
+        }
+        (!missing.is_empty()).then(|| missing.join(", "))
+    }
+
     /// What the server is, from the packets it sent.
     #[must_use]
     pub fn stage(&self) -> Stage {
@@ -110,16 +130,67 @@ impl Conversation {
     }
 }
 
+/// A session being read: one replay session for each direction, once the
+/// server has answered.
+struct Open {
+    conversation: Conversation,
+    from_server: Option<Session>,
+    from_client: Option<Session>,
+}
+
+impl Open {
+    /// Reads one captured record that went `direction`.
+    fn read(&mut self, direction: Direction, record: &Datagram) {
+        if self.conversation.ended.is_some() {
+            return;
+        }
+        let reader = match direction {
+            Direction::Server => self.from_server.as_mut(),
+            Direction::Client => self.from_client.as_mut(),
+        };
+        let Some(reader) = reader else {
+            return;
+        };
+        let Some(datagrams) = reader.recorded_datagrams(&record.payload) else {
+            self.conversation.unreadable += 1;
+            return;
+        };
+        for datagram in datagrams {
+            match reader.replay_datagram(datagram) {
+                Ok(applications) => {
+                    self.conversation
+                        .packets
+                        .extend(applications.into_iter().map(|application| Packet {
+                            micros: record.micros,
+                            direction,
+                            opcode: application.opcode,
+                            body: application.body,
+                        }));
+                }
+                Err(error) => {
+                    self.conversation.ended = Some(format!("{direction:?} datagram: {error:#}"));
+                    return;
+                }
+            }
+        }
+    }
+
+    fn finish(mut self) -> Conversation {
+        let readers = [self.from_server, self.from_client];
+        self.conversation.held = readers
+            .iter()
+            .flatten()
+            .map(Session::held_behind_a_gap)
+            .sum();
+        self.conversation
+    }
+}
+
 /// Every SOE session in a capture's datagrams. A session starts at a
 /// client's session request; its server's response sets up two replay
 /// sessions, one reading each direction's datagrams.
 #[must_use]
 pub fn conversations(datagrams: &[Datagram]) -> Vec<Conversation> {
-    struct Open {
-        conversation: Conversation,
-        from_server: Option<Session>,
-        from_client: Option<Session>,
-    }
     let mut open: Vec<Open> = Vec::new();
     let mut done = Vec::new();
     for datagram in datagrams {
@@ -129,7 +200,7 @@ pub fn conversations(datagrams: &[Datagram]) -> Vec<Conversation> {
                 o.conversation.client == datagram.source
                     && o.conversation.server == datagram.destination
             }) {
-                done.push(open.swap_remove(index).conversation);
+                done.push(open.swap_remove(index).finish());
             }
             open.push(Open {
                 conversation: Conversation {
@@ -138,6 +209,8 @@ pub fn conversations(datagrams: &[Datagram]) -> Vec<Conversation> {
                     started: datagram.micros,
                     packets: Vec::new(),
                     ended: None,
+                    unreadable: 0,
+                    held: 0,
                 },
                 from_server: None,
                 from_client: None,
@@ -171,34 +244,9 @@ pub fn conversations(datagrams: &[Datagram]) -> Vec<Conversation> {
             }
             continue;
         }
-        if session.conversation.ended.is_some() {
-            continue;
-        }
-        let reader = match direction {
-            Direction::Server => session.from_server.as_mut(),
-            Direction::Client => session.from_client.as_mut(),
-        };
-        let Some(reader) = reader else {
-            continue;
-        };
-        match reader.replay_datagram(payload) {
-            Ok(applications) => {
-                session
-                    .conversation
-                    .packets
-                    .extend(applications.into_iter().map(|application| Packet {
-                        micros: datagram.micros,
-                        direction,
-                        opcode: application.opcode,
-                        body: application.body,
-                    }));
-            }
-            Err(error) => {
-                session.conversation.ended = Some(format!("{direction:?} datagram: {error:#}"));
-            }
-        }
+        session.read(direction, datagram);
     }
-    done.extend(open.into_iter().map(|o| o.conversation));
+    done.extend(open.into_iter().map(Open::finish));
     done.sort_by_key(|c| c.started);
     done
 }

@@ -26,6 +26,7 @@ use zeroize::Zeroizing;
 
 pub(super) mod eqmac;
 mod files;
+#[cfg(feature = "rof2")]
 pub(super) mod rof2;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

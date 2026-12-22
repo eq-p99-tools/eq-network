@@ -6,6 +6,7 @@ fn every_listed_message_is_named_and_says_what_reads_it() {
     for (generation, table) in [
         ("Titanium", titanium as fn(u16) -> Option<ServerMessage>),
         ("EQMac", eqmac),
+        #[cfg(feature = "rof2")]
         ("RoF2", rof2),
     ] {
         for opcode in 0..=u16::MAX {

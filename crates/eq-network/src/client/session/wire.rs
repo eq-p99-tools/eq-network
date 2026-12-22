@@ -6,8 +6,10 @@
 //! generation does not read yet is simply absent, as with every
 //! [`ServerType`](super::servers::ServerType) feature.
 
+#[cfg(feature = "rof2")]
+use super::admission::Rof2Admission;
 use super::{
-    admission::{Admission, EqMacAdmission, Handshake, Rof2Admission, TitaniumAdmission},
+    admission::{Admission, EqMacAdmission, Handshake, TitaniumAdmission},
     coverage::{self, ServerMessage},
     login::{self, Credentials},
     servers::Shield,
@@ -500,12 +502,14 @@ impl Wire for Rof2 {
         GameDialect::Rof2
     }
 
+    #[cfg(feature = "rof2")]
     fn coverage(&self, opcode: u16) -> Option<ServerMessage> {
         coverage::rof2(opcode)
     }
 
     /// Its spawn records only, as stock `EQEmu` writes them (inferred,
     /// 6.510).
+    #[cfg(feature = "rof2")]
     fn messages(
         &self,
         opcode: u16,
@@ -517,10 +521,12 @@ impl Wire for Rof2 {
 
     /// Its chat and the server's own lines, as stock `EQEmu` writes them
     /// (inferred, 6.521).
+    #[cfg(feature = "rof2")]
     fn chat(&self, opcode: u16, body: &[u8], include_raw: bool) -> Result<Option<ChatEvent>> {
         chat::parse_for(GameDialect::Rof2, opcode, body, include_raw)
     }
 
+    #[cfg(feature = "rof2")]
     fn login(
         &self,
         config: &ClientConfig,
@@ -531,6 +537,7 @@ impl Wire for Rof2 {
         login::rof2(config, stop, commands, log)
     }
 
+    #[cfg(feature = "rof2")]
     fn world(
         &self,
         context: &CharacterSession<'_>,
@@ -544,12 +551,14 @@ impl Wire for Rof2 {
 
     /// Stock `EQEmu`'s zones speak the modern transport to the `RoF2` client
     /// as they do to Titanium's (inferred, 6.501).
+    #[cfg(feature = "rof2")]
     fn connect_zone(&self, address: SocketAddr, stop: &AtomicBool) -> Result<Box<dyn Transport>> {
         Ok(Box::new(crate::transport::Session::connect_cancellable(
             address, true, stop,
         )?))
     }
 
+    #[cfg(feature = "rof2")]
     fn admit(
         &self,
         character: &str,
@@ -793,7 +802,7 @@ mod tests {
         // it starts: the configuration is.
         assert_eq!(
             config.validate().unwrap_err().to_string(),
-            "the RoF2 client generation cannot log in yet"
+            eq_network_game::ROF2_REFUSAL
         );
         // Its world stage and zone entry are built (and tested in
         // `world::rof2` and `admission::rof2`); the handoff between zones
@@ -832,7 +841,8 @@ mod tests {
             );
         }
         assert!(Rof2.messages(0x3cdc, &[], ItemRules::Takp).is_empty());
-        // Its spawn records are its one zone decoder (6.510).
+        // Its zone decoder (6.510) is there only with the build feature.
+        #[cfg(feature = "rof2")]
         assert!(matches!(
             Rof2.messages(0x5089, &[0; 3], ItemRules::Takp)[..],
             [Message::Unreadable { .. }]
