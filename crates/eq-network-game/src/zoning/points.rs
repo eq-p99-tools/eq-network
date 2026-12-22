@@ -73,6 +73,27 @@ impl LocalPad {
     }
 }
 
+/// Where the lines of one zone visit that lead within it land. The default,
+/// for a session that takes no such line itself, has none.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct PadLines {
+    points: ZonePoints,
+    zone: (u16, u16),
+}
+
+impl PadLines {
+    /// Where crossing `line` at `entry` moves the player within their zone,
+    /// by the rule the crossing itself uses. None for a line that leads
+    /// elsewhere, or that the session has not been told of.
+    #[must_use]
+    pub fn landing(&self, line: &ZoneLineDestination, entry: Position) -> Option<Position> {
+        match self.points.crossing(line, entry, self.zone) {
+            Ok(BoundaryRoute::SameZone(pad)) => Some(pad.landing()),
+            Ok(BoundaryRoute::Transfer(_)) | Err(_) => None,
+        }
+    }
+}
+
 impl ZonePoints {
     /// Decodes the counted Titanium table, accepting its optional unused final record.
     ///
@@ -139,6 +160,22 @@ impl ZonePoints {
             .iter()
             .map(|(&number, point)| (number, point.zone_id))
             .collect()
+    }
+
+    /// The lines that lead within `zone`, a zone and instance. This is a
+    /// complete replacement snapshot.
+    #[must_use]
+    pub fn pads(&self, zone: (u16, u16)) -> PadLines {
+        let points = self
+            .0
+            .iter()
+            .filter(|(_, point)| (point.zone_id, point.instance_id) == zone)
+            .map(|(&number, point)| (number, point.clone()))
+            .collect();
+        PadLines {
+            points: Self(points),
+            zone,
+        }
     }
 
     /// Resolves a boundary against current admission data; same-zone teleports are separate.
@@ -293,6 +330,33 @@ mod tests {
         );
         assert_eq!(ZonePoints::decode(&body[..28]).unwrap(), table);
     }
+    #[test]
+    fn pad_lines_land_where_a_crossing_does_and_only_within_this_zone_and_instance() {
+        let table = ZonePoints::decode(&packet()).unwrap();
+        let entry = Position {
+            x: -3.0,
+            y: 99.0,
+            z: 4.0,
+            heading: 48.0,
+        };
+        let line = ZoneLineDestination::Reference(7);
+        let crossed = table.crossing(&line, entry, (42, 3)).unwrap();
+        let landing = table.pads((42, 3)).landing(&line, entry);
+        assert!(landing.is_some());
+        assert!(matches!(crossed, BoundaryRoute::SameZone(pad) if Some(pad.landing()) == landing));
+        assert_eq!(table.pads((42, 0)).landing(&line, entry), None);
+        assert_eq!(table.pads((9, 3)).landing(&line, entry), None);
+        assert_eq!(PadLines::default().landing(&line, entry), None);
+        // A line that carries its own destination, in the main instance.
+        let position = Position { x: 5.0, ..entry };
+        let own = |zone_id| ZoneLineDestination::Absolute { zone_id, position };
+        let pads = table.pads((42, 0));
+        assert_eq!(pads.landing(&own(42), entry), Some(position));
+        assert_eq!(pads.landing(&own(9), entry), None);
+        assert_eq!(PadLines::default().landing(&own(42), entry), None);
+        assert_eq!(PadLines::default().landing(&own(0), entry), None);
+    }
+
     #[test]
     fn partial_duplicate_and_invalid_tables_are_rejected() {
         let body = packet();
