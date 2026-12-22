@@ -796,7 +796,8 @@ impl Inventory {
 
     /// Whether moves not yet settled leave it open which items are worn: the
     /// part of [`Inventory::equipment_stats_uncertain`] that no worn item
-    /// can answer for.
+    /// can answer for. As there, false says nothing by itself: callers must
+    /// still require a received, non-stale inventory.
     #[must_use]
     pub fn equipment_history_uncertain(&self) -> bool {
         !self.equipment_uncertainty.is_empty()
