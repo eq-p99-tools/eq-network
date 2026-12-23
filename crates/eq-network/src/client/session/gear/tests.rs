@@ -1,9 +1,11 @@
 use super::super::feature::testing;
 use super::*;
 use eq_network_game::{
-    appearance::{titanium_wear, WearChange},
+    appearance::{
+        titanium_player_state, titanium_weapon_clips, titanium_wear, SpawnStates, WearChange,
+    },
     command::EncodedCommand,
-    inventory::{Inventory, InventoryItem, InventoryUpdate},
+    inventory::{HeldWeapon, Inventory, InventoryItem, InventoryUpdate},
     listing::titanium_show_helm,
     stamp::Stamp,
     world::SpawnKind,
@@ -340,4 +342,93 @@ fn the_profiles_dyes_color_what_is_put_on() {
     put_on(&mut world, worn(17, 9));
     let (_, own) = turn(&mut gear, &mut world);
     assert_eq!(own[0].tint, Some([0x12, 0x34, 0x56]));
+}
+
+/// A weapon that looks like `worn` and asks for clips of its material's
+/// number.
+fn weapon(slot: i32, material: u16) -> InventoryItem {
+    let mut item = worn(slot, material);
+    item.rules.titanium_weapon = Some(HeldWeapon {
+        strikes: true,
+        clips: material.into(),
+    });
+    item
+}
+
+fn state(states: SpawnStates, on: bool) -> EncodedCommand {
+    titanium_player_state(PLAYER, states, on)
+}
+
+fn states(world: &World) -> SpawnStates {
+    world.player.as_ref().unwrap().appearance.states
+}
+
+/// A player with these items, before the first turn of a zone.
+fn holding(items: Vec<InventoryItem>) -> (Gear, World) {
+    let mut world = world();
+    change(&mut world, InventoryUpdate::Snapshot(items));
+    (Gear::default(), world)
+}
+
+#[test]
+fn a_weapon_in_a_hand_is_a_stance_told_before_the_hands() {
+    let (primary, secondary) = (SpawnStates::PRIMARY_WEAPON, SpawnStates::SECONDARY_WEAPON);
+    let clips = |number| titanium_weapon_clips(PLAYER, number);
+    let (mut gear, mut world) = holding(vec![]);
+    assert_eq!(turn(&mut gear, &mut world).0, []);
+
+    put_on(&mut world, weapon(13, 5));
+    let [main, off] = told_main(held(5));
+    assert_eq!(
+        turn(&mut gear, &mut world).0,
+        [state(primary, true), clips(5), main.clone(), off]
+    );
+    assert_eq!(states(&world), primary);
+    // One in the other hand has no clips to tell of.
+    put_on(&mut world, weapon(14, 6));
+    let off = told(TextureSlot::Secondary, held(6));
+    assert_eq!(
+        turn(&mut gear, &mut world).0,
+        [state(secondary, true), off.clone(), main]
+    );
+    // Another weapon in the main hand is the same stance with other clips.
+    put_on(&mut world, weapon(13, 7));
+    let main = told(TextureSlot::Primary, held(7));
+    assert_eq!(turn(&mut gear, &mut world).0, [clips(7), main, off.clone()]);
+    take_off(&mut world, 13);
+    let bare = told(TextureSlot::Primary, WornLook::default());
+    assert_eq!(
+        turn(&mut gear, &mut world).0,
+        [state(primary, false), clips(-1), bare, off]
+    );
+    assert_eq!(states(&world), secondary);
+}
+
+#[test]
+fn what_the_player_holds_on_the_way_in_is_told_once() {
+    let (primary, secondary) = (SpawnStates::PRIMARY_WEAPON, SpawnStates::SECONDARY_WEAPON);
+    let items = vec![weapon(13, 5), weapon(14, 6), worn(17, 2)];
+    let (mut gear, mut world) = holding(items.clone());
+    let clips = titanium_weapon_clips(PLAYER, 5);
+    assert_eq!(
+        turn(&mut gear, &mut world),
+        (
+            vec![state(primary, true), state(secondary, true), clips.clone()],
+            vec![]
+        )
+    );
+    assert_eq!(turn(&mut gear, &mut world), (vec![], vec![]));
+    // A server that kept a state needs no word on it.
+    let (mut gear, mut world) = holding(items);
+    world
+        .player
+        .stands(primary.with(SpawnStates::STUNNED), true);
+    assert_eq!(
+        turn(&mut gear, &mut world).0,
+        [state(secondary, true), clips]
+    );
+    // With empty hands the program tells nothing.
+    let (mut gear, mut world) = holding(vec![worn(17, 2)]);
+    world.player.stands(primary, true);
+    assert_eq!(turn(&mut gear, &mut world).0, []);
 }

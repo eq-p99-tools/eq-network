@@ -16,7 +16,7 @@ use super::{
 use anyhow::Result;
 use eq_network_game::{
     appearance::{draws_armor, TextureSlot},
-    inventory::{Dyes, InventorySlot, WornLook},
+    inventory::{Dyes, HandStance, InventorySlot, WornLook},
     message::Message,
     request::Request,
     settings::SettingCommand,
@@ -34,8 +34,8 @@ const HANDS: [(TextureSlot, InventorySlot); 2] = [
     (TextureSlot::Secondary, InventorySlot(14)),
 ];
 
-/// Keeps the player's look in step with what they wear, and tells the zone.
-#[derive(Default)]
+/// Keeps the player's look and stance in step with what they wear, and tells
+/// the zone.
 pub(super) struct Gear {
     /// The dyes on the player's armor, from their profile.
     dyes: Dyes,
@@ -43,9 +43,47 @@ pub(super) struct Gear {
     shown: BTreeMap<InventorySlot, WornLook>,
     /// Whether others hear of armor from the neck down.
     tells_armor: bool,
+    /// The clips the zone last heard the main hand's weapon asks for; a zone
+    /// starts without.
+    clips: i32,
+}
+
+impl Default for Gear {
+    fn default() -> Self {
+        Self {
+            dyes: Dyes::default(),
+            shown: BTreeMap::new(),
+            tells_armor: false,
+            clips: HandStance::NO_CLIPS,
+        }
+    }
 }
 
 impl Gear {
+    /// Tells how the items in the hands have the player stand, each state as
+    /// it changes and then the weapon's clips (program read of 0x48083a). An
+    /// original client nearby picks the player's clips by them.
+    fn tell_stance(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
+        let (Some(stance), Some(stood)) = (
+            world.inventory.titanium_stance(),
+            world.player.as_ref().map(|own| own.appearance.states),
+        ) else {
+            return Ok(());
+        };
+        for states in HandStance::STATES {
+            let on = stance.states.contains(states);
+            if on != stood.contains(states) {
+                out.request_or_end(&Request::PlayerState { states, on })?;
+                world.player.stands(states, on);
+            }
+        }
+        if stance.clips != self.clips {
+            out.request_or_end(&Request::WeaponClips(stance.clips))?;
+            self.clips = stance.clips;
+        }
+        Ok(())
+    }
+
     /// Whether the zone hears of a change in this slot: always of the hands,
     /// of the head while the helm shows, and of the rest as the host says;
     /// but of the hands alone under an illusion that draws no armor.
@@ -70,12 +108,19 @@ impl Gear {
         }
     }
 
-    /// Tells what both hands show, as the program does when either changes,
-    /// the changed ones first (recordings of it on P99).
-    fn tell_hands(&self, changed: &[TextureSlot], out: &mut Out<'_, '_>) -> Result<()> {
+    /// Tells how the player stands and what both hands show, as the program
+    /// does when either changes, the changed ones first (recordings of it on
+    /// P99).
+    fn tell_hands(
+        &mut self,
+        changed: &[TextureSlot],
+        world: &mut World,
+        out: &mut Out<'_, '_>,
+    ) -> Result<()> {
         if changed.is_empty() {
             return Ok(());
         }
+        self.tell_stance(world, out)?;
         let mut hands = HANDS;
         hands.sort_by_key(|(slot, _)| !changed.contains(slot));
         for (slot, worn) in hands {
@@ -183,16 +228,18 @@ impl Feature for Gear {
             return Ok(());
         };
         let mut hands = Vec::new();
+        let mut armed = false;
         for slot in InventorySlot::SHOWN {
             let Some((shows, look)) = world.inventory.titanium_worn(slot, &self.dyes) else {
                 continue;
             };
-            // The admission's own look has what the player already wore.
-            if self
-                .shown
-                .insert(slot, look)
-                .is_none_or(|before| before == look)
-            {
+            let Some(before) = self.shown.insert(slot, look) else {
+                // The admission's own look has what the player already wore,
+                // but the server starts every zone with their states clear.
+                armed |= shows.held() && world.inventory.items().contains_key(&slot);
+                continue;
+            };
+            if before == look {
                 continue;
             }
             if shows.held() {
@@ -205,7 +252,10 @@ impl Feature for Gear {
             out.log
                 .send(ClientEvent::World(WorldEvent::WearChange(change)))?;
         }
-        self.tell_hands(&hands, out)
+        if armed {
+            self.tell_stance(world, out)?;
+        }
+        self.tell_hands(&hands, world, out)
     }
 }
 

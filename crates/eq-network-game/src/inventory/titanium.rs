@@ -297,6 +297,7 @@ impl<'a> Record<'a> {
                     _ => None,
                 },
                 titanium_worn: super::WornLook::titanium(fields).ok(),
+                titanium_weapon: self.weapon().ok(),
                 ground_drop_serial,
                 no_drop: no_drop == Some(true),
                 eqmac: None,
@@ -322,6 +323,21 @@ impl<'a> Record<'a> {
             bag_slots,
             augments: self.augments(slot)?,
         })
+    }
+
+    /// What the item is as a weapon: it strikes where it or an augment in it
+    /// does damage (program read of 0x5e0540).
+    ///
+    /// # Errors
+    /// Rejects fields that are missing or no numbers.
+    fn weapon(&self) -> Result<super::HeldWeapon> {
+        let mut weapon = super::HeldWeapon::titanium(&self.fields)?;
+        if self.common() {
+            for (_, augment) in &self.children {
+                weapon.strikes |= super::HeldWeapon::titanium(&augment.fields)?.strikes;
+            }
+        }
+        Ok(weapon)
     }
 
     /// The ids of a common item's augments, by socket.

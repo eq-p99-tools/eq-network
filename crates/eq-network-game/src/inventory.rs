@@ -31,7 +31,7 @@ pub use ground_drop::{titanium_ground_drop, InventoryDrop, InventoryDropProjecti
 pub use titanium::decode;
 pub(crate) use titanium::{parse as parse_items, parse_at};
 pub use weight::{DisplayWeight, WeightUnavailable, MAX_CARRIED_WEIGHT};
-pub use worn::{Dyes, WornLook};
+pub use worn::{Dyes, HandStance, HeldWeapon, WornLook};
 
 use crate::items::ItemDetails;
 use serde::Serialize;
@@ -269,6 +269,11 @@ pub struct ItemPlacement {
     /// reconciliation.
     #[serde(skip)]
     pub titanium_worn: Option<WornLook>,
+    /// What the item is as a weapon in the hand, from its Titanium record.
+    /// Used for the player's stance only ([`Inventory::titanium_stance`]),
+    /// never for inventory reconciliation.
+    #[serde(skip)]
+    pub titanium_weapon: Option<HeldWeapon>,
     /// Titanium instance serial when its received definition is eligible for
     /// the ordinary drop action. Unknown or restricted items have no value.
     #[serde(skip_serializing_if = "Option::is_none")]

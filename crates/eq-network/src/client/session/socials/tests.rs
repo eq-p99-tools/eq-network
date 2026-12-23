@@ -393,12 +393,11 @@ fn a_mac_emote_is_1026_bytes_and_heard_as_the_others_hear_it() {
 
 #[test]
 fn sheathe_and_aggressive_flip_their_bit_in_two_opcodes_and_say_nothing() {
-    use eq_network_game::appearance::titanium_player_state;
+    use eq_network_game::appearance::{titanium_player_state, SpawnStates};
     let mut world = World::new(5);
-    *world.own_spawn = Some(7);
-    let mut own = testing::spawn(7, eq_network_game::world::SpawnKind::Player);
+    let mut own = testing::player(7);
     own.appearance.states = SpawnStates::WEAPON_SHEATHED;
-    world.spawns.insert(own);
+    world.player.admit(own);
     let mut feature = socials(Server::EqEmu);
     let toggle = |feature: &mut Socials, world: &mut World, stance| {
         let command = ClientCommand::Social(
@@ -410,7 +409,7 @@ fn sheathe_and_aggressive_flip_their_bit_in_two_opcodes_and_say_nothing() {
         );
         testing::run(|out| feature.handle(&command, world, out))
     };
-    // The spawn says the weapon is sheathed: the first /sheathe draws it.
+    // The record says the weapon is sheathed: the first /sheathe draws it.
     let drawn = toggle(&mut feature, &mut world, Stance::Sheathed);
     assert_eq!(
         drawn.sent,
@@ -441,18 +440,6 @@ fn sheathe_and_aggressive_flip_their_bit_in_two_opcodes_and_say_nothing() {
             true
         )]
     );
-    // A new zone goes back to the spawn's states.
-    feature.explain(&mut Message::Handoff(Vec::new()), &world, Instant::now());
-    let again = toggle(&mut feature, &mut world, Stance::Aggressive);
-    assert_eq!(
-        again.sent,
-        [titanium_player_state(
-            7,
-            SpawnStates::FORCED_AGGRESSIVE,
-            true
-        )]
-    );
-
     // P99 offers the same manual Titanium request; the Mac forms stay unchanged.
     let command = ClientCommand::Social(
         Stamp {
@@ -712,7 +699,7 @@ fn p99_weapon_stance_sends_the_existing_titanium_state_request() {
         result.sent,
         [eq_network_game::appearance::titanium_player_state(
             7,
-            SpawnStates::WEAPON_SHEATHED,
+            eq_network_game::appearance::SpawnStates::WEAPON_SHEATHED,
             true
         )]
     );

@@ -197,8 +197,29 @@ player anew.
 `SettingCommand::ShowHelm` tells of the head too, in the client's order: bare
 before the option goes off, and the helm after it comes on.
 
+With a change in the hands the session first tells how the player stands, as
+the program does (program read of 0x48083a; recordings of it on P99). An
+original client nearby picks the player's clips by it: empty hands, one weapon
+or two. `inventory::Inventory::titanium_stance` works it out:
+
+- An instrument in either hand (item types 23 to 26), a weapon in the main hand
+  and one in the other are states 16, 64 and 128 of the player's state word. A
+  weapon is an item that does damage, by itself or by an augment, and is not of
+  type 27, 28, 43 or 44. Each state that changed goes out in that order, as
+  `OP_PlayerStateAdd` (0x63da) or `OP_PlayerStateRemove` (0x381d).
+- The main hand's weapon has a number of its own for its clips, -1 without a
+  weapon there. Where it changed it follows in 0x6c5e, 12 bytes {own spawn, 0,
+  number}.
+
+The session tells the same once on the way into a zone where a hand holds
+something, as the server starts every zone with the word clear (0 in 18
+recorded entries). It follows the entry's last message, 0x0c11, where the
+program sends it just before. No event goes to the host for it.
+
 The program also tells the zone of the player's face and of what its slots show
-at every zone-in. The session does not: the server has both already.
+at every zone-in. The session does not: the server has both already. Another
+player's face in such a message (slot 9) reaches the host as
+`AppearanceChange::Face`.
 
 ## EQMac wear updates
 

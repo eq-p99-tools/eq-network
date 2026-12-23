@@ -8,7 +8,7 @@ use super::{
 use anyhow::Result;
 use eq_network_game::GameDialect;
 use eq_network_game::{
-    appearance::WearChange,
+    appearance::{AppearanceChange, SpawnStates, WearChange},
     buffs::Buff,
     message::Message,
     training::TrainingUpdate,
@@ -34,6 +34,19 @@ impl super::feature::Owned<PlayerRecord, Owner> {
     pub(super) fn wears(&mut self, change: &WearChange) {
         if let Some(player) = self.write(&OWNER).0.as_mut() {
             player.appearance.apply(change);
+        }
+    }
+
+    /// The player took on (`on`) or left these states by what they did: the
+    /// server tells the others and not them (`EQEmu`'s
+    /// `Handle_OP_PlayerStateAdd`).
+    pub(super) fn stands(&mut self, states: SpawnStates, on: bool) {
+        if let Some(player) = self.write(&OWNER).0.as_mut() {
+            player.appearance.apply_update(&if on {
+                AppearanceChange::StatesAdded(states)
+            } else {
+                AppearanceChange::StatesRemoved(states)
+            });
         }
     }
 
@@ -70,6 +83,15 @@ impl PlayerRecord {
     pub(super) fn corrected(&mut self) -> Option<&mut PlayerState> {
         self.0.as_mut()
     }
+}
+
+/// Whether an update is the server's word on a spawn's states, which the
+/// player's record keeps for what the session tells of them.
+const fn changes_states(change: &AppearanceChange) -> bool {
+    matches!(
+        change,
+        AppearanceChange::StatesAdded(_) | AppearanceChange::StatesRemoved(_)
+    )
 }
 
 /// Keeps the admitted player's level, skills, languages, disciplines, gems
@@ -110,6 +132,8 @@ struct Staged {
     disciplines: Option<Vec<u32>>,
     /// The player's own wear changes, which arrive before their state exists.
     wear: Vec<WearChange>,
+    /// The player's own states, taken on or left before their state exists.
+    states: Vec<AppearanceChange>,
     buffs: Option<Vec<Option<Buff>>>,
     /// The primary bind point's zone, from the profile (6.524).
     bound_in: Option<u16>,
@@ -178,6 +202,9 @@ impl Feature for Character {
                 | WorldEvent::GuildBank(eq_network_game::guild_bank::GuildBankUpdate::Banker(_)),
             ) => true,
             Message::Event(WorldEvent::WearChange(change)) => world.is_player(change.spawn_id),
+            Message::Event(WorldEvent::Appearance { spawn_id, change }) => {
+                changes_states(change) && world.is_player(*spawn_id)
+            }
             _ => false,
         }
     }
@@ -214,6 +241,11 @@ impl Feature for Character {
             WorldEvent::Disciplines(list) => staged.disciplines = Some(list.clone()),
             WorldEvent::WearChange(change) if world.is_player(change.spawn_id) => {
                 staged.wear.push(*change);
+            }
+            WorldEvent::Appearance { spawn_id, change }
+                if changes_states(change) && world.is_player(*spawn_id) =>
+            {
+                staged.states.push(*change);
             }
             WorldEvent::BuffSnapshot(buffs) => staged.buffs = Some(buffs.clone()),
             WorldEvent::BoundIn { zone_id } => staged.bound_in = Some(*zone_id),
@@ -258,6 +290,9 @@ impl Feature for Character {
         for change in std::mem::take(&mut staged.wear) {
             player.appearance.apply(&change);
         }
+        for change in std::mem::take(&mut staged.states) {
+            player.appearance.apply_update(&change);
+        }
         for (skill, value) in std::mem::take(&mut staged.skills) {
             player.apply_skill(skill, value);
         }
@@ -297,6 +332,11 @@ impl Feature for Character {
         match event {
             WorldEvent::WearChange(change) if change.spawn_id == player.spawn_id => {
                 player.appearance.apply(change);
+            }
+            WorldEvent::Appearance { spawn_id, change }
+                if changes_states(change) && *spawn_id == player.spawn_id =>
+            {
+                player.appearance.apply_update(change);
             }
             WorldEvent::Listing { spawn_id, change } if *spawn_id == player.spawn_id => {
                 // Guild requests read this record, independently of the spawn table.
@@ -442,6 +482,46 @@ mod tests {
         };
         assert_eq!(gem(slot(73, 1)), Some(73));
         assert_eq!(gem(slot(0, 2)), None);
+    }
+
+    /// The server's word on the player's states, before the admission and
+    /// after it, joins what the player's own acts made of them.
+    #[test]
+    fn the_players_states_are_kept_from_every_side() {
+        let (stunned, sheathed) = (SpawnStates::STUNNED, SpawnStates::WEAPON_SHEATHED);
+        let news = |spawn_id, change| Message::Event(WorldEvent::Appearance { spawn_id, change });
+        let mut character = Character::new(GameDialect::Titanium);
+        let mut world = World::new(5);
+        *world.own_spawn = Some(7);
+        for spawn_id in [7, 8] {
+            let states = SpawnStates::from_bits(u32::from(spawn_id));
+            let added = news(spawn_id, AppearanceChange::StatesAdded(states));
+            assert_eq!(character.hears(&added, &world), spawn_id == 7);
+            character.admit(&added, &mut world, Instant::now()).unwrap();
+        }
+        let mut player = testing::player(7);
+        character.shape(&mut player);
+        assert_eq!(player.appearance.states.bits(), 7);
+        player.appearance.states = SpawnStates::default();
+        world.player.admit(player);
+        world.player.stands(sheathed, true);
+        let states = |world: &World| world.player.as_ref().unwrap().appearance.states;
+        for (change, expected) in [
+            (
+                AppearanceChange::StatesAdded(stunned),
+                sheathed.with(stunned),
+            ),
+            (AppearanceChange::StatesRemoved(stunned), sheathed),
+        ] {
+            for (spawn_id, change) in [(7, change), (8, AppearanceChange::StatesAdded(stunned))] {
+                testing::run(|out| character.observe(&news(spawn_id, change), &mut world, out))
+                    .result
+                    .unwrap();
+            }
+            assert_eq!(states(&world), expected);
+        }
+        world.player.stands(sheathed, false);
+        assert_eq!(states(&world), SpawnStates::default());
     }
 
     #[test]

@@ -344,7 +344,9 @@ raids” classification is justified.
 
 - Incoming zone `0x1234` (800 bytes, six observations) and world `0x1235`
   (800 bytes, two) remain unidentified. Adjacent numbers do not imply shared meaning.
-- Outgoing `0x6c5e` (12 bytes, eight observations) remains uninterpreted.
+- Outgoing `0x6c5e` (12 bytes) is the main hand's weapon's number for its
+  holder's clips ([contract](api/items.md#what-the-player-wears)). No server is
+  known to answer it.
 - Tribute notices and parts of the profile (AA/leadership/tribute) remain
   unmodelled. Their presence does not prove P99 exposes that gameplay.
 - `AutoAttack2` and `ConfirmDelete` were observed, but inspected EQEmu handlers

@@ -28,6 +28,8 @@ pub const EQMAC_WEAR_CHANGE_OPCODE: u16 = 0x9240;
 pub const STATES_ADDED_OPCODE: u16 = 0x63da;
 /// `OP_PlayerStateRemove`: a spawn left states (Titanium).
 pub const STATES_REMOVED_OPCODE: u16 = 0x381d;
+/// Titanium: which clips a weapon has its holder move with.
+pub const WEAPON_CLIPS_OPCODE: u16 = 0x6c5e;
 /// `OP_Illusion`: a spawn took on another look, or its own again
 /// (Titanium).
 pub const ILLUSION_OPCODE: u16 = 0x448d;
@@ -183,6 +185,21 @@ impl Stance {
     }
 }
 
+/// Titanium's word on which clips the player moves with for the weapon in
+/// their main hand (`OP_WeaponEquip1` by `EQEmu`'s name, 12 bytes): the
+/// player's spawn, the hand, always 0, and the weapon's own number for them,
+/// each 32 bits (program read of 0x47c0c2). No server is known to answer.
+#[must_use]
+pub fn titanium_weapon_clips(own: u16, clips: i32) -> EncodedCommand {
+    let mut body = u32::from(own).to_le_bytes().to_vec();
+    body.extend(0_u32.to_le_bytes());
+    body.extend(clips.to_le_bytes());
+    EncodedCommand {
+        opcode: WEAPON_CLIPS_OPCODE,
+        body,
+    }
+}
+
 /// Titanium's word that the player took on (`on`) or left `states`:
 /// `OP_PlayerStateAdd` or `OP_PlayerStateRemove`, 8 bytes, the player's
 /// spawn then the states, each 32 bits (read R49-6n).
@@ -322,6 +339,7 @@ impl Appearance {
             AppearanceChange::StatesAdded(states) => self.states = self.states.with(states),
             AppearanceChange::StatesRemoved(states) => self.states = self.states.without(states),
             AppearanceChange::Illusion(illusion) => self.set_features(illusion.features),
+            AppearanceChange::Face(face) => self.face = face,
             AppearanceChange::Died(_)
             | AppearanceChange::Size(_)
             | AppearanceChange::AreaRegeneration { .. }
@@ -461,6 +479,30 @@ pub fn titanium_wear_change(body: &[u8]) -> Result<WearChange> {
         material: u32::from(half(body, 2)?),
         tint: tint(array(body, 4)?),
     })
+}
+
+/// The slot of Titanium's `OP_WearChange`, past every [`TextureSlot`], whose
+/// material is the spawn's face (program read of 0x497f42; in 20 recorded
+/// zone-ins it was the face of the player's profile).
+const FACE_SLOT: u8 = 9;
+
+/// The face a Titanium `OP_WearChange` tells of; None for one of a texture
+/// slot.
+///
+/// # Errors
+/// Rejects wrong lengths, a zero spawn ID and a face past 255.
+fn titanium_face(body: &[u8]) -> Result<Option<WorldEvent>> {
+    ensure!(body.len() == 9, "invalid wear change length");
+    if byte(body, 8)? != FACE_SLOT {
+        return Ok(None);
+    }
+    let spawn_id = half(body, 0)?;
+    ensure!(spawn_id != 0, "wear change without a spawn");
+    let face = u8::try_from(half(body, 2)?).context("face out of range")?;
+    Ok(Some(WorldEvent::Appearance {
+        spawn_id,
+        change: AppearanceChange::Face(face),
+    }))
 }
 
 /// Tells the zone what one of the player's texture slots shows now, in the
@@ -657,6 +699,10 @@ pub enum AppearanceChange {
     /// Another look, or the spawn's own again, from `OP_Illusion`, which
     /// every server sends the zone, the spawn's own player included.
     Illusion(Illusion),
+    /// Another face, the hair and beard as they were, from the tenth slot
+    /// of Titanium's `OP_WearChange`: its client tells the zone of the
+    /// player's own at every zone-in.
+    Face(u8),
     /// A kind no server sends on its own, kept as a game master's
     /// `#appearance` sends it; most are the client's own reports and
     /// settings.
@@ -776,7 +822,10 @@ pub(crate) fn spawn_update(body: &[u8], dialect: crate::GameDialect) -> Result<O
 pub(crate) fn titanium(opcode: u16, body: &[u8]) -> Result<Option<WorldEvent>> {
     Ok(match opcode {
         crate::listing::APPEARANCE_OPCODE => spawn_update(body, crate::GameDialect::Titanium)?,
-        WEAR_CHANGE_OPCODE => Some(WorldEvent::WearChange(titanium_wear_change(body)?)),
+        WEAR_CHANGE_OPCODE => Some(match titanium_face(body)? {
+            Some(face) => face,
+            None => WorldEvent::WearChange(titanium_wear_change(body)?),
+        }),
         STATES_ADDED_OPCODE | STATES_REMOVED_OPCODE => Some(titanium_states(opcode, body)?),
         ILLUSION_OPCODE => Some(titanium_illusion(body)?),
         _ => None,

@@ -150,15 +150,19 @@ pub enum Request {
         /// True accepts.
         accept: bool,
     },
-    /// The player took on (`on`) or left a stance's state
+    /// The player took on (`on`) or left these states
     /// ([`crate::appearance::titanium_player_state`]); the `EQMac` client's
     /// is not read.
     PlayerState {
         /// Which.
-        stance: crate::appearance::Stance,
+        states: crate::appearance::SpawnStates,
         /// Took it on, or left it.
         on: bool,
     },
+    /// The clips the weapon in the main hand has the player move with
+    /// ([`crate::appearance::titanium_weapon_clips`]); the `EQMac` client's
+    /// word is not read.
+    WeaponClips(i32),
     /// The program's own refusal of a challenge, by its reason: Titanium's
     /// [`socials::titanium_duel_auto_decline`], and `EQMac`'s
     /// [`socials::eqmac_duel_auto_decline`] (TAKP program read 11h).
@@ -765,8 +769,11 @@ pub fn titanium(request: &Request, sender: Sender<'_>) -> Result<EncodedCommand>
             anyhow::ensure!(*accept, "the Titanium client sends no decline to a duel");
             socials::titanium_duel_accept(*challenger, duelist(sender)?)
         }
-        Request::PlayerState { stance, on } => {
-            crate::appearance::titanium_player_state(duelist(sender)?, stance.states(), *on)
+        Request::PlayerState { states, on } => {
+            crate::appearance::titanium_player_state(duelist(sender)?, *states, *on)
+        }
+        Request::WeaponClips(clips) => {
+            crate::appearance::titanium_weapon_clips(duelist(sender)?, *clips)
         }
         Request::DuelOver { opponent } => socials::titanium_duel_over(*opponent, duelist(sender)?),
         Request::AutoDeclineDuel { challenger, reason } => {

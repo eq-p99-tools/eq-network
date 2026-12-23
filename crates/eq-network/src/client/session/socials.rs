@@ -17,7 +17,7 @@ use crate::client::RecordEvent;
 use anyhow::Result;
 use eq_network_game::socials::SocialCommand;
 use eq_network_game::{
-    appearance::{AppearanceChange, SpawnStates, Stance},
+    appearance::Stance,
     message::Message,
     request::Request,
     socials,
@@ -72,12 +72,6 @@ pub(super) struct Socials {
     emote_text: EmoteText,
     /// The assists asked for, where one goes at a time.
     assists: Waiting<Assist>,
-    /// Titanium: the player's own state word as `/sheathe` and
-    /// `/aggressive` last set it. The server passes the change to the others
-    /// and not back (`EQEmu`'s `Handle_OP_PlayerStateAdd`), so the session
-    /// keeps it, as the program keeps its own (R49-6n); a new zone, or the
-    /// server's word on the player's states, sends it back to the spawn's.
-    stances: Option<SpawnStates>,
 }
 
 impl Socials {
@@ -89,7 +83,6 @@ impl Socials {
             roll_ends: rules.roll_ends.value,
             emote_text: rules.emote_text.value,
             assists: Waiting::new(WaitedRequest::Assist),
-            stances: None,
         }
     }
 
@@ -128,21 +121,14 @@ impl Socials {
     /// `/sheathe` or `/aggressive`: the program flips the stance's bit in the
     /// player's state word and sends `OP_PlayerStateAdd` or
     /// `OP_PlayerStateRemove` with it, and shows no line (R49-6n).
-    fn toggle_stance(&mut self, stance: Stance, world: &World, out: &mut Out<'_, '_>) -> Handled {
-        let states = self
-            .stances
-            .or_else(|| {
-                let own = (*world.own_spawn)?;
-                world.spawns.get(own).map(|spawn| spawn.appearance.states)
-            })
-            .unwrap_or_default();
-        let on = !states.contains(stance.states());
-        out.request(&Request::PlayerState { stance, on })?;
-        self.stances = Some(if on {
-            states.with(stance.states())
-        } else {
-            states.without(stance.states())
-        });
+    fn toggle_stance(stance: Stance, world: &mut World, out: &mut Out<'_, '_>) -> Handled {
+        let states = stance.states();
+        let on = !world
+            .player
+            .as_ref()
+            .is_some_and(|player| player.appearance.states.contains(states));
+        out.request(&Request::PlayerState { states, on })?;
+        world.player.stands(states, on);
         Ok(())
     }
 }
@@ -206,20 +192,6 @@ impl Feature for Socials {
     }
 
     fn explain(&mut self, message: &mut Message, world: &World, _now: Instant) {
-        let told = match message {
-            Message::ZoneOffer(_) | Message::ZoneAnswer(_) | Message::Handoff(_) => true,
-            Message::Event(WorldEvent::Appearance { spawn_id, change }) => {
-                world.own_spawn == Some(*spawn_id)
-                    && matches!(
-                        change,
-                        AppearanceChange::StatesAdded(_) | AppearanceChange::StatesRemoved(_)
-                    )
-            }
-            _ => false,
-        };
-        if told {
-            self.stances = None;
-        }
         match self.assist_answer {
             AssistAnswer::Applied => return,
             AssistAnswer::OneAtATime => {
@@ -289,7 +261,7 @@ impl Feature for Socials {
             SocialCommand::WebUpdate => Ok(out.request(&Request::WebUpdate)?),
             SocialCommand::SpellScribe => spell_scribe(world, out),
             SocialCommand::ToggleStance { stance, .. } => {
-                Ok(self.toggle_stance(*stance, world, out)?)
+                Ok(Self::toggle_stance(*stance, world, out)?)
             }
             // The program sends the animation only while the player stands
             // still (0x49e0c1, read R47); the host checks the stillness, and
