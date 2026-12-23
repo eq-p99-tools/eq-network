@@ -473,10 +473,10 @@ fn targets_target_rank_follows_only_group_bank_replacements() {
         let mut body = vec![0; 452];
         body[..4].copy_from_slice(&action.to_le_bytes());
         body[188] = 1;
-        assert!(rank(&message::titanium(UPDATE_OPCODE, &body)).is_empty());
+        assert_eq!(rank(&message::titanium(UPDATE_OPCODE, &body)), []);
     }
     for opcode in [0x7416, 0x07f1, 0x6a12] {
-        assert!(rank(&message::titanium(opcode, &[0; 12])).is_empty());
+        assert_eq!(rank(&message::titanium(opcode, &[0; 12])), []);
     }
 }
 
