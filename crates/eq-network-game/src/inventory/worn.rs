@@ -418,6 +418,8 @@ mod tests {
             (vec![main(["0", "0", "3"], Some("2"))], 64, 3),
             // Nor are arrows and the like, whatever they do.
             (vec![main(["27", "9", "3"], None)], 0, NONE),
+            (vec![main(["28", "9", "3"], None)], 0, NONE),
+            (vec![main(["43", "9", "3"], None)], 0, NONE),
             (vec![main(["44", "9", "3"], None)], 0, NONE),
             (vec![main(["45", "9", "3"], None)], 64, 3),
             (vec![main(["0", "9", ""], None)], 64, 0),
