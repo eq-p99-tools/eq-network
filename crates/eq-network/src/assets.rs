@@ -311,7 +311,7 @@ mod tests {
         ] {
             assert_eq!(
                 assets.files[name],
-                Some(FileChecksum { size, crc32 }),
+                Some(FileChecksum { crc32, size }),
                 "{name}"
             );
         }
