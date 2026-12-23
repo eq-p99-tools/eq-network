@@ -317,7 +317,8 @@ impl Raids {
                     }
                 }
             }
-            RaidUpdate::FindPcRank { .. }
+            RaidUpdate::TargetsTargetRank { .. }
+            | RaidUpdate::FindPcRank { .. }
             | RaidUpdate::Motd { .. }
             | RaidUpdate::Note { .. }
             | RaidUpdate::LootTypeRequested { .. }
@@ -720,6 +721,7 @@ impl Feature for Raids {
             RaidUpdate::Leadership { .. }
                 | RaidUpdate::Delegation(_)
                 | RaidUpdate::FindPcRank { .. }
+                | RaidUpdate::TargetsTargetRank { .. }
         ) && self.raid.is_none()
             && world.ready()
         {
@@ -735,6 +737,7 @@ impl Feature for Raids {
             Message::Event(WorldEvent::Raid(
                 RaidUpdate::DelegationExpansion { .. }
                 | RaidUpdate::FindPcRank { .. }
+                | RaidUpdate::TargetsTargetRank { .. }
                 | RaidUpdate::Leadership { .. }
                 | RaidUpdate::Delegation(_)
                 | RaidUpdate::Created { .. }
@@ -752,6 +755,7 @@ impl Feature for Raids {
         if let Message::Event(WorldEvent::Raid(
             update @ (RaidUpdate::DelegationExpansion { .. }
             | RaidUpdate::FindPcRank { .. }
+            | RaidUpdate::TargetsTargetRank { .. }
             | RaidUpdate::Leadership { .. }
             | RaidUpdate::Delegation(_)
             | RaidUpdate::Created { .. }

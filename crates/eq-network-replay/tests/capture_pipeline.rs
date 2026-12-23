@@ -271,7 +271,7 @@ fn a_cut_clip_loses_names_words_and_addresses() {
         std::fs::create_dir_all(kept.parent().unwrap()).unwrap();
         std::fs::write(&kept, &text).unwrap();
     }
-    let kept = std::fs::read_to_string(&kept).unwrap_or_default();
+    let kept = std::fs::read_to_string(&kept).unwrap_or_else(|e| panic!("{}: {e}", kept.display()));
     assert_eq!(
         kept.replace("\r\n", "\n"),
         text,

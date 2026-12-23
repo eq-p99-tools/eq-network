@@ -270,14 +270,18 @@ mod tests {
         assert!(matches!(messages.as_slice(), [
             Message::Event(WorldEvent::Raid(RaidUpdate::Leader { name })),
             Message::Event(WorldEvent::Raid(RaidUpdate::Leadership { ranks: Some(Ranks {main_assist: 1, mark_npc: 0}) })),
-            Message::Event(WorldEvent::Raid(RaidUpdate::FindPcRank { rank: Some(0) }))
+            Message::Event(WorldEvent::Raid(RaidUpdate::FindPcRank { rank: Some(0) })),
+            Message::Event(WorldEvent::Raid(RaidUpdate::TargetsTargetRank { rank: Some(0) }))
         ] if name == "Leader"));
         body[..4].copy_from_slice(&14u32.to_le_bytes());
         assert!(matches!(
             message::titanium(super::super::UPDATE_OPCODE, &body[..387]).as_slice(),
             [
                 Message::Event(WorldEvent::Raid(RaidUpdate::Leadership { ranks: None })),
-                Message::Event(WorldEvent::Raid(RaidUpdate::FindPcRank { rank: None }))
+                Message::Event(WorldEvent::Raid(RaidUpdate::FindPcRank { rank: None })),
+                Message::Event(WorldEvent::Raid(RaidUpdate::TargetsTargetRank {
+                    rank: None
+                }))
             ]
         ));
         let mut unknown = request(Role::MainAssist, "Member").unwrap().body;
@@ -297,6 +301,42 @@ mod tests {
 
 #[cfg(test)]
 mod malformed_delivery_tests {
+    #[test]
+    fn targets_target_rank_uses_raid_slot_twenty_nine_only_in_supported_banks() {
+        use crate::{
+            message::{self, Message},
+            raid::{RaidUpdate, UPDATE_OPCODE},
+            world::WorldEvent,
+        };
+        for action in [14u32, 30] {
+            for (size, expected) in [(387, None), (388, Some(1)), (389, None)] {
+                let mut body = vec![0; size];
+                body[..4].copy_from_slice(&action.to_le_bytes());
+                body[4..10].copy_from_slice(b"Leader");
+                body[244] = 2;
+                body[248] = 1;
+                body[252] = 3;
+                let messages = message::titanium(UPDATE_OPCODE, &body);
+                assert!(matches!(
+                    messages.last(),
+                    Some(Message::Event(WorldEvent::Raid(RaidUpdate::TargetsTargetRank { rank })))
+                        if *rank == expected
+                ));
+            }
+        }
+        for (opcode, kind, size) in [(UPDATE_OPCODE, 15u32, 472), (0x0844, 0, 320)] {
+            let mut body = vec![0; size];
+            body[..4].copy_from_slice(&kind.to_le_bytes());
+            body[248] = 1;
+            assert!(matches!(
+                message::titanium(opcode, &body).as_slice(),
+                [Message::Event(WorldEvent::Raid(RaidUpdate::Leadership {
+                    ranks: None
+                }))]
+            ));
+        }
+    }
+
     #[test]
     fn raid_delegation_malformed_role_news_withdraws_authority_after_diagnostic() {
         use crate::{

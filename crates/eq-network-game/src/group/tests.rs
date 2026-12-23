@@ -259,8 +259,11 @@ fn the_servers_word_names_the_group() {
             leader: "Tester".into()
         })
     );
-    // The leader's leadership abilities are not read.
-    assert_eq!(change(10), None);
+    // A standalone effective leadership update does not replace the roster.
+    assert_eq!(
+        change(10),
+        Some(GroupUpdate::TargetsTargetRank { rank: Some(0) })
+    );
     // A full list: the leader and the other members.
     let mut list = vec![0; 836];
     list[..4].copy_from_slice(&UPDATED.to_le_bytes());
@@ -414,4 +417,77 @@ fn titanium_profile_restores_members_and_explicit_leader_independently() {
         })
     );
     assert!(titanium_profile(&body[..13727]).is_err());
+}
+
+#[test]
+fn targets_target_rank_follows_only_group_bank_replacements() {
+    use crate::{
+        message::{self, Message},
+        world::WorldEvent,
+    };
+    let rank = |messages: &[Message]| {
+        messages
+            .iter()
+            .filter_map(|m| match m {
+                Message::Event(WorldEvent::Group(GroupUpdate::TargetsTargetRank { rank })) => {
+                    Some(*rank)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    for action in [1u32, 7, 8, 9, 10] {
+        let (length, slot) = if action == 7 { (772, 508) } else { (452, 188) };
+        let mut body = vec![0; length];
+        body[..4].copy_from_slice(&action.to_le_bytes());
+        body[68..74].copy_from_slice(b"Friend");
+        body[slot - 4..slot].copy_from_slice(&2u32.to_le_bytes());
+        body[slot..slot + 4].copy_from_slice(&1u32.to_le_bytes());
+        body[slot + 4..slot + 8].copy_from_slice(&3u32.to_le_bytes());
+        let messages = message::titanium(UPDATE_OPCODE, &body);
+        assert_eq!(rank(&messages), [Some(1)], "action {action}");
+        assert!(matches!(
+            messages.last(),
+            Some(Message::Event(WorldEvent::Group(
+                GroupUpdate::TargetsTargetRank { rank: Some(1) }
+            )))
+        ));
+        assert_eq!(messages.len(), if action == 10 { 1 } else { 2 });
+        for size in [
+            4,
+            length - 1,
+            length + 1,
+            if action == 7 { 768 } else { 216 },
+            836,
+        ] {
+            let mut cut = body.clone();
+            cut.resize(size, 0);
+            assert_eq!(
+                rank(&message::titanium(UPDATE_OPCODE, &cut)),
+                [None],
+                "action {action}, length {size}"
+            );
+        }
+    }
+    for action in [0u32, 3, 5, 6] {
+        let mut body = vec![0; 452];
+        body[..4].copy_from_slice(&action.to_le_bytes());
+        body[188] = 1;
+        assert_eq!(rank(&message::titanium(UPDATE_OPCODE, &body)), []);
+    }
+    for opcode in [0x7416, 0x07f1, 0x6a12] {
+        assert_eq!(rank(&message::titanium(opcode, &[0; 12])), []);
+    }
+}
+
+#[test]
+fn targets_target_rank_standalone_update_is_titanium_only() {
+    let mut body = [0; 452];
+    body[..4].copy_from_slice(&10u32.to_le_bytes());
+    body[188] = 1;
+    assert_eq!(decode_eqmac(EQMAC_UPDATE_OPCODE, &body).unwrap(), None);
+    assert_eq!(
+        decode(UPDATE_OPCODE, &body).unwrap(),
+        Some(GroupUpdate::TargetsTargetRank { rank: Some(1) })
+    );
 }

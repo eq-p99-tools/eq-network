@@ -30,7 +30,12 @@ fn every_clip_reads_as_expected() {
             std::fs::write(&expected_path, &read).expect("write expected");
             continue;
         }
-        let expected = std::fs::read_to_string(&expected_path).unwrap_or_default();
+        let expected = std::fs::read_to_string(&expected_path).unwrap_or_else(|e| {
+            panic!(
+                "{}: {e}. For a new clip, BLESS=1 writes it.",
+                expected_path.display()
+            )
+        });
         if expected.replace("\r\n", "\n") != read {
             let first = expected
                 .lines()
