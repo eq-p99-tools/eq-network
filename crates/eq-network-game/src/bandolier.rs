@@ -21,7 +21,7 @@ use anyhow::{bail, ensure, Context, Result};
 use serde::Serialize;
 
 mod swapping;
-pub use swapping::swap;
+pub use swapping::{swap, NO_ROOM, WAIT as SWAP_WAITS};
 
 /// The Titanium profile's length, as the session's other profile readers
 /// take it.
@@ -334,6 +334,8 @@ pub enum BandolierAnswer {
     Refused {
         /// Why not.
         reason: String,
+        /// The official client's string for it, where it has one.
+        string_id: Option<u32>,
     },
 }
 

@@ -6,7 +6,6 @@ use super::super::{
 use super::*;
 use eq_network_game::{
     abilities::{Ability, SkillCommand},
-    bandolier::BandolierCommand,
     inventory::InventoryCommand,
     items::ItemCommand,
     knights::KnightAbility,
@@ -119,9 +118,6 @@ fn courtesy_rows() -> Vec<ClientCommand> {
                 ClientCommand::Spellbook(Stamped {
                     command: SpellbookCommand::Memorize { .. } | SpellbookCommand::Scribe { .. },
                     ..
-                }) | ClientCommand::Bandolier(Stamped {
-                    command: BandolierCommand::Save { .. } | BandolierCommand::Swap { .. },
-                    ..
                 }) | ClientCommand::Inventory(Stamped {
                     command: InventoryCommand::Drop(_),
                     ..
@@ -129,12 +125,12 @@ fn courtesy_rows() -> Vec<ClientCommand> {
             )
         })
         .collect();
-    assert_eq!(rows.len(), 5, "each designated row must be covered");
+    assert_eq!(rows.len(), 3, "each designated row must be covered");
     rows
 }
 
 fn independent_resources(command: &ClientCommand) -> &'static [Resource] {
-    use Resource::{CursorAndStation, GroundPickup, Inventory, PendingAsk, Shopping, Spellbook};
+    use Resource::{CursorAndStation, GroundPickup, Inventory, PendingAsk, Spellbook};
     match command {
         ClientCommand::Spellbook(Stamped {
             command: SpellbookCommand::Memorize { .. },
@@ -144,14 +140,6 @@ fn independent_resources(command: &ClientCommand) -> &'static [Resource] {
             command: SpellbookCommand::Scribe { .. },
             ..
         }) => &[Spellbook, Inventory, PendingAsk, CursorAndStation],
-        ClientCommand::Bandolier(Stamped {
-            command: BandolierCommand::Save { .. },
-            ..
-        }) => &[Inventory],
-        ClientCommand::Bandolier(Stamped {
-            command: BandolierCommand::Swap { .. },
-            ..
-        }) => &[Inventory, Shopping],
         ClientCommand::Inventory(_) => &[Inventory, GroundPickup, CursorAndStation],
         _ => panic!("not a courtesy row"),
     }
@@ -270,18 +258,6 @@ fn casting_options_preserve_every_independent_hold() {
     begin(&mut features, &mut world);
     apply(&mut features, &mut world, &options(1, true));
     for command in courtesy_rows() {
-        if matches!(
-            command,
-            ClientCommand::Bandolier(Stamped {
-                command: BandolierCommand::Swap { .. },
-                ..
-            })
-        ) {
-            // The existing resource table retains this requirement. Its
-            // cursor touch predicate is narrower; the bandolier owner also
-            // validates the open station, as its existing tests require.
-            assert!(actions::needs(&command).contains(&Resource::CursorAndStation));
-        }
         for resource in [
             Resource::Spellbook,
             Resource::Inventory,

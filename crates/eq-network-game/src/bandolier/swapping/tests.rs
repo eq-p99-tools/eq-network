@@ -224,35 +224,50 @@ fn what_cannot_be_followed_exactly_is_refused() {
     let empty = set([None, None, None, None]);
     // No inventory yet.
     assert!(swap(&empty, &Inventory::default()).is_err());
-    // Something on the cursor.
-    assert_eq!(
-        swap(&empty, &inventory(vec![sword(), item(30, 2)])),
-        Err("Put down what you hold before swapping sets.")
-    );
-    // A move in flight.
-    let mut moving = inventory(vec![sword()]);
-    moving.apply(InventoryUpdate::Prediction(vec![item(14, 1)]));
-    assert!(swap(&empty, &moving).is_err());
+    // More waits behind the cursor's item than is shown.
+    let mut queued = inventory(vec![sword(), item(30, 2)]);
+    queued.apply(InventoryUpdate::Cursor(vec![item(30, 3)]));
+    assert_eq!(swap(&empty, &queued), Err(WAIT));
     // A stale inventory, as an unreadable (augmented) record leaves it.
     let mut stale = inventory(vec![sword()]);
     stale.apply(InventoryUpdate::Invalidated);
     assert!(swap(&empty, &stale).is_err());
-    // Nothing to do.
-    assert_eq!(
-        swap(&empty, &inventory(vec![item(22, 2)])),
-        Err("That set has nothing to swap.")
-    );
-    // No room but the cursor (ours: EQEmu would push it there).
-    let mut packs = full_packs(&[]);
-    packs.push(sword());
-    assert_eq!(
-        swap(&empty, &inventory(packs)),
-        Err("There is no room to put back what the swap would return.")
-    );
     // A pack item whose class is unknown, where a return looks at it.
     let mut unknown = item(22, 2);
     unknown.rules.titanium_item_class = None;
     assert!(swap(&empty, &inventory(vec![unknown, sword()])).is_err());
+}
+
+#[test]
+fn the_cursor_is_the_last_place_looked_in_and_filled() {
+    let empty = set([None, None, None, None]);
+    // Full packs: the sword goes on the empty cursor, and the shield that
+    // would follow it finds no room.
+    let mut packs = full_packs(&[]);
+    packs.push(item(13, 1));
+    let after = swap(&empty, &inventory(packs.clone())).unwrap();
+    assert!(placed(&after).contains(&(30, 1, None)));
+    packs.push(item(14, 2));
+    assert_eq!(swap(&empty, &inventory(packs)), Err(NO_ROOM));
+
+    // The mace held on the cursor is taken from there, and the sword it
+    // replaces goes to the first empty pack.
+    let before = inventory(vec![item(13, 1), item(30, 3)]);
+    let after = swap(&set([Some(3), None, None, None]), &before).unwrap();
+    assert_eq!(placed(&after), [(13, 3, None), (22, 1, None)]);
+
+    // The same out of a bag held there, once no pack has one, and back into
+    // the room it leaves.
+    let mut packs = full_packs(&[]);
+    packs.extend([item(13, 1), bag(30, 60, 1, 0), item(331, 3)]);
+    let after = swap(&set([Some(3), None, None, None]), &inventory(packs)).unwrap();
+    let after = placed(&after);
+    assert!(after.contains(&(13, 3, None)) && after.contains(&(331, 1, None)));
+
+    // Something else held there stays, and is in nobody's way.
+    let before = inventory(vec![item(13, 1), item(30, 9)]);
+    let after = swap(&empty, &before).unwrap();
+    assert_eq!(placed(&after), [(22, 1, None), (30, 9, None)]);
 }
 
 #[test]
@@ -277,19 +292,24 @@ fn a_pack_item_that_is_not_a_bag_but_holds_room_or_contents_is_refused() {
 }
 
 #[test]
-fn a_swap_still_waits_after_its_moves_settle() {
-    // EQEmu confirms no move, so settled slots keep projected custody
-    // until the server sends them again.
-    let before = inventory(vec![item(13, 1)]);
-    let after = swap(&set([None, None, None, None]), &before).unwrap();
-    let mut settled = before;
-    settled.apply(InventoryUpdate::Prediction(after));
-    settled.apply(InventoryUpdate::Settled);
-    assert!(!settled.predicted());
-    assert_eq!(
-        swap(&set([Some(1), None, None, None]), &settled),
-        Err("Wait until your inventory is known to swap sets.")
-    );
+fn a_swap_follows_one_whose_moves_the_server_never_confirms() {
+    // The sword goes to the pack and comes back, first with its move in
+    // flight and then with it settled. EQEmu confirms neither.
+    let empty = set([None, None, None, None]);
+    let sword = set([Some(1), None, None, None]);
+    for settles in [false, true] {
+        let mut inventory = inventory(vec![item(13, 1)]);
+        assert!(inventory.moves_settled());
+        let away = swap(&empty, &inventory).unwrap();
+        inventory.apply(InventoryUpdate::Prediction(away));
+        if settles {
+            inventory.apply(InventoryUpdate::Settled);
+        }
+        assert_eq!(inventory.moves_settled(), settles);
+        assert!(!inventory.custody_known(InventorySlot(22)));
+        let back = swap(&sword, &inventory).unwrap();
+        assert_eq!(placed(&back), [(13, 1, None)]);
+    }
 }
 
 #[test]

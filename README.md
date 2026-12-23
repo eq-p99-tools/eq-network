@@ -109,8 +109,8 @@ each.
 | `Splitting` | Sharing coin with the group (source-derived on TAKP and Quarm, not yet checked live) | Yes | Yes | Yes | Yes |
 | `BazaarSearching` | Searching the Bazaar's traders, read only (source-derived, not yet checked live) | – | Yes | Yes | Yes |
 | `BazaarBrowsing` | Browsing a trader's wares, read only | – | – | – | – |
-| `Bandoliers` | Saving and clearing bandolier sets | – | – | – | – |
-| `BandolierSwap` | Swapping to a bandolier set | – | – | – | – |
+| `Bandoliers` | Saving and clearing bandolier sets | – | Yes | – | – |
+| `BandolierSwap` | Swapping to a bandolier set | – | Yes | – | – |
 | `PotionBelt` | Setting and clearing the potion belt's slots | – | – | – | – |
 | `UsingPotionBelt` | Using the item a potion belt slot names | – | – | – | – |
 | **People** | | | | | |

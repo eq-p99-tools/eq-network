@@ -106,8 +106,6 @@ fn run(
     world: &mut World,
     command: &ClientCommand,
 ) -> testing::Outcome<Result<()>> {
-    // Each step comes after the floor, as a player's clicks would.
-    feature.sent = None;
     let outcome = testing::run(|out| feature.handle(command, world, out));
     outcome.result.as_ref().unwrap();
     outcome
@@ -121,7 +119,7 @@ fn refusal(outcome: &testing::Outcome<Result<()>>) -> Option<String> {
     outcome.events.iter().find_map(|event| match event {
         ClientEvent::World(WorldEvent::BandolierAnswer(Admitted {
             session_id,
-            event: BandolierAnswer::Refused { reason },
+            event: BandolierAnswer::Refused { reason, .. },
         })) if *session_id == SESSION => Some(reason.clone()),
         _ => None,
     })
@@ -319,14 +317,6 @@ fn a_save_waits_for_a_known_inventory() {
     *moving.inventory = inventory.into();
     let outcome = run(&mut feature, &mut moving, &save(0, "A"));
     assert!(refusal(&outcome).is_some());
-    // A cast or a move in flight holds the save before it reaches here.
-    assert_eq!(
-        actions::needs(&save(0, "A")),
-        [
-            actions::Resource::CastingCourtesy,
-            actions::Resource::Inventory
-        ]
-    );
     for command in [clear(0), set_belt(0, 1), clear_belt(0)] {
         assert_eq!(actions::needs(&command), [], "{command:?}");
     }
@@ -421,28 +411,6 @@ fn a_belt_clear_names_the_item_and_an_empty_slot_is_not_cleared() {
 }
 
 #[test]
-fn sends_are_a_floor_apart() {
-    let mut feature = admitted();
-    let mut world = world();
-    let first = testing::run(|out| feature.handle(&save(0, "A"), &mut world, out));
-    assert_eq!(first.sent.len(), 1);
-    let second = testing::run(|out| feature.handle(&set_belt(0, 200), &mut world, out));
-    assert_eq!(
-        refusal(&second).as_deref(),
-        Some("You just changed your bandolier.")
-    );
-    feature.sent = Instant::now().checked_sub(FLOOR);
-    let third = testing::run(|out| feature.handle(&set_belt(0, 200), &mut world, out));
-    assert_eq!(third.sent.len(), 1);
-    // A refusal sets no floor.
-    let mut feature = admitted();
-    let refused = testing::run(|out| feature.handle(&clear(0), &mut world, out));
-    assert!(refusal(&refused).is_some());
-    let next = testing::run(|out| feature.handle(&clear(1), &mut world, out));
-    assert_eq!(next.sent.len(), 1);
-}
-
-#[test]
 fn a_swap_sends_and_predicts_every_move_the_server_makes() {
     let mut feature = admitted();
     let mut world = world();
@@ -482,12 +450,112 @@ fn a_swap_sends_and_predicts_every_move_the_server_makes() {
         (at(13), at(14), at(22), at(23)),
         (None, None, Some(100), Some(101))
     );
-    // Until those moves settle, the next swap waits.
-    let outcome = run(&mut feature, &mut world, &swap(0));
-    assert_eq!(
-        refusal(&outcome).as_deref(),
-        Some("Wait until your inventory is known to swap sets.")
+}
+
+/// A sword worn in the primary, plainly not a bag, and nothing else.
+fn sword_worn() -> World {
+    let mut world = World::new(SESSION);
+    let mut inventory = Inventory::default();
+    inventory.apply(InventoryUpdate::Snapshot(vec![plain(13, 100, "Sword")]));
+    *world.inventory = inventory.into();
+    world
+}
+
+/// As [`worn`], of a class a swap can follow.
+fn plain(slot: i32, id: u32, name: &str) -> InventoryItem {
+    let mut item = worn(slot, id, name);
+    item.rules.titanium_item_class = Some(0);
+    item
+}
+
+/// The slots taken, each with its item's number.
+fn placed(world: &World) -> Vec<(i32, u32)> {
+    world
+        .inventory
+        .items()
+        .iter()
+        .map(|(slot, item)| (slot.0, item.details.id))
+        .collect()
+}
+
+/// The world's own inventory changes, as the inventory's feature makes them.
+fn applied(world: &mut World, update: InventoryUpdate) {
+    let mut inventory: Inventory = (**world.inventory).clone();
+    inventory.apply(update);
+    *world.inventory = inventory.into();
+}
+
+#[test]
+fn a_set_can_be_saved_and_swapped_once_the_players_own_moves_settle() {
+    // EQEmu never confirms the move that put the sword on.
+    let mut feature = admitted();
+    let mut world = sword_worn();
+    applied(
+        &mut world,
+        InventoryUpdate::Prediction(vec![plain(14, 100, "Sword")]),
     );
+    for command in [save(0, "Left"), swap(1)] {
+        let outcome = run(&mut feature, &mut world, &command);
+        assert!(refusal(&outcome).is_some_and(|reason| reason.starts_with("Wait until")));
+    }
+    applied(&mut world, InventoryUpdate::Settled);
+    assert!(!world.inventory.custody_known(InventorySlot(14)));
+    let outcome = run(&mut feature, &mut world, &save(0, "Left"));
+    let set = told_sets(&outcome)[0].as_ref().unwrap();
+    assert_eq!(set.items[1].as_ref().unwrap().item_id, 100);
+    assert_eq!(run(&mut feature, &mut world, &swap(1)).sent.len(), 1);
+    assert_eq!(placed(&world), [(22, 100)]);
+}
+
+#[test]
+fn a_swap_or_a_save_follows_a_swap_at_once_but_not_over_a_later_move() {
+    let mut feature = admitted();
+    let mut world = sword_worn();
+    run(&mut feature, &mut world, &save(0, "Sword"));
+    for (set, places) in [(1, [(22, 100)]), (0, [(13, 100)]), (1, [(22, 100)])] {
+        assert_eq!(run(&mut feature, &mut world, &swap(set)).sent.len(), 1);
+        assert_eq!(placed(&world), places);
+        assert!(!world.inventory.moves_settled());
+    }
+    let saved = run(&mut feature, &mut world, &save(2, "Bare"));
+    assert_eq!(
+        told_sets(&saved)[2].as_ref().unwrap().items,
+        [const { None }; 4]
+    );
+    // The player's own move after it may be refused, so the next waits.
+    applied(
+        &mut world,
+        InventoryUpdate::Prediction(vec![plain(24, 100, "Sword")]),
+    );
+    let outcome = run(&mut feature, &mut world, &swap(0));
+    assert_eq!(refusal(&outcome).as_deref(), Some(bandolier::SWAP_WAITS));
+}
+
+#[test]
+fn a_swap_the_server_would_not_make_is_undone() {
+    let mut feature = admitted();
+    let refuse = |feature: &mut Bandolier, world: &mut World, now| {
+        // Inside its swap delay the server sends all the player holds.
+        let resent = InventoryUpdate::Set(vec![plain(13, 100, "Sword")]);
+        applied(world, resent.clone());
+        let heard = Message::Event(WorldEvent::Inventory(resent));
+        let outcome = testing::run(|out| {
+            out.now = now;
+            feature.observe(&heard, world, out)
+        });
+        outcome.result.unwrap();
+    };
+    let mut world = sword_worn();
+    run(&mut feature, &mut world, &swap(1));
+    assert_eq!(placed(&world), [(22, 100)]);
+    refuse(&mut feature, &mut world, Instant::now());
+    // Not left in the pack as well, which the server never mentions.
+    assert_eq!(placed(&world), [(13, 100)]);
+    // The same record long after a swap is news of its own.
+    let mut world = sword_worn();
+    run(&mut feature, &mut world, &swap(1));
+    refuse(&mut feature, &mut world, Instant::now() + REFUSAL_WINDOW);
+    assert_eq!(placed(&world), [(13, 100), (22, 100)]);
 }
 
 #[test]
@@ -510,53 +578,78 @@ fn a_swap_to_an_empty_set_returns_the_weapons() {
 }
 
 #[test]
-fn a_swap_waits_for_a_merchant_trade_or_container_and_the_mirrors_refusals() {
+fn a_swap_waits_for_no_merchant_and_finds_the_cursor_last() {
     let mut feature = admitted();
     let mut world = World::new(SESSION);
-    let mut inventory = Inventory::default();
     let mut sword = worn(13, 100, "Sword");
     sword.rules.titanium_item_class = Some(0);
-    let cursor = potion(30, 200);
-    inventory.apply(InventoryUpdate::Snapshot(vec![sword, cursor]));
-    *world.inventory = inventory.into();
-    // The mirror's own words for the cursor.
-    let outcome = run(&mut feature, &mut world, &swap(1));
-    assert_eq!(
-        refusal(&outcome).as_deref(),
-        Some("Put down what you hold before swapping sets.")
-    );
-    let opened = Message::Event(WorldEvent::Merchant(MerchantUpdate::Opened {
-        merchant_id: 9,
-        accepted: true,
-        rate: 1.0,
+    let mut held = vec![sword.clone()];
+    held.extend((22..=29).map(|slot| {
+        let mut other = sword.clone();
+        other.slot = InventorySlot(slot);
+        other.details.id = 900;
+        other
     }));
+    let mut inventory = Inventory::default();
+    inventory.apply(InventoryUpdate::Snapshot(held));
+    *world.inventory = inventory.into();
+    let opened = Message::Event(WorldEvent::Merchant(
+        eq_network_game::merchant::MerchantUpdate::Opened {
+            merchant_id: 9,
+            accepted: true,
+            rate: 1.0,
+        },
+    ));
     testing::run(|out| feature.observe(&opened, &mut world, out))
         .result
         .unwrap();
+    // Set 1 is empty but for its name. The packs are full, so the sword goes
+    // on the cursor.
     let outcome = run(&mut feature, &mut world, &swap(1));
-    assert_eq!(
-        refusal(&outcome).as_deref(),
-        Some("Close the merchant's window before swapping sets.")
-    );
-    let gone = Message::Event(WorldEvent::Despawn(9));
-    testing::run(|out| feature.observe(&gone, &mut world, out))
-        .result
-        .unwrap();
+    assert_eq!(outcome.sent.len(), 1);
+    let items = world.inventory.items();
+    assert_eq!(items[&InventorySlot::CURSOR].details.id, 100);
+    assert!(!items.contains_key(&InventorySlot(13)));
+
+    // With the cursor taken too, nothing is sent and the program's line says
+    // so.
+    let mut inventory = Inventory::default();
+    let mut full: Vec<_> = items.values().cloned().collect();
+    full.push(sword);
+    inventory.apply(InventoryUpdate::Snapshot(full));
+    *world.inventory = inventory.into();
     let outcome = run(&mut feature, &mut world, &swap(1));
-    assert_eq!(
-        refusal(&outcome).as_deref(),
-        Some("Put down what you hold before swapping sets.")
-    );
-    // A cast, a move, a station and a trader's window hold it first.
+    assert!(refusal(&outcome).is_some());
+    assert!(outcome.events.iter().any(|event| matches!(
+        event,
+        ClientEvent::World(WorldEvent::BandolierAnswer(Admitted {
+            event: BandolierAnswer::Refused {
+                string_id: Some(NO_ROOM),
+                ..
+            },
+            ..
+        }))
+    )));
+}
+
+#[test]
+fn a_save_and_a_swap_wait_for_what_leaves_items_open_but_for_no_cast() {
+    use actions::Resource::{CursorAndStation, Inventory, PendingAsk, PendingCast, Shopping};
+    assert_eq!(actions::needs(&save(0, "A")), [Inventory]);
     assert_eq!(
         actions::needs(&swap(0)),
         [
-            actions::Resource::CastingCourtesy,
-            actions::Resource::Inventory,
-            actions::Resource::CursorAndStation,
-            actions::Resource::Shopping,
+            PendingCast,
+            PendingAsk,
+            Inventory,
+            CursorAndStation,
+            Shopping
         ]
     );
+    // A place on the cursor or in a station may be among a swap's own.
+    let held = actions::Held::new(vec![(CursorAndStation, "station")]);
+    assert_eq!(held.conflict(&swap(0)), Some("station"));
+    assert_eq!(held.conflict(&save(0, "A")), None);
 }
 
 #[test]

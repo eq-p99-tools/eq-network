@@ -35,7 +35,7 @@ use eq_network_game::money::CoinAnswer;
 use eq_network_game::poisons::PoisonCommand;
 use eq_network_game::poisons::PoisoningAnswer;
 use eq_network_game::server_rules::ServerRules;
-use eq_network_game::{bandolier::BandolierCommand, stamp::Stamped};
+use eq_network_game::stamp::Stamped;
 use eq_network_game::{
     exchange::ExchangeUpdate,
     inventory::{
@@ -364,7 +364,7 @@ fn coins_news(message: &Message, wallet: &mut Wallet) -> Option<bool> {
 
 /// How long the server has to refuse a move. `EQEmu` refuses at once, by
 /// resending the move's slots, and never acknowledges a success.
-const REFUSAL_WINDOW: Duration = Duration::from_secs(2);
+pub(super) const REFUSAL_WINDOW: Duration = Duration::from_secs(2);
 
 /// Settles moves the server has not refused in time.
 #[derive(Default)]
@@ -386,6 +386,11 @@ impl Settlement {
     /// gets its own full window, for the products and returns `EQEmu` sends
     /// right after the clear.
     fn due(&mut self, inventory: &Inventory, now: Instant) -> Option<InventoryUpdate> {
+        // Another feature's prediction (a bandolier swap's) starts the wait
+        // when it is first seen, and never prolongs the player's own moves'.
+        if self.since.is_none() && inventory.unresolved_predictions() > 0 {
+            self.sent(now);
+        }
         let since = self.since?;
         if now.saturating_duration_since(since) < REFUSAL_WINDOW {
             return None;
@@ -1420,30 +1425,6 @@ impl Feature for Belongings {
     #[cfg(test)]
     fn kept_rules(&self) -> Vec<(&'static str, String)> {
         vec![("coin_split", format!("{:?}", self.sharing.split_rule()))]
-    }
-
-    /// A bandolier swap's moves are predicted by its own feature, and
-    /// `EQEmu` confirms them no more than an ordinary move's: they settle
-    /// by the same silence (6.566). A swap goes only with no prediction
-    /// left, so this restarts no other move's wait.
-    fn notice(
-        &mut self,
-        command: &ClientCommand,
-        world: &mut World,
-        out: &mut Out<'_, '_>,
-    ) -> Result<()> {
-        if matches!(
-            command,
-            ClientCommand::Bandolier(Stamped {
-                command: BandolierCommand::Swap { .. },
-                ..
-            })
-        ) && self.rules.settles_by_silence()
-            && !world.inventory.predicted()
-        {
-            self.settlement.sent(out.now);
-        }
-        Ok(())
     }
 
     fn capabilities(&self) -> Vec<crate::world::Capability> {

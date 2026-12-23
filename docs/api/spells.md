@@ -162,8 +162,8 @@ not server acknowledgments or cast transitions.
 
 The single session action table distinguishes mandatory `Casting` restrictions
 from optional `CastingCourtesy` restrictions. The opt-in releases only the latter
-after an ordinary cast is acknowledged: memorization, scribing, cursor ground
-drop, and bandolier save and swap. An unacknowledged cast request
+after an ordinary cast is acknowledged: memorization, scribing and cursor
+ground drop. An unacknowledged cast request
 still holds the prior restrictions independently of the option. Another cast,
 item use, strikes, ranged attacks and non-cursor inventory moves retain their
 cast gate. Independent inventory, book, pending-request, admission and capability

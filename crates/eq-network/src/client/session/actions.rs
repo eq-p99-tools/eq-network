@@ -259,6 +259,10 @@ fn touches_cursor_or_station(command: &ClientCommand) -> bool {
             command: ItemCommand::PickUp { .. },
             ..
         })
+        | ClientCommand::Bandolier(Stamped {
+            command: BandolierCommand::Swap { .. },
+            ..
+        })
         | ClientCommand::Spellbook(Stamped {
             command: SpellbookCommand::Scribe { .. },
             ..
@@ -306,12 +310,10 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         },
         ClientCommand::Inventory(Stamped { command: InventoryCommand::Use(_) | InventoryCommand::UseBelt(_), .. }) => &[Casting, Inventory, PendingAsk],
         ClientCommand::Combat(Stamped { command: CombatCommand::Ranged(_), .. }) => &[Casting, Inventory],
-        // A bandolier save still waits for inventory changes even when
-        // its optional casting restriction is released.
-        ClientCommand::Bandolier(Stamped { command: BandolierCommand::Save { .. }, .. }) => &[CastingCourtesy, Inventory],
-        // A bandolier swap keeps inventory, cursor/station and shopping
-        // restrictions independently of its optional casting restriction.
-        ClientCommand::Bandolier(Stamped { command: BandolierCommand::Swap { .. }, .. }) => &[CastingCourtesy, Inventory, CursorAndStation, Shopping],
+        // The program tests for no cast before a swap, only that no request
+        // is pending ([0x9248d0], in 0x4bf5ba), and `EQEmu` for neither. The
+        // session works out every item it moves, so those must be known.
+        ClientCommand::Bandolier(Stamped { command: BandolierCommand::Swap { .. }, .. }) => &[PendingCast, PendingAsk, Inventory, CursorAndStation, Shopping],
         ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Scribe { .. }, .. }) => &[CastingCourtesy, ScribeCourtesy, Spellbook, Inventory, PendingAsk],
         // A right click forgets a filled gem at once, even mid-cast, while
         // no request is pending (0x4eccc6, read R49-34 d: Titanium's; the
@@ -339,6 +341,8 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         => &[Inventory, PendingAsk],
         ClientCommand::Inventory(Stamped { command: InventoryCommand::Destroy(_), .. })
         | ClientCommand::Trade(Stamped { command: TradeCommand::Accept, .. })
+        // A bandolier save keeps what is worn, cast or no cast (0x4bec4e).
+        | ClientCommand::Bandolier(Stamped { command: BandolierCommand::Save { .. }, .. })
         // A combine takes the container's contents and puts what was made
         // on the cursor.
         | ClientCommand::Container(Stamped { command: ContainerCommand::Combine { .. }, .. }) => &[Inventory],
@@ -465,6 +469,10 @@ pub(super) fn refuse_naming(
         })
         | WorldEvent::PoisoningAnswer(Admitted {
             event: PoisoningAnswer::Refused { string_id, .. },
+            ..
+        })
+        | WorldEvent::BandolierAnswer(Admitted {
+            event: BandolierAnswer::Refused { string_id, .. },
             ..
         })
         | WorldEvent::CorpseAnswer(Admitted {
@@ -903,7 +911,10 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
         }),
         ClientCommand::Bandolier(_) => WorldEvent::BandolierAnswer(Admitted {
             session_id,
-            event: BandolierAnswer::Refused { reason },
+            event: BandolierAnswer::Refused {
+                reason,
+                string_id: None,
+            },
         }),
         ClientCommand::Task(_) => WorldEvent::TaskAnswer(Admitted {
             session_id,

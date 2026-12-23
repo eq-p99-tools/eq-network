@@ -684,21 +684,50 @@ impl Inventory {
         !self.projected_custody.contains_key(&slot) && !self.bandage_stock_uncertain(slot)
     }
 
+    /// Whether what the player wears and carries is known as well as the
+    /// official client knows it: the server supplied it, and every change
+    /// made since has had its time to be refused.
+    ///
+    /// `EQEmu` confirms no successful move, so a slot moved into keeps its
+    /// projected custody ([`Inventory::custody_known`]) until the server next
+    /// sends it, which may be never. This asks for less: nothing predicted
+    /// is still inside the refusal window, and no station or trade window, no
+    /// drop and no bandage leaves open what a slot holds.
+    #[must_use]
+    pub fn moves_settled(&self) -> bool {
+        self.received()
+            && !self.stale()
+            && !self.predicted()
+            && self.unresolved_predictions() == 0
+            && !self.station_moves_unconfirmed()
+            && !self.handoff_returns_unsettled()
+            && !self.ground_drop_projected()
+            && self.bandage_stock_uncertain.is_empty()
+    }
+
     /// Whether the visible Titanium cursor can take an ordinary station move.
     /// Ordered item moves update that projection. This does not establish
     /// received cursor placement or authorize destruction or a ground drop.
     #[must_use]
     pub fn projected_cursor_empty(&self) -> bool {
+        self.projected_cursor_known()
+            && !self
+                .items
+                .keys()
+                .any(|&slot| slot == CURSOR || slot.is_in_cursor_bag())
+    }
+
+    /// Whether the visible Titanium cursor, empty or not, is all the server
+    /// holds there: nothing waits behind it, and no destroy, drop or trade
+    /// leaves it open.
+    #[must_use]
+    pub fn projected_cursor_known(&self) -> bool {
         self.received()
             && !self.stale()
             && self.destroyed.is_empty()
             && !self.cursor_projection_blocked
             && self.trade_cursor == TradeCursor::Clear
             && self.queued.is_empty()
-            && !self
-                .items
-                .keys()
-                .any(|&slot| slot == CURSOR || slot.is_in_cursor_bag())
     }
 
     /// An active self-bandage is awaiting stock evidence.
