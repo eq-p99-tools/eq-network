@@ -245,8 +245,20 @@ impl MotionCalibration {
 }
 
 /// The most speed changes kept in place before one sample
-/// ([`MotionSession::calibrate`]).
-const MAX_EARLIER: usize = 16;
+/// ([`MotionSession::calibrate`]). A host whose run speed slider is dragged
+/// may tell every percent of it.
+const MAX_EARLIER: usize = 64;
+
+/// The speeds in force until a change made in place.
+#[derive(Clone, Copy, Debug)]
+struct Earlier {
+    /// When they ended.
+    until: Instant,
+    /// None while rooted.
+    grant: Option<MotionCalibration>,
+    /// The host's run speed option then.
+    run: super::RunSpeedMultiplier,
+}
 
 /// What a sample may cover in one mode at one grant, in units a second, and
 /// what its update carries.
@@ -391,12 +403,12 @@ pub struct MotionSession {
     /// lets them ([`crate::movement::RootRules::jumps`]).
     rooted_jumps: bool,
     /// The speeds in force before each change made in place that the next
-    /// sample may still count ([`GRANT_NOTICE`]), oldest first, each with the
-    /// instant it ended: None while rooted. The next sample's allowance runs
-    /// at each in its own span, so a change neither refuses the sample under
-    /// way nor lets time at the slower speed cover more ([`Self::calibrate`]);
-    /// ground frames take the fastest ([`Self::steady_speed`]).
-    earlier: Vec<(Instant, Option<MotionCalibration>)>,
+    /// sample may still count ([`GRANT_NOTICE`]), oldest first. The next
+    /// sample's allowance runs at each in its own span, so a change neither
+    /// refuses the sample under way nor lets time at the slower speed cover
+    /// more ([`Self::calibrate`]); ground frames take the fastest
+    /// ([`Self::steady_speed`]).
+    earlier: Vec<Earlier>,
     options: super::MovementOptions,
     last_sent: Instant,
     moving: bool,
@@ -451,6 +463,21 @@ const FRAMES_WAIT: Duration = super::MAX_SAMPLE_INTERVAL;
 /// longest movement cycle, as for [`FRAMES_WAIT`]. The server sees no more of
 /// it than of the same delay on the way.
 const GRANT_NOTICE: Duration = super::MAX_SAMPLE_INTERVAL;
+
+/// The host's run speed option, where a mode takes it.
+const fn run_multiplier(
+    option: super::RunSpeedMultiplier,
+    along: MovementMode,
+) -> super::RunSpeedMultiplier {
+    // The host can integrate a boosted forward step before collision
+    // reclassifies it as Fall. Keep the same horizontal budget for the
+    // transition and its bounded drift.
+    if matches!(along, MovementMode::Forward | MovementMode::Fall) {
+        option
+    } else {
+        super::RunSpeedMultiplier::NORMAL
+    }
+}
 
 /// The movement history one admission keeps: every entry the counter
 /// counts is offered to its recorder, so a record's sequence is the
@@ -552,7 +579,7 @@ impl PreparedMove<'_> {
         owner.wet.accepted(wet, sampled);
         owner
             .earlier
-            .retain(|(until, _)| *until + GRANT_NOTICE > sampled);
+            .retain(|earlier| earlier.until + GRANT_NOTICE > sampled);
         owner.previous_position = Some(owner.position);
         if let Some(history) = owner.history.as_mut() {
             let (from, to) = (owner.position, sample.position);
@@ -876,8 +903,11 @@ impl MotionSession {
     }
 
     /// Applies caller-stamped choices without granting calibration. Changing
-    /// motion permissions stops voluntary motion. A speed-only change leaves
-    /// already accepted samples on their usual send schedule.
+    /// motion permissions stops voluntary motion and refuses requests made
+    /// before. A speed-only change applies in place, as a new grant does
+    /// ([`Self::calibrate`]), but the sample under way may go at the faster
+    /// of the two throughout. It leaves already accepted samples on their
+    /// usual send schedule.
     ///
     /// # Errors
     /// Refuses choices made before the latest reset or accepted sample. The
@@ -891,12 +921,14 @@ impl MotionSession {
             return Ok(());
         }
         self.wet.invalidate();
-        if !self.options.same_permissions(options) {
+        if self.options.same_permissions(options) {
+            self.change_in_place(created);
+        } else {
             self.stop_voluntary();
+            self.guard.input_epoch = created;
         }
         self.options = options;
         self.guard.flying = options.fly;
-        self.guard.input_epoch = created;
         Ok(())
     }
 
@@ -980,16 +1012,28 @@ impl MotionSession {
     /// Keeps the speeds in force until `now` for the next sample's
     /// allowance. Past [`MAX_EARLIER`] changes before one sample, the
     /// earlier ones count as rooted: slower, never faster.
+    ///
+    /// The host stamps its option itself, so its change may be the earlier of
+    /// two that came the other way about; it then ends with the one before.
     fn change_in_place(&mut self, now: Instant) {
+        let now = self.earlier.last().map_or(now, |last| last.until.max(now));
         self.ground_waiting = None;
         self.current_ground = None;
         let in_force = self.calibration.filter(|_| !self.rooted);
         if self.earlier.len() >= MAX_EARLIER {
             self.earlier.clear();
-            self.earlier.push((now, None));
+            self.earlier.push(Earlier {
+                until: now,
+                grant: None,
+                run: super::RunSpeedMultiplier::NORMAL,
+            });
             return;
         }
-        self.earlier.push((now, in_force));
+        self.earlier.push(Earlier {
+            until: now,
+            grant: in_force,
+            run: self.options.run_speed_multiplier,
+        });
     }
 
     /// Clears what a reset ends: the root and the speeds before a change.
@@ -1603,12 +1647,16 @@ impl MotionSession {
     fn steady_speed(&self, created: Instant, mode: MovementMode) -> f32 {
         let (along, diagonal) = mode.parts();
         let mut fastest = 0.0_f32;
-        let current = std::iter::once((created, self.calibration));
-        for (until, grant) in self.earlier.iter().copied().chain(current) {
+        let current = std::iter::once(Earlier {
+            until: created,
+            grant: self.calibration,
+            run: self.options.run_speed_multiplier,
+        });
+        for Earlier { until, grant, run } in self.earlier.iter().copied().chain(current) {
             if until + GRANT_NOTICE >= created {
                 fastest = grant.map_or(0.0, |grant| {
                     let rates = Rates::of(grant, along, diagonal).ok();
-                    fastest.max(rates.map_or(0.0, |r| r.across(self.run_multiplier(along))))
+                    fastest.max(rates.map_or(0.0, |r| r.across(run_multiplier(run, along))))
                 });
             }
             if until >= created {
@@ -1616,18 +1664,6 @@ impl MotionSession {
             }
         }
         fastest
-    }
-
-    /// The host's run speed option, where a mode takes it.
-    fn run_multiplier(&self, along: MovementMode) -> super::RunSpeedMultiplier {
-        // The host can integrate a boosted forward step before collision
-        // reclassifies it as Fall. Keep the same horizontal budget for the
-        // transition and its bounded drift.
-        if matches!(along, MovementMode::Forward | MovementMode::Fall) {
-            self.options.run_speed_multiplier
-        } else {
-            super::RunSpeedMultiplier::NORMAL
-        }
     }
 
     /// The latest owned horizontal swim basis, not an assertion that the host
@@ -1742,7 +1778,7 @@ impl MotionSession {
             !self
                 .earlier
                 .iter()
-                .any(|(until, _)| *until > self.guard.sampled),
+                .any(|earlier| earlier.until > self.guard.sampled),
             "swim calibration crosses the pending interval"
         );
         let calibration = self
@@ -1904,7 +1940,7 @@ impl MotionSession {
         } = rates;
         // Switching mode changes the per-sample limit without resetting input expiry
         // or granting a new time budget. The clone is committed only after send succeeds.
-        let run_speed_multiplier = self.run_multiplier(along);
+        let run_speed_multiplier = run_multiplier(self.options.run_speed_multiplier, along);
         let across = Across {
             lateral: lateral_rate,
             frames: state.map(|(_, frames)| frames.reach()),
@@ -2098,7 +2134,7 @@ impl MotionSession {
         if self
             .earlier
             .iter()
-            .all(|(until, _)| *until <= self.guard.sampled)
+            .all(|earlier| earlier.until <= self.guard.sampled)
             || elapsed <= 0.0
         {
             return current;
@@ -2106,15 +2142,31 @@ impl MotionSession {
         let start = created
             .checked_sub(Duration::from_secs_f32(elapsed))
             .unwrap_or(created);
-        let rates = |calibration: Option<MotionCalibration>| {
-            calibration
-                .and_then(|calibration| Rates::of(calibration, along, diagonal).ok())
-                .unwrap_or(Rates::ROOTED)
+        // The guard takes the whole sample at the option in force now, over
+        // the ground alone, so an earlier span counts by its share of that. A
+        // host builds the sample under way at one option, so the faster of
+        // the two holds. Flight's climb goes by the same speed and takes no
+        // option.
+        let now = run_multiplier(self.options.run_speed_multiplier, along).factor();
+        let rates = |earlier: &Earlier| {
+            let rates = earlier
+                .grant
+                .and_then(|grant| Rates::of(grant, along, diagonal).ok())
+                .unwrap_or(Rates::ROOTED);
+            let then = if self.options.fly {
+                now
+            } else {
+                run_multiplier(earlier.run, along).factor().max(now)
+            };
+            Rates {
+                speed: rates.speed * (then / now),
+                ..rates
+            }
         };
         let spans = self
             .earlier
             .iter()
-            .map(|(until, calibration)| (*until, rates(*calibration)))
+            .map(|earlier| (earlier.until, rates(earlier)))
             .chain(std::iter::once((created, current)));
         let (mut speed, mut lateral, mut backing) = (0.0, 0.0, 0.0);
         let mut backing_bound = false;
@@ -2166,9 +2218,9 @@ impl MotionSession {
     fn in_force_at(&self, created: Instant) -> Option<MotionCalibration> {
         self.earlier
             .iter()
-            .filter(|(until, _)| *until > self.guard.sampled)
-            .find(|(until, _)| *until >= created)
-            .map_or(self.calibration, |(_, grant)| *grant)
+            .filter(|earlier| earlier.until > self.guard.sampled)
+            .find(|earlier| earlier.until >= created)
+            .map_or(self.calibration, |earlier| earlier.grant)
     }
 
     /// What the generation's gate does with an accepted sample at `now`;

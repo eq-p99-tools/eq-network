@@ -2056,9 +2056,10 @@ fn changing_run_speed_keeps_the_moving_sample_and_its_send_deadline() {
         })
         .unwrap());
 
+    // 50 ms at the faster option and 150 without it: 0.42 and 0.90.
     let now = at(600);
     assert!(session
-        .send_move_sample(request(now, 2.6).as_ref(), now, |_| panic!(
+        .send_move_sample(request(now, 1.3 + 1.34).as_ref(), now, |_| panic!(
             "old speed budget"
         ))
         .is_err());
@@ -2190,11 +2191,18 @@ fn caller_stamped_options_preserve_same_frame_motion_without_idle_credit() {
         run_speed_multiplier: RunSpeedMultiplier::from_percent(110).unwrap(),
         ..Default::default()
     };
+    // A sample made before a change that comes after it still counts, unless
+    // the change is of what the player may do.
+    let before = request(caller.checked_sub(Duration::from_millis(1)).unwrap(), 0.2);
+    for (fly, counts) in [(false, true), (true, false)] {
+        let mut other = setup(start);
+        other
+            .set_options(super::super::MovementOptions { fly, ..options }, caller)
+            .unwrap();
+        let sent = other.send_move(before.as_ref(), processing, |_| Ok(()));
+        assert_eq!(sent.is_ok(), counts, "fly {fly}");
+    }
     session.set_options(options, caller).unwrap();
-    let stale = request(caller.checked_sub(Duration::from_millis(1)).unwrap(), 0.2);
-    assert!(session
-        .send_move(stale.as_ref(), processing, |_| Ok(()))
-        .is_err());
     session
         .send_move(request(caller, 0.65).as_ref(), processing, |_| Ok(()))
         .unwrap();
