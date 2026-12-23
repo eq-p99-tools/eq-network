@@ -893,9 +893,12 @@ fn item_cast_uses_current_effect_and_titanium_item_slot_without_consuming_invent
     assert!(inventory
         .item_cast_packet(inventory.revision(), InventorySlot(13), 19, 7)
         .is_err());
-    assert!(inventory
+    // With nothing targeted the packet names no target (0x413605, R48b a).
+    let untargeted = inventory
         .item_cast_packet(inventory.revision(), InventorySlot(13), 20, 0)
-        .is_err());
+        .unwrap();
+    assert_eq!(untargeted[..12], packet[..12]);
+    assert_eq!(untargeted[12..], [0; 8]);
     assert!(inventory
         .item_cast_packet(inventory.revision(), InventorySlot(14), 20, 7)
         .is_err());

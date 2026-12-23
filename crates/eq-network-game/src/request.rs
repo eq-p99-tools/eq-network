@@ -595,7 +595,7 @@ pub enum Request {
         spell_id: u32,
         /// Where the item is.
         slot: InventorySlot,
-        /// The spawn it is cast on.
+        /// The spawn it is cast on, or 0 with none.
         target_id: u16,
     },
     /// Cast the click effect of an item used from the potion belt, already
@@ -605,7 +605,7 @@ pub enum Request {
         spell_id: u32,
         /// Where the item is.
         slot: InventorySlot,
-        /// The spawn it is cast on.
+        /// The spawn it is cast on, or 0 with none.
         target_id: u16,
     },
     /// Move an item between slots.

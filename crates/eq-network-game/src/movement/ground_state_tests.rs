@@ -381,6 +381,42 @@ fn ground_state_slowed_in_place_slides_down_from_when_the_host_can_have_heard() 
 }
 
 #[test]
+fn ground_state_keeps_moving_as_the_run_speed_option_changes() {
+    use crate::movement::{MovementOptions, RunSpeedMultiplier};
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let option = |percent| MovementOptions {
+        run_speed_multiplier: RunSpeedMultiplier::from_percent(percent).unwrap(),
+        ..MovementOptions::default()
+    };
+    let mut owner = setup(start);
+    owner.set_options(option(140), start).unwrap();
+    let mut owner = running(owner);
+    // The host speeds up to its option.
+    let (mut x, mut speed) = (0., 6.0_f32);
+    for ms in (50..=600).step_by(50) {
+        speed = speed.mul_add(0.625, 8.4 * 0.375);
+        x += speed * 0.05;
+        ground(&mut owner, at(ms), x, speed).unwrap();
+    }
+    // Its last frame at the faster option comes after the slower one, which
+    // it was made just before.
+    owner.set_options(option(100), at(651)).unwrap();
+    speed = speed.mul_add(0.625, 8.4 * 0.375);
+    x += speed * 0.05;
+    ground(&mut owner, at(650), x, speed).unwrap();
+    // Then it slows down, and gains nothing from the option it had.
+    for ms in (700..=1200).step_by(50) {
+        speed = speed.mul_add(0.625, 6. * 0.375);
+        x += speed * 0.05;
+        assert!(ground(&mut owner, at(ms), x + 0.02 + speed * 0.05, speed).is_err());
+        ground(&mut owner, at(ms), x, speed).unwrap();
+    }
+    assert!(ground(&mut owner, at(1250), x + 7. * 0.05, 7.).is_err());
+    assert!((speed - 6.).abs() < 0.02);
+}
+
+#[test]
 fn ground_state_rooted_and_freed_in_place_earns_nothing_while_rooted() {
     let start = Instant::now();
     let at = |ms| start + Duration::from_millis(ms);

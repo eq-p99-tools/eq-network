@@ -996,9 +996,11 @@ pub struct EncodedCommand {
 }
 
 /// `OP_CastSpell`: a memorized gem's spell at a target. Titanium's is five
-/// 32-bit words: the gem, the spell, no item, the target and 0.
+/// 32-bit words: the gem, the spell, no item, the target and 0. Its target
+/// is 0 where the player has none (0x413605, read R48b a).
 /// `EQMac`'s is TAKP's packed `CastSpell_Struct`
-/// ([`crate::spells::eqmac_cast`]).
+/// ([`crate::spells::eqmac_cast`]), which still needs a target here, as the
+/// Mac-era program's cast without one is unread.
 fn encode_cast(
     dialect: GameDialect,
     gem: u8,
@@ -1006,7 +1008,7 @@ fn encode_cast(
     target_id: u16,
 ) -> Result<EncodedCommand> {
     anyhow::ensure!(
-        gem < 8 && spell_id != 0 && spell_id != u32::MAX && target_id != 0,
+        gem < 8 && spell_id != 0 && spell_id != u32::MAX,
         "invalid spell cast"
     );
     match dialect {
@@ -1574,6 +1576,23 @@ mod tests {
         let packet = encode(GameDialect::EqMac, &cast, "Example").unwrap();
         assert_eq!(packet.opcode, 0x7e41);
         assert_eq!(packet.body, [2, 0, 42, 0, 255, 255, 19, 0, 0, 0, 0, 0]);
+        // With nothing targeted Titanium's names no target (0x413605, read
+        // R48b a). The Mac-era program's is unread, so none is built.
+        let aim = |cast: &mut GameCommand, target: u16| {
+            if let GameCommand::Casting(Stamped {
+                command: CastCommand::Spell { target_id, .. },
+                ..
+            }) = cast
+            {
+                *target_id = target;
+            }
+        };
+        aim(&mut cast, 0);
+        let packet = encode(GameDialect::Titanium, &cast, "Example").unwrap();
+        assert_eq!(&packet.body[..8], &[2, 0, 0, 0, 42, 0, 0, 0]);
+        assert_eq!(&packet.body[12..], &[0; 8]);
+        assert!(encode(GameDialect::EqMac, &cast, "Example").is_err());
+        aim(&mut cast, 19);
         if let GameCommand::Casting(Stamped {
             command: CastCommand::Spell { gem, .. },
             ..
