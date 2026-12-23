@@ -616,7 +616,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         ClientCommand::Door(Stamped { stamp: Stamp { session_id, .. }, command: DoorCommand::Click { door_id, .. } }) => WorldEvent::DoorAnswer(Admitted { session_id: *session_id, event: DoorAnswer::Action { door_id: *door_id, error, string_id: None } }),
         ClientCommand::Motion(Stamped { stamp: Stamp { session_id, .. }, command: MotionCommand::Options { request_id, .. } }) => WorldEvent::MotionAnswer(Admitted { session_id: *session_id, event: MotionAnswer::OptionsRefused { request_id: *request_id, reason: reason.into() } }),
         ClientCommand::Leave(_) => WorldEvent::Camp(CampStatus::Rejected(reason.into())),
-        ClientCommand::Target(Stamped { stamp: Stamp { session_id, .. }, command: TargetCommand::Select { request_id, spawn_id, .. } }) => WorldEvent::TargetAnswer(Admitted { session_id: *session_id, event: TargetAnswer::Rejected { request_id: *request_id, spawn_id: *spawn_id, state: None, reason: reason.into() } }),
+        ClientCommand::Target(Stamped { stamp: Stamp { session_id, .. }, command: TargetCommand::Select { request_id, spawn_id, .. } | TargetCommand::SelectUntold { request_id, spawn_id, .. } }) => WorldEvent::TargetAnswer(Admitted { session_id: *session_id, event: TargetAnswer::Rejected { request_id: *request_id, spawn_id: *spawn_id, state: None, reason: reason.into() } }),
         ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Scribe { .. } | SpellbookCommand::Memorize { .. } | SpellbookCommand::Forget { .. } | SpellbookCommand::Delete { .. } | SpellbookCommand::Swap { .. }, .. }) => {
             WorldEvent::BookAction(BookActionStatus::Rejected(reason.into()))
         }

@@ -42,7 +42,7 @@ A flat command was named for its group and its command, as `GuildInvite` for
 | `Consent(Stamped<confirmations::ConsentCommand>)` | `Sacrifice`, `Translocate` |
 | `Setting(Stamped<settings::SettingCommand>)` | `ServerFilters`, `ListPolls`, `ShowHelm`, `LookForGroup` |
 | `Combat(Stamped<combat::CombatCommand>)` | `Consider`, `AutoAttack`, `Shield` |
-| `Target(Stamped<targets::TargetCommand>)` | `Select`, `DepopLocalNpc` |
+| `Target(Stamped<targets::TargetCommand>)` | `Select`, `SelectUntold`, `DepopLocalNpc` |
 | `Posture(Stamped<command::PostureCommand>)` | `Set`, `Jump`, `FeignLanded` |
 | `Zoning(Stamped<zoning::ZoningCommand>)` | `Arrival`, `CrossLine`, `FinishLocalPad` |
 | `Leave(Stamped<zoning::LeaveCommand>)` | `Camp`, `AtOnce` |
