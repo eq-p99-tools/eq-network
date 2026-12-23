@@ -4406,3 +4406,114 @@ fn raid_find_pc_zone_unready_command_cannot_send_or_move() {
     assert_eq!(output.unreliable, []);
     assert!(!world.ready());
 }
+
+fn leadership_body(opcode: u16, action: u32, len: usize, slot: usize) -> Vec<u8> {
+    use eq_network_game::group;
+    let mut body = vec![0; len];
+    body[..4].copy_from_slice(&action.to_le_bytes());
+    body[4..10].copy_from_slice(b"Tester");
+    if opcode == group::UPDATE_OPCODE {
+        body[68..74].copy_from_slice(if action == 1 { b"Tester" } else { b"Leader" });
+        if action == 7 {
+            body[388..394].copy_from_slice(b"Leader");
+        }
+    }
+    if slot > 0 {
+        body[slot] = 1;
+    }
+    body
+}
+
+#[test]
+fn targets_target_rank_follows_rosters_during_admission_and_live_delivery() {
+    use super::super::feature::testing;
+    use eq_network_game::{
+        group::{self, GroupUpdate},
+        raid::{self, RaidUpdate},
+        world::WorldEvent,
+    };
+
+    let server = servers::server_type(crate::client::ServerProtocol::EqEmu);
+    for staged in [false, true] {
+        let mut features =
+            Features::new(server, "Tester", eq_network_game::food::AutoEat::default());
+        let mut world = World::new(5);
+        let mut player = testing::player(7);
+        player.name = "Tester".into();
+        *world.own_spawn = Some(7);
+        world.player.admit(player);
+        let ready = |features: &mut Features, world: &mut World, out: &mut Out<'_, '_>| {
+            *world.admitted.write(&OWNER) = Some(Instant::now());
+            features.admitted(world, out)
+        };
+        let output = testing::run_on(server.wire(), |out| -> Result<()> {
+            if !staged {
+                ready(&mut features, &mut world, out)?;
+            }
+            for (opcode, action, len, slot) in [
+                (group::UPDATE_OPCODE, 10u32, 452, 188),
+                (raid::UPDATE_OPCODE, 14, 388, 248),
+                (group::UPDATE_OPCODE, 7, 772, 508),
+                (raid::UPDATE_OPCODE, 8, 72, 0),
+                (raid::UPDATE_OPCODE, 14, 388, 248),
+                (group::UPDATE_OPCODE, 10, 452, 0),
+                (group::UPDATE_OPCODE, 1, 452, 188),
+                (group::UPDATE_OPCODE, 10, 452, 188),
+            ] {
+                let body = leadership_body(opcode, action, len, slot);
+                hear(
+                    server.wire().messages(opcode, &body, server.item_rules()),
+                    &mut features,
+                    &mut world,
+                    out,
+                    true,
+                )?;
+            }
+            if staged {
+                ready(&mut features, &mut world, out)?;
+            }
+            Ok(())
+        });
+        output.result.unwrap();
+        let group: Vec<_> = output
+            .events
+            .iter()
+            .filter_map(|e| match e {
+                ClientEvent::World(WorldEvent::Group(u)) => Some(u),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            matches!(
+                group.as_slice(),
+                [
+                    GroupUpdate::Members { .. },
+                    GroupUpdate::TargetsTargetRank { rank: Some(1) },
+                    GroupUpdate::TargetsTargetRank { rank: Some(0) },
+                    GroupUpdate::Left { member },
+                ] if member == "Tester"
+            ),
+            "staged={staged} {group:?}"
+        );
+        let raid: Vec<_> = output
+            .events
+            .iter()
+            .filter_map(|e| match e {
+                ClientEvent::World(WorldEvent::Raid(u)) => Some(u),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            matches!(
+                raid.as_slice(),
+                [
+                    RaidUpdate::Created { .. },
+                    RaidUpdate::Leadership { ranks: Some(_) },
+                    RaidUpdate::FindPcRank { rank: Some(0) },
+                    RaidUpdate::TargetsTargetRank { rank: Some(1) },
+                ]
+            ),
+            "staged={staged} {raid:?}"
+        );
+    }
+}

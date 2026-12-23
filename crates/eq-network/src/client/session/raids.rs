@@ -317,7 +317,8 @@ impl Raids {
                     }
                 }
             }
-            RaidUpdate::FindPcRank { .. }
+            RaidUpdate::TargetsTargetRank { .. }
+            | RaidUpdate::FindPcRank { .. }
             | RaidUpdate::Motd { .. }
             | RaidUpdate::Note { .. }
             | RaidUpdate::LootTypeRequested { .. }

@@ -212,6 +212,12 @@ pub fn titanium(request: &TitaniumRequest, player: &str) -> Result<EncodedComman
 /// player, which the server does not answer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum GroupUpdate {
+    /// Effective Health of Target's Target rank (Titanium table ID 14) for this
+    /// group. Apply only to the current roster, never as a purchased rank.
+    TargetsTargetRank {
+        /// The raw rank, including zero. None withdraws unavailable authority.
+        rank: Option<u32>,
+    },
     /// The session invited a player to the player's group.
     Inviting {
         /// Who was invited.
