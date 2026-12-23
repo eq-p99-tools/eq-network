@@ -422,7 +422,6 @@ fn titanium_profile_restores_members_and_explicit_leader_independently() {
 #[test]
 fn targets_target_rank_follows_only_group_bank_replacements() {
     use crate::{
-        group::{GroupUpdate, UPDATE_OPCODE},
         message::{self, Message},
         world::WorldEvent,
     };
@@ -479,4 +478,16 @@ fn targets_target_rank_follows_only_group_bank_replacements() {
     for opcode in [0x7416, 0x07f1, 0x6a12] {
         assert!(rank(&message::titanium(opcode, &[0; 12])).is_empty());
     }
+}
+
+#[test]
+fn targets_target_rank_standalone_update_is_titanium_only() {
+    let mut body = [0; 452];
+    body[..4].copy_from_slice(&10u32.to_le_bytes());
+    body[188] = 1;
+    assert_eq!(decode_eqmac(EQMAC_UPDATE_OPCODE, &body).unwrap(), None);
+    assert_eq!(
+        decode(UPDATE_OPCODE, &body).unwrap(),
+        Some(GroupUpdate::TargetsTargetRank { rank: Some(1) })
+    );
 }
