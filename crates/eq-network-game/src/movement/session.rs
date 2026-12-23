@@ -906,8 +906,9 @@ impl MotionSession {
     /// motion permissions stops voluntary motion and refuses requests made
     /// before. A speed-only change applies in place, as a new grant does
     /// ([`Self::calibrate`]), but the sample under way may go at the faster
-    /// of the two throughout. It leaves already accepted samples on their
-    /// usual send schedule.
+    /// of the two up to the change, and at the new one after it. In flight
+    /// the time before counts at the new one too. Already accepted samples
+    /// stay on their usual send schedule.
     ///
     /// # Errors
     /// Refuses choices made before the latest reset or accepted sample. The
