@@ -16,10 +16,16 @@ pub mod scrub;
 
 use std::path::{Path, PathBuf};
 
-/// The folder the kept clips live in.
+/// The folder the kept clips live in: this crate's, where cargo runs it now.
+///
+/// A build cache or a target folder shared by several checkouts can hand
+/// over a binary built in another one, whose folder may be gone, so the
+/// path from the build counts only without cargo.
 #[must_use]
 pub fn clips_folder() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("clips")
+    std::env::var_os("CARGO_MANIFEST_DIR")
+        .map_or_else(|| env!("CARGO_MANIFEST_DIR").into(), PathBuf::from)
+        .join("clips")
 }
 
 /// Every clip file under `folder`, sorted.
