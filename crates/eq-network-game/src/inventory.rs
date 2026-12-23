@@ -542,7 +542,10 @@ pub struct Inventory {
     /// Retained when the general move policy settles by silence.
     #[serde(skip)]
     projected_custody: BTreeMap<InventorySlot, ProjectedCustody>,
-    /// An incoming record contradicted an earlier projected cursor move.
+    /// A record contradicted a cursor move inside its refusal window, so the
+    /// server may have refused the move and still hold the item there. The
+    /// server's next word on the cursor answers that, and so does the end of
+    /// the window: a refusal resends the cursor's slot too.
     #[serde(skip)]
     cursor_projection_blocked: bool,
     /// A projected handoff may leave a return until the trade slots empty and
@@ -757,6 +760,7 @@ impl Inventory {
         let station_pending = self.station_moves_unconfirmed();
         self.handoff_returns_settleable()
             || !self.destroyed.is_empty()
+            || self.cursor_projection_blocked
             || self.weight_history_uncertain
             || !self.weight_rebased.is_empty()
             || self
@@ -1153,6 +1157,7 @@ impl Inventory {
         // An unrefused destroy took the item: `EQEmu` deletes it without a
         // record and refuses only by resending the cursor.
         self.destroyed.clear();
+        self.cursor_projection_blocked = false;
         if let Some(route) = &mut self.destroy_route {
             route.weight_uncertain_before = false;
         }
@@ -1416,7 +1421,10 @@ impl Inventory {
     fn reconcile(&mut self, root: InventorySlot, authoritative: &[InventoryItem]) {
         if root != CURSOR
             && self.projected_custody.iter().any(|(&slot, custody)| {
+                // Past its refusal window the move was made, and a record is
+                // only what became of the slot since.
                 custody.cursor
+                    && self.unconfirmed.contains_key(&slot)
                     && (slot == root || slot.parent().is_some_and(|(parent, _)| parent == root))
                     && !InventoryItem::same_slot_contents(
                         self.items.get(&slot),

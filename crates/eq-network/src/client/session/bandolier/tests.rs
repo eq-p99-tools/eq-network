@@ -508,6 +508,28 @@ fn a_set_can_be_saved_and_swapped_once_the_players_own_moves_settle() {
 }
 
 #[test]
+fn a_swap_minds_no_change_to_a_slot_the_player_once_filled_by_hand() {
+    // The last arrow of a stack put in a pack is shot, so the server empties
+    // the slot and says nothing of the cursor.
+    let mut feature = admitted();
+    let mut world = sword_worn();
+    let sword = plain(13, 100, "Sword");
+    let arrows = |slot| plain(slot, 400, "Arrow");
+    applied(
+        &mut world,
+        InventoryUpdate::Snapshot(vec![sword.clone(), arrows(30)]),
+    );
+    applied(
+        &mut world,
+        InventoryUpdate::Prediction(vec![sword, arrows(25)]),
+    );
+    applied(&mut world, InventoryUpdate::Settled);
+    applied(&mut world, InventoryUpdate::Remove(InventorySlot(25)));
+    assert_eq!(run(&mut feature, &mut world, &swap(1)).sent.len(), 1);
+    assert_eq!(placed(&world), [(22, 100)]);
+}
+
+#[test]
 fn a_swap_follows_a_swap_at_once_but_not_over_a_later_move() {
     let mut feature = admitted();
     let mut world = sword_worn();

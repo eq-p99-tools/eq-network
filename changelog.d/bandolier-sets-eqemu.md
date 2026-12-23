@@ -16,3 +16,9 @@
   - `bandolier::swap` follows the inventory as shown. A caller that has moves
     in flight asks `Inventory::moves_settled` first. The words for an
     inventory it can't follow are `bandolier::SWAP_WAITS`.
+- Fix the cursor staying in doubt until the next zone. When the server
+  changed or emptied a slot the player had once filled from the cursor (the
+  last arrow or reagent used, more bought onto a stack), or refused a move
+  from the cursor, station withdrawals and bandolier swaps were refused from
+  then on. Only a record inside the move's refusal window raises that doubt
+  now, and the end of the window ends it.
