@@ -211,6 +211,38 @@ fn a_jump_rises_as_its_speed_less_gravity_over_each_interval() {
         .is_ok());
 }
 
+/// A player who stood still launches in the last 50 ms of the first sample,
+/// however long it is, and a slow client tells the next one late.
+#[test]
+fn a_jump_out_of_a_rest_keeps_its_rise_for_a_late_sample() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let gravity = gravity_per_second(None);
+    let height = |seconds: f32| {
+        let seconds = seconds.min(JUMP_SPEED / gravity);
+        JUMP_SPEED * seconds - gravity * seconds * seconds / 2.0
+    };
+    for rested in [50, 100, 250, 5000] {
+        for (late, seconds) in [(50, 0.05), (100, 0.1), (150, 0.15), (250, 0.25)] {
+            let mut guard = jumping_guard(start);
+            guard.jumped();
+            let mut first = rising(height(0.05), at(rested));
+            first.command.vertical_speed = Some(gravity.mul_add(-0.05, JUMP_SPEED));
+            guard.accept(first.as_ref(), at(rested)).unwrap();
+            let then = at(rested + late);
+            // All the jump has left to give, one step more, and no further.
+            let most = height(0.05 + seconds) + MAX_GROUNDED_STEP;
+            assert!(guard
+                .clone()
+                .accept(rising(most + 0.05, then).as_ref(), then)
+                .is_err());
+            guard
+                .accept(rising(most - 0.05, then).as_ref(), then)
+                .unwrap_or_else(|reason| panic!("{rested} {late}: {reason:#}"));
+        }
+    }
+}
+
 #[test]
 fn a_hurt_or_burdened_jump_rises_from_its_share_of_the_speed() {
     let start = Instant::now();

@@ -770,8 +770,8 @@ struct LiftCredit {
 /// When an announced jump started, for [`MovementGuard`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum JumpStart {
-    /// With the interval of the next sample: the client's step that
-    /// announces a jump already rises over its whole interval.
+    /// In the interval of the next sample, which may rise over all of it. The
+    /// speed it still rises at says how long before its end the jump started.
     Next,
     /// At this instant.
     At(Instant),
@@ -886,6 +886,14 @@ impl MovementGuard {
             speed * t - gravity * t * t / 2.0
         };
         (height(to) - height(from)).max(0.0)
+    }
+
+    /// The seconds gravity has had at the announced jump when the body rises
+    /// this fast, in units a second.
+    fn jump_time(&self, rising: f32) -> Option<f32> {
+        let (speed, gravity) = self.jump?;
+        (gravity > 0.0 && rising.is_finite())
+            .then(|| ((speed * self.launch_factor - rising) / gravity).max(0.0))
     }
 
     /// Lets a grounded sample rise `per_step` in each 50 ms program step it
@@ -1310,6 +1318,17 @@ impl MovementGuard {
         if surfaced.is_some() {
             self.surfacing = surfaced;
         }
+        // The client launches at some moment of the sample that announces the
+        // jump, not always as its interval begins: one who stood still leaves
+        // the ground only in its last 50 ms. The speed the body still rises at
+        // says how long the jump has lasted, and the later samples go by that.
+        let since_jump = since_jump.map(|since| match self.jumped_at {
+            Some(JumpStart::Next) => request
+                .vertical_speed
+                .and_then(|rising| self.jump_time(rising))
+                .map_or(since, |lasted| since.min(lasted)),
+            _ => since,
+        });
         self.update_jump_after_move(request.mode, stamp.created, since_jump);
         Ok(delta)
     }
