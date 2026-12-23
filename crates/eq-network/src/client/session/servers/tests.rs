@@ -873,9 +873,7 @@ fn no_server_offers_trader_browsing_before_its_live_row() {
 }
 
 #[test]
-fn no_server_offers_the_bandoliers_sets_or_belt_before_their_live_rows() {
-    // Built and tested from source (6.564, 6.566, 6.568); stock EQEmu offers each once
-    // its local live rows pass, and P99 never does.
+fn stock_eqemu_alone_takes_bandolier_sets_and_no_server_a_belt_change() {
     for protocol in [
         ServerProtocol::EqEmu,
         ServerProtocol::Project1999,
@@ -884,13 +882,17 @@ fn no_server_offers_the_bandoliers_sets_or_belt_before_their_live_rows() {
         ServerProtocol::EqEmuRof2,
     ] {
         let offered = offers(server_type(protocol));
-        assert!(
-            !offered.contains(&Capability::Bandoliers)
-                && !offered.contains(&Capability::PotionBelt)
-                && !offered.contains(&Capability::BandolierSwap)
-                && !offered.contains(&Capability::UsingPotionBelt),
-            "{protocol:?}"
-        );
+        for capability in [Capability::Bandoliers, Capability::BandolierSwap] {
+            assert_eq!(
+                offered.contains(&capability),
+                protocol == ServerProtocol::EqEmu,
+                "{protocol:?} {capability:?}"
+            );
+        }
+        // Built from source, they wait for their live rows (6.564, 6.568).
+        for capability in [Capability::PotionBelt, Capability::UsingPotionBelt] {
+            assert!(!offered.contains(&capability), "{protocol:?}");
+        }
     }
 }
 

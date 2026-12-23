@@ -2333,16 +2333,13 @@ fn exactly_one_feature_owns_each_command_a_zone_takes() {
         }
         // Built and tested, and listed by no server type until each
         // one's own live check: browsing a trader
-        // (6.558a), and the bandolier's sets and belt (6.564), its swap
-        // (6.566) and belt use (6.568). AAs are listed on EQEmu
+        // (6.558a), and the potion belt's slots (6.564) and use (6.568). AAs are listed on EQEmu
         // (6.581), so they take the owner check below, as does the
         // Mac-era Bazaar search, offered on TAKP and Quarm (6.580).
         if let Some(unlisted) = command.capability().filter(|capability| {
             [
                 crate::world::Capability::BazaarBrowsing,
-                crate::world::Capability::Bandoliers,
                 crate::world::Capability::PotionBelt,
-                crate::world::Capability::BandolierSwap,
                 crate::world::Capability::UsingPotionBelt,
             ]
             .contains(capability)

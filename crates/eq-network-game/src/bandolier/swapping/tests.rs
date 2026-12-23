@@ -129,6 +129,13 @@ fn the_range_slot_takes_one_arrow_and_the_rest_stays() {
 }
 
 #[test]
+fn a_stack_goes_into_a_hand_whole() {
+    let before = inventory(vec![arrows(22, 7, 20), arrows(23, 8, 5)]);
+    let after = swap(&set([Some(7), Some(8), None, None]), &before).unwrap();
+    assert_eq!(placed(&after), [(13, 7, Some(20)), (14, 8, Some(5))]);
+}
+
+#[test]
 fn returned_arrows_top_up_stacks_in_slot_order_then_take_an_empty_place() {
     // 30 arrows worn in the ammo slot, an empty set: they go back.
     // 22 has 90 of the same (10 to fill), the bag in 23 holds 95 (5 to
@@ -224,35 +231,78 @@ fn what_cannot_be_followed_exactly_is_refused() {
     let empty = set([None, None, None, None]);
     // No inventory yet.
     assert!(swap(&empty, &Inventory::default()).is_err());
-    // Something on the cursor.
-    assert_eq!(
-        swap(&empty, &inventory(vec![sword(), item(30, 2)])),
-        Err("Put down what you hold before swapping sets.")
-    );
-    // A move in flight.
-    let mut moving = inventory(vec![sword()]);
-    moving.apply(InventoryUpdate::Prediction(vec![item(14, 1)]));
-    assert!(swap(&empty, &moving).is_err());
+    // More waits behind the cursor's item than is shown.
+    let mut queued = inventory(vec![sword(), item(30, 2)]);
+    queued.apply(InventoryUpdate::Cursor(vec![item(30, 3)]));
+    assert_eq!(swap(&empty, &queued), Err(WAIT));
     // A stale inventory, as an unreadable (augmented) record leaves it.
     let mut stale = inventory(vec![sword()]);
     stale.apply(InventoryUpdate::Invalidated);
     assert!(swap(&empty, &stale).is_err());
-    // Nothing to do.
-    assert_eq!(
-        swap(&empty, &inventory(vec![item(22, 2)])),
-        Err("That set has nothing to swap.")
-    );
-    // No room but the cursor (ours: EQEmu would push it there).
-    let mut packs = full_packs(&[]);
-    packs.push(sword());
-    assert_eq!(
-        swap(&empty, &inventory(packs)),
-        Err("There is no room to put back what the swap would return.")
-    );
     // A pack item whose class is unknown, where a return looks at it.
     let mut unknown = item(22, 2);
     unknown.rules.titanium_item_class = None;
     assert!(swap(&empty, &inventory(vec![unknown, sword()])).is_err());
+}
+
+#[test]
+fn the_cursor_is_the_last_place_looked_in_and_filled() {
+    let empty = set([None, None, None, None]);
+    // Full packs: the sword goes on the empty cursor, and the shield that
+    // would follow it finds no room.
+    let mut packs = full_packs(&[]);
+    packs.push(item(13, 1));
+    let after = swap(&empty, &inventory(packs.clone())).unwrap();
+    assert!(placed(&after).contains(&(30, 1, None)));
+    packs.push(item(14, 2));
+    assert_eq!(swap(&empty, &inventory(packs)), Err(NO_ROOM));
+
+    // The mace held on the cursor is taken from there, and the sword it
+    // replaces goes to the first empty pack.
+    let before = inventory(vec![item(13, 1), item(30, 3)]);
+    let after = swap(&set([Some(3), None, None, None]), &before).unwrap();
+    assert_eq!(placed(&after), [(13, 3, None), (22, 1, None)]);
+
+    // Out of a bag held there too, once no pack has one, and back into the
+    // room it leaves; but only an item with a charge.
+    let mace = set([Some(3), None, None, None]);
+    let mut charged = item(331, 3);
+    charged.charges = 1;
+    let mut packs = full_packs(&[]);
+    packs.extend([item(13, 1), bag(30, 60, 1, 0), charged]);
+    let after = swap(&mace, &inventory(packs)).unwrap();
+    let after = placed(&after);
+    assert!(after.contains(&(13, 3, None)) && after.contains(&(331, 1, None)));
+
+    // A plain mace stays in that bag: the hand is left empty, and the sword
+    // finds no room in full packs. In a pack's bag it is found.
+    for charges in [0, -1] {
+        let mut plain = item(331, 3);
+        plain.charges = charges;
+        let held = [item(13, 1), bag(30, 60, 1, 0), plain];
+        let after = swap(&mace, &inventory(held.to_vec())).unwrap();
+        assert_eq!(
+            placed(&after),
+            [(22, 1, None), (30, 60, None), (331, 3, None)]
+        );
+        let mut packs = full_packs(&[]);
+        packs.extend(held);
+        assert_eq!(swap(&mace, &inventory(packs)), Err(NO_ROOM));
+    }
+    let inside = InventorySlot(22).child(0).unwrap().0;
+    let before = inventory(vec![item(13, 1), bag(22, 60, 1, 0), item(inside, 3)]);
+    let after = swap(&mace, &before).unwrap();
+    assert!(placed(&after).contains(&(13, 3, None)));
+
+    // A stack always has one: the first arrow comes out of the bag.
+    let before = inventory(vec![bag(30, 60, 1, 0), arrows(331, 4, 5)]);
+    let after = swap(&set([None, None, None, Some(4)]), &before).unwrap();
+    assert!(placed(&after).contains(&(21, 4, Some(1))));
+
+    // Something else held there stays, and is in nobody's way.
+    let before = inventory(vec![item(13, 1), item(30, 9)]);
+    let after = swap(&empty, &before).unwrap();
+    assert_eq!(placed(&after), [(22, 1, None), (30, 9, None)]);
 }
 
 #[test]
@@ -277,19 +327,24 @@ fn a_pack_item_that_is_not_a_bag_but_holds_room_or_contents_is_refused() {
 }
 
 #[test]
-fn a_swap_still_waits_after_its_moves_settle() {
-    // EQEmu confirms no move, so settled slots keep projected custody
-    // until the server sends them again.
-    let before = inventory(vec![item(13, 1)]);
-    let after = swap(&set([None, None, None, None]), &before).unwrap();
-    let mut settled = before;
-    settled.apply(InventoryUpdate::Prediction(after));
-    settled.apply(InventoryUpdate::Settled);
-    assert!(!settled.predicted());
-    assert_eq!(
-        swap(&set([Some(1), None, None, None]), &settled),
-        Err("Wait until your inventory is known to swap sets.")
-    );
+fn a_swap_follows_one_whose_moves_the_server_never_confirms() {
+    // The sword goes to the pack and comes back, first with its move in
+    // flight and then with it settled. EQEmu confirms neither.
+    let empty = set([None, None, None, None]);
+    let sword = set([Some(1), None, None, None]);
+    for settles in [false, true] {
+        let mut inventory = inventory(vec![item(13, 1)]);
+        assert!(inventory.moves_settled());
+        let away = swap(&empty, &inventory).unwrap();
+        inventory.apply(InventoryUpdate::Prediction(away));
+        if settles {
+            inventory.apply(InventoryUpdate::Settled);
+        }
+        assert_eq!(inventory.moves_settled(), settles);
+        assert!(!inventory.custody_known(InventorySlot(22)));
+        let back = swap(&sword, &inventory).unwrap();
+        assert_eq!(placed(&back), [(13, 1, None)]);
+    }
 }
 
 #[test]

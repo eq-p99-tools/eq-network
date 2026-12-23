@@ -2078,25 +2078,24 @@ fn a_move_is_predicted_when_sent_and_settles_when_the_server_lets_it_stand() {
 #[test]
 fn a_bandolier_swaps_prediction_settles_as_an_ordinary_moves_does() {
     let (mut belongings, mut world) = admitted();
-    let swap = ClientCommand::Bandolier(Stamp::now(5).on(BandolierCommand::Swap { set: 0 }));
-    testing::run(|out| belongings.notice(&swap, &mut world, out))
-        .result
-        .unwrap();
-    // The swap's own feature applies its moves after the notice.
+    // The swap's own feature applies its moves, and tells this one nothing.
     let mut moved = item(22);
     moved.slot = InventorySlot(13);
     world
         .inventory
         .0
         .apply(InventoryUpdate::Prediction(vec![moved]));
-    let later = Instant::now() + REFUSAL_WINDOW;
-    let outcome = testing::run(|out| belongings.tick(later, &mut world, out));
-    outcome.result.unwrap();
-    assert_eq!(
-        inventory_events(&outcome.events),
-        [&InventoryUpdate::Settled]
-    );
-    assert!(!world.inventory.predicted());
+    let seen = Instant::now();
+    let mut told_at = |now| {
+        let outcome = testing::run(|out| belongings.tick(now, &mut world, out));
+        outcome.result.unwrap();
+        let told = inventory_events(&outcome.events).len();
+        (told, world.inventory.predicted())
+    };
+    assert_eq!(told_at(seen), (0, true));
+    assert_eq!(told_at(seen + REFUSAL_WINDOW / 2), (0, true));
+    assert_eq!(told_at(seen + REFUSAL_WINDOW), (1, false));
+    assert!(world.inventory.moves_settled());
 }
 
 #[test]

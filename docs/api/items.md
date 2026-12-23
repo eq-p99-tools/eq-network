@@ -412,10 +412,11 @@ there are unverified, so a host shows them only with the windows that come
 later. `EQMac` has neither, and RoF2's 20 sets and 5 slots are owed.
 
 Saving and clearing a set (`BandolierCommand::Save`, `Clear`,
-under `Capability::Bandoliers`) and setting and clearing a belt slot
-(`SetPotion`, `ClearPotion`, under `Capability::PotionBelt`) are
+under `Capability::Bandoliers`) is offered on stock `EQEmu`'s Titanium
+servers alone; P99 never offers it. Setting and clearing a belt slot
+(`SetPotion`, `ClearPotion`, under `Capability::PotionBelt`) is
 built and tested from stock `EQEmu`'s source (6.564), and no server type
-offers them until their local live rows pass; P99 never does. Sets and
+offers it until its local live rows pass. Sets and
 slots are numbered 0 to 3. Titanium sends `OP_Bandolier` (0x6f0c, 40
 bytes) and `OP_PotionBelt` (0x0719, 12 bytes). A save stores the name (1
 to 31 printable ASCII bytes) and the id, icon and name of what is worn in
@@ -427,16 +428,14 @@ after each send the session tells the whole new `WorldEvent::Bandoliers`
 or `WorldEvent::PotionBelt`. **That event is the session's own mirror of
 what it sent; the next admission's profile is the server's word.** A
 refusal is `bandolier::BandolierAnswer::Refused` in the session's words, with
-nothing sent: sets unknown, a set, slot or name out of bounds, a save
-while the inventory is not known or while casting (inferred until read
-R49-45 b), a clear of a set or slot already empty, a belt item not carried
-or not for the belt, and a second send within 250 ms (ours, inferred). Using
-the belt is described below.
+the program's string where it has one, and nothing sent: sets unknown, a set,
+slot or name out of bounds, a save while the inventory is not settled (below),
+a clear of a set or slot already empty, and a belt item not carried or not for
+the belt. Using the belt is described below.
 
 Swapping to a set (`BandolierCommand::Swap`, under its own
-`Capability::BandolierSwap`) is built and tested from source (6.566) and
-offered by no server type until its local live rows pass and read
-R49-45 d confirms the program's order; P99 never. It sends `OP_Bandolier`
+`Capability::BandolierSwap`) is offered on stock `EQEmu`'s Titanium servers
+alone (6.566). It sends `OP_Bandolier`
 action 2. Stock `EQEmu` then moves up to eight items (`SetBandolier`,
 `MoveItemToInventory`) and sends no item update, so the session works out
 every move (`bandolier::swap`) and tells the host the whole result as
@@ -444,21 +443,41 @@ every move (`bandolier::swap`) and tells the host the whole result as
 ordinary refusal window. A host may send a swap from a click, a key, a
 social or a script, since a script may do whatever the player can. The swap
 is refused, with nothing sent (`bandolier::BandolierAnswer::Refused`), when any move can't be
-worked out exactly: an inventory not known or with a move in flight or
-custody unknown, anything on the cursor, an item record lacking what the
-moves read, a return that would reach the cursor (ours: `EQEmu` pushes it
-there), an empty set, or nothing to swap; and while stunned, dead,
-trading, at a merchant, with a world container or a trader's window open,
-casting, or within 250 ms of the last bandolier send (inferred until read
-R49-45 b). `EQEmu`'s `HasItem` also matches an augment socketed in an
+worked out exactly: an inventory not settled, more on the cursor than the
+item shown, or an item record lacking what the moves read. It is refused too
+for an empty set, for the dead, and when a worn item finds no room, the
+cursor being the last place it may go. For that last one the program refuses
+as well, with its string 9342 (`EQEmu` would queue the item behind the
+cursor's). Like the program (0x4bf5ba), it does not mind a cast, a stun, a
+trade or a merchant's window; it waits only for a request that is pending.
+`EQEmu`'s `HasItem` also matches an augment socketed in an
 item, so a set naming an id in any worn or carried item's
 `InventoryItem::augments` is refused, and so is a pack item that is not a
-bag but has room or contents (6.570 G3). **On `EQEmu` the server
-confirms no move, so the slots of any item move, the player's own or a
-swap's, keep projected custody after they settle until the server next
-sends them; a swap is refused after any item move until then.** Regaining
-that custody is a gate for offering the swap, beside its live rows and
-read R49-45 d.
+bag but has room or contents (6.570 G3).
+
+A save and a swap need the inventory **settled** (`Inventory::moves_settled`):
+received, current, with every move past the refusal window, and with no
+station, trade, drop or bandage leaving open what a slot holds. They do not
+need `Inventory::custody_known`, because `EQEmu` confirms no move: the slots of
+the player's own moves would keep projected custody until the next zone. A
+record that contradicts a move from the cursor leaves the cursor open
+(`Inventory::projected_cursor_known`) only inside that move's refusal window,
+and until the window ends or the server names the cursor's item. A later one is
+what became of the slot since, such as the last arrow shot. Another swap may
+follow a swap at once, as long as nothing else has changed the inventory since.
+A save waits out the refusal window: the server saves what is really worn and
+says nothing of it, so a set saved after a refused swap would differ from the
+session's.
+
+A server that sets `Character:BandolierSwapDelay` makes none of a swap's moves
+inside that delay, and sends every item the player holds again, though not
+which slots are empty. When a record inside the refusal window shows a changed
+slot holding what it held before the swap, and not what the last swap to change
+it put there, the session puts all the swap's slots back, and those of every
+swap sent after it, and tells the host as another `Prediction`. One case stays
+open until the next zone or the next record of the slots: a swap is refused
+just before the delay ends, and one sent before that answer came is made just
+after it. The session then shows neither.
 
 Using a belt slot (`InventoryCommand::UseBelt(BeltUse)`, under its own
 `Capability::UsingPotionBelt`) is built and tested from source (6.568) and

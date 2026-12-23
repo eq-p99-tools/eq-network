@@ -14,8 +14,9 @@ fn projected_cursor_eligibility_keeps_correction_drop_and_trade_fences() {
 
     inventory.apply(InventoryUpdate::Set(at(24, 44)));
     assert!(inventory.projected_cursor_empty());
+    // The move had its time to be refused: this is what came of the slot since.
     inventory.apply(InventoryUpdate::Set(at(22, 43)));
-    assert!(!inventory.projected_cursor_empty());
+    assert!(inventory.projected_cursor_empty());
     inventory.apply(InventoryUpdate::Cursor(at(cursor.0, 45)));
     assert!(!inventory.custody_known(cursor));
     assert!(!inventory.projected_cursor_empty());
@@ -59,6 +60,55 @@ fn projected_cursor_eligibility_keeps_correction_drop_and_trade_fences() {
     kept.apply(InventoryUpdate::Settled);
     assert!(kept.projected_cursor_empty());
     assert!(!kept.has_settleable_moves());
+}
+
+/// An item put in a pack slot from the cursor, and what the server may then
+/// say of that slot: it used the item up, or changed it.
+#[test]
+fn only_a_record_inside_the_refusal_window_doubts_a_move_from_the_cursor() {
+    let cursor = InventorySlot::CURSOR;
+    let at = |slot: InventorySlot, id| {
+        titanium::parse(wire(slot.0, id, 0, false, 0, &[]).as_bytes()).unwrap()
+    };
+    let pack = InventorySlot(25);
+    for record in [
+        InventoryUpdate::Remove(pack),
+        InventoryUpdate::Set(at(pack, 43)),
+    ] {
+        let mut placed = Inventory::default();
+        placed.apply(InventoryUpdate::Snapshot(at(cursor, 42)));
+        placed.apply(InventoryUpdate::Prediction(at(pack, 42)));
+
+        let mut settled = placed.clone();
+        settled.apply(InventoryUpdate::Settled);
+        assert!(!settled.custody_known(pack));
+        settled.apply(record.clone());
+        assert!(settled.projected_cursor_empty(), "{record:?}");
+        assert!(!settled.has_settleable_moves());
+
+        // Inside the window the item may still be on the server's cursor.
+        let mut doubted = placed.clone();
+        doubted.apply(record.clone());
+        assert!(!doubted.projected_cursor_known(), "{record:?}");
+        let mut told = doubted.clone();
+        told.apply(InventoryUpdate::Set(at(cursor, 42)));
+        assert!(told.projected_cursor_known());
+        doubted.apply(InventoryUpdate::Settled);
+        assert!(doubted.projected_cursor_empty());
+
+        // `EQEmu` refuses it with the cursor's slot first, then the pack's
+        // (`SwapItemResync`), so nothing follows to end the doubt.
+        let mut refused = placed;
+        refused.apply(InventoryUpdate::Set(at(cursor, 42)));
+        refused.apply(record);
+        assert!(!refused.projected_cursor_known());
+        assert!(!refused.predicted());
+        assert!(refused.has_settleable_moves());
+        refused.apply(InventoryUpdate::Settled);
+        assert!(refused.projected_cursor_known());
+        assert_eq!(refused.items()[&cursor].details.id, 42);
+        assert!(!refused.has_settleable_moves());
+    }
 }
 
 #[test]

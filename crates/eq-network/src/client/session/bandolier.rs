@@ -20,25 +20,24 @@
 //! ([`bandolier::swap()`]) and applies them as its prediction, settled as an
 //! ordinary move is, or refuses and sends nothing.
 //!
-//! Every Titanium server tells the profile's copy; no server takes the
-//! commands until their local live rows pass (6.564 rows 1 to 5; 6.566
-//! rows 1 to 4 and read R49-45 d for the swap).
+//! Every Titanium server tells the profile's copy. Stock `EQEmu` alone
+//! takes the sets' commands; the belt's wait for their own live rows.
 use super::{
     actions,
     feature::{Feature, Handled, NotDone, Out, Refused, World},
+    inventory::REFUSAL_WINDOW,
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
 use eq_network_game::bandolier::BandolierCommand;
 use eq_network_game::{
     bandolier::{self, BandolierSet, BeltItem, BELT_SLOTS, SETS, WEAPON_SLOTS},
-    inventory::{InventoryItem, InventoryUpdate},
-    merchant::MerchantUpdate,
+    inventory::{Inventory, InventoryItem, InventorySlot, InventoryUpdate},
     message::Message,
     request::Request,
     world::WorldEvent,
 };
-use std::time::{Duration, Instant};
+use std::{collections::BTreeMap, time::Instant};
 
 /// What lets this feature, and no other, write its part of the shared world.
 pub(super) struct Owner(());
@@ -46,8 +45,80 @@ pub(super) struct Owner(());
 /// This feature's token for [`super::feature::Owned::write`].
 const OWNER: Owner = Owner(());
 
-/// The least time between two sends (ours, inferred, 6.564 E4).
-const FLOOR: Duration = Duration::from_millis(250);
+/// What a swap sent changed, for as long as the server may refuse it.
+///
+/// A swap goes only from an inventory known to match the server's, so the
+/// server makes the moves the session predicts, with one exception: inside
+/// the `Character:BandolierSwapDelay` of a server that sets one, it makes
+/// none and sends every item the player holds again
+/// (`Client::SendTopLevelInventory`), saying nothing of the empty slots.
+#[derive(Debug)]
+struct Swapped {
+    at: Instant,
+    /// The inventory's revision right after the swap.
+    revision: u64,
+    changed: BTreeMap<InventorySlot, Changed>,
+}
+
+/// What a slot held before a swap that changed it, and after.
+#[derive(Debug)]
+struct Changed {
+    before: Option<InventoryItem>,
+    after: Option<InventoryItem>,
+}
+
+impl Swapped {
+    /// Whether a refusal of it may still arrive.
+    fn pending(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.at) < REFUSAL_WINDOW
+    }
+}
+
+/// The first of these swaps, oldest first, that a record shows the server
+/// did not make. It sends no item for one it makes.
+///
+/// A record of what the last swap to change its slot put there says nothing
+/// new. Any other is held against what each swap found there, the newest
+/// first: an older one may have found the same item in the same place.
+fn refused_by(swaps: &[Swapped], record: &InventoryItem, now: Instant) -> Option<usize> {
+    let shows = |held: &Option<InventoryItem>| {
+        InventoryItem::same_slot_contents(held.as_ref(), Some(record))
+    };
+    let mut changes = swaps
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(_, swap)| swap.pending(now))
+        .filter_map(|(place, swap)| Some((place, swap.changed.get(&record.slot)?)))
+        .peekable();
+    if shows(&changes.peek()?.1.after) {
+        return None;
+    }
+    changes
+        .find(|(_, changed)| shows(&changed.before))
+        .map(|(place, _)| place)
+}
+
+/// The inventory with every slot these swaps changed, oldest first, as it was
+/// before the first of them that changed it.
+fn undone(swaps: Vec<Swapped>, inventory: &Inventory) -> Vec<InventoryItem> {
+    let mut before = BTreeMap::new();
+    for (slot, changed) in swaps.into_iter().flat_map(|swap| swap.changed) {
+        before.entry(slot).or_insert(changed.before);
+    }
+    inventory
+        .items()
+        .values()
+        .filter(|item| !before.contains_key(&item.slot))
+        .cloned()
+        .chain(before.values().flatten().cloned())
+        .collect()
+}
+
+/// The program's line for a swap that finds no room for what it takes off.
+const NO_ROOM: u32 = 9342;
+/// Why a set is not saved yet.
+const SAVE_WAITS: &str = "Wait until your inventory is known to save a set.";
 /// Why nothing is sent while the profile's copy could not be read.
 const UNKNOWN: &str = "Your bandolier could not be read; it is read again when you zone.";
 
@@ -83,9 +154,8 @@ pub(super) struct Offered {
 pub(super) struct Bandolier {
     known: Known,
     offered: Offered,
-    sent: Option<Instant>,
-    /// The merchant whose window is open, if any.
-    merchant: Option<u16>,
+    /// The swaps the server may still refuse, oldest first.
+    swapped: Vec<Swapped>,
     /// Parts of the profile heard before the other.
     staged_sets: Option<Box<Sets>>,
     staged_belt: Option<Box<Belt>>,
@@ -97,14 +167,7 @@ impl Bandolier {
         Self::default()
     }
 
-    /// Takes the commands `offered` names, as their live rows pass.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "offered on stock EQEmu once rows 6.564 1-5 and 6.566 1-4 pass"
-        )
-    )]
+    /// Takes the commands `offered` names.
     pub(super) fn sending(offered: Offered) -> Self {
         Self {
             offered,
@@ -165,6 +228,7 @@ impl Bandolier {
         set: u8,
         name: &str,
         sets: &mut Sets,
+        known: bool,
         world: &World,
         out: &mut Out<'_, '_>,
     ) -> Result<bool, NotDone> {
@@ -172,19 +236,8 @@ impl Bandolier {
             return refused(command, &format!("Choose {error}."), out);
         }
         let inventory = &world.inventory;
-        if !inventory.received()
-            || inventory.stale()
-            || inventory.predicted()
-            || inventory.unresolved_predictions() > 0
-            || !WEAPON_SLOTS
-                .iter()
-                .all(|slot| inventory.custody_known(*slot))
-        {
-            return refused(
-                command,
-                "Wait until your inventory is known to save a set.",
-                out,
-            );
+        if !known {
+            return refused(command, SAVE_WAITS, out);
         }
         out.request(&Request::SaveBandolier {
             set,
@@ -206,42 +259,53 @@ impl Bandolier {
         command: &ClientCommand,
         set: u8,
         sets: &Sets,
-        merchant: Option<u16>,
+        known: bool,
         world: &mut World,
         out: &mut Out<'_, '_>,
-    ) -> Result<bool, NotDone> {
+    ) -> Result<Option<Swapped>, NotDone> {
         if let Err(error) = bandolier::swap_to(set) {
-            return refused(command, &format!("Choose {error}."), out);
+            return refused(command, &format!("Choose {error}."), out).map(|_| None);
         }
         let Some(chosen) = &sets[usize::from(set)] else {
-            return refused(command, "That set is empty.", out);
+            return refused(command, "That set is empty.", out).map(|_| None);
         };
-        // What the official client checks first is read R49-45 b; until
-        // then these wait (inferred). A cast, a move and a trader's window
-        // are held by `actions::needs`.
-        let busy = if world.control.stunned() || world.lifecycle.is_dead() {
-            Some("You can't swap sets now.")
-        } else if world.exchange.is_some() {
-            Some("Finish the trade before swapping sets.")
-        } else if merchant.is_some() {
-            Some("Close the merchant's window before swapping sets.")
-        } else if world.container.is_open() {
-            Some("Close the container before swapping sets.")
-        } else {
-            None
-        };
-        if let Some(reason) = busy {
-            return refused(command, reason, out);
+        // The program tests for no stun, cast, trade, merchant or container
+        // (0x4bf5ba). Whatever these leave open of the inventory, `known`
+        // and `actions::needs` wait for. The dead hold nothing to swap.
+        if world.lifecycle.is_dead() {
+            return refused(command, "You can't swap sets now.", out).map(|_| None);
+        }
+        if !known {
+            return refused(command, bandolier::SWAP_WAITS, out).map(|_| None);
         }
         let items = match bandolier::swap(chosen, &world.inventory) {
             Ok(items) => items,
-            Err(reason) => return refused(command, reason, out),
+            Err(reason) => {
+                let line = (reason == bandolier::NO_ROOM).then_some(NO_ROOM);
+                actions::refuse_officially(command, (reason, line), out.log)?;
+                return Ok(None);
+            }
         };
         out.request(&Request::SwapBandolier(set))?;
         // The server sends no item updates for the swap; its own moves are
         // settled by silence as an ordinary move's are.
+        let held = world.inventory.items().clone();
         super::inventory::change(InventoryUpdate::Prediction(items), world, out)?;
-        Ok(true)
+        let after = world.inventory.items();
+        let changed = held
+            .keys()
+            .chain(after.keys())
+            .filter(|slot| !InventoryItem::same_slot_contents(held.get(slot), after.get(slot)))
+            .map(|slot| {
+                let [before, after] = [held.get(slot).cloned(), after.get(slot).cloned()];
+                (*slot, Changed { before, after })
+            })
+            .collect();
+        Ok(Some(Swapped {
+            at: out.now,
+            revision: world.inventory.revision(),
+            changed,
+        }))
     }
 
     fn clear(
@@ -366,6 +430,8 @@ impl Feature for Bandolier {
     }
 
     fn admitted(&mut self, _world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
+        // The zone's own inventory replaces what any swap predicted.
+        self.swapped.clear();
         match &self.known {
             Known::Unread => Ok(()),
             Known::Unknown => out
@@ -402,25 +468,30 @@ impl Feature for Bandolier {
         let ClientCommand::Bandolier(stamped) = command else {
             return Ok(());
         };
-        let now = out.now;
+        // The server confirms no move. One that has had its time to be
+        // refused is made.
+        let known = world.inventory.moves_settled();
         let Known::Read { sets, belt } = &mut self.known else {
             return Err(Refused::because(UNKNOWN).into());
         };
-        if self
-            .sent
-            .is_some_and(|sent| now.saturating_duration_since(sent) < FLOOR)
-        {
-            return Err(Refused::because("You just changed your bandolier.").into());
-        }
         if let BandolierCommand::Swap { set, .. } = &stamped.command {
-            if Self::swap(command, *set, sets, self.merchant, world, out)? {
-                self.sent = Some(now);
+            // Another swap may follow a swap at once, if nothing has changed
+            // since: a refusal undoes the refused swap and those after it. A
+            // save may not, as nothing would tell what the server then saved.
+            let known = known
+                || self
+                    .swapped
+                    .last()
+                    .is_some_and(|swapped| swapped.revision == world.inventory.revision());
+            if let Some(swapped) = Self::swap(command, *set, sets, known, world, out)? {
+                self.swapped.retain(|earlier| earlier.pending(out.now));
+                self.swapped.push(swapped);
             }
             return Ok(());
         }
         let (sent, event) = match &stamped.command {
             BandolierCommand::Save { set, name, .. } => (
-                Self::save(command, *set, name, sets, world, out)?,
+                Self::save(command, *set, name, sets, known, world, out)?,
                 WorldEvent::Bandoliers(sets.clone()),
             ),
             BandolierCommand::Clear { set, .. } => (
@@ -438,7 +509,6 @@ impl Feature for Bandolier {
             BandolierCommand::Swap { .. } => return Ok(()),
         };
         if sent {
-            self.sent = Some(now);
             if matches!(event, WorldEvent::PotionBelt(_)) {
                 self.show_belt(world);
             }
@@ -451,21 +521,25 @@ impl Feature for Bandolier {
         &mut self,
         message: &Message,
         world: &mut World,
-        _out: &mut Out<'_, '_>,
+        out: &mut Out<'_, '_>,
     ) -> Result<()> {
         // The zone tells the host these itself once the player is in.
         self.hear(message, world);
-        match message {
-            Message::Event(WorldEvent::Merchant(MerchantUpdate::Opened {
-                merchant_id,
-                accepted: true,
-                ..
-            })) => self.merchant = Some(*merchant_id),
-            Message::Event(WorldEvent::Merchant(MerchantUpdate::Closed)) => self.merchant = None,
-            Message::Event(WorldEvent::Despawn(id)) if self.merchant == Some(*id) => {
-                self.merchant = None;
+        // The inventory's own feature has applied the records by now.
+        if let Message::Event(WorldEvent::Inventory(InventoryUpdate::Set(records))) = message {
+            // A later swap was worked out from the refused one's result, so
+            // it goes too, and the records are held against what is left.
+            let mut made = self.swapped.len();
+            while let Some(refused) = records
+                .iter()
+                .find_map(|record| refused_by(&self.swapped[..made], record, out.now))
+            {
+                made = refused;
             }
-            _ => (),
+            if made < self.swapped.len() {
+                let items = undone(self.swapped.split_off(made), &world.inventory);
+                super::inventory::change(InventoryUpdate::Prediction(items), world, out)?;
+            }
         }
         Ok(())
     }
