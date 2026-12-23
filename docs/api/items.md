@@ -460,15 +460,20 @@ A save and a swap need the inventory **settled**
 refusal window, and with no station, trade, drop or bandage leaving open
 what a slot holds. They do not need `Inventory::custody_known`, because
 `EQEmu` confirms no move: the slots of the player's own moves would keep
-projected custody until the next zone. The moves of a swap are certain when
-it is sent, so another swap or a save may follow it at once, as long as
-nothing else has changed the inventory since.
+projected custody until the next zone. Another swap may follow a swap at
+once, as long as nothing else has changed the inventory since. A save waits
+out the refusal window: the server saves what is really worn and says nothing
+of it, so a set saved after a refused swap would differ from the session's.
 
 A server that sets `Character:BandolierSwapDelay` makes none of a swap's
 moves inside that delay, and sends every item the player holds again,
 though not which slots are empty. When a record inside the refusal window
 shows a changed slot holding what it held before the swap, the session puts
-all the swap's slots back and tells the host as another `Prediction`.
+all the swap's slots back, and those of every swap sent after it, and tells
+the host as another `Prediction`. One case stays open until the next zone or
+the next record of the slots: a swap is refused just before the delay ends,
+and one sent before that answer came is made just after it. The session then
+shows neither.
 
 Using a belt slot (`InventoryCommand::UseBelt(BeltUse)`, under its own
 `Capability::UsingPotionBelt`) is built and tested from source (6.568) and

@@ -256,13 +256,41 @@ fn the_cursor_is_the_last_place_looked_in_and_filled() {
     let after = swap(&set([Some(3), None, None, None]), &before).unwrap();
     assert_eq!(placed(&after), [(13, 3, None), (22, 1, None)]);
 
-    // The same out of a bag held there, once no pack has one, and back into
-    // the room it leaves.
+    // Out of a bag held there too, once no pack has one, and back into the
+    // room it leaves; but only an item with a charge.
+    let mace = set([Some(3), None, None, None]);
+    let mut charged = item(331, 3);
+    charged.charges = 1;
     let mut packs = full_packs(&[]);
-    packs.extend([item(13, 1), bag(30, 60, 1, 0), item(331, 3)]);
-    let after = swap(&set([Some(3), None, None, None]), &inventory(packs)).unwrap();
+    packs.extend([item(13, 1), bag(30, 60, 1, 0), charged]);
+    let after = swap(&mace, &inventory(packs)).unwrap();
     let after = placed(&after);
     assert!(after.contains(&(13, 3, None)) && after.contains(&(331, 1, None)));
+
+    // A plain mace stays in that bag: the hand is left empty, and the sword
+    // finds no room in full packs. In a pack's bag it is found.
+    for charges in [0, -1] {
+        let mut plain = item(331, 3);
+        plain.charges = charges;
+        let held = [item(13, 1), bag(30, 60, 1, 0), plain];
+        let after = swap(&mace, &inventory(held.to_vec())).unwrap();
+        assert_eq!(
+            placed(&after),
+            [(22, 1, None), (30, 60, None), (331, 3, None)]
+        );
+        let mut packs = full_packs(&[]);
+        packs.extend(held);
+        assert_eq!(swap(&mace, &inventory(packs)), Err(NO_ROOM));
+    }
+    let inside = InventorySlot(22).child(0).unwrap().0;
+    let before = inventory(vec![item(13, 1), bag(22, 60, 1, 0), item(inside, 3)]);
+    let after = swap(&mace, &before).unwrap();
+    assert!(placed(&after).contains(&(13, 3, None)));
+
+    // A stack always has one: the first arrow comes out of the bag.
+    let before = inventory(vec![bag(30, 60, 1, 0), arrows(331, 4, 5)]);
+    let after = swap(&set([None, None, None, Some(4)]), &before).unwrap();
+    assert!(placed(&after).contains(&(21, 4, Some(1))));
 
     // Something else held there stays, and is in nobody's way.
     let before = inventory(vec![item(13, 1), item(30, 9)]);

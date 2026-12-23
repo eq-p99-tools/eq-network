@@ -508,7 +508,7 @@ fn a_set_can_be_saved_and_swapped_once_the_players_own_moves_settle() {
 }
 
 #[test]
-fn a_swap_or_a_save_follows_a_swap_at_once_but_not_over_a_later_move() {
+fn a_swap_follows_a_swap_at_once_but_not_over_a_later_move() {
     let mut feature = admitted();
     let mut world = sword_worn();
     run(&mut feature, &mut world, &save(0, "Sword"));
@@ -517,11 +517,11 @@ fn a_swap_or_a_save_follows_a_swap_at_once_but_not_over_a_later_move() {
         assert_eq!(placed(&world), places);
         assert!(!world.inventory.moves_settled());
     }
+    // A save waits until no swap can still be refused: the server would save
+    // what is really worn, and say nothing of it.
     let saved = run(&mut feature, &mut world, &save(2, "Bare"));
-    assert_eq!(
-        told_sets(&saved)[2].as_ref().unwrap().items,
-        [const { None }; 4]
-    );
+    assert_eq!(refusal(&saved).as_deref(), Some(super::SAVE_WAITS));
+    assert_eq!(saved.sent.len(), 0);
     // The player's own move after it may be refused, so the next waits.
     applied(
         &mut world,
@@ -556,6 +556,81 @@ fn a_swap_the_server_would_not_make_is_undone() {
     run(&mut feature, &mut world, &swap(1));
     refuse(&mut feature, &mut world, Instant::now() + REFUSAL_WINDOW);
     assert_eq!(placed(&world), [(13, 100), (22, 100)]);
+}
+
+/// A feature whose set 0 names the mace for the main hand and set 1 the axe,
+/// with the sword worn, the mace in pack 23 and the axe in pack 24.
+fn two_sets() -> (Bandolier, World) {
+    let named = |name: &str, item_id| {
+        let item = BeltItem {
+            item_id,
+            icon: item_id + 1000,
+            name: name.into(),
+        };
+        Some(BandolierSet {
+            name: name.into(),
+            items: [Some(item), None, None, None],
+        })
+    };
+    let mut feature = admitted();
+    let Known::Read { sets, .. } = &mut feature.known else {
+        panic!("the sets are known");
+    };
+    **sets = [named("Mace", 101), named("Axe", 102), None, None];
+    let mut world = World::new(SESSION);
+    let mut inventory = Inventory::default();
+    inventory.apply(InventoryUpdate::Snapshot(three_weapons().into()));
+    *world.inventory = inventory.into();
+    (feature, world)
+}
+
+fn three_weapons() -> [InventoryItem; 3] {
+    [
+        plain(13, 100, "Sword"),
+        plain(23, 101, "Mace"),
+        plain(24, 102, "Axe"),
+    ]
+}
+
+/// The server sends each item it holds, one record at a time.
+fn resend(feature: &mut Bandolier, world: &mut World, items: &[InventoryItem]) {
+    for item in items {
+        let update = InventoryUpdate::Set(vec![item.clone()]);
+        applied(world, update.clone());
+        let heard = Message::Event(WorldEvent::Inventory(update));
+        testing::run(|out| feature.observe(&heard, world, out))
+            .result
+            .unwrap();
+    }
+}
+
+#[test]
+fn two_swaps_the_server_would_not_make_are_both_undone() {
+    let (mut feature, mut world) = two_sets();
+    assert_eq!(run(&mut feature, &mut world, &swap(0)).sent.len(), 1);
+    assert_eq!(placed(&world), [(13, 101), (22, 100), (24, 102)]);
+    assert_eq!(run(&mut feature, &mut world, &swap(1)).sent.len(), 1);
+    assert_eq!(placed(&world), [(13, 102), (22, 100), (23, 101)]);
+    // Both came inside the delay, and each is answered with all that is held.
+    for _ in 0..2 {
+        resend(&mut feature, &mut world, &three_weapons());
+        assert_eq!(placed(&world), [(13, 100), (23, 101), (24, 102)]);
+    }
+}
+
+#[test]
+fn a_refused_swap_leaves_the_one_made_before_it() {
+    let (mut feature, mut world) = two_sets();
+    run(&mut feature, &mut world, &swap(0));
+    run(&mut feature, &mut world, &swap(1));
+    // The first started the delay that the second came inside.
+    let held = [
+        plain(13, 101, "Mace"),
+        plain(22, 100, "Sword"),
+        plain(24, 102, "Axe"),
+    ];
+    resend(&mut feature, &mut world, &held);
+    assert_eq!(placed(&world), [(13, 101), (22, 100), (24, 102)]);
 }
 
 #[test]

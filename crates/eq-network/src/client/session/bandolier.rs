@@ -45,7 +45,7 @@ pub(super) struct Owner(());
 /// This feature's token for [`super::feature::Owned::write`].
 const OWNER: Owner = Owner(());
 
-/// What the last swap sent changed, for as long as the server may refuse it.
+/// What a swap sent changed, for as long as the server may refuse it.
 ///
 /// A swap goes only from an inventory known to match the server's, so the
 /// server makes the moves the session predicts, with one exception: inside
@@ -62,32 +62,44 @@ struct Swapped {
 }
 
 impl Swapped {
+    /// Whether a refusal of it may still arrive.
+    fn pending(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.at) < REFUSAL_WINDOW
+    }
+
     /// Whether these records show the server holding a changed slot's old
     /// contents: it refused the swap. It sends no item for one it carries
     /// out.
     fn refused_by(&self, records: &[InventoryItem], now: Instant) -> bool {
-        now.saturating_duration_since(self.at) < REFUSAL_WINDOW
+        self.pending(now)
             && records.iter().any(|record| {
                 self.before.get(&record.slot).is_some_and(|before| {
                     InventoryItem::same_slot_contents(before.as_ref(), Some(record))
                 })
             })
     }
+}
 
-    /// The inventory with every slot the swap changed as it was before.
-    fn undone(self, inventory: &Inventory) -> Vec<InventoryItem> {
-        inventory
-            .items()
-            .values()
-            .filter(|item| !self.before.contains_key(&item.slot))
-            .cloned()
-            .chain(self.before.values().flatten().cloned())
-            .collect()
+/// The inventory with every slot these swaps changed, oldest first, as it was
+/// before the first of them that changed it.
+fn undone(swaps: Vec<Swapped>, inventory: &Inventory) -> Vec<InventoryItem> {
+    let mut before = BTreeMap::new();
+    for (slot, held) in swaps.into_iter().flat_map(|swap| swap.before) {
+        before.entry(slot).or_insert(held);
     }
+    inventory
+        .items()
+        .values()
+        .filter(|item| !before.contains_key(&item.slot))
+        .cloned()
+        .chain(before.values().flatten().cloned())
+        .collect()
 }
 
 /// The program's line for a swap that finds no room for what it takes off.
 const NO_ROOM: u32 = 9342;
+/// Why a set is not saved yet.
+const SAVE_WAITS: &str = "Wait until your inventory is known to save a set.";
 /// Why nothing is sent while the profile's copy could not be read.
 const UNKNOWN: &str = "Your bandolier could not be read; it is read again when you zone.";
 
@@ -123,7 +135,8 @@ pub(super) struct Offered {
 pub(super) struct Bandolier {
     known: Known,
     offered: Offered,
-    swapped: Option<Swapped>,
+    /// The swaps the server may still refuse, oldest first.
+    swapped: Vec<Swapped>,
     /// Parts of the profile heard before the other.
     staged_sets: Option<Box<Sets>>,
     staged_belt: Option<Box<Belt>>,
@@ -205,11 +218,7 @@ impl Bandolier {
         }
         let inventory = &world.inventory;
         if !known {
-            return refused(
-                command,
-                "Wait until your inventory is known to save a set.",
-                out,
-            );
+            return refused(command, SAVE_WAITS, out);
         }
         out.request(&Request::SaveBandolier {
             set,
@@ -400,7 +409,7 @@ impl Feature for Bandolier {
 
     fn admitted(&mut self, _world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
         // The zone's own inventory replaces what any swap predicted.
-        self.swapped = None;
+        self.swapped.clear();
         match &self.known {
             Known::Unread => Ok(()),
             Known::Unknown => out
@@ -438,19 +447,23 @@ impl Feature for Bandolier {
             return Ok(());
         };
         // The server confirms no move. One that has had its time to be
-        // refused is made, and so is every move of a swap (`Swapped`), if
-        // nothing has changed since.
-        let known = world.inventory.moves_settled()
-            || self
-                .swapped
-                .as_ref()
-                .is_some_and(|swapped| swapped.revision == world.inventory.revision());
+        // refused is made.
+        let known = world.inventory.moves_settled();
         let Known::Read { sets, belt } = &mut self.known else {
             return Err(Refused::because(UNKNOWN).into());
         };
         if let BandolierCommand::Swap { set, .. } = &stamped.command {
+            // Another swap may follow a swap at once, if nothing has changed
+            // since: a refusal undoes the refused swap and those after it. A
+            // save may not, as nothing would tell what the server then saved.
+            let known = known
+                || self
+                    .swapped
+                    .last()
+                    .is_some_and(|swapped| swapped.revision == world.inventory.revision());
             if let Some(swapped) = Self::swap(command, *set, sets, known, world, out)? {
-                self.swapped = Some(swapped);
+                self.swapped.retain(|earlier| earlier.pending(out.now));
+                self.swapped.push(swapped);
             }
             return Ok(());
         }
@@ -492,11 +505,14 @@ impl Feature for Bandolier {
         self.hear(message, world);
         // The inventory's own feature has applied the records by now.
         if let Message::Event(WorldEvent::Inventory(InventoryUpdate::Set(records))) = message {
-            if let Some(swapped) = self
+            // A later swap was worked out from the refused one's result, so
+            // it goes too.
+            if let Some(refused) = self
                 .swapped
-                .take_if(|swapped| swapped.refused_by(records, out.now))
+                .iter()
+                .position(|swapped| swapped.refused_by(records, out.now))
             {
-                let items = swapped.undone(&world.inventory);
+                let items = undone(self.swapped.split_off(refused), &world.inventory);
                 super::inventory::change(InventoryUpdate::Prediction(items), world, out)?;
             }
         }

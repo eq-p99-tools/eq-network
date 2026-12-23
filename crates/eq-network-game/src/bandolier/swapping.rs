@@ -164,7 +164,8 @@ fn is_bag(item: &InventoryItem) -> Result<bool, &'static str> {
 
 /// Where `SetBandolier` finds the item: the worn slots in order, then each
 /// pack slot and its bag's contents in order, and last the cursor and its
-/// bag's.
+/// bag's. In the cursor's bag, and only there, `HasItem` passes over an item
+/// without a charge, as a plain weapon is.
 fn find(items: &BTreeMap<i32, InventoryItem>, id: u32) -> Result<Option<i32>, &'static str> {
     for slot in WORN {
         if items.get(&slot).is_some_and(|item| item.details.id == id) {
@@ -181,15 +182,21 @@ fn find(items: &BTreeMap<i32, InventoryItem>, id: u32) -> Result<Option<i32>, &'
         if is_bag(item)? {
             // The bag's contents in its own order, whatever its size.
             let first = InventorySlot(slot).child(0).ok_or(UNKNOWN)?.0;
-            if let Some((child, _)) = items
-                .range(first..first + 10)
-                .find(|(_, inside)| inside.details.id == id)
-            {
+            if let Some((child, _)) = items.range(first..first + 10).find(|(_, inside)| {
+                inside.details.id == id && (slot != InventorySlot::CURSOR.0 || has_charge(inside))
+            }) {
                 return Ok(Some(*child));
             }
         }
     }
     Ok(None)
+}
+
+/// Whether `GetCharges` is 1 or more: a stack's count, or else the item's
+/// charges.
+fn has_charge(item: &InventoryItem) -> bool {
+    item.stack_count
+        .map_or(item.charges >= 1, |count| count >= 1)
 }
 
 /// `MoveItemToInventory`: top up stacks of the same item first, then the
