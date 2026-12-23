@@ -29,6 +29,14 @@ An own interruption carries no spell ID. It releases the active hold
 and leaves any separate timed-out request intact. Timed-out provenance has
 no wall-clock expiration within those lifecycle bounds.
 
+A cast or an item click may name no target: `target_id` 0, which goes out as
+the Titanium program sends it with nothing targeted (0x413605, read R48b a).
+The session has no spell table, so the host refuses a spell that needs a
+target. Stock `EQEmu` takes the caster for target types 2, 3, 4, 6, 40, 41, 44
+and 45 and ends any other such cast without a line (`Mob::DoCastSpell`,
+`Mob::DoCastingChecksOnTarget`). TAKP and Quarm casts still need a target
+here, as the Mac-era program's cast without one is unread.
+
 A late start matches the request by spell ID. Stock TAKP also accepts
 the documented Luclin port rewrite from 2062 or 2706–2709 to 2935. The
 rewrite is unverified on Project 1999 and Quarm. A late 2935 there begins

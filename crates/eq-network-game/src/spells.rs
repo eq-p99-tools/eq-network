@@ -806,7 +806,10 @@ pub enum CastCommand {
         gem: u8,
         /// Spell currently occupying the slot.
         spell_id: u32,
-        /// Explicit target, scoped to this zone.
+        /// The cast's target, scoped to this zone, or 0 with none, as the
+        /// Titanium program sends it (0x413605, read R48b a). The host
+        /// refuses a spell that needs one from its spell data; on TAKP and
+        /// Quarm the session refuses 0.
         target_id: u16,
     },
     /// Request a manual stop of the current Bard song.

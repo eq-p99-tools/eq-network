@@ -179,7 +179,7 @@ pub struct BeltUse {
     pub request_id: u64,
     /// The belt slot, 0 to 3.
     pub belt_slot: u8,
-    /// Explicit own or known zone spawn ID.
+    /// The cast's target, as [`crate::inventory::ItemUse::target_id`].
     pub target_id: u16,
     /// The host's word on whether the item's spell is the player's class's,
     /// as [`crate::inventory::ItemUse::installed_class_spell`].
