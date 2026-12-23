@@ -57,8 +57,14 @@ struct Swapped {
     at: Instant,
     /// The inventory's revision right after the swap.
     revision: u64,
-    /// Each slot it changed, with what it held before.
-    before: BTreeMap<InventorySlot, Option<InventoryItem>>,
+    changed: BTreeMap<InventorySlot, Changed>,
+}
+
+/// What a slot held before a swap that changed it, and after.
+#[derive(Debug)]
+struct Changed {
+    before: Option<InventoryItem>,
+    after: Option<InventoryItem>,
 }
 
 impl Swapped {
@@ -66,26 +72,39 @@ impl Swapped {
     fn pending(&self, now: Instant) -> bool {
         now.saturating_duration_since(self.at) < REFUSAL_WINDOW
     }
+}
 
-    /// Whether these records show the server holding a changed slot's old
-    /// contents: it refused the swap. It sends no item for one it carries
-    /// out.
-    fn refused_by(&self, records: &[InventoryItem], now: Instant) -> bool {
-        self.pending(now)
-            && records.iter().any(|record| {
-                self.before.get(&record.slot).is_some_and(|before| {
-                    InventoryItem::same_slot_contents(before.as_ref(), Some(record))
-                })
-            })
+/// The first of these swaps, oldest first, that a record shows the server
+/// did not make. It sends no item for one it makes.
+///
+/// A record of what the last swap to change its slot put there says nothing
+/// new. Any other is held against what each swap found there, the newest
+/// first: an older one may have found the same item in the same place.
+fn refused_by(swaps: &[Swapped], record: &InventoryItem, now: Instant) -> Option<usize> {
+    let shows = |held: &Option<InventoryItem>| {
+        InventoryItem::same_slot_contents(held.as_ref(), Some(record))
+    };
+    let mut changes = swaps
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(_, swap)| swap.pending(now))
+        .filter_map(|(place, swap)| Some((place, swap.changed.get(&record.slot)?)))
+        .peekable();
+    if shows(&changes.peek()?.1.after) {
+        return None;
     }
+    changes
+        .find(|(_, changed)| shows(&changed.before))
+        .map(|(place, _)| place)
 }
 
 /// The inventory with every slot these swaps changed, oldest first, as it was
 /// before the first of them that changed it.
 fn undone(swaps: Vec<Swapped>, inventory: &Inventory) -> Vec<InventoryItem> {
     let mut before = BTreeMap::new();
-    for (slot, held) in swaps.into_iter().flat_map(|swap| swap.before) {
-        before.entry(slot).or_insert(held);
+    for (slot, changed) in swaps.into_iter().flat_map(|swap| swap.changed) {
+        before.entry(slot).or_insert(changed.before);
     }
     inventory
         .items()
@@ -273,16 +292,19 @@ impl Bandolier {
         let held = world.inventory.items().clone();
         super::inventory::change(InventoryUpdate::Prediction(items), world, out)?;
         let after = world.inventory.items();
-        let before = held
+        let changed = held
             .keys()
             .chain(after.keys())
             .filter(|slot| !InventoryItem::same_slot_contents(held.get(slot), after.get(slot)))
-            .map(|slot| (*slot, held.get(slot).cloned()))
+            .map(|slot| {
+                let [before, after] = [held.get(slot).cloned(), after.get(slot).cloned()];
+                (*slot, Changed { before, after })
+            })
             .collect();
         Ok(Some(Swapped {
             at: out.now,
             revision: world.inventory.revision(),
-            before,
+            changed,
         }))
     }
 
@@ -506,13 +528,16 @@ impl Feature for Bandolier {
         // The inventory's own feature has applied the records by now.
         if let Message::Event(WorldEvent::Inventory(InventoryUpdate::Set(records))) = message {
             // A later swap was worked out from the refused one's result, so
-            // it goes too.
-            if let Some(refused) = self
-                .swapped
+            // it goes too, and the records are held against what is left.
+            let mut made = self.swapped.len();
+            while let Some(refused) = records
                 .iter()
-                .position(|swapped| swapped.refused_by(records, out.now))
+                .find_map(|record| refused_by(&self.swapped[..made], record, out.now))
             {
-                let items = undone(self.swapped.split_off(refused), &world.inventory);
+                made = refused;
+            }
+            if made < self.swapped.len() {
+                let items = undone(self.swapped.split_off(made), &world.inventory);
                 super::inventory::change(InventoryUpdate::Prediction(items), world, out)?;
             }
         }

@@ -129,6 +129,13 @@ fn the_range_slot_takes_one_arrow_and_the_rest_stays() {
 }
 
 #[test]
+fn a_stack_goes_into_a_hand_whole() {
+    let before = inventory(vec![arrows(22, 7, 20), arrows(23, 8, 5)]);
+    let after = swap(&set([Some(7), Some(8), None, None]), &before).unwrap();
+    assert_eq!(placed(&after), [(13, 7, Some(20)), (14, 8, Some(5))]);
+}
+
+#[test]
 fn returned_arrows_top_up_stacks_in_slot_order_then_take_an_empty_place() {
     // 30 arrows worn in the ammo slot, an empty set: they go back.
     // 22 has 90 of the same (10 to fill), the bag in 23 holds 95 (5 to

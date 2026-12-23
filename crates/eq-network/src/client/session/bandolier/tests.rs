@@ -558,9 +558,9 @@ fn a_swap_the_server_would_not_make_is_undone() {
     assert_eq!(placed(&world), [(13, 100), (22, 100)]);
 }
 
-/// A feature whose set 0 names the mace for the main hand and set 1 the axe,
-/// with the sword worn, the mace in pack 23 and the axe in pack 24.
-fn two_sets() -> (Bandolier, World) {
+/// A feature whose sets name the mace, the axe and the sword for the main
+/// hand, with the sword worn, the mace in pack 23 and the axe in pack 24.
+fn three_sets() -> (Bandolier, World) {
     let named = |name: &str, item_id| {
         let item = BeltItem {
             item_id,
@@ -576,7 +576,12 @@ fn two_sets() -> (Bandolier, World) {
     let Known::Read { sets, .. } = &mut feature.known else {
         panic!("the sets are known");
     };
-    **sets = [named("Mace", 101), named("Axe", 102), None, None];
+    **sets = [
+        named("Mace", 101),
+        named("Axe", 102),
+        named("Sword", 100),
+        None,
+    ];
     let mut world = World::new(SESSION);
     let mut inventory = Inventory::default();
     inventory.apply(InventoryUpdate::Snapshot(three_weapons().into()));
@@ -592,45 +597,49 @@ fn three_weapons() -> [InventoryItem; 3] {
     ]
 }
 
-/// The server sends each item it holds, one record at a time.
+/// The server sends these items it holds.
 fn resend(feature: &mut Bandolier, world: &mut World, items: &[InventoryItem]) {
-    for item in items {
-        let update = InventoryUpdate::Set(vec![item.clone()]);
-        applied(world, update.clone());
-        let heard = Message::Event(WorldEvent::Inventory(update));
-        testing::run(|out| feature.observe(&heard, world, out))
-            .result
-            .unwrap();
-    }
+    let update = InventoryUpdate::Set(items.to_vec());
+    applied(world, update.clone());
+    let heard = Message::Event(WorldEvent::Inventory(update));
+    testing::run(|out| feature.observe(&heard, world, out))
+        .result
+        .unwrap();
 }
 
+/// The server makes some of three swaps sent together, and refuses the rest,
+/// which came inside the delay that the last one made started. It answers each
+/// of those with all it holds, and the session ends with the same.
 #[test]
-fn two_swaps_the_server_would_not_make_are_both_undone() {
-    let (mut feature, mut world) = two_sets();
-    assert_eq!(run(&mut feature, &mut world, &swap(0)).sent.len(), 1);
-    assert_eq!(placed(&world), [(13, 101), (22, 100), (24, 102)]);
-    assert_eq!(run(&mut feature, &mut world, &swap(1)).sent.len(), 1);
-    assert_eq!(placed(&world), [(13, 102), (22, 100), (23, 101)]);
-    // Both came inside the delay, and each is answered with all that is held.
-    for _ in 0..2 {
-        resend(&mut feature, &mut world, &three_weapons());
-        assert_eq!(placed(&world), [(13, 100), (23, 101), (24, 102)]);
+fn swaps_the_server_would_not_make_leave_those_it_made() {
+    let choices = || 0..3_u8;
+    let orders =
+        choices().flat_map(|a| choices().flat_map(move |b| choices().map(move |c| [a, b, c])));
+    for order in orders {
+        for made in 0..=order.len() {
+            // One record at a time, or all in one batch.
+            for batch in [1, 3] {
+                let (mut feature, mut world) = three_sets();
+                let mut held = three_weapons().to_vec();
+                for (sent, set) in (1..).zip(order) {
+                    assert_eq!(run(&mut feature, &mut world, &swap(set)).sent.len(), 1);
+                    if sent == made {
+                        held = world.inventory.items().values().cloned().collect();
+                    }
+                }
+                for _ in made..order.len() {
+                    for items in held.chunks(batch) {
+                        resend(&mut feature, &mut world, items);
+                    }
+                }
+                let kept: Vec<_> = held
+                    .iter()
+                    .map(|item| (item.slot.0, item.details.id))
+                    .collect();
+                assert_eq!(placed(&world), kept, "{order:?}, {made} made, by {batch}");
+            }
+        }
     }
-}
-
-#[test]
-fn a_refused_swap_leaves_the_one_made_before_it() {
-    let (mut feature, mut world) = two_sets();
-    run(&mut feature, &mut world, &swap(0));
-    run(&mut feature, &mut world, &swap(1));
-    // The first started the delay that the second came inside.
-    let held = [
-        plain(13, 101, "Mace"),
-        plain(22, 100, "Sword"),
-        plain(24, 102, "Axe"),
-    ];
-    resend(&mut feature, &mut world, &held);
-    assert_eq!(placed(&world), [(13, 101), (22, 100), (24, 102)]);
 }
 
 #[test]
