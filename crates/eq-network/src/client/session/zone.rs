@@ -52,6 +52,32 @@ struct Features {
     gameplay_departures: bool,
 }
 
+/// Record destinations before the pending transfer can hide an offer or
+/// apply the answer. Only a later admission establishes the arrival point.
+fn note_destination(message: &Message, skipped_pending: bool, log: &mut Events<'_>) -> Result<()> {
+    match message {
+        Message::ZoneOffer(offer) => {
+            let kind = if offer.to_bind { "bind" } else { "move" };
+            let at = &offer.position;
+            log.diagnostic(format!(
+                "Zoning: offer kind={kind} zone={} instance={} x={} y={} z={} skipped_pending={skipped_pending}",
+                offer.zone_id, offer.instance_id, at.x, at.y, at.z
+            ))
+        }
+        Message::ZoneAnswer(answer) => {
+            let position = answer.position.map_or_else(
+                || "position=unknown".to_owned(),
+                |(x, y, z)| format!("x={x} y={y} z={z}"),
+            );
+            log.diagnostic(format!(
+                "Zoning: answer zone={} instance={} success={} {position}",
+                answer.zone_id, answer.instance_id, answer.success
+            ))
+        }
+        _ => Ok(()),
+    }
+}
+
 impl Features {
     /// The features the server type provides.
     #[cfg(test)]
@@ -372,10 +398,13 @@ impl Features {
             eq_network_game::GameDialect::Titanium => true,
             eq_network_game::GameDialect::EqMac | eq_network_game::GameDialect::Rof2 => false,
         };
-        if waits_for_answer
+        let skip_offer = waits_for_answer
             && matches!(message, Message::ZoneOffer(_))
-            && world.lifecycle.pending().is_some()
-        {
+            && world.lifecycle.pending().is_some();
+        if waits_for_answer {
+            note_destination(message, skip_offer, out.log)?;
+        }
+        if skip_offer {
             return out
                 .log
                 .skipped("a second zone offer while waiting for the zone's answer");

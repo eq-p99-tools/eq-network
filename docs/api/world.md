@@ -364,6 +364,13 @@ the wait. The host receives one `WorldEvent::ZoneTransfer`. The server's answer
 decides where the player goes. If the server refuses, a death received during
 the wait still holds movement. The client does not retry the skipped offer.
 
+The session emits a `ClientEvent::Diagnostic` for each move or bind offer
+and each zone answer. The offer includes `skipped_pending=true` when the
+first request is still waiting for an answer. Each line gives the zone,
+instance and coordinates when available. The answer also includes the
+server's result code. Use the next admission to check where the character
+actually arrived.
+
 ## Titanium observer sight
 
 `WorldEvent::Visibility` retains the dialect and raw invisibility value.

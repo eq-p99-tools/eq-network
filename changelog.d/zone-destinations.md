@@ -1,0 +1,1 @@
+- Log the destinations of Titanium zone offers and replies, including bind offers skipped while waiting for a reply.
