@@ -13,9 +13,8 @@
 //!
 //! The record's fields were read off the wire twice: on 2026-10-30 under
 //! wine, and on 2026-10-31 from the official client on Windows entering P99
-//! (the second capture fixed the adapter fields' layout, the send point and
-//! which fields belong to the machine). Each constant below says where it
-//! came from.
+//! in XP SP2 compatibility mode. The two captures alone do not establish
+//! how a current Windows installation presents the display to Titanium.
 use crate::command::EncodedCommand;
 
 /// `OP_SystemInfo` (`0x1C4C`), the client's one-way report. The servers
@@ -56,9 +55,9 @@ pub enum WindowsVersion {
     /// The default, for hosts with no Windows of their own to name.
     #[default]
     XpServicePack2,
-    /// Windows 11, whose version number is 10.0 with no service pack.
-    /// Windows 10 has the same number and only the build tells the two
-    /// apart, so this record reads the same for both.
+    /// The graphical client's Windows 11 profile. A 32-bit program with
+    /// Titanium's manifest settings saw 6.2 without a service pack through
+    /// the same version query on two Windows 11 machines.
     Windows11,
 }
 
@@ -68,7 +67,7 @@ impl WindowsVersion {
     const fn words(self) -> [u32; 4] {
         match self {
             Self::XpServicePack2 => [2, 5, 1, 2],
-            Self::Windows11 => [2, 10, 0, 0],
+            Self::Windows11 => [2, 6, 2, 0],
         }
     }
 
@@ -129,9 +128,9 @@ pub struct SysInfo {
     pub desktop_width: u32,
     /// The desktop's height.
     pub desktop_height: u32,
-    /// The width the game screen is in.
+    /// The width of the game window in physical pixels.
     pub screen_width: u32,
-    /// The height the game screen is in.
+    /// The height of the game window in physical pixels.
     pub screen_height: u32,
     /// The screen's refresh rate, in hertz.
     pub refresh_hz: u32,
@@ -141,11 +140,10 @@ pub struct SysInfo {
     /// The three device format checks at offset 120, one byte each, 1 where
     /// the adapter takes the format (A4R4G4B4, DXT1, DXT3).
     pub formats: [u8; 3],
-    /// The display adapter's description, in a 32-byte field at offset
-    /// 123, cut to 32 bytes with no terminator, as the capture shows.
+    /// The display adapter's description. The graphical profile has room
+    /// for 64 bytes followed by a NUL. The XP profile keeps the first 32.
     pub adapter: String,
-    /// The display device's name (such as `\\.\DISPLAY1`), in a 33-byte
-    /// field at offset 155, 32 at most and a NUL.
+    /// The display device name used only for the XP profile.
     pub device: String,
 }
 
@@ -166,24 +164,43 @@ impl SysInfo {
         put_cuts(&mut body, 25, 51, &self.cpu);
         body[76..80].clone_from_slice(&self.physical_mb.to_le_bytes());
         body[80..84].clone_from_slice(&self.virtual_mb.to_le_bytes());
-        // The desktop, then the game screen, each with its colour depth,
-        // and a word between the pairs that reads zero in both captures.
+        // The first size comes from the engine's render settings. The
+        // second comes from the adapter's display mode. Keep the logger's
+        // XP layout byte for byte, including the separate device name.
+        let desktop = [self.desktop_width, self.desktop_height];
+        let window = [self.screen_width, self.screen_height];
+        let [first, second] = match self.windows {
+            WindowsVersion::XpServicePack2 => {
+                put_cut(&mut body, 123, 32, &self.adapter);
+                put_cuts(&mut body, 155, 33, &self.device);
+                [desktop, window]
+            }
+            WindowsVersion::Windows11 => {
+                // Titanium copies the engine description up to the first
+                // NUL. Why the XP capture also shows a device at byte 155
+                // is unknown. Leave space for the terminator before 188.
+                let adapter = self
+                    .adapter
+                    .split_once('\0')
+                    .map_or(self.adapter.as_str(), |(name, _)| name);
+                put_cuts(&mut body, 123, 65, adapter);
+                [window, desktop]
+            }
+        };
         for (at, value) in [
             (84, self.color_depth),
-            (88, self.desktop_width),
-            (92, self.desktop_height),
+            (88, first[0]),
+            (92, first[1]),
             (96, 0),
             (100, self.color_depth),
-            (104, self.screen_width),
-            (108, self.screen_height),
+            (104, second[0]),
+            (108, second[1]),
             (112, self.refresh_hz),
             (116, self.texture_memory),
         ] {
             body[at..at + 4].clone_from_slice(&value.to_le_bytes());
         }
         body[120..123].clone_from_slice(&self.formats);
-        put_cut(&mut body, 123, 32, &self.adapter);
-        put_cuts(&mut body, 155, 33, &self.device);
         body[188..196].clone_from_slice(&by_words(&OBSERVED_188));
         body[196..212].clone_from_slice(&by_words(&self.windows.words()));
         // The service-pack string, in its 128-byte field: 127 at most and

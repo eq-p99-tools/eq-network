@@ -11,6 +11,7 @@
 - [Local Titanium environmental AA observations](#local-titanium-environmental-aa-observations)
 - [Titanium observer sight](#titanium-observer-sight)
 - [Titanium event saves](#titanium-event-saves)
+- [Weekly machine report](#weekly-machine-report)
 - [Server filters](#server-filters)
 - [Server message gaps](#server-message-gaps)
 - [Local EQEmu fixture cleanup](#local-eqemu-fixture-cleanup)
@@ -417,6 +418,21 @@ saves' server types and gates above. The catalog's default (`None`) keeps
 this off, and the `EQMac` and RoF2 generations get no catalog here. The
 server's `OP_LogServer` words, which the program reads for the zone term,
 are taken as 0 (stock `EQEmu`'s) until they reach the zone session.
+
+## Weekly machine report
+
+Only P99 uses `ClientConfig::sysinfo`. The host supplies a `Machine` and
+keeps its last report time. The session asks for the measurements just
+before character entry when the report is due.
+
+With `WindowsVersion::Windows11`, supply the game window size in
+`screen_width` and `screen_height` and the monitor mode in `desktop_width`,
+`desktop_height` and `refresh_hz`. The window goes first. The adapter
+description ends at the first NUL or the last complete character within
+64 bytes. The device name is unused. The version fields carry 6.2, the
+answer observed by a 32-bit program with Titanium's manifest settings on
+Windows 11. The default XP SP2 profile keeps the previous desktop-first
+order and separate adapter and device fields used by the logger.
 
 ## Server filters
 
