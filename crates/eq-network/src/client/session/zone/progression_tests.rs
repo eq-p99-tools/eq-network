@@ -610,7 +610,7 @@ fn first_transfer(visit: &mut Visit, bind_first: bool) -> ZoneOffer {
     for (opcode, body) in packets {
         let output = visit.packet(opcode, body);
         assert!(output.result.unwrap().is_none());
-        assert!(output.unreliable.is_empty());
+        assert_eq!(output.unreliable, []);
         if opcode == first.0 {
             let [packet] = output.sent.as_slice() else {
                 panic!("expected exactly one zone request");
@@ -619,7 +619,7 @@ fn first_transfer(visit: &mut Visit, bind_first: bool) -> ZoneOffer {
             assert_eq!(packet.opcode, expected.opcode);
             assert_eq!(packet.body, expected.body);
         } else {
-            assert!(output.sent.is_empty());
+            assert_eq!(output.sent, []);
         }
         for event in output.events {
             match event {
@@ -680,7 +680,7 @@ fn a_refusal_after_overlapping_zone_offers_keeps_death_and_does_not_retry() {
                 success: -2,
             })]);
             assert!(refused.result.unwrap().is_none());
-            assert!(refused.sent.is_empty());
+            assert_eq!(refused.sent, []);
             assert!(visit.world.lifecycle.pending().is_none());
             assert!(visit.world.lifecycle.is_dead());
             assert!(visit.world.lifecycle.blocks_motion());
@@ -703,7 +703,7 @@ fn a_second_offer_cannot_move_the_player_locally_until_the_first_is_answered() {
             body[0] = zone;
             let later = visit.packet(MOVE_OPCODE, &body);
             assert!(later.result.unwrap().is_none());
-            assert!(later.sent.is_empty());
+            assert_eq!(later.sent, []);
             assert!(!later.events.iter().any(|event| matches!(
                 event,
                 ClientEvent::World(WorldEvent::ZoneTransfer(_) | WorldEvent::SameZoneRelocated(_))
@@ -770,7 +770,7 @@ fn another_offer_does_not_renew_the_zone_deadline_or_change_mac_handling() {
         } else {
             assert!(later.result.unwrap().is_none());
         }
-        assert!(later.sent.is_empty());
+        assert_eq!(later.sent, []);
         let state = &visit.world.lifecycle;
         assert_eq!(state.pending().unwrap().zone_id, 8);
         assert!(!state.expired(start + Duration::from_secs(44)));
