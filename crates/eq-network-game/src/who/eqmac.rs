@@ -298,6 +298,7 @@ mod tests {
             class: Some(12),
             levels: Some((40, 50)),
             game_masters: true,
+            guild: None,
         })
         .unwrap();
         assert_eq!(&narrowed.body[..7], b"qeynos\0");

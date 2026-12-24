@@ -41,6 +41,10 @@ pub struct WhoFilter {
     pub levels: Option<(u8, u8)>,
     /// Only game masters.
     pub game_masters: bool,
+    /// A guild, by its number in the world's guild list. The program
+    /// sends the guild's name in `text` beside it (0x49c800), which is what
+    /// `EQEmu` matches. The `EQMac` request leaves it out.
+    pub guild: Option<u32>,
 }
 
 /// Asks the world who is online (`Who_All_Struct`).
@@ -69,7 +73,7 @@ pub fn request(filter: &WhoFilter) -> Result<EncodedCommand> {
         (76, high),
         // Anything but "any" asks for game masters only.
         (80, if filter.game_masters { 1 } else { ANY }),
-        (84, ANY),
+        (84, filter.guild.unwrap_or(ANY)),
     ] {
         body[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
     }
@@ -336,6 +340,7 @@ mod tests {
             class: Some(12),
             levels: Some((40, 50)),
             game_masters: true,
+            guild: Some(7),
         })
         .unwrap();
         assert_eq!(&narrowed.body[..7], b"qeynos\0");
@@ -343,7 +348,7 @@ mod tests {
             .chunks(4)
             .map(|chunk| u32::from_le_bytes(chunk.try_into().unwrap()))
             .collect();
-        assert_eq!(numbers, [2, 12, 40, 50, 1, ANY]);
+        assert_eq!(numbers, [2, 12, 40, 50, 1, 7]);
         assert!(request(&WhoFilter {
             text: "x".repeat(64),
             ..WhoFilter::default()
