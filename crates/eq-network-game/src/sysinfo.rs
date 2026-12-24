@@ -310,7 +310,7 @@ mod tests {
     }
 
     #[test]
-    fn windows_11_goes_out_as_10_0_with_no_service_pack() {
+    fn a_windows_11_report_uses_the_version_seen_by_the_original_program() {
         let xp = report().encode().body;
         let eleven = SysInfo {
             windows: WindowsVersion::Windows11,
@@ -320,10 +320,49 @@ mod tests {
         .body;
         assert_eq!(
             &eleven[196..212],
-            &[2, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+            &[2, 0, 0, 0, 6, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]
         );
         assert!(eleven[212..].iter().all(|&byte| byte == 0));
-        assert_eq!(eleven[..196], xp[..196], "only the Windows fields differ");
+        assert_eq!(eleven[..88], xp[..88]);
+        assert_eq!(eleven[96..104], xp[96..104]);
+        assert_eq!(eleven[112..123], xp[112..123]);
+        assert_eq!(eleven[188..196], xp[188..196]);
+    }
+
+    #[test]
+    fn the_game_window_precedes_the_desktop_in_the_graphical_report() {
+        let packet = SysInfo {
+            windows: WindowsVersion::Windows11,
+            cpu: "  Sample  CPU   ".into(),
+            ..report()
+        }
+        .encode();
+        let word = |at: usize| u32::from_le_bytes(packet.body[at..at + 4].try_into().unwrap());
+        assert_eq!(packet.body.len(), RECORD_BYTES);
+        assert!(packet.body[25..].starts_with(b"  Sample  CPU   \0"));
+        assert_eq!((word(88), word(92)), (1280, 720));
+        assert_eq!(word(96), 0);
+        assert_eq!((word(104), word(108), word(112)), (1920, 1080, 60));
+    }
+
+    #[test]
+    fn the_graphical_report_keeps_one_terminated_adapter_description() {
+        for (name, want) in [
+            ("Small".into(), "Small".into()),
+            ("x".repeat(48), "x".repeat(48)),
+            ("a".repeat(65), "a".repeat(64)),
+            (format!("{}é", "b".repeat(63)), "b".repeat(63)),
+            ("Card\0suffix".into(), "Card".into()),
+        ] {
+            let packet = SysInfo {
+                windows: WindowsVersion::Windows11,
+                adapter: name,
+                ..report()
+            }
+            .encode();
+            assert_eq!(&packet.body[123..123 + want.len()], want.as_bytes());
+            assert!(packet.body[123 + want.len()..188].iter().all(|&b| b == 0));
+        }
     }
 
     #[test]
