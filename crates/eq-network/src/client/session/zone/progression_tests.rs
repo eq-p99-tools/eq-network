@@ -777,3 +777,115 @@ fn another_offer_does_not_renew_the_zone_deadline_or_change_mac_handling() {
         assert!(state.expired(start + Duration::from_secs(45)));
     }
 }
+
+/// Select only the destinations, separate from outbound packet diagnostics.
+fn destinations(events: &[ClientEvent]) -> Vec<&str> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            ClientEvent::Diagnostic(text)
+                if text.starts_with("Zoning: offer ") || text.starts_with("Zoning: answer ") =>
+            {
+                Some(text.as_str())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_bind_offer_logs_its_destination_even_when_an_earlier_move_still_waits() {
+    use eq_network_game::zoning::{MOVE_OPCODE, TO_BIND_OPCODE};
+
+    for protocol in [ServerProtocol::EqEmu, ServerProtocol::Project1999] {
+        for earlier in [true, false] {
+            let mut visit = Visit::on(protocol);
+            if earlier {
+                let mut body = [0; 24];
+                body[0] = 8;
+                let moved = visit.packet(MOVE_OPCODE, &body);
+                assert!(moved.result.unwrap().is_none());
+                assert_eq!(moved.sent.len(), 1);
+            }
+            let mut bind = [0; 21];
+            bind[0] = 9;
+            bind[2] = 2;
+            bind[4..8].copy_from_slice(&(-91.5_f32).to_le_bytes());
+            bind[8..12].copy_from_slice(&23_f32.to_le_bytes());
+            bind[12..16].copy_from_slice(&6.25_f32.to_le_bytes());
+            let home = visit.packet(TO_BIND_OPCODE, &bind);
+            assert!(home.result.unwrap().is_none());
+            assert_eq!(home.sent.len(), usize::from(!earlier));
+            assert_eq!(
+                visit.world.lifecycle.pending().unwrap().zone_id,
+                if earlier { 8 } else { 9 }
+            );
+            assert_eq!(destinations(&home.events), [
+                format!("Zoning: offer kind=bind zone=9 instance=2 x=-91.5 y=23 z=6.25 skipped_pending={earlier}")
+            ]);
+        }
+    }
+}
+
+#[test]
+fn a_zone_answer_logs_the_returned_destination_without_the_character_name() {
+    use eq_network_game::zoning::CHANGE_OPCODE;
+
+    for protocol in [ServerProtocol::EqEmu, ServerProtocol::Project1999] {
+        let mut visit = Visit::on(protocol);
+        first_transfer(&mut visit, true);
+        let mut body = [0; 88];
+        body[..6].copy_from_slice(b"Tester");
+        body[64] = 12;
+        body[66] = 3;
+        body[68..72].copy_from_slice(&10_f32.to_le_bytes());
+        body[72..76].copy_from_slice(&(-2.5_f32).to_le_bytes());
+        body[76..80].copy_from_slice(&8.25_f32.to_le_bytes());
+        body[84] = 1;
+        let reply = visit.packet(CHANGE_OPCODE, &body);
+        assert!(reply.result.unwrap().is_none());
+        assert_eq!(visit.world.lifecycle.departing_to(), Some((12, 3)));
+        assert_eq!(
+            destinations(&reply.events),
+            ["Zoning: answer zone=12 instance=3 success=1 x=-2.5 y=10 z=8.25"]
+        );
+    }
+}
+
+#[test]
+fn an_answer_without_coordinates_does_not_report_the_origin() {
+    let mut visit = Visit::new();
+    first_transfer(&mut visit, false);
+    let reply = visit.news(vec![Message::ZoneAnswer(ZoneAnswer {
+        character: "Tester".into(),
+        zone_id: 8,
+        instance_id: 0,
+        position: None,
+        success: -2,
+    })]);
+    assert!(reply.result.unwrap().is_none());
+    assert_eq!(reply.sent, []);
+    assert_eq!(
+        destinations(&reply.events),
+        ["Zoning: answer zone=8 instance=0 success=-2 position=unknown"]
+    );
+}
+
+#[test]
+fn a_move_logs_its_own_coordinate_order_and_a_repeat_stays_skipped() {
+    use eq_network_game::zoning::MOVE_OPCODE;
+
+    let mut visit = Visit::new();
+    let mut body = [0; 24];
+    body[0] = 8;
+    body[4..8].copy_from_slice(&(-7.5_f32).to_le_bytes());
+    body[8..12].copy_from_slice(&20_f32.to_le_bytes());
+    for repeat in [false, true] {
+        let moved = visit.packet(MOVE_OPCODE, &body);
+        assert!(moved.result.unwrap().is_none());
+        assert_eq!(moved.sent.len(), usize::from(!repeat));
+        assert_eq!(destinations(&moved.events), [
+            format!("Zoning: offer kind=move zone=8 instance=0 x=20 y=-7.5 z=0 skipped_pending={repeat}")
+        ]);
+    }
+}
