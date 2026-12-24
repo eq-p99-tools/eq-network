@@ -583,3 +583,107 @@ fn eqemu_late_language_rise_pays_once_from_a_balance_that_stayed_known() {
         }
     }
 }
+
+// Titanium temporarily listens for the zone answer while changing zones.
+// Test both orders through the normal zone session, one packet at a time.
+fn first_transfer(visit: &mut Visit, bind_first: bool) -> ZoneOffer {
+    use eq_network_game::zoning::{self, MOVE_OPCODE, TO_BIND_OPCODE};
+    let mut movement = [0u8; 24];
+    movement[0] = 8;
+    movement[20] = 4;
+    let mut bind = [0u8; 21];
+    bind[0] = 9;
+    let mut death = [0u8; 32];
+    death[0] = 7;
+    death[8] = 7;
+    death[20] = 9;
+    let request = (MOVE_OPCODE, movement.as_slice());
+    let home = (TO_BIND_OPCODE, bind.as_slice());
+    let died = (0x6160, death.as_slice());
+    let (first, packets) = if bind_first {
+        (home, [died, home, request])
+    } else {
+        (request, [request, died, home])
+    };
+    let offer = zoning::offer(first.0, first.1).unwrap();
+    let mut seen = Vec::new();
+    for (opcode, body) in packets {
+        let output = visit.packet(opcode, body);
+        assert!(output.result.unwrap().is_none());
+        assert!(output.unreliable.is_empty());
+        if opcode == first.0 {
+            let [packet] = output.sent.as_slice() else {
+                panic!("expected exactly one zone request");
+            };
+            let expected = offer.response("Tester").unwrap();
+            assert_eq!(packet.opcode, expected.opcode);
+            assert_eq!(packet.body, expected.body);
+        } else {
+            assert!(output.sent.is_empty());
+        }
+        for event in output.events {
+            match event {
+                ClientEvent::World(WorldEvent::ZoneTransfer(sent)) => {
+                    assert_eq!(sent, offer);
+                    seen.push("transfer");
+                }
+                ClientEvent::World(WorldEvent::Death(_)) => seen.push("death"),
+                ClientEvent::World(WorldEvent::SameZoneRelocated(_)) => panic!("unexpected move"),
+                _ => {}
+            }
+        }
+    }
+    if bind_first {
+        assert_eq!(seen, ["death", "transfer"]);
+    } else {
+        assert_eq!(seen, ["transfer", "death"]);
+    }
+    assert!(visit.world.lifecycle.blocks_motion());
+    assert!(visit.world.lifecycle.is_dead());
+    assert_eq!(visit.world.lifecycle.pending(), Some(&offer));
+    offer
+}
+
+#[test]
+fn a_zone_move_and_death_together_wait_for_one_answer_in_either_order() {
+    for protocol in [ServerProtocol::EqEmu, ServerProtocol::Project1999] {
+        for bind_first in [false, true] {
+            let mut visit = Visit::on(protocol);
+            first_transfer(&mut visit, bind_first);
+            // The server can choose a destination other than either offer.
+            let answer = Message::ZoneAnswer(ZoneAnswer {
+                character: "Tester".into(),
+                zone_id: 12,
+                instance_id: 3,
+                position: None,
+                success: 1,
+            });
+            let approved = visit.news(vec![answer]);
+            assert!(approved.result.unwrap().is_none());
+            assert_eq!(visit.world.lifecycle.departing_to(), Some((12, 3)));
+            assert!(visit.world.lifecycle.blocks_motion());
+        }
+    }
+}
+
+#[test]
+fn a_refusal_after_overlapping_zone_offers_keeps_death_and_does_not_retry() {
+    for protocol in [ServerProtocol::EqEmu, ServerProtocol::Project1999] {
+        for bind_first in [false, true] {
+            let mut visit = Visit::on(protocol);
+            let offer = first_transfer(&mut visit, bind_first);
+            let refused = visit.news(vec![Message::ZoneAnswer(ZoneAnswer {
+                character: "Tester".into(),
+                zone_id: offer.zone_id,
+                instance_id: 0,
+                position: None,
+                success: -2,
+            })]);
+            assert!(refused.result.unwrap().is_none());
+            assert!(refused.sent.is_empty());
+            assert!(visit.world.lifecycle.pending().is_none());
+            assert!(visit.world.lifecycle.is_dead());
+            assert!(visit.world.lifecycle.blocks_motion());
+        }
+    }
+}
