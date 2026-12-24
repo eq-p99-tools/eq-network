@@ -205,9 +205,9 @@ fn valid_asset_name(name: &str) -> bool {
 pub struct ManifestEntry {
     /// Server-provided identifier echoed in the response.
     pub id: u16,
-    /// The server's flags as sent. Bit 1 asks for the file's checksum, bit 8
-    /// marks a file without which the server lets nobody play, and bit 0x10
-    /// one it only warns about. Other bits are kept and change nothing here.
+    /// The server's flags as sent. Bit 1 asks for the file's checksum, and
+    /// bit 8 marks a file without which the server lets nobody play. Other
+    /// bits are kept and change nothing here.
     pub flags: u8,
     /// Validated filename without path components.
     pub name: String,
@@ -425,7 +425,7 @@ mod tests {
         let assets = Assets::scan(&install.0, &["present.s3d".into()]).unwrap();
         let request = manifest(&[
             (1, 0x11, "present.s3d"),
-            (2, 0x10, "warned_unasked.s3d"),
+            (2, 0x10, "marked_unasked.s3d"),
             (3, 0x19, "absent.s3d"),
             (4, 0, "unasked.s3d"),
             (5, 3, "present.s3d"),

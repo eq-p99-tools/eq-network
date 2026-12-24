@@ -978,6 +978,10 @@ mod phases {
             .diagnostics
             .iter()
             .any(|line| line.ends_with("don't match its own: example.s3d")));
+        assert!(ended
+            .diagnostics
+            .iter()
+            .any(|line| line == "The world's acceptance was 001100"));
         let ended = run(false, &[(0x52a4, MANIFEST), (0x1251, &[1, 0x11, 0])]);
         assert_eq!(
             ended.outcome,

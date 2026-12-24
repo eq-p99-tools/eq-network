@@ -134,14 +134,14 @@ mod tests {
     #[test]
     fn a_warning_lets_the_player_in_and_a_refusal_names_its_files() {
         let manifest = parse_manifest(
-            b"\x01\x01\x11warned.s3d\0\x02\0\x09required.s3d\0\x03\0\x01plain.s3d\0",
+            b"\x01\x01\x11marked.s3d\0\x02\0\x09required.s3d\0\x03\0\x01plain.s3d\0",
         )
         .unwrap();
         let read = |result: &[u8]| accepted(&manifest, result).map_err(|error| error.to_string());
         assert_eq!(read(&[0]), Ok(vec![]));
         assert_eq!(
             read(&[0, 3, 0, 1, 1]),
-            Ok(vec!["plain.s3d".into(), "warned.s3d".into()])
+            Ok(vec!["plain.s3d".into(), "marked.s3d".into()])
         );
         // An unknown number and half a number name nothing.
         assert_eq!(read(&[0, 9, 9, 1]), Ok(vec![]));
@@ -152,7 +152,7 @@ mod tests {
         assert_eq!(read(&[]), Err("world client validation returned ".into()));
         assert_eq!(
             read(&[1, 1, 1]),
-            Err("world client validation returned 010101: these game files don't match the server's: warned.s3d".into())
+            Err("world client validation returned 010101: these game files don't match the server's: marked.s3d".into())
         );
         for refused in [[0, 1, 1, 2, 0], [1, 1, 1, 2, 0]] {
             let error = read(&refused).unwrap_err();

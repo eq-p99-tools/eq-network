@@ -815,10 +815,7 @@ fn titanium_owned(
                 let read = files::accepted(&checked, &packet.body);
                 // What doesn't match is read afresh at the next login.
                 let doubted = match &read {
-                    Ok(warned) => warned
-                        .iter()
-                        .map(|name| name.to_ascii_lowercase())
-                        .collect(),
+                    Ok(warned) => warned.clone(),
                     Err(_) => std::mem::take(&mut validation_operands),
                 };
                 if !doubted.is_empty() && assets.refused(&doubted).is_err() {
@@ -829,6 +826,13 @@ fn titanium_owned(
                 let files = read?;
                 phase = select_character(&mut session, log)?;
                 log.diagnostic("World accepted native V62 client validation".into())?;
+                // Only `[0]` has been recorded, so anything longer is told whole.
+                if packet.body.len() > 1 {
+                    log.diagnostic(format!(
+                        "The world's acceptance was {}",
+                        hex::encode(&packet.body)
+                    ))?;
+                }
                 if !files.is_empty() {
                     log.diagnostic(format!(
                         "The world says these game files don't match its own: {}",
