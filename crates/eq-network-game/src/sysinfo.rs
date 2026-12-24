@@ -309,8 +309,32 @@ mod tests {
     }
 
     #[test]
-    fn the_record_lays_every_field_where_the_captures_saw_it() {
-        let packet = report().encode();
+    fn xp_writes_the_game_window_before_a_larger_desktop() {
+        for windows in [
+            WindowsVersion::XpServicePack2,
+            WindowsVersion::XpServicePack3,
+        ] {
+            let packet = SysInfo {
+                windows,
+                ..report()
+            }
+            .encode();
+            let word = |at: usize| u32::from_le_bytes(packet.body[at..at + 4].try_into().unwrap());
+            assert_eq!((word(88), word(92)), (1280, 720));
+            assert_eq!((word(104), word(108), word(112)), (1920, 1080, 60));
+        }
+    }
+
+    #[test]
+    fn the_default_logger_layout_keeps_both_sizes_at_800_by_600() {
+        let packet = SysInfo {
+            desktop_width: 800,
+            desktop_height: 600,
+            screen_width: 800,
+            screen_height: 600,
+            ..report()
+        }
+        .encode();
         assert_eq!(packet.opcode, 0x1c4c);
         assert_eq!(packet.body.len(), RECORD_BYTES);
         let word = |at: usize| u32::from_le_bytes(packet.body[at..at + 4].try_into().unwrap());
@@ -324,12 +348,12 @@ mod tests {
         assert_eq!(word(76), 1024);
         assert_eq!(word(80), 2048);
         assert_eq!(word(84), 32);
-        assert_eq!(word(88), 1920);
-        assert_eq!(word(92), 1080);
+        assert_eq!(word(88), 800);
+        assert_eq!(word(92), 600);
         assert_eq!(word(96), 0);
         assert_eq!(word(100), 32);
-        assert_eq!(word(104), 1280);
-        assert_eq!(word(108), 720);
+        assert_eq!(word(104), 800);
+        assert_eq!(word(108), 600);
         assert_eq!(word(112), 60);
         assert_eq!(word(116), 0x3f60_0000);
         assert_eq!(&packet.body[120..123], &[1, 0, 1]);
