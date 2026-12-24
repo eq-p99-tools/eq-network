@@ -1,4 +1,4 @@
-//! P99 progression authority through the real zone event and command loops.
+//! Progression and zone changes through the real zone event and command loops.
 use super::super::feature::testing;
 use super::*;
 use crate::client::ServerProtocol;
@@ -725,5 +725,55 @@ fn a_second_offer_cannot_move_the_player_locally_until_the_first_is_answered() {
         assert!(fresh.result.unwrap().is_none());
         assert_eq!(fresh.sent.len(), 1);
         assert_eq!(visit.world.lifecycle.pending().unwrap().zone_id, 9);
+    }
+}
+
+#[test]
+fn another_offer_does_not_renew_the_zone_deadline_or_change_mac_handling() {
+    for protocol in [
+        ServerProtocol::EqEmu,
+        ServerProtocol::Project1999,
+        ServerProtocol::Quarm,
+        ServerProtocol::Takp,
+    ] {
+        let mut visit = Visit::on(protocol);
+        let mut offer = ZoneOffer {
+            zone_id: 8,
+            instance_id: 0,
+            position: Position::default(),
+            reason: 4,
+            to_bind: false,
+            solicited: true,
+        };
+        let start = Instant::now();
+        let mut receive = |offer: &ZoneOffer, after| {
+            testing::run_on(servers::server_type(protocol).wire(), |out| {
+                out.now = start + Duration::from_secs(after);
+                hear(
+                    vec![Message::ZoneOffer(offer.clone())],
+                    &mut visit.features,
+                    &mut visit.world,
+                    out,
+                    true,
+                )
+            })
+        };
+        let first = receive(&offer, 0);
+        assert!(first.result.unwrap().is_none());
+        assert_eq!(first.sent.len(), 1);
+        offer.zone_id = 9;
+        let later = receive(&offer, 44);
+        if matches!(protocol, ServerProtocol::Quarm | ServerProtocol::Takp) {
+            assert!(
+                matches!(later.result, Err(error) if error.to_string() == "conflicting zone transfer offer")
+            );
+        } else {
+            assert!(later.result.unwrap().is_none());
+        }
+        assert!(later.sent.is_empty());
+        let state = &visit.world.lifecycle;
+        assert_eq!(state.pending().unwrap().zone_id, 8);
+        assert!(!state.expired(start + Duration::from_secs(44)));
+        assert!(state.expired(start + Duration::from_secs(45)));
     }
 }

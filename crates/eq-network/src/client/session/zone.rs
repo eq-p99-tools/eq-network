@@ -364,6 +364,23 @@ impl Features {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
+        // Titanium waits for the zone reply with a temporary receiver.
+        // It sends at 0x49924d and restores the old receiver at 0x4992ea.
+        // The temporary one (0x494516) passes on neither a second move
+        // nor a bind offer. Keep the first request and its original deadline.
+        let waits_for_answer = match self.dialect {
+            eq_network_game::GameDialect::Titanium => true,
+            eq_network_game::GameDialect::EqMac | eq_network_game::GameDialect::Rof2 => false,
+        };
+        if waits_for_answer
+            && matches!(message, Message::ZoneOffer(_))
+            && world.lifecycle.pending().is_some()
+        {
+            return out
+                .log
+                .skipped("a second zone offer while waiting for the zone's answer");
+        }
+
         // A provisional click cannot suppress the close without a lease owner.
         if let Message::Event(WorldEvent::Objects(ObjectUpdate::Container(view))) = message {
             if !self.provided.iter().any(|feature| {
