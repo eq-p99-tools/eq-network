@@ -96,8 +96,9 @@ fn crc1(
         addresses.sort_unstable();
     }
     // 493 whole addresses fit. The final two padding bytes stay zero.
-    for (slot, address) in body[82..].chunks_exact_mut(4).zip(addresses) {
-        slot.copy_from_slice(&address.octets());
+    let (slots, _) = body[82..].as_chunks_mut::<4>();
+    for (slot, address) in slots.iter_mut().zip(addresses) {
+        *slot = address.octets();
     }
     crate::p99::session_xor(&mut body[..2048], key)?;
     Ok(body)
