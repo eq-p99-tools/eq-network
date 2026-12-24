@@ -104,6 +104,14 @@ impl WindowsVersion {
 /// when and whether the report goes out; the host owns measuring the
 /// machine and keeping the stamp.
 pub trait Machine: Send + Sync + std::fmt::Debug {
+    /// This host's IPv4 addresses for P99 world login, including loopback.
+    /// Called independently of the weekly report, only when the world
+    /// requests the login record. An empty list keeps the original SDK
+    /// fallback to loopback followed by the connection's local IPv4 address.
+    fn login_ipv4(&self) -> Vec<std::net::Ipv4Addr> {
+        Vec::new()
+    }
+
     /// When the last report went out, as the host saved it, in whole
     /// seconds since the epoch; zero when none ever did.
     fn last_reported(&self) -> u64;

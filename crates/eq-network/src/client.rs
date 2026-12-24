@@ -299,7 +299,8 @@ pub struct ClientConfig {
     /// The default is the packet each generation's client is known to send
     /// ([`eq_network_game::filters`]).
     pub server_filters: eq_network_game::filters::ServerFilters,
-    /// The host's machine, for the weekly report the official client
+    /// The host's machine, with an optional list of local IPv4 addresses
+    /// for P99 world login, and the weekly report the official client
     /// makes to the world (see [`eq_network_game::sysinfo`]): the saved
     /// time of the last report, and the machine as the host measures it
     /// when one is due. `None`, the default, reports nothing: a host that

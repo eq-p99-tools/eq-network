@@ -67,7 +67,7 @@ fn crc1(
     assets: &Assets,
     local_ip: IpAddr,
     identity: &ClientIdentity,
-    _addresses: Vec<std::net::Ipv4Addr>,
+    mut addresses: Vec<std::net::Ipv4Addr>,
     key: &[u8],
 ) -> Result<Vec<u8>> {
     let spells = assets.spells()?;
@@ -81,11 +81,23 @@ fn crc1(
     body[46] = 27;
     put_string(&mut body[50..66], &identity.hostname)?;
     put_string(&mut body[66..82], &identity.username)?;
-    body[82..86].copy_from_slice(&[127, 0, 0, 1]);
-    if let IpAddr::V4(ip) = local_ip {
-        if !ip.is_loopback() {
-            body[86..90].copy_from_slice(&ip.octets());
+    // The P99 Titanium module takes the sorted IPv4 table, omitting
+    // unspecified entries. Keep the old two-address order for hosts that
+    // supply no table, even when the connection sorts before loopback.
+    addresses.retain(|address| !address.is_unspecified());
+    if addresses.is_empty() {
+        addresses.push(std::net::Ipv4Addr::LOCALHOST);
+        if let IpAddr::V4(ip) = local_ip {
+            if !ip.is_loopback() && !ip.is_unspecified() {
+                addresses.push(ip);
+            }
         }
+    } else {
+        addresses.sort_unstable();
+    }
+    // 493 whole addresses fit. The final two padding bytes stay zero.
+    for (slot, address) in body[82..].chunks_exact_mut(4).zip(addresses) {
+        slot.copy_from_slice(&address.octets());
     }
     crate::p99::session_xor(&mut body[..2048], key)?;
     Ok(body)
@@ -802,7 +814,10 @@ fn titanium_owned(
                         &measured,
                         session.local_address()?.ip(),
                         context.identity,
-                        Vec::new(),
+                        shield
+                            .as_ref()
+                            .and(context.config.sysinfo.as_deref())
+                            .map_or_else(Vec::new, eq_network_game::sysinfo::Machine::login_ipv4),
                         &credentials.key,
                     )?,
                 )?;
