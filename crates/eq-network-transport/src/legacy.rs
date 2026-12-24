@@ -394,17 +394,19 @@ impl OldSession {
         if deadline.is_some() {
             self.inbox();
         }
+        // What this protocol cannot read is dropped, as the modern transport
+        // does: anybody can send a datagram from the server's address.
         let packet = if let Some(inbox) = &self.inbox {
             // Once a thread reads the socket, every datagram comes from it.
             let deadline = deadline.unwrap_or_else(|| Instant::now() + READ_TIMEOUT);
             match inbox.wait(deadline) {
-                Arrival::Datagram(datagram) => Some(decode(&datagram)?),
+                Arrival::Datagram(datagram) => decode(&datagram).ok(),
                 Arrival::Failed(error) => return Err(error.into()),
                 Arrival::Nothing => None,
             }
         } else {
             match read(&self.socket, &mut self.receive_buffer) {
-                Ok(length) => Some(decode(&self.receive_buffer[..length])?),
+                Ok(length) => decode(&self.receive_buffer[..length]).ok(),
                 Err(error) if timed_out(&error) => None,
                 Err(error) => return Err(error.into()),
             }
@@ -1131,6 +1133,26 @@ mod tests {
         let (mut session, _peer) = session();
         assert!(session.receive().unwrap().is_none());
         assert!(session.inbox.is_none());
+    }
+
+    #[test]
+    fn a_datagram_that_is_no_packet_does_not_end_the_session() {
+        for threaded in [false, true] {
+            let (mut session, peer) = session();
+            assert!(!threaded || session.waker().is_some());
+            session.send(0x5900, &[]).unwrap();
+            let mut wire = [0; 64];
+            let (length, client) = peer.recv_from(&mut wire).unwrap();
+            let packet = &wire[..length];
+            let mut damaged = packet.to_vec();
+            damaged[8] ^= 1;
+            for datagram in [&b"short"[..], &damaged] {
+                peer.send_to(datagram, client).unwrap();
+                assert!(session.receive().unwrap().is_none());
+            }
+            peer.send_to(packet, client).unwrap();
+            assert_eq!(session.receive().unwrap().unwrap().opcode, 0x5900);
+        }
     }
 
     #[test]
