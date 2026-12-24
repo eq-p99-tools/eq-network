@@ -687,3 +687,43 @@ fn a_refusal_after_overlapping_zone_offers_keeps_death_and_does_not_retry() {
         }
     }
 }
+
+#[test]
+fn a_second_offer_cannot_move_the_player_locally_until_the_first_is_answered() {
+    use eq_network_game::zoning::MOVE_OPCODE;
+    for protocol in [ServerProtocol::EqEmu, ServerProtocol::Project1999] {
+        let mut visit = Visit::on(protocol);
+        let mut body = [0; 24];
+        body[0] = 8;
+        let first = visit.packet(MOVE_OPCODE, &body);
+        assert!(first.result.unwrap().is_none());
+        assert_eq!(first.sent.len(), 1);
+        let pending = visit.world.lifecycle.pending().unwrap().clone();
+        for zone in [8, 4] {
+            body[0] = zone;
+            let later = visit.packet(MOVE_OPCODE, &body);
+            assert!(later.result.unwrap().is_none());
+            assert!(later.sent.is_empty());
+            assert!(!later.events.iter().any(|event| matches!(
+                event,
+                ClientEvent::World(WorldEvent::ZoneTransfer(_) | WorldEvent::SameZoneRelocated(_))
+            )));
+            assert_eq!(visit.world.lifecycle.pending(), Some(&pending));
+        }
+        let denied = visit.news(vec![Message::ZoneAnswer(ZoneAnswer {
+            character: "Tester".into(),
+            zone_id: 8,
+            instance_id: 0,
+            position: None,
+            success: -2,
+        })]);
+        assert!(denied.result.unwrap().is_none());
+        assert!(!visit.world.lifecycle.blocks_motion());
+        assert!(visit.world.lifecycle.pending().is_none());
+        body[0] = 9;
+        let fresh = visit.packet(MOVE_OPCODE, &body);
+        assert!(fresh.result.unwrap().is_none());
+        assert_eq!(fresh.sent.len(), 1);
+        assert_eq!(visit.world.lifecycle.pending().unwrap().zone_id, 9);
+    }
+}
