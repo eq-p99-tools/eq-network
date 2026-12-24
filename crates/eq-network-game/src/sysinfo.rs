@@ -315,6 +315,8 @@ mod tests {
         assert_eq!(&packet.body[120..123], &[1, 0, 1]);
         assert!(packet.body[123..].starts_with(b"Test Display Adapter\0"));
         assert!(packet.body[155..].starts_with(b"\\\\.\\DISPLAY1\0"));
+        assert!(packet.body[143..155].iter().all(|&byte| byte == 0));
+        assert!(packet.body[167..188].iter().all(|&byte| byte == 0));
         assert_eq!(word(188), 0);
         assert_eq!(word(192), 0);
         assert_eq!(
@@ -324,6 +326,28 @@ mod tests {
         assert_eq!(word(212), 0);
         assert!(packet.body[216..].starts_with(b"Service Pack 2\0"));
         assert!(packet.body[230..].iter().all(|&byte| byte == 0));
+    }
+
+    #[test]
+    fn a_host_cannot_mix_the_windows_memory_limits() {
+        for (windows, cap) in [
+            (WindowsVersion::XpServicePack2, 1024),
+            (WindowsVersion::Windows11, 2048),
+        ] {
+            for ram in [0, 768, 1024, 1500, 2048, u32::MAX] {
+                let body = SysInfo {
+                    windows,
+                    physical_mb: ram,
+                    virtual_mb: 4096,
+                    ..report()
+                }
+                .encode()
+                .body;
+                let word = |at: usize| u32::from_le_bytes(body[at..at + 4].try_into().unwrap());
+                assert_eq!(word(76), ram.min(cap));
+                assert_eq!(word(80), 2048);
+            }
+        }
     }
 
     #[test]
