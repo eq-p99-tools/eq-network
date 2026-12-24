@@ -963,6 +963,29 @@ mod phases {
     }
 
     #[test]
+    fn a_file_warning_goes_on_to_the_characters() {
+        let ended = run(
+            false,
+            &[
+                (0x52a4, MANIFEST),
+                (0x1251, &[0, 0x11, 0]),
+                (0x4513, &list()),
+                (0x61b6, &handoff()),
+            ],
+        );
+        assert_eq!(ended.outcome, Ok(Some(("127.0.0.1".into(), 7000))));
+        assert!(ended
+            .diagnostics
+            .iter()
+            .any(|line| line.ends_with("don't match its own: example.s3d")));
+        let ended = run(false, &[(0x52a4, MANIFEST), (0x1251, &[1, 0x11, 0])]);
+        assert_eq!(
+            ended.outcome,
+            Err("world client validation returned 011100: these game files don't match the server's: example.s3d".into())
+        );
+    }
+
+    #[test]
     fn a_refused_validation_ends_the_attempt_in_any_phase() {
         for before in [
             &[][..],

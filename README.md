@@ -260,10 +260,14 @@ file is read.
   restores its modification time. Such a file is answered from the cache until
   the server refuses it.
 - **Refusal:** a generic integrity refusal ends the attempt and invalidates that
-  challenge's operands. The next login rereads them (and its spell operand);
-  the server does not identify bad filenames. No automatic reconnect or
+  challenge's operands. The next login rereads them (and its spell operand).
+  The error names the files the server blamed, where it named any. No automatic reconnect or
   resubmission is added. Credential and world-play refusals do not touch the
   cache.
+- **Warning:** a world that takes the client can still name files that don't
+  match its own. The login goes on, `FilesOutdated` lists them for the host to
+  show, and the next login rereads them. A named file the manifest marks as
+  required is a refusal.
 - **Unsaved invalidation:** if the invalidation cannot be saved, the provider
   deletes the cache file (best effort), keeps the diagnostic and reads every
   requested file for the rest of its life.

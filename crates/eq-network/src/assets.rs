@@ -205,15 +205,23 @@ fn valid_asset_name(name: &str) -> bool {
 pub struct ManifestEntry {
     /// Server-provided identifier echoed in the response.
     pub id: u16,
-    /// Manifest behavior flags.
+    /// The server's flags as sent. Bit 1 asks for the file's checksum, bit 8
+    /// marks a file without which the server lets nobody play, and bit 0x10
+    /// one it only warns about. Other bits are kept and change nothing here.
     pub flags: u8,
     /// Validated filename without path components.
     pub name: String,
 }
 
 impl ManifestEntry {
+    /// The server doesn't ask for this file's checksum.
     pub(crate) const fn is_skipped(&self) -> bool {
-        self.flags == 2
+        self.flags & 1 == 0
+    }
+
+    /// A mismatch in this file keeps the player out.
+    pub(crate) const fn is_required(&self) -> bool {
+        self.flags & 8 != 0
     }
 }
 
@@ -221,18 +229,13 @@ impl ManifestEntry {
 ///
 /// # Errors
 ///
-/// Returns an error for truncated entries, unsafe filenames, unsupported flags,
-/// duplicate identifiers, or an empty manifest.
+/// Returns an error for truncated entries, unsafe filenames, duplicate identifiers, or an empty manifest.
 pub fn parse_manifest(mut bytes: &[u8]) -> Result<Vec<ManifestEntry>> {
     let mut entries = Vec::new();
     while !bytes.is_empty() {
         ensure!(bytes.len() >= 4, "truncated file manifest");
         let id = u16::from_le_bytes([bytes[0], bytes[1]]);
         let flags = bytes[2];
-        ensure!(
-            matches!(flags, 1 | 2 | 5 | 9),
-            "unsupported file manifest flags"
-        );
         let end = bytes[3..]
             .iter()
             .position(|&b| b == 0)
@@ -416,6 +419,32 @@ mod tests {
     }
 
     #[test]
+    fn every_file_the_server_asks_for_is_answered_whatever_else_it_marks() {
+        let install = Installation::new();
+        install.write("present.s3d", b"present");
+        let assets = Assets::scan(&install.0, &["present.s3d".into()]).unwrap();
+        let request = manifest(&[
+            (1, 0x11, "present.s3d"),
+            (2, 0x10, "warned_unasked.s3d"),
+            (3, 0x19, "absent.s3d"),
+            (4, 0, "unasked.s3d"),
+            (5, 3, "present.s3d"),
+        ]);
+        let mut expected = crc32fast::hash(&request).to_le_bytes().to_vec();
+        for (id, crc) in [
+            (1_u16, crc32fast::hash(b"present")),
+            (3, 0),
+            (5, crc32fast::hash(b"present")),
+        ] {
+            expected.extend(id.to_le_bytes());
+            expected.extend(crc.to_le_bytes());
+        }
+        let response = assets.file_response(&request).unwrap();
+        assert_eq!(response.body, expected);
+        assert_eq!(response.unknown_files, ["absent.s3d"]);
+    }
+
+    #[test]
     fn zero_fallback_still_rejects_malformed_manifests() {
         let assets = Assets {
             client: "test".into(),
@@ -424,7 +453,6 @@ mod tests {
         for invalid in [
             vec![],
             vec![1, 0, 1],
-            manifest(&[(1, 3, "unknown.eqg")]),
             manifest(&[(1, 1, "../unknown.eqg")]),
             manifest(&[(1, 1, "first.eqg"), (1, 1, "second.eqg")]),
         ] {

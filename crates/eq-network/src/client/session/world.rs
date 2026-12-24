@@ -7,7 +7,7 @@ use super::{
     CharacterSession, ZoneDestination,
 };
 use crate::{
-    assets::{AssetSource, Assets},
+    assets::{parse_manifest, AssetSource, Assets},
     chat,
     client::{
         selection::{Choice, Selection},
@@ -16,7 +16,7 @@ use crate::{
     transport::Session,
     world::WorldEvent,
 };
-use anyhow::{anyhow, bail, ensure, Context, Result};
+use anyhow::{anyhow, ensure, Context, Result};
 use eq_network_game::{channels, rules, zoning::TITANIUM_UNAVAILABLE_OPCODE};
 use std::{
     net::{IpAddr, SocketAddr},
@@ -609,6 +609,8 @@ fn titanium_owned(
     // After camping, the world sends the list once, before its empty file notice.
     let mut early_list: Option<Vec<u8>> = None;
     let mut file_packets = std::collections::VecDeque::new();
+    // What the world asked for, kept to read its result by.
+    let mut checked = Vec::new();
     let mut validation_operands = Vec::new();
     let mut chosen = None;
     // A creation awaiting the world's approval of its name, or its new list.
@@ -803,24 +805,37 @@ fn titanium_owned(
                     )?,
                 )?;
                 session.send(0x1251, &response)?;
+                checked = parse_manifest(&packet.body)?;
                 validation_operands = operands;
                 phase = Phase::Answered;
             }
-            WorldOpcode::ValidationResult if packet.body != [0] => {
-                if !validation_operands.is_empty() && assets.refused(&validation_operands).is_err()
-                {
+            WorldOpcode::ValidationResult
+                if phase == Phase::Answered || packet.body.first() != Some(&0) =>
+            {
+                let read = files::accepted(&checked, &packet.body);
+                // What doesn't match is read afresh at the next login.
+                let doubted = match &read {
+                    Ok(warned) => warned
+                        .iter()
+                        .map(|name| name.to_ascii_lowercase())
+                        .collect(),
+                    Err(_) => std::mem::take(&mut validation_operands),
+                };
+                if !doubted.is_empty() && assets.refused(&doubted).is_err() {
                     log.diagnostic(
                         "Unable to persist refused client-file cache invalidation".into(),
                     )?;
                 }
-                bail!(
-                    "world client validation returned {}",
-                    hex::encode(&packet.body)
-                );
-            }
-            WorldOpcode::ValidationResult if phase == Phase::Answered => {
+                let files = read?;
                 phase = select_character(&mut session, log)?;
                 log.diagnostic("World accepted native V62 client validation".into())?;
+                if !files.is_empty() {
+                    log.diagnostic(format!(
+                        "The world says these game files don't match its own: {}",
+                        files.join(", ")
+                    ))?;
+                    log.send(ClientEvent::FilesOutdated { files })?;
+                }
             }
             // Name approved: send the creation; any refusal ends this attempt.
             WorldOpcode::ApproveName if creating.is_some() => {

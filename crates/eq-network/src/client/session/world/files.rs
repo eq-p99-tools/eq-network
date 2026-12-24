@@ -1,9 +1,9 @@
 //! Wait for requested file measurements while continuing transport service.
 use crate::{
-    assets::{parse_manifest, AssetSource, Assets},
+    assets::{parse_manifest, AssetSource, Assets, ManifestEntry},
     client::{CancellationToken, ClientEvent, Events},
 };
-use anyhow::{ensure, Result};
+use anyhow::{bail, ensure, Result};
 use std::{
     collections::BTreeSet,
     time::{Duration, Instant},
@@ -75,9 +75,90 @@ pub(super) fn measure(
     Ok((assets, names))
 }
 
+/// The files a world's validation result names: after its first byte, the
+/// manifest numbers of those that don't match, two bytes each. A number the
+/// manifest doesn't hold names nothing.
+fn named<'a>(manifest: &'a [ManifestEntry], result: &[u8]) -> Vec<&'a ManifestEntry> {
+    result
+        .get(1..)
+        .unwrap_or_default()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .filter_map(|id| manifest.iter().find(|entry| entry.id.to_le_bytes() == *id))
+        .collect()
+}
+
+fn names(entries: &[&ManifestEntry]) -> Vec<String> {
+    entries.iter().map(|entry| entry.name.clone()).collect()
+}
+
+/// Reads the world's answer to the file checksums. Returns the files it warns
+/// about when it takes the client; none on a plain acceptance.
+///
+/// A first byte of 0 is acceptance. That it stays so with files named after it
+/// is inferred: only `[0]` has been recorded. So a named file the manifest
+/// marks as required still counts as a refusal.
+///
+/// # Errors
+/// The world's refusal, with the files it names.
+pub(super) fn accepted(manifest: &[ManifestEntry], result: &[u8]) -> Result<Vec<String>> {
+    let listed = named(manifest, result);
+    let required: Vec<_> = listed
+        .iter()
+        .copied()
+        .filter(|entry| entry.is_required())
+        .collect();
+    if result.first() == Some(&0) && required.is_empty() {
+        return Ok(names(&listed));
+    }
+    let blamed = if required.is_empty() {
+        listed
+    } else {
+        required
+    };
+    let result = hex::encode(result);
+    if blamed.is_empty() {
+        bail!("world client validation returned {result}");
+    }
+    bail!(
+        "world client validation returned {result}: these game files don't match the server's: {}",
+        names(&blamed).join(", ")
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_warning_lets_the_player_in_and_a_refusal_names_its_files() {
+        let manifest = parse_manifest(
+            b"\x01\x01\x11warned.s3d\0\x02\0\x09required.s3d\0\x03\0\x01plain.s3d\0",
+        )
+        .unwrap();
+        let read = |result: &[u8]| accepted(&manifest, result).map_err(|error| error.to_string());
+        assert_eq!(read(&[0]), Ok(vec![]));
+        assert_eq!(
+            read(&[0, 3, 0, 1, 1]),
+            Ok(vec!["plain.s3d".into(), "warned.s3d".into()])
+        );
+        // An unknown number and half a number name nothing.
+        assert_eq!(read(&[0, 9, 9, 1]), Ok(vec![]));
+        assert_eq!(
+            read(&[1]),
+            Err("world client validation returned 01".into())
+        );
+        assert_eq!(read(&[]), Err("world client validation returned ".into()));
+        assert_eq!(
+            read(&[1, 1, 1]),
+            Err("world client validation returned 010101: these game files don't match the server's: warned.s3d".into())
+        );
+        for refused in [[0, 1, 1, 2, 0], [1, 1, 1, 2, 0]] {
+            let error = read(&refused).unwrap_err();
+            assert!(error.ends_with("the server's: required.s3d"), "{error}");
+        }
+    }
     use crate::{assets::AssetJob, client::ClientConfig};
     use std::sync::{mpsc::Sender, Mutex};
 
