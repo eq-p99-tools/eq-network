@@ -706,7 +706,7 @@ impl GameCommand {
                 ..
             }) => Capability::DestroyingCoins,
             Self::Target(Stamped {
-                command: TargetCommand::Select { .. } | TargetCommand::SelectUntold { .. },
+                command: TargetCommand::Select { .. },
                 ..
             }) => Capability::Targeting,
             Self::Skill(Stamped {
@@ -1204,11 +1204,6 @@ pub fn encode(
         })
         | GameCommand::Container(_)
         | GameCommand::Trade(_)
-        // It is the session's alone, with nothing to send.
-        | GameCommand::Target(Stamped {
-            command: TargetCommand::SelectUntold { .. },
-            ..
-        })
         | GameCommand::Coins(_)
         | GameCommand::Step(_)
         | GameCommand::Posture(Stamped {

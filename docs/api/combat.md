@@ -107,9 +107,6 @@ duplicate spawn report of the same ID. Pass the latest identity in
 name the target; the session refuses an order whose identity or target no
 longer matches ("Your pet has changed") before anything is sent, and
 `TargetCommand::Select::expected_pet` pins a pet-specific selection the same way.
-`TargetCommand::SelectUntold` moves the session's target under the same checks and
-tells the server nothing, as the Titanium program does after a pet's spell and a
-potion: the cast request alone names whom they go to.
 That guard is the session's own, not the program's, and it only ever refuses.
 An order with no pet (`pet: None` while the session knows of none) goes out:
 the program sends every `/pet` order without asking whether there is a pet

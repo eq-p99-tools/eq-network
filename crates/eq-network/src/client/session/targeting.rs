@@ -155,15 +155,14 @@ impl Feature for Targeting {
         matches!(
             command,
             ClientCommand::Target(Stamped {
-                command: TargetCommand::Select { .. } | TargetCommand::SelectUntold { .. },
+                command: TargetCommand::Select { .. },
                 ..
             })
         )
     }
 
     /// Targets the player or a spawn they can see, or clears the target; the
-    /// host hears the target that went out, or why none did. An untold choice
-    /// passes the same checks and only sends nothing.
+    /// host hears the target that went out, or why none did.
     fn carry_out(
         &mut self,
         command: &ClientCommand,
@@ -174,11 +173,6 @@ impl Feature for Targeting {
             stamp: Stamp { session_id, .. },
             command:
                 TargetCommand::Select {
-                    request_id,
-                    spawn_id,
-                    expected_pet,
-                }
-                | TargetCommand::SelectUntold {
                     request_id,
                     spawn_id,
                     expected_pet,
@@ -216,14 +210,7 @@ impl Feature for Targeting {
                 .log
                 .diagnostic("Rejected an unavailable target".into())?);
         }
-        let untold = matches!(
-            command,
-            ClientCommand::Target(Stamped {
-                command: TargetCommand::SelectUntold { .. },
-                ..
-            })
-        );
-        if untold || out.command(command)? {
+        if out.command(command)? {
             world.target.write(&OWNER).set(spawn_id, true, false);
             out.log
                 .send(ClientEvent::World(WorldEvent::TargetAnswer(Admitted {
@@ -381,37 +368,6 @@ mod tests {
             assert_eq!(**world.target, spawn_id);
             assert_eq!(outcome.sent, []);
         }
-    }
-
-    #[test]
-    fn an_untold_choice_moves_the_target_and_sends_nothing() {
-        let mut targeting = Targeting;
-        let mut world = World::new(5);
-        *world.own_spawn = Some(7);
-        *world.target.write(&OWNER) = Target::from(8);
-        let mut choose = |request_id, spawn_id| {
-            let command = ClientCommand::Target(Stamp::now(5).on(TargetCommand::SelectUntold {
-                request_id,
-                spawn_id,
-                expected_pet: None,
-            }));
-            let outcome = testing::run(|out| targeting.handle(&command, &mut world, out));
-            outcome.result.unwrap();
-            assert_eq!(outcome.sent, []);
-            let taken = matches!(
-                outcome.events[0],
-                ClientEvent::World(WorldEvent::TargetAnswer(Admitted {
-                    event: TargetAnswer::Sent { .. },
-                    ..
-                }))
-            );
-            (taken, **world.target)
-        };
-        assert_eq!(choose(1, Some(7)), (true, Some(7)));
-        // One not in sight, or a stale choice, is refused as when told.
-        assert_eq!(choose(2, Some(10)), (false, Some(7)));
-        assert_eq!(choose(2, None), (false, Some(7)));
-        assert_eq!(choose(3, None), (true, None));
     }
 
     #[test]
