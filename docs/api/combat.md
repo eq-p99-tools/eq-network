@@ -133,8 +133,7 @@ same classification. The provider chooses the order set for each admission.
 ## Shielding
 
 Where the server type takes `/shield` (`Capability::Shielding`: stock
-`EQEmu` and P99 from `EQEmu`'s source, TAKP and Quarm each from its own, none
-checked live yet;
+`EQEmu`, TAKP and Quarm, each from its own source, none checked live yet;
 TAKP's and Quarm's `OP_Shielding` is the 16-bit spawn id alone), send
 `CombatCommand::Shield` with the spawn id of the player to shield. The server
 checks the level (30), the class (Warrior), its rule, the 3-minute recast,
@@ -144,6 +143,9 @@ refusal, the start and the end with a line of its own; nothing answers on
 500 ms of the last one (`socials::SocialAnswer::Refused`, nothing sent). Checks
 the original makes before it sends (oneself, the class, the level) are the
 host's: they may only be stricter than the server's.
+
+P99's `/shield` does nothing, so a host tells the player that and sends
+nothing.
 
 ## Weapon stances
 

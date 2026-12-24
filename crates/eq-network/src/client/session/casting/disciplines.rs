@@ -1,7 +1,8 @@
 //! Titanium disciplines: any the server listed, cast with the discipline
 //! slot (0x4bb39d, read R48), and the received reuse and active state.
-//! TAKP's and Quarm's `/disc` by number (6.603 G1), which the server alone
-//! judges: the session refuses only a spell with no number for the class.
+//! Two kinds the server alone judges: TAKP's and Quarm's `/disc` by number
+//! (6.603 G1), refused here only for a spell with no number for the class,
+//! and any spell the host names where the server takes disciplines by name.
 use super::{rejected, Casting, DisciplineUse, Source};
 use crate::client::session::{
     actions,
@@ -9,12 +10,13 @@ use crate::client::session::{
     ClientCommand, ClientEvent,
 };
 use anyhow::Result;
-use eq_network_game::{disciplines::DisciplineAnswer, stamp::Admitted};
 use eq_network_game::{
-    disciplines::{eqmac, titanium_cast, Active, Timers},
+    command::EncodedCommand,
+    disciplines::{eqmac, titanium_cast, titanium_reuse_question, Active, Timers},
     message::Message,
     world::WorldEvent,
 };
+use eq_network_game::{disciplines::DisciplineAnswer, stamp::Admitted};
 use std::time::{Duration, Instant};
 
 /// An inferred one-second local duplicate guard independent of observed reuse
@@ -133,8 +135,16 @@ impl Casting {
         world: &World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        if self.use_disciplines == DisciplineUse::EqMac {
-            return self.use_eqmac_discipline(command, spell_id, world, out);
+        match self.use_disciplines {
+            DisciplineUse::EqMac => {
+                let packet = eqmac_packet(spell_id, world);
+                return self.leave_to_the_server(command, packet, world, out);
+            }
+            DisciplineUse::TitaniumByName => {
+                let packet = titanium_cast(spell_id, target_id).map_err(Refused::by_rule);
+                return self.leave_to_the_server(command, packet, world, out);
+            }
+            DisciplineUse::Unoffered | DisciplineUse::Titanium => {}
         }
         let now = out.now;
         let prepared = (|| -> Result<_, Refused> {
@@ -174,29 +184,23 @@ impl Casting {
         }
     }
 
-    /// `EQMac`'s `/disc` with a discipline: its number for the player's
-    /// class, or a refusal when it has none. The server judges the level,
-    /// the reuse timer, any active discipline and the player's state, and
-    /// answers with its own lines and `OP_DisciplineChange`; nothing waits
-    /// here for a cast.
-    fn use_eqmac_discipline(
+    /// Sends a discipline the server alone judges: the level, the reuse
+    /// timer, any active discipline and the player's state. It answers with
+    /// its own lines; nothing waits here for a cast.
+    fn leave_to_the_server(
         &mut self,
         command: &ClientCommand,
-        spell_id: u32,
+        packet: Result<EncodedCommand, Refused>,
         world: &World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
         let now = out.now;
-        let prepared = (|| -> Result<_, Refused> {
-            let player = world.player.as_ref().ok_or("Not in the zone yet")?;
-            let number = player
-                .class
-                .and_then(|class| eqmac::number(spell_id, class))
-                .ok_or("The discipline is unavailable to your character")?;
+        let packet = packet.and_then(|packet| {
+            world.player.as_ref().ok_or("Not in the zone yet")?;
             self.disciplines.retry_ready(now)?;
-            Ok(eqmac::encode(number))
-        })();
-        match prepared {
+            Ok(packet)
+        });
+        match packet {
             Ok(packet) => {
                 out.send(&packet)?;
                 self.disciplines.retry_at = Some(now + RETRY_DELAY);
@@ -211,28 +215,50 @@ impl Casting {
         }
     }
 
-    /// `EQMac`'s bare `/disc`: asks the server when a discipline may next be
-    /// used, under the same one-second guard.
+    /// The bare `/disc`: asks the server when a discipline may next be used,
+    /// under the same one-second guard.
     pub(super) fn ask_discipline_reuse(
         &mut self,
         command: &ClientCommand,
+        world: &World,
         out: &mut Out<'_, '_>,
     ) -> Result<()> {
-        if self.use_disciplines != DisciplineUse::EqMac {
-            return actions::refuse(
-                command,
-                "Disciplines are unavailable on this server",
-                out.log,
-            );
-        }
         let now = out.now;
-        if let Err(refused) = self.disciplines.retry_ready(now) {
-            return actions::refuse(command, refused.reason(), out.log);
+        let question = match self.use_disciplines {
+            DisciplineUse::EqMac => Ok(eqmac::encode(eqmac::REUSE_QUESTION)),
+            DisciplineUse::TitaniumByName => world
+                .player
+                .as_ref()
+                .map(|player| titanium_reuse_question(player.spawn_id))
+                .ok_or_else(|| Refused::because("Not in the zone yet")),
+            DisciplineUse::Unoffered | DisciplineUse::Titanium => Err(Refused::because(
+                "Disciplines are unavailable on this server",
+            )),
+        };
+        let question = question.and_then(|question| {
+            self.disciplines.retry_ready(now)?;
+            Ok(question)
+        });
+        match question {
+            Ok(question) => {
+                out.send(&question)?;
+                self.disciplines.retry_at = Some(now + RETRY_DELAY);
+                Ok(())
+            }
+            Err(refused) => actions::refuse(command, refused.reason(), out.log),
         }
-        out.send(&eqmac::encode(eqmac::REUSE_QUESTION))?;
-        self.disciplines.retry_at = Some(now + RETRY_DELAY);
-        Ok(())
     }
+}
+
+/// `EQMac`'s `/disc` with a discipline: its number for the player's class,
+/// or a refusal when it has none.
+fn eqmac_packet(spell_id: u32, world: &World) -> Result<EncodedCommand, Refused> {
+    let player = world.player.as_ref().ok_or("Not in the zone yet")?;
+    let number = player
+        .class
+        .and_then(|class| eqmac::number(spell_id, class))
+        .ok_or("The discipline is unavailable to your character")?;
+    Ok(eqmac::encode(number))
 }
 
 /// Tells the host why a discipline was not sent.
@@ -302,6 +328,67 @@ mod tests {
         let report = testing::run(|out| casting.handle(&use_spell(4585, 300), &mut world, out));
         report.result.unwrap();
         assert_eq!(report.sent, [titanium_cast(4585, 300).unwrap()]);
+    }
+
+    #[test]
+    fn a_server_that_takes_them_by_name_gets_any_discipline_and_the_bare_question() {
+        let mut world = World::new(1);
+        world.player.admit(testing::player(7));
+        let by_name = || {
+            let casting = Casting::with_titanium_combat(false, Duration::from_mins(72))
+                .with_disciplines_by_name(true);
+            assert!(casting
+                .capabilities()
+                .contains(&crate::world::Capability::DisciplineReuse));
+            casting
+        };
+        // The server sent no list, a timer runs here and one is active: it
+        // goes all the same, and nothing waits for a cast.
+        let mut casting = by_name();
+        casting.disciplines.active = Active::Titanium(4585);
+        casting.disciplines.reuse.set(
+            Reuse {
+                timer: 1,
+                remaining: Duration::from_secs(20),
+            },
+            Instant::now(),
+        );
+        let report = testing::run(|out| casting.handle(&use_spell(4585, 7), &mut world, out));
+        report.result.unwrap();
+        assert_eq!(report.sent, [titanium_cast(4585, 7).unwrap()]);
+        assert!(
+            matches!(
+                report.events.as_slice(),
+                [ClientEvent::World(WorldEvent::CastAnswer(Admitted {
+                    event: CastAnswer::ProducerSettled { .. },
+                    ..
+                }))]
+            ),
+            "{:?}",
+            report.events
+        );
+        // A second one within the second does not, nor does the question.
+        let question = ClientCommand::Casting(
+            Stamp {
+                session_id: 1,
+                created: Instant::now(),
+            }
+            .on(CastCommand::AskDisciplineReuse),
+        );
+        for command in [&use_spell(4586, 7), &question] {
+            let report = testing::run(|out| casting.handle(command, &mut world, out));
+            report.result.unwrap();
+            assert_eq!(report.sent, []);
+        }
+        let report = testing::run(|out| by_name().handle(&question, &mut world, out));
+        report.result.unwrap();
+        assert_eq!(report.sent, [titanium_reuse_question(7)]);
+        let words: Vec<_> = report.sent[0]
+            .body
+            .chunks(4)
+            .map(|word| u32::from_le_bytes(word.try_into().unwrap()))
+            .collect();
+        assert_eq!(words, [10, 0, u32::MAX, 7, 0]);
     }
 
     #[test]

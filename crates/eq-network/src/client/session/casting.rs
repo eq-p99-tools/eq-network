@@ -607,6 +607,9 @@ enum DisciplineUse {
     Unoffered,
     /// The listed spells, cast with the discipline slot (read R48).
     Titanium,
+    /// Any spell the host names, in the same packet; the server alone judges
+    /// it ([`ServerRules::disciplines_by_name`](eq_network_game::server_rules::ServerRules::disciplines_by_name)).
+    TitaniumByName,
     /// TAKP's and Quarm's numbered `OP_Discipline` (6.603 G1).
     EqMac,
 }
@@ -683,6 +686,15 @@ impl Casting {
         casting.use_disciplines = DisciplineUse::Titanium;
         casting.song_rules = SongRules::Titanium;
         casting
+    }
+
+    /// Takes a Titanium discipline whether the server listed it or not, where
+    /// the server's rules say so.
+    pub(super) fn with_disciplines_by_name(mut self, by_name: bool) -> Self {
+        if by_name {
+            self.use_disciplines = DisciplineUse::TitaniumByName;
+        }
+        self
     }
 
     /// Takes TAKP's and Quarm's `/disc` by number, from their own
@@ -1409,7 +1421,7 @@ impl Feature for Casting {
         match self.use_disciplines {
             DisciplineUse::Unoffered => {}
             DisciplineUse::Titanium => offered.push(Capability::UsingDisciplines),
-            DisciplineUse::EqMac => {
+            DisciplineUse::TitaniumByName | DisciplineUse::EqMac => {
                 offered.extend([Capability::UsingDisciplines, Capability::DisciplineReuse]);
             }
         }
@@ -1530,15 +1542,18 @@ impl Feature for Casting {
                 reuse.refreshed(*spell_id, |spell| world.sight.recast(spell), now);
             }
         }
-        let own = (self.use_disciplines == DisciplineUse::Titanium)
-            .then(|| {
-                world
-                    .player
-                    .as_ref()
-                    .map(|player| player.spawn_id)
-                    .or(*world.own_spawn)
-            })
-            .flatten();
+        let own = matches!(
+            self.use_disciplines,
+            DisciplineUse::Titanium | DisciplineUse::TitaniumByName
+        )
+        .then(|| {
+            world
+                .player
+                .as_ref()
+                .map(|player| player.spawn_id)
+                .or(*world.own_spawn)
+        })
+        .flatten();
         self.disciplines.observe(message, own, now, !world.ready());
         Ok(())
     }
@@ -1581,7 +1596,7 @@ impl Feature for Casting {
             ClientCommand::Casting(Stamped {
                 command: CastCommand::AskDisciplineReuse,
                 ..
-            }) => self.ask_discipline_reuse(command, out),
+            }) => self.ask_discipline_reuse(command, world, out),
             ClientCommand::Casting(Stamped {
                 command:
                     CastCommand::Discipline {

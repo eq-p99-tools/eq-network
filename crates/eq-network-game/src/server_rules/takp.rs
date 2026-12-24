@@ -100,6 +100,10 @@ pub(super) const RULES: ServerRules = ServerRules {
     ),
     ranged_rank: unused(None, "ranged attacks are not offered there yet"),
     knight_reuse: unused(None, "the session has no such timer there"),
+    disciplines_by_name: source(
+        false,
+        "Client::Handle_OP_Discipline takes a number for the class, and no list is sent",
+    ),
     luclin_port_begins: source(true, "Mob::DoCastSpell reports them as 2935"),
     buff_cancel: source(BuffCancel::MacRecord, "Client::Handle_OP_Buff"),
     own_death_report: source(

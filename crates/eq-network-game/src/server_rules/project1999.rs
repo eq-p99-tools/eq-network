@@ -89,6 +89,10 @@ pub(super) const RULES: ServerRules = ServerRules {
         Some(Duration::from_mins(72)),
         "once in a game day, as the classic abilities were (6.399)",
     ),
+    disciplines_by_name: assumed(
+        true,
+        "the first spell of the name that costs no mana, cast on oneself; not yet watched there",
+    ),
     luclin_port_begins: assumed(EQEMU.luclin_port_begins.value, "as on EQEmu"),
     buff_cancel: program(
         BuffCancel::FadeThenClear,

@@ -37,6 +37,7 @@ the code and fails when the two differ.
 | `ranged_rank` | What a ranged attack needs to know of the skill | `ReportedRank` | `ServerCap` | none | none |
 | `bandage_stock` | Whether the inventory waits for the bandage to leave it | `Followed` | `Unwatched` | `Unwatched` | `Unwatched` |
 | `knight_reuse` | How long Lay on Hands and Harm Touch take to come back | `4320s` | `4300s` | none | none |
+| `disciplines_by_name` | Whether a typed discipline is picked by name from the spell file | yes | no | no | no |
 | `luclin_port_begins` | Whether the server renames the start of some Luclin port spells | no | no | yes | no |
 | `buff_cancel` | What cancels a buff | `FadeThenClear` | `OneRecord` | `MacRecord` | `MacRecord` |
 | `skill_training` | When a practice is paid for | `AtPress` | `OnSkillUp` | `OnSkillUpMac` | `OnSkillUpMac` |
@@ -104,6 +105,7 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `ranged_rank` | assumed | whether a first use at rank zero is allowed there is not known, so none is sent |
 | `bandage_stock` | assumed | stricter than EQEmu until a bandage is seen to leave the inventory there |
 | `knight_reuse` | assumed | once in a game day, as the classic abilities were (6.399) |
+| `disciplines_by_name` | assumed | the first spell of the name that costs no mana, cast on oneself; not yet watched there |
 | `luclin_port_begins` | assumed | as on EQEmu |
 | `buff_cancel` | client program | the Titanium program sends both; what the server makes of them is not checked |
 | `skill_training` | client program | the Titanium program pays at the press (0x56b48e) |
@@ -161,6 +163,7 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `ranged_rank` | server source | the server checks the skill's cap for the class and level |
 | `bandage_stock` | assumed | the server's own inventory updates are taken to be enough |
 | `knight_reuse` | server source | common/features.h LayOnHandsReuseTime and HarmTouchReuseTime |
+| `disciplines_by_name` | server source | Client::SendDisciplineUpdate lists the ones the player knows |
 | `luclin_port_begins` | assumed | no renamed start was ever seen |
 | `buff_cancel` | server source | Client::Handle_OP_Buff |
 | `skill_training` | server source | Client::OPGMTrainSkill |
@@ -218,6 +221,7 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `ranged_rank` | not used | ranged attacks are not offered there yet |
 | `bandage_stock` | assumed | the server's own inventory updates are taken to be enough |
 | `knight_reuse` | not used | the session has no such timer there |
+| `disciplines_by_name` | server source | Client::Handle_OP_Discipline takes a number for the class, and no list is sent |
 | `luclin_port_begins` | server source | Mob::DoCastSpell reports them as 2935 |
 | `buff_cancel` | server source | Client::Handle_OP_Buff |
 | `skill_training` | server source | Client::OPGMTraining and Client::OPGMTrainSkill |
@@ -275,6 +279,7 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `ranged_rank` | not used | ranged attacks are not offered there yet |
 | `bandage_stock` | assumed | the server's own inventory updates are taken to be enough |
 | `knight_reuse` | not used | the session has no such timer there |
+| `disciplines_by_name` | server source | Client::Handle_OP_Discipline takes a number for the class, and no list is sent |
 | `luclin_port_begins` | assumed | not read there, though TAKP's server does it |
 | `buff_cancel` | server source | Client::Handle_OP_Buff |
 | `skill_training` | server source | Client::OPGMTraining and Client::OPGMTrainSkill |

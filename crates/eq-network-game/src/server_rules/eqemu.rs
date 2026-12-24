@@ -74,6 +74,10 @@ pub(super) const RULES: ServerRules = ServerRules {
         Some(Duration::from_secs(4300)),
         "common/features.h LayOnHandsReuseTime and HarmTouchReuseTime",
     ),
+    disciplines_by_name: source(
+        false,
+        "Client::SendDisciplineUpdate lists the ones the player knows",
+    ),
     luclin_port_begins: assumed(false, "no renamed start was ever seen"),
     buff_cancel: source(BuffCancel::OneRecord, "Client::Handle_OP_Buff"),
     own_death_report: unused(None, "the session makes no such report there"),

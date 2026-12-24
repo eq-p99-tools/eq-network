@@ -15,7 +15,6 @@ listing a feature does not send one. This page records no live result.
 | Boat control | Existing Titanium acquire/release; verify floor/incarnation, rejection and settled release. Steering is separate. |
 | Duel | Existing challenge/answer flow; verify self/invalid-target refusals and partner decline/accept. |
 | Surname | Existing name request; verify eligibility, refusal and received name. |
-| Shielding | Existing Warrior request; verify eligibility and target checks. |
 | Raids | Existing Titanium raid requests; verify invitation, consent, roster and leave. A reported native-window restriction is not packet-level refusal. |
 | Looking for group | Existing `/lfg`; verify local submission and observer state separately. |
 | Regeneration ticks | Existing received-regeneration projection; verify timing without treating an estimate as a server grant. |

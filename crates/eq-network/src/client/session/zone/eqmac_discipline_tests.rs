@@ -162,14 +162,21 @@ fn a_bare_mac_disc_asks_the_server_and_its_ready_answer_is_a_line() {
 }
 
 #[test]
-fn titanium_takes_no_bare_disc() {
-    for protocol in [ServerProtocol::EqEmu, ServerProtocol::Project1999] {
+fn of_the_titanium_servers_p99_alone_takes_a_bare_disc() {
+    let asked = eq_network_game::disciplines::titanium_reuse_question(7);
+    for (protocol, expected) in [
+        (ServerProtocol::EqEmu, vec![]),
+        (
+            ServerProtocol::Project1999,
+            vec![(asked.opcode, asked.body)],
+        ),
+    ] {
         let mut features =
             Features::new(servers::server_type(protocol), "Tester", AutoEat::default());
         let mut world = World::new(5);
         world.player.admit(testing::player(7));
         let outcome = command(protocol, &mut features, &mut world, &reuse());
-        assert_eq!(sent(&outcome), [], "{protocol:?}");
+        assert_eq!(sent(&outcome), expected, "{protocol:?}");
     }
 }
 

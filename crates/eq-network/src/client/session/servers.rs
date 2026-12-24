@@ -971,10 +971,6 @@ impl ServerType for Project1999 {
         offer(shared::surnames(self.rules()))
     }
 
-    fn shielding(&self, setup: &Setup<'_>) -> Provided {
-        EqEmu.shielding(setup)
-    }
-
     fn raids(&self, setup: &Setup<'_>) -> Provided {
         EqEmu.raids(setup)
     }
@@ -1068,6 +1064,7 @@ impl ServerType for Project1999 {
         // `/melody` is offered on P99 by Adam's word (11-23).
         offer(Box::new(
             Casting::with_titanium_combat(true, self.rules().knight_reuse.value)
+                .with_disciplines_by_name(self.rules().disciplines_by_name.value)
                 .with_cast_stop()
                 .with_melody(),
         ))
@@ -1516,8 +1513,8 @@ impl ServerType for EqEmu {
     }
 
     /// Sent as `Client::Handle_OP_Shielding` reads it, from source; not
-    /// yet checked live (checklist 6.517). P99 also offers the same Titanium
-    /// path; TAKP and Quarm retain their own 2-byte shield (6.603 G2).
+    /// yet checked live (checklist 6.517). P99's `/shield` does nothing, so
+    /// it offers none; TAKP and Quarm have their own 2-byte shield (6.603 G2).
     fn shielding(&self, _setup: &Setup<'_>) -> Provided {
         offer(Box::<Shielding>::default())
     }

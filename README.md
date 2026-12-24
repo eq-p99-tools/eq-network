@@ -73,12 +73,12 @@ each.
 | `Combat` | Considering and attacking | Yes | Yes | Yes | Yes |
 | `RangedCombat` | Firing a bow or throwing a weapon | Yes | Yes | – | – |
 | `WeaponStances` | `/sheathe` and `/aggressive` | Yes | Yes | – | – |
-| `Shielding` | A Warrior's `/shield` (source-derived) | Yes | Yes | Yes | Yes |
+| `Shielding` | A Warrior's `/shield` (source-derived) | – | Yes | Yes | Yes |
 | `ApplyingPoison` | A Rogue's Apply Poison (the EQMac flow is inferred from Titanium's) | Yes | Yes | Yes | Yes |
 | `Abilities` | Kick, bash, taunt, hide, sneak, forage and the like | Yes | Yes | Yes | Yes |
 | `KnightAbilities` | Lay on Hands and Harm Touch | Yes | Yes | – | – |
-| `UsingDisciplines` | Disciplines the server lists, for every melee class; on TAKP and Quarm by the server's number for the class (source-derived) | Yes | Yes | Yes | Yes |
-| `DisciplineReuse` | A bare `/disc`, asking when a discipline may next be used (source-derived) | – | – | Yes | Yes |
+| `UsingDisciplines` | Disciplines the server lists, for every melee class; on P99 any the host picks by name; on TAKP and Quarm by the server's number for the class (source-derived) | Yes | Yes | Yes | Yes |
+| `DisciplineReuse` | A bare `/disc`, asking when a discipline may next be used (source-derived; not yet checked on P99) | Yes | – | Yes | Yes |
 | `Tracking` | The tracking window | Yes | Yes | – | – |
 | `Pets` | Commanding a pet (source-derived on TAKP and Quarm, not yet checked live) | Yes | Yes | Yes | Yes |
 | `Casting` | Casting memorized spells | Yes | Yes | Yes | Yes |

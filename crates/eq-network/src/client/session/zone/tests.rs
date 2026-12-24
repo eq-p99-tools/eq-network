@@ -3426,15 +3426,19 @@ fn every_generation_emotes_and_has_its_disciplines() {
         )
         .capabilities()
     };
-    for protocol in [ServerProtocol::EqEmu, ServerProtocol::Project1999] {
+    for (protocol, by_name) in [
+        (ServerProtocol::EqEmu, false),
+        (ServerProtocol::Project1999, true),
+    ] {
         let titanium = offered(protocol);
         assert!(titanium.contains(&Capability::Emoting), "{protocol:?}");
         assert!(
             titanium.contains(&Capability::UsingDisciplines),
             "{protocol:?}"
         );
-        assert!(
-            !titanium.contains(&Capability::DisciplineReuse),
+        assert_eq!(
+            titanium.contains(&Capability::DisciplineReuse),
+            by_name,
             "{protocol:?}"
         );
     }

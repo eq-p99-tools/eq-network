@@ -89,6 +89,10 @@ pub(super) const RULES: ServerRules = ServerRules {
     ),
     ranged_rank: unused(None, "ranged attacks are not offered there yet"),
     knight_reuse: unused(None, "the session has no such timer there"),
+    disciplines_by_name: source(
+        false,
+        "Client::Handle_OP_Discipline takes a number for the class, and no list is sent",
+    ),
     luclin_port_begins: assumed(false, "not read there, though TAKP's server does it"),
     buff_cancel: source(BuffCancel::MacRecord, "Client::Handle_OP_Buff"),
     own_death_report: unused(None, "whether it leaves deaths to the client is not read"),

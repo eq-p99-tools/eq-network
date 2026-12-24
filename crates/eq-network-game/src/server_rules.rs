@@ -364,6 +364,12 @@ server_rules! {
     ///
     /// Shown until the server says. None where the session has no such timer.
     knight_reuse: Option<Duration>,
+    /// Whether a typed discipline is picked by name from the spell file
+    ///
+    /// Not from the list the server sends. The server then judges its use
+    /// alone, and answers the bare command
+    /// ([`CastCommand::AskDisciplineReuse`](crate::spells::CastCommand::AskDisciplineReuse)).
+    disciplines_by_name: bool,
     /// Whether the server renames the start of some Luclin port spells
     luclin_port_begins: bool,
     /// What cancels a buff

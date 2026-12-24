@@ -742,7 +742,7 @@ fn p99_and_eqemu_provide_every_feature_one_each() {
     // Both Titanium policies retain the verified own-player stun timer,
     // and both read the AA facts the air counter needs (6.491).
     for (protocol, count) in [
-        (ServerProtocol::Project1999, 51),
+        (ServerProtocol::Project1999, 50),
         (ServerProtocol::EqEmu, 56),
     ] {
         let server = server_type(protocol);
@@ -916,13 +916,11 @@ fn titanium_and_the_mac_servers_list_the_surname_request() {
 }
 
 #[test]
-fn titanium_takp_and_quarm_list_shielding() {
+fn eqemu_takp_and_quarm_list_shielding() {
     // `EQEmu` from its source (6.517), TAKP and Quarm from theirs
-    // (6.603 G2): P99 also offers it; RoF2 retains its own
-    // wire.
+    // (6.603 G2). P99's `/shield` does nothing; RoF2 retains its own wire.
     for protocol in [
         ServerProtocol::EqEmu,
-        ServerProtocol::Project1999,
         ServerProtocol::Quarm,
         ServerProtocol::Takp,
     ] {
@@ -931,7 +929,9 @@ fn titanium_takp_and_quarm_list_shielding() {
             "{protocol:?}"
         );
     }
-    assert!(!offers(server_type(ServerProtocol::EqEmuRof2)).contains(&Capability::Shielding));
+    for protocol in [ServerProtocol::Project1999, ServerProtocol::EqEmuRof2] {
+        assert!(!offers(server_type(protocol)).contains(&Capability::Shielding));
+    }
 }
 
 #[test]
@@ -1081,7 +1081,6 @@ fn p99_offers_existing_titanium_features_without_an_attended_gate() {
         ("boats", p99.boats(&setup), eqemu.boats(&setup)),
         ("duel", p99.duel(&setup), eqemu.duel(&setup)),
         ("surnames", p99.surnames(&setup), eqemu.surnames(&setup)),
-        ("shielding", p99.shielding(&setup), eqemu.shielding(&setup)),
         ("raids", p99.raids(&setup), eqemu.raids(&setup)),
         ("looking", p99.looking(&setup), eqemu.looking(&setup)),
         ("ticks", p99.ticks(&setup), eqemu.ticks(&setup)),
@@ -1133,6 +1132,7 @@ fn p99_known_era_absences_and_refused_spell_deletion_stay_unoffered() {
     assert!(p99.trader_browsing(&setup).is_none());
     assert!(p99.journal(&setup).is_none());
     assert!(p99.titles(&setup).is_none());
+    assert!(p99.shielding(&setup).is_none());
     assert!(p99.purchases().is_none());
     assert!(p99.sacrifice(&setup).is_none());
     let offered: Vec<_> = p99

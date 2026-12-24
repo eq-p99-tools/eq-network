@@ -42,6 +42,7 @@ pub(super) const RULES: ServerRules = ServerRules {
     loot_item_pace: unused(None, PLACEHOLDER),
     ranged_rank: unused(None, PLACEHOLDER),
     knight_reuse: unused(None, PLACEHOLDER),
+    disciplines_by_name: unused(false, PLACEHOLDER),
     luclin_port_begins: unused(false, PLACEHOLDER),
     buff_cancel: unused(BuffCancel::OneRecord, PLACEHOLDER),
     own_death_report: unused(None, PLACEHOLDER),

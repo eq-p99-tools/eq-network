@@ -137,6 +137,13 @@ pub fn titanium_cast(spell_id: u32, target: u16) -> Result<EncodedCommand> {
     Ok(spells::titanium_cast(CAST_SLOT, spell_id, target))
 }
 
+/// Asks a server that takes disciplines by name when one may next be used:
+/// the same cast with no spell, on the player (`own`).
+#[must_use]
+pub fn titanium_reuse_question(own: u16) -> EncodedCommand {
+    spells::titanium_cast(CAST_SLOT, 0, own)
+}
+
 /// An active discipline reported by the server. Titanium's buff slot and
 /// `EQMac`'s numbered discipline are distinct authorities.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]

@@ -7,6 +7,7 @@
 - [A Bard's song under the Titanium program's rules](#a-bards-song-under-the-titanium-programs-rules)
 - [An item's song and the host's spell data](#an-items-song-and-the-hosts-spell-data)
 - [Disciplines on TAKP and Quarm](#disciplines-on-takp-and-quarm)
+- [Disciplines by name](#disciplines-by-name)
 - [Typed spell-provider policy and attempt identity](#typed-spell-provider-policy-and-attempt-identity)
 - [P99 spell-table facts and host providers](#p99-spell-table-facts-and-host-providers)
 - [Titanium alternate advancement window](#titanium-alternate-advancement-window)
@@ -298,6 +299,21 @@ ended. Nothing waits for a cast.
 bare `/disc`: it sends the number 0, under the same one-second guard. The
 server answers with a line either way; the one that says a discipline is
 ready reaches the host as chat with string 393 and the server's color.
+
+## Disciplines by name
+
+Where `disciplines_by_name` in the
+[server's rules](../../API-CONTRACT.md#server-rules) says so (P99, not yet
+checked live), the host picks a typed discipline from the spell file: the
+first spell, by number, whose name begins with the word, that costs no mana
+and that the player's class gets. At too low a level it tells the player so.
+Otherwise it sends `CastCommand::Discipline` with the player as the target.
+The session sends any spell but 0, whether the server listed it or not, and
+refuses only a second try within one second. The server judges the rest, and
+nothing waits for a cast.
+
+`CastCommand::AskDisciplineReuse` (`Capability::DisciplineReuse`) is the bare
+`/disc` there too: the same request with spell 0.
 
 ## Typed spell-provider policy and attempt identity
 

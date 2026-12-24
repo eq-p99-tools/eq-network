@@ -831,7 +831,9 @@ pub enum CastCommand {
     Discipline {
         /// Caller-generated identity, unique within this admission and producer kind.
         request_id: u64,
-        /// The discipline's spell, which must be in the server's list.
+        /// The discipline's spell, which must be in the server's list unless
+        /// the server takes disciplines by name
+        /// ([`ServerRules::disciplines_by_name`](crate::server_rules::ServerRules::disciplines_by_name)).
         spell_id: u32,
         /// The reuse timer the spell names (its spell data's timer slot).
         timer: u32,
@@ -843,8 +845,10 @@ pub enum CastCommand {
         /// read R48b b).
         timed_self: bool,
     },
-    /// Ask when a discipline may next be used: `EQMac`'s bare `/disc`
-    /// ([`crate::disciplines::eqmac::REUSE_QUESTION`]). The server answers
+    /// Ask when a discipline may next be used: the bare `/disc` of `EQMac`
+    /// ([`crate::disciplines::eqmac::REUSE_QUESTION`]) and of a server that
+    /// takes disciplines by name
+    /// ([`crate::disciplines::titanium_reuse_question`]). The server answers
     /// with a line; the session keeps no timer of its own.
     AskDisciplineReuse,
     /// Cast a Paladin or Shadow Knight class ability at the selected target.
