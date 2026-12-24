@@ -203,6 +203,30 @@ fn a_mac_forge_opens_holds_its_items_and_a_close_leaves_them_inside() {
     }
 }
 
+/// TAKP since 58cf5a6f places a forge without its kind: 224 bytes, the model
+/// of an item and a weight of 255. The answer to the click names the kind.
+#[test]
+fn a_takp_station_placed_without_its_kind_opens_by_the_servers_answer() {
+    let protocol = ServerProtocol::Takp;
+    let mut placed = [forge().as_slice(), &[0, 0]].concat();
+    placed[156..161].copy_from_slice(b"IT66\0");
+    placed[212..216].copy_from_slice(&255_u32.to_le_bytes());
+    // A forge, a cultural forge, and a backpack, which combines nothing.
+    for (kind, combines) in [(17, true), (31, true), (5, false)] {
+        let (mut features, mut world) = setup(protocol);
+        hear(protocol, &mut features, &mut world, 0x2c40, &placed);
+        let outcome = command(protocol, &mut features, &mut world, &open_forge());
+        assert_eq!(outcome.sent.len(), 1);
+        assert_eq!(outcome.sent[0].opcode, 0x2b40);
+        let mut opened = answer(1);
+        opened[10] = kind;
+        let outcome = hear(protocol, &mut features, &mut world, 0xd740, &opened);
+        assert_eq!(world.container.is_open(), combines, "{kind}");
+        // What does not open for the player is closed again.
+        assert_eq!(outcome.sent.len(), usize::from(!combines), "{kind}");
+    }
+}
+
 #[test]
 fn a_mac_forge_in_use_by_another_holds_nothing_and_takes_no_moves() {
     for protocol in MAC {

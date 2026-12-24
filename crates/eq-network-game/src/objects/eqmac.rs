@@ -5,11 +5,14 @@
 //! `ClickObjectAction_Struct` directly; the Mac patch does not translate them. The placement's model
 //! and type do not prove that a player can obtain an item. Only the inventory
 //! owner consumes the separate item packets; no item is synthesized here.
+//!
+//! TAKP's `Object_Struct` is two bytes longer than Quarm's since 58cf5a6f
+//! (2026-12-16) and holds an item's weight where the object's type was.
 
-use super::{ContainerView, GroundObject, ObjectUpdate};
+use super::{ContainerView, GroundObject, ObjectUpdate, UNTOLD_KIND};
 use crate::read::{between, byte, half, word};
 use crate::{command::EncodedCommand, world::Position};
-use anyhow::{ensure, Result};
+use anyhow::{bail, ensure, Result};
 
 /// `OP_GroundSpawn`: one ground object appears.
 pub const SPAWN_OPCODE: u16 = 0x2c40;
@@ -23,6 +26,13 @@ pub const ACTION_OPCODE: u16 = 0xd740;
 const ACTION_LENGTH: usize = 20;
 /// The places a world container has, which both servers always send.
 const PLACES: u8 = 10;
+/// The length of Quarm's `Object_Struct`, and of TAKP's until 58cf5a6f.
+const PLACEMENT_LENGTH: usize = 222;
+/// The length of TAKP's `Object_Struct` since then.
+const TAKP_PLACEMENT_LENGTH: usize = 224;
+/// The weight TAKP gives a world container, and no item a player can drop
+/// (`Zone::LoadZoneObjects`; the `items` table of its database).
+const CONTAINER_WEIGHT: u32 = 255;
 
 /// `EQMac`'s `OP_ClickObjectAction` closing a world container: the server's
 /// own answer repeated with `open` cleared.
@@ -68,7 +78,13 @@ pub fn pickup(drop_id: u32, player_id: u16) -> EncodedCommand {
 pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<ObjectUpdate>> {
     Ok(Some(match opcode {
         SPAWN_OPCODE => {
-            ensure!(body.len() == 222, "invalid EQMac ground object length");
+            // Where the model ends, and the type.
+            let (model_end, object_type) = match body.len() {
+                PLACEMENT_LENGTH => (172, word(body, 212)?),
+                TAKP_PLACEMENT_LENGTH if word(body, 212)? == CONTAINER_WEIGHT => (186, UNTOLD_KIND),
+                TAKP_PLACEMENT_LENGTH => (186, 0),
+                _ => bail!("invalid EQMac ground object length"),
+            };
             let drop_id = word(body, 12)?;
             ensure!(
                 drop_id != 0 && drop_id != u32::MAX,
@@ -86,13 +102,13 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<ObjectUpdate>> {
                     .all(|value| value.is_finite()),
                 "non-finite EQMac ground object placement"
             );
-            let model = super::text(between(body, 156, 172)?)
+            let model = super::text(between(body, 156, model_end)?)
                 .ok_or_else(|| anyhow::anyhow!("invalid EQMac ground object model"))?;
             ObjectUpdate::Spawn(GroundObject {
                 drop_id,
                 model,
                 position,
-                object_type: word(body, 212)?,
+                object_type,
             })
         }
         CLICK_OPCODE => {
@@ -199,6 +215,41 @@ mod tests {
         assert_eq!(pickup(71, 7).opcode, CLICK_OPCODE);
     }
 
+    /// TAKP's placement since 58cf5a6f: the model may take 30 bytes, and the
+    /// weight stands where the type was.
+    fn takp(model: &[u8], weight: i32) -> GroundObject {
+        let mut body = [record(71, b"").as_slice(), &[0, 0]].concat();
+        body[156..156 + model.len()].copy_from_slice(model);
+        body[208..212].copy_from_slice(&(-1_i32).to_le_bytes());
+        body[212..216].copy_from_slice(&weight.to_le_bytes());
+        body[216..218].copy_from_slice(&(-1_i16).to_le_bytes());
+        let Some(ObjectUpdate::Spawn(object)) = decode(SPAWN_OPCODE, &body).unwrap() else {
+            panic!("no placement");
+        };
+        object
+    }
+
+    #[test]
+    fn takps_longer_placement_tells_items_from_containers_by_weight() {
+        // None of these weights is a type: 17 would be a forge.
+        for weight in [-1, 0, 1, 15, 17, 254, 256] {
+            let item = takp(b"IT10650_ACTORDEF", weight);
+            assert_eq!(item.model, "IT10650_ACTORDEF");
+            assert_eq!(item.kind(), ObjectKind::Item, "{weight}");
+            assert!(!item.is_tradeskill_container(), "{weight}");
+            assert_eq!(item.ordinary_station_kind(), None, "{weight}");
+            assert_eq!((item.position.x, item.position.y), (27.5, -12.0));
+        }
+        // TAKP's forges have the model of an item.
+        let forge = takp(b"IT66", 255);
+        assert_eq!(forge.kind(), ObjectKind::Fixture);
+        assert!(forge.is_tradeskill_container());
+        assert!(forge.opens_as(17) && forge.opens_as(31));
+        assert!(!forge.opens_as(5), "a plain bag combines nothing");
+        // The field is full: thirty letters and no NUL.
+        assert_eq!(takp(&[b'A'; 30], 0).model, "A".repeat(30));
+    }
+
     /// TAKP's and Quarm's answer to a forge click (`Object::HandleClick`).
     fn answer(open: u8) -> [u8; 20] {
         let mut body = [0; 20];
@@ -246,9 +297,7 @@ mod tests {
         for length in 0..222 {
             assert!(decode(SPAWN_OPCODE, &body[..length]).is_err());
         }
-        for padding in [1, 2] {
-            // The client's opposite-direction drop has 224 bytes; that does
-            // not make it a server placement. IDs/model remain valid here.
+        for padding in [1, 3] {
             assert!(decode(SPAWN_OPCODE, &[body.as_slice(), &vec![0; padding]].concat()).is_err());
         }
         for id in [0, u32::MAX] {

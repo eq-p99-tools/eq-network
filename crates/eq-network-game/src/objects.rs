@@ -32,6 +32,11 @@ pub enum ObjectKind {
     Fixture,
 }
 
+/// The [`GroundObject::object_type`] of a world container whose kind the
+/// server does not tell, as TAKP's does not since 58cf5a6f (2026-12-16).
+/// Its answer to a click names the kind.
+pub const UNTOLD_KIND: u32 = 255;
+
 /// An object the server placed in the zone.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct GroundObject {
@@ -42,7 +47,9 @@ pub struct GroundObject {
     /// EQ coordinates of the object's base, and its 0..512 heading.
     pub position: Position,
     /// Raw server object type. `EQEmu` uses 0 or 1 for items and tradeskill
-    /// kinds from 10 up; P99 and `EQMac` can also send 0 for fixtures.
+    /// kinds from 10 up; P99 and `EQMac` can also send 0 for fixtures. A
+    /// server that sends no type leaves 0, or [`UNTOLD_KIND`] for a world
+    /// container.
     pub object_type: u32,
 }
 
@@ -82,11 +89,25 @@ impl GroundObject {
     }
 
     /// Whether this is a world container to combine in, such as a forge or
-    /// an oven: a fixture of a tradeskill container's type.
+    /// an oven: a fixture of a tradeskill container's type, or one whose
+    /// kind the server does not tell ([`UNTOLD_KIND`]).
     #[must_use]
     pub fn is_tradeskill_container(&self) -> bool {
         self.kind() == ObjectKind::Fixture
-            && u8::try_from(self.object_type).is_ok_and(crate::tradeskills::combines)
+            && (self.object_type == UNTOLD_KIND
+                || u8::try_from(self.object_type).is_ok_and(crate::tradeskills::combines))
+    }
+
+    /// Whether a click on this can open a container of `kind`, which the
+    /// server's answer names: the kind it was placed with, or any that
+    /// combines if the placement did not tell it ([`UNTOLD_KIND`]).
+    #[must_use]
+    pub fn opens_as(&self, kind: u32) -> bool {
+        if self.object_type == UNTOLD_KIND {
+            u8::try_from(kind).is_ok_and(crate::tradeskills::combines)
+        } else {
+            self.object_type == kind
+        }
     }
 
     /// Whether this is an item-model candidate or a fixture. Server-side

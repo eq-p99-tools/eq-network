@@ -19,6 +19,12 @@ and Quarm
   Both use packing of one byte. `Object_Struct` ends at byte **222**:
   the final field starts at 218 and contains two 16-bit values. Its old
   end-offset comment saying 224 is inconsistent with the packed fields.
+- TAKP's newer placement: since
+  [b1daff29](https://github.com/EQMacEmu/Server/commit/b1daff29) and
+  [58cf5a6f](https://github.com/EQMacEmu/Server/commit/58cf5a6f)
+  (2026-12-16) TAKP sends the client's own `EQItemList` record, **224**
+  bytes long, with 30 bytes for the model and the item's weight where the
+  type was. Quarm (4e606e23, 2026-12-23) still sends 222.
 - Door tables: TAKP's
   [`EntityList::SendZoneDoorsBulk`](https://github.com/EQMacEmu/Server/blob/e517d0bdbca302d94ff6979cd6c6028ddf2b9a4f/zone/entity.cpp#L993)
   and Quarm's
@@ -71,10 +77,10 @@ acknowledge a request or replace a received action.
 Ground click sends at `0x53189e..0x5318f6` and `0x53257a..0x5325d4` write the
 drop ID and player's 16-bit ID; the serializer zeroes the upper player word
 instead of copying uninitialized padding. No captured padding value is claimed.
-The opposite-direction object-drop routine `0x530d7e` sends 224 bytes. This
-does not change the packed 222-byte server placement: the inspected servers'
-`Handle_OP_CreateObject` ignores that incoming drop body and drops the cursor
-item. No drop sender is changed here, and the placement decoder rejects 224.
+The opposite-direction object-drop routine `0x530d7e` sends the 224 bytes that
+TAKP's newer server sends as well. Both servers' `Handle_OP_CreateObject`
+ignores that incoming drop body and drops the cursor item. No drop sender is
+changed here.
 
 ## Wire and state
 
@@ -86,7 +92,7 @@ All body integers and floats below are little endian. Offsets are zero based.
 | Door action | `8e40` | door ID `u8`, raw action `u8` |
 | Ordinary door click | `8d40` | door ID `u8`, zero padding `u8`, ordinary argument `u16` = 0, no-item `u16` = `ffff`, player ID `u16` |
 | Remove all doors | `9b40` | empty |
-| Ground placement | `2c40` | one packed 222-byte record |
+| Ground placement | `2c40` | one packed record of 222 bytes, or TAKP's newer one of 224 |
 | Pickup / object disappearance / refusal | `2b40` | drop ID `u32`, player ID `u32` |
 
 A door record carries its 16-byte model at 0, y/x/z/heading floats at
@@ -114,6 +120,11 @@ server observation, and causes no automatic retry.
 
 A ground placement carries drop ID at 12, heading/z/x/y floats at
 140/144/148/152, a 16-byte model at 156 and raw object type `u32` at 212.
+TAKP's newer one has 30 bytes for the model and, at 212, a weight: the
+item's own, or 255 for every world container (`Zone::LoadZoneObjects`). No
+item a player can drop weighs 255 in TAKP's database of 2026-11-18, so the
+decoder reads 255 as `objects::UNTOLD_KIND` and any other weight as an item's
+type 0. The server's answer to a click names the container's kind.
 It contains no authoritative inventory item definition. Its other item-like
 fields are not promoted into inventory or used as proof of obtainability.
 The existing conservative item-model/fixture classifier remains a local
@@ -204,7 +215,7 @@ build and explicit authorization:
    with authorized controlled observations. Check reach, locked refusal, hidden
    nonmovability, initial/inverted poses and repeated static objects; do not
    interpret silence or transport submission as an opening.
-3. Confirm 222-byte ground placements on each server independently, their
+3. Confirm the ground placements' length on each server independently, their
    disappearance/respawn and current-ID guard. Compare server-reported placement
    with visibility without treating a marker as proof that pickup is possible.
 4. Pick up one permitted ordinary item with an

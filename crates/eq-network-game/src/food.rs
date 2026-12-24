@@ -143,9 +143,10 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<Nourishment>> {
 /// Decodes TAKP and Quarm's food and water counts from `Stamina_Struct`.
 ///
 /// Both use signed 16-bit counts followed by fatigue. Quarm additionally
-/// sends three bytes from `Client::SendStaminaUpdate`; those bytes do not
-/// contribute to nourishment. Only the known five- and eight-byte layouts
-/// are accepted.
+/// sends three bytes from `Client::SendStaminaUpdate`, and TAKP one that is
+/// always 0 since e17396e3 (2026-12-16); those bytes do not contribute to
+/// nourishment. Only the known five-, six- and eight-byte layouts are
+/// accepted.
 ///
 /// # Errors
 /// Rejects a malformed length.
@@ -153,7 +154,7 @@ pub fn eqmac_nourishment(body: &[u8]) -> Result<Nourishment> {
     let ([food_low, food_high, water_low, water_high, fatigue], tail) = body
         .split_first_chunk::<5>()
         .context("invalid EQMac stamina length")?;
-    if !matches!(tail.len(), 0 | 3) {
+    if !matches!(tail.len(), 0 | 1 | 3) {
         anyhow::bail!("invalid EQMac stamina length");
     }
     let amount = |low, high| u32::try_from(i16::from_le_bytes([low, high]).max(0)).unwrap_or(0);
@@ -334,7 +335,7 @@ mod tests {
                 water: 32_000
             }
         );
-        for length in [0, 1, 2, 3, 4, 6, 7] {
+        for length in [0, 1, 2, 3, 4, 7] {
             assert!(eqmac_nourishment(&body[..length]).is_err());
         }
         assert!(eqmac_nourishment(&[0; 9]).is_err());
@@ -352,6 +353,11 @@ mod tests {
                 food: 2500,
                 water: 32_000
             }
+        );
+        // Its server has sent a sixth byte since e17396e3.
+        assert_eq!(
+            eqmac_nourishment(&[body.as_slice(), &[0]].concat()).unwrap(),
+            eqmac_nourishment(&body).unwrap()
         );
         // A negative count reads as none; other lengths are refused.
         body[..2].copy_from_slice(&(-5i16).to_le_bytes());

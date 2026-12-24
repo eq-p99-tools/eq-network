@@ -597,7 +597,7 @@ impl Tradeskills {
                     } else if self.scope.ordinary_only() {
                         object.ordinary_station_kind().map(u32::from) == Some(view.object_type)
                     } else {
-                        object.object_type == view.object_type
+                        object.opens_as(view.object_type)
                     }
                 });
         if current {
