@@ -184,16 +184,10 @@ impl SysInfo {
         let physical = self.windows.physical_mb(self.physical_mb);
         body[76..80].clone_from_slice(&physical.to_le_bytes());
         body[80..84].clone_from_slice(&WindowsVersion::VIRTUAL_MB.to_le_bytes());
-        // The first size comes from the engine's render settings. The
-        // second comes from the adapter's display mode. Keep the logger's
-        // XP layout byte for byte, including the separate device name.
-        let desktop = [self.desktop_width, self.desktop_height];
-        let window = [self.screen_width, self.screen_height];
-        let [first, second] = match self.windows {
+        match self.windows {
             WindowsVersion::XpServicePack2 | WindowsVersion::XpServicePack3 => {
                 put_cut(&mut body, 123, 32, &self.adapter);
                 put_cuts(&mut body, 155, 33, &self.device);
-                [desktop, window]
             }
             WindowsVersion::Windows11 => {
                 // Titanium copies the engine description up to the first
@@ -204,17 +198,18 @@ impl SysInfo {
                     .split_once('\0')
                     .map_or(self.adapter.as_str(), |(name, _)| name);
                 put_cuts(&mut body, 123, 65, adapter);
-                [window, desktop]
             }
-        };
+        }
+        // In every mode the engine reads the game size first, then the
+        // adapter mode. The XP capture had equal sizes and cannot tell them apart.
         for (at, value) in [
             (84, self.color_depth),
-            (88, first[0]),
-            (92, first[1]),
+            (88, self.screen_width),
+            (92, self.screen_height),
             (96, 0),
             (100, self.color_depth),
-            (104, second[0]),
-            (108, second[1]),
+            (104, self.desktop_width),
+            (108, self.desktop_height),
             (112, self.refresh_hz),
             (116, self.texture_memory),
         ] {

@@ -442,15 +442,14 @@ Hosts that need to display the capped value can use
 `WindowsVersion::physical_mb`. Exhaustive matches must handle the new
 `XpServicePack3` variant. It shares the XP SP2 display layout by inference.
 
-
-With `WindowsVersion::Windows11`, supply the game window size in
+For every profile, supply the game window size in
 `screen_width` and `screen_height` and the monitor mode in `desktop_width`,
-`desktop_height` and `refresh_hz`. The window goes first. The adapter
-description ends at the first NUL or the last complete character within
-64 bytes. The device name is unused. The version fields carry 6.2, the
+`desktop_height` and `refresh_hz`. The window goes first. With
+`WindowsVersion::Windows11`, the adapter description ends at the first NUL
+or the last complete character within 64 bytes. The device name is unused. The version fields carry 6.2, the
 answer observed by a 32-bit program with Titanium's manifest settings on
-Windows 11. The default XP SP2 profile keeps the previous desktop-first
-order and separate adapter and device fields used by the logger.
+Windows 11. The XP profiles keep the separate adapter and device fields.
+The logger supplies 800 by 600 for both sizes, so its bytes stay the same.
 
 ## Server filters
 
