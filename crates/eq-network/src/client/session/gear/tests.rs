@@ -405,6 +405,23 @@ fn a_weapon_in_a_hand_is_a_stance_told_before_the_hands() {
 }
 
 #[test]
+fn the_states_are_told_in_the_programs_order() {
+    // An instrument that strikes is a weapon too.
+    let mut instrument = weapon(13, 5);
+    instrument.rules.item_type = 23;
+    let (mut gear, mut world) = holding(vec![instrument, weapon(14, 6)]);
+    assert_eq!(
+        turn(&mut gear, &mut world).0,
+        [
+            state(SpawnStates::INSTRUMENT, true),
+            state(SpawnStates::PRIMARY_WEAPON, true),
+            state(SpawnStates::SECONDARY_WEAPON, true),
+            titanium_weapon_clips(PLAYER, 5),
+        ]
+    );
+}
+
+#[test]
 fn what_the_player_holds_on_the_way_in_is_told_once() {
     let (primary, secondary) = (SpawnStates::PRIMARY_WEAPON, SpawnStates::SECONDARY_WEAPON);
     let items = vec![weapon(13, 5), weapon(14, 6), worn(17, 2)];
