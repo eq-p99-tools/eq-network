@@ -46,16 +46,40 @@ const ENGINE_FLAGS: [u8; 5] = [1, 1, 1, 0, 0];
 /// and on Windows. Nothing here computes them; they go out as observed.
 const OBSERVED_188: [u32; 2] = [0, 0];
 
-/// The OS block at offsets 196..212 (platform id, major, minor and
-/// service-pack major) and the service-pack string at 216: Windows XP
-/// Service Pack 2, the answers the official client got in the Windows
-/// capture, which runs it under that compatibility layer. Sent as a
-/// constant by Adam's choice (2026-10-31 06:29Z: cap the version at XP SP2
-/// so the report looks like a real client's), not this machine's system.
-const OS_VERSION: [u32; 4] = [2, 5, 1, 2];
+/// The Windows a host says it runs on, which fills the OS block at offsets
+/// 196..212 (platform id, major, minor and service-pack major) and the
+/// service-pack string at 216. The record has no room for a build number.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum WindowsVersion {
+    /// Windows XP Service Pack 2 (5.1): what the official client answered in
+    /// the Windows capture, which ran it under that compatibility layer.
+    /// The default, for hosts with no Windows of their own to name.
+    #[default]
+    XpServicePack2,
+    /// Windows 11, whose version number is 10.0 with no service pack.
+    /// Windows 10 has the same number and only the build tells the two
+    /// apart, so this record reads the same for both.
+    Windows11,
+}
 
-/// The service-pack string that goes with [`OS_VERSION`].
-const SERVICE_PACK: &str = "Service Pack 2";
+impl WindowsVersion {
+    /// The four dwords at 196: platform id (2, the NT family), major, minor
+    /// and service-pack major.
+    const fn words(self) -> [u32; 4] {
+        match self {
+            Self::XpServicePack2 => [2, 5, 1, 2],
+            Self::Windows11 => [2, 10, 0, 0],
+        }
+    }
+
+    /// The service-pack string at 216, empty where there is none.
+    const fn service_pack(self) -> &'static str {
+        match self {
+            Self::XpServicePack2 => "Service Pack 2",
+            Self::Windows11 => "",
+        }
+    }
+}
 
 /// The host's side of the report: the saved time of the last one, and the
 /// machine as the host measures it when a report is due. The library owns
@@ -88,6 +112,8 @@ pub const fn is_due(saved: u64, session: u64, now: u64) -> bool {
 /// empty.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SysInfo {
+    /// The Windows the host reports; Windows XP Service Pack 2 by default.
+    pub windows: WindowsVersion,
     /// The processor's brand string, as the CPU reports it. Longer than
     /// 50 characters is cut, as the fixed field forces.
     pub cpu: String,
@@ -159,10 +185,10 @@ impl SysInfo {
         put_cut(&mut body, 123, 32, &self.adapter);
         put_cuts(&mut body, 155, 33, &self.device);
         body[188..196].clone_from_slice(&by_words(&OBSERVED_188));
-        body[196..212].clone_from_slice(&by_words(&OS_VERSION));
+        body[196..212].clone_from_slice(&by_words(&self.windows.words()));
         // The service-pack string, in its 128-byte field: 127 at most and
         // a NUL.
-        put_cuts(&mut body, 216, 128, SERVICE_PACK);
+        put_cuts(&mut body, 216, 128, self.windows.service_pack());
         EncodedCommand {
             opcode: OPCODE,
             body,
@@ -171,9 +197,10 @@ impl SysInfo {
 }
 
 impl Default for SysInfo {
-    /// A report with nothing measured and nothing reported yet.
+    /// A report with nothing measured, from Windows XP Service Pack 2.
     fn default() -> Self {
         Self {
+            windows: WindowsVersion::default(),
             cpu: String::new(),
             physical_mb: 0,
             virtual_mb: 0,
@@ -227,6 +254,7 @@ mod tests {
 
     fn report() -> SysInfo {
         SysInfo {
+            windows: WindowsVersion::default(),
             cpu: "Test CPU Brand".into(),
             physical_mb: 1024,
             virtual_mb: 2048,
@@ -279,6 +307,23 @@ mod tests {
         assert_eq!(word(212), 0);
         assert!(packet.body[216..].starts_with(b"Service Pack 2\0"));
         assert!(packet.body[230..].iter().all(|&byte| byte == 0));
+    }
+
+    #[test]
+    fn windows_11_goes_out_as_10_0_with_no_service_pack() {
+        let xp = report().encode().body;
+        let eleven = SysInfo {
+            windows: WindowsVersion::Windows11,
+            ..report()
+        }
+        .encode()
+        .body;
+        assert_eq!(
+            &eleven[196..212],
+            &[2, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        );
+        assert!(eleven[212..].iter().all(|&byte| byte == 0));
+        assert_eq!(eleven[..196], xp[..196], "only the Windows fields differ");
     }
 
     #[test]
