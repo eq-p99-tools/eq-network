@@ -425,6 +425,24 @@ Only P99 uses `ClientConfig::sysinfo`. The host supplies a `Machine` and
 keeps its last report time. The session asks for the measurements just
 before character entry when the report is due.
 
+The host selects one of three profiles. Measurements from a 32-bit
+program running on Windows 11 with the two XP compatibility modes and
+without a compatibility mode gave these limits.
+
+| WindowsVersion | Reported version | Service pack | Physical limit | Virtual space |
+| --- | --- | --- | --- | --- |
+| `XpServicePack2` (default) | 5.1 | Service Pack 2 | 1,024 MiB | 2,048 MiB |
+| `XpServicePack3` | 5.1 | Service Pack 3 | 1,024 MiB | 2,048 MiB |
+| `Windows11` (Windows 10/11) | 6.2 | none | 2,048 MiB | 2,048 MiB |
+
+Supply installed memory in `physical_mb`. Encoding applies the profile
+limit even if the host supplies more. The `virtual_mb` field remains for
+existing callers. Its value cannot override `WindowsVersion::VIRTUAL_MB`.
+Hosts that need to display the capped value can use
+`WindowsVersion::physical_mb`. Exhaustive matches must handle the new
+`XpServicePack3` variant. It shares the XP SP2 display layout by inference.
+
+
 With `WindowsVersion::Windows11`, supply the game window size in
 `screen_width` and `screen_height` and the monitor mode in `desktop_width`,
 `desktop_height` and `refresh_hz`. The window goes first. The adapter

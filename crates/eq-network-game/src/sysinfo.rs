@@ -55,18 +55,36 @@ pub enum WindowsVersion {
     /// The default, for hosts with no Windows of their own to name.
     #[default]
     XpServicePack2,
-    /// The graphical client's Windows 11 profile. A 32-bit program with
+    /// Windows XP Service Pack 3 (5.1), as reported in that compatibility mode.
+    XpServicePack3,
+    /// The graphical client's Windows 10/11 profile. A 32-bit program with
     /// Titanium's manifest settings saw 6.2 without a service pack through
     /// the same version query on two Windows 11 machines.
     Windows11,
 }
 
 impl WindowsVersion {
+    /// Virtual address space of the original 32-bit program in MiB.
+    /// All three modes gave the same value on Windows 11.
+    pub const VIRTUAL_MB: u32 = 2048;
+
+    /// Physical memory visible to the original program, in MiB. The XP
+    /// compatibility modes limited the same machine to half as much RAM.
+    #[must_use]
+    pub fn physical_mb(self, installed_mb: u32) -> u32 {
+        let limit = match self {
+            Self::XpServicePack2 | Self::XpServicePack3 => 1024,
+            Self::Windows11 => 2048,
+        };
+        installed_mb.min(limit)
+    }
+
     /// The four dwords at 196: platform id (2, the NT family), major, minor
     /// and service-pack major.
     const fn words(self) -> [u32; 4] {
         match self {
             Self::XpServicePack2 => [2, 5, 1, 2],
+            Self::XpServicePack3 => [2, 5, 1, 3],
             Self::Windows11 => [2, 6, 2, 0],
         }
     }
@@ -75,6 +93,7 @@ impl WindowsVersion {
     const fn service_pack(self) -> &'static str {
         match self {
             Self::XpServicePack2 => "Service Pack 2",
+            Self::XpServicePack3 => "Service Pack 3",
             Self::Windows11 => "",
         }
     }
@@ -116,10 +135,10 @@ pub struct SysInfo {
     /// The processor's brand string, as the CPU reports it. Longer than
     /// 50 characters is cut, as the fixed field forces.
     pub cpu: String,
-    /// Physical memory, in megabytes, as the record holds it (the host
-    /// applies whatever cap the official record shows).
+    /// Physical memory in MiB. Encoding applies [the profile's limit](WindowsVersion::physical_mb).
     pub physical_mb: u32,
-    /// Virtual memory, in megabytes, as the record holds it.
+    /// Retained for existing host literals. Encoding always writes
+    /// [the program's address space](WindowsVersion::VIRTUAL_MB) regardless of this value.
     pub virtual_mb: u32,
     /// Colour depth, in bits: the record carries it for the desktop and
     /// again for the game screen.
@@ -162,15 +181,16 @@ impl SysInfo {
         body[20..25].clone_from_slice(&ENGINE_FLAGS);
         // The CPU's brand, in its 51-byte field: 50 at most, NUL-padded.
         put_cuts(&mut body, 25, 51, &self.cpu);
-        body[76..80].clone_from_slice(&self.physical_mb.to_le_bytes());
-        body[80..84].clone_from_slice(&self.virtual_mb.to_le_bytes());
+        let physical = self.windows.physical_mb(self.physical_mb);
+        body[76..80].clone_from_slice(&physical.to_le_bytes());
+        body[80..84].clone_from_slice(&WindowsVersion::VIRTUAL_MB.to_le_bytes());
         // The first size comes from the engine's render settings. The
         // second comes from the adapter's display mode. Keep the logger's
         // XP layout byte for byte, including the separate device name.
         let desktop = [self.desktop_width, self.desktop_height];
         let window = [self.screen_width, self.screen_height];
         let [first, second] = match self.windows {
-            WindowsVersion::XpServicePack2 => {
+            WindowsVersion::XpServicePack2 | WindowsVersion::XpServicePack3 => {
                 put_cut(&mut body, 123, 32, &self.adapter);
                 put_cuts(&mut body, 155, 33, &self.device);
                 [desktop, window]
@@ -220,7 +240,7 @@ impl Default for SysInfo {
             windows: WindowsVersion::default(),
             cpu: String::new(),
             physical_mb: 0,
-            virtual_mb: 0,
+            virtual_mb: WindowsVersion::VIRTUAL_MB,
             color_depth: 0,
             desktop_width: 0,
             desktop_height: 0,
@@ -332,6 +352,7 @@ mod tests {
     fn a_host_cannot_mix_the_windows_memory_limits() {
         for (windows, cap) in [
             (WindowsVersion::XpServicePack2, 1024),
+            (WindowsVersion::XpServicePack3, 1024),
             (WindowsVersion::Windows11, 2048),
         ] {
             for ram in [0, 768, 1024, 1500, 2048, u32::MAX] {
@@ -348,6 +369,18 @@ mod tests {
                 assert_eq!(word(80), 2048);
             }
         }
+    }
+
+    #[test]
+    fn xp_service_pack_three_changes_only_the_pack_number_and_text() {
+        let mut expected = report().encode().body;
+        expected[208] = 3;
+        expected[216..230].copy_from_slice(b"Service Pack 3");
+        let third = SysInfo {
+            windows: WindowsVersion::XpServicePack3,
+            ..report()
+        };
+        assert_eq!(third.encode().body, expected);
     }
 
     #[test]
