@@ -19,7 +19,7 @@ use anyhow::Result;
 
 use super::{
     abilities::Abilities,
-    bandolier::Bandolier,
+    bandolier::{Bandolier, Offered},
     bleeding::{BleedingOut, ItemCount},
     buffs::Buffs,
     camp::Camp,
@@ -439,11 +439,8 @@ pub(super) trait ServerType: Sync {
     }
 
     /// The profile's bandolier sets and potion belt, told at admission on
-    /// Titanium, and saving and clearing them. No server takes the four
-    /// commands until their local live rows pass (6.564 rows 1 to 5); then
-    /// stock `EQEmu` alone offers `Bandolier::sending`, the swap once read
-    /// R49-45 d too (6.566), and P99, whose era
-    /// has no bandolier, never does.
+    /// Titanium, and saving, clearing and swapping sets, which stock `EQEmu`
+    /// alone takes. P99, whose era has no bandolier, never does.
     fn bandolier(&self, _setup: &Setup<'_>) -> Provided {
         None
     }
@@ -1532,10 +1529,15 @@ impl ServerType for EqEmu {
         offer(Box::<Titles>::default())
     }
 
-    /// The Titanium profile's copy, told at admission (6.559). The saves
-    /// and the belt, from source, wait for their live rows (6.564).
+    /// The sets are told at admission (6.559), saved, cleared (6.564) and
+    /// swapped to (6.566). The potion belt is told and waits for its own
+    /// live rows before it is changed or used from (6.564, 6.568).
     fn bandolier(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::new(Bandolier::reading()))
+        offer(Box::new(Bandolier::sending(Offered {
+            sets: true,
+            swap: true,
+            belt: false,
+        })))
     }
 
     /// Checked live on `EQEmu` with two characters.

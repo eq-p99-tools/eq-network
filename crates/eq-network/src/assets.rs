@@ -301,6 +301,23 @@ mod tests {
     }
 
     #[test]
+    fn bundled_titanium_inventory_tracks_the_v64_patch() {
+        let assets = Assets::bundled().unwrap();
+        assert_eq!(assets.client, "Titanium/P99-V64");
+        for (name, size, crc32) in [
+            ("dsetup.dll", 3_844_072, 2_602_406_109),
+            ("spells_us.txt", 5_143_088, 1_940_244_283),
+            ("p99_assets.s3d", 18_695, 1_339_057_527),
+        ] {
+            assert_eq!(
+                assets.files[name],
+                Some(FileChecksum { crc32, size }),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
     fn discovers_measured_assets_without_absent_or_personal_files() {
         let install = Installation::new();
         install.write("NewZone.S3D", b"zone archive");

@@ -244,6 +244,12 @@ pub struct RaidMember {
 /// player, which the server does not answer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum RaidUpdate {
+    /// Effective Health of Target's Target rank (Titanium table ID 29) for this
+    /// raid. Apply only to the current roster, never as a purchased rank.
+    TargetsTargetRank {
+        /// The raw rank, including zero. None withdraws unavailable authority.
+        rank: Option<u32>,
+    },
     /// Effective native Raid Find PC rank (table ID 28), not purchased ranks.
     FindPcRank {
         /// None withdraws malformed or unavailable received authority.

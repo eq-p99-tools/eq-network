@@ -174,6 +174,20 @@ fn eventually(holds: impl Fn() -> bool) -> bool {
     true
 }
 
+/// Whether this many logins went out. From then on the last link opened is
+/// past its connect step, where closing it no longer leaves its thread to
+/// end by itself but waits for it.
+fn logged_in(sent: &Sent, logins: usize) -> bool {
+    eventually(|| {
+        sent.lock()
+            .unwrap()
+            .iter()
+            .filter(|(opcode, _)| *opcode == chat_server::LOGIN_OPCODE)
+            .count()
+            == logins
+    })
+}
+
 /// Drains the link until `done` holds of all it told, or two seconds
 /// pass.
 fn until(link: &ChatLink, done: impl Fn(&[News]) -> bool) -> Vec<News> {
@@ -294,8 +308,10 @@ fn refused_stalled_rubbish_and_dropped_links_end_once_and_never_retry() {
 fn a_second_offer_closes_the_first_link_and_a_drop_ends_the_thread() {
     let (link, sent, connects) = link(Some(Stub::Stalls));
     link.open(login(), false);
+    assert!(logged_in(&sent, 1));
     link.open(login(), false);
-    assert!(eventually(|| *connects.lock().unwrap() == 2));
+    assert!(logged_in(&sent, 2));
+    assert_eq!(*connects.lock().unwrap(), 2);
     assert!(link.running());
     // Dropping the session's link, as a camp, the character list, a
     // stop or a lost world or zone connection does, ends the thread:
@@ -330,7 +346,7 @@ fn a_camp_or_the_character_list_ends_the_link_and_its_thread() {
     let (link, sent, _) = link(Some(Stub::Stalls));
     session.chat = Arc::clone(&link);
     link.open(login(), false);
-    std::thread::sleep(Duration::from_millis(20));
+    assert!(logged_in(&sent, 1));
     assert!(link.running());
     // A zone change keeps it.
     session.on_zone_exit(&super::super::ZoneExit::Direct(Vec::new()));
@@ -638,10 +654,8 @@ fn only_a_server_type_that_opens_links_connects_from_an_offer() {
             opens,
             "{protocol:?}"
         );
-        std::thread::sleep(Duration::from_millis(10));
-        assert_eq!(
-            *connects.lock().unwrap(),
-            usize::from(opens),
+        assert!(
+            eventually(|| *connects.lock().unwrap() == usize::from(opens)),
             "{protocol:?}"
         );
         assert_eq!(link.opened(), opens);

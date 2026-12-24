@@ -21,7 +21,7 @@ use anyhow::{bail, ensure, Context, Result};
 use serde::Serialize;
 
 mod swapping;
-pub use swapping::swap;
+pub use swapping::{swap, NO_ROOM, WAIT as SWAP_WAITS};
 
 /// The Titanium profile's length, as the session's other profile readers
 /// take it.
@@ -179,7 +179,7 @@ pub struct BeltUse {
     pub request_id: u64,
     /// The belt slot, 0 to 3.
     pub belt_slot: u8,
-    /// Explicit own or known zone spawn ID.
+    /// The cast's target, as [`crate::inventory::ItemUse::target_id`].
     pub target_id: u16,
     /// The host's word on whether the item's spell is the player's class's,
     /// as [`crate::inventory::ItemUse::installed_class_spell`].
@@ -334,6 +334,8 @@ pub enum BandolierAnswer {
     Refused {
         /// Why not.
         reason: String,
+        /// The official client's string for it, where it has one.
+        string_id: Option<u32>,
     },
 }
 

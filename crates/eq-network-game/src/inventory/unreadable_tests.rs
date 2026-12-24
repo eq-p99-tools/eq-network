@@ -120,7 +120,7 @@ fn an_unreadable_item_is_never_an_empty_slot_and_can_do_nothing() {
     }
     assert_eq!(
         inventory
-            .check_item_cast(inventory.revision(), InventorySlot(BAD), 60, 1)
+            .check_item_cast(inventory.revision(), InventorySlot(BAD), 60)
             .unwrap_err()
             .reason(),
         refusal

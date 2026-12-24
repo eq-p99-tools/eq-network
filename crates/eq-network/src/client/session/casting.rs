@@ -44,6 +44,14 @@ const ANSWER_SPREAD: Duration = Duration::from_millis(250);
 /// cast may have had.
 const SHARED_ANSWER_WAIT: Duration = Duration::from_secs(1);
 
+/// Whether a cast or an item's effect may be aimed at this spawn: the player,
+/// one the player can see, or none at all (0), which the Titanium program
+/// sends where nothing is targeted (0x413605, read R48b a). What a spell
+/// needs of its target is the host's to judge from its spell data.
+fn target_available(world: &World, target_id: u16) -> bool {
+    target_id == 0 || world.visible(target_id)
+}
+
 /// The line the program refuses a cast with while the player lies, if it
 /// does (read R19 d and R19cd 2): every spell cast passes 0x411f3d's
 /// posture check, gems and the knights' specials read, item clicks inferred.
@@ -1001,7 +1009,7 @@ impl Casting {
         }
     }
 
-    /// Casts a memorized spell at a target the player can see.
+    /// Casts a memorized spell at a target the player can see, or at none.
     fn cast(
         &mut self,
         command: &ClientCommand,
@@ -1052,7 +1060,7 @@ impl Casting {
             producer::refused(command, LYING, out.log)?;
             return out.log.diagnostic("Refused a cast: the player lies".into());
         }
-        let ready = world.visible(*target_id)
+        let ready = target_available(world, *target_id)
             && world.player.as_ref().is_some_and(|player| {
                 player.memorized_spells.get(usize::from(*gem)) == Some(&Some(*spell_id))
             });
@@ -1137,7 +1145,7 @@ impl Casting {
         world: &World,
         out: &Out<'_, '_>,
     ) -> Result<(u32, eq_network_game::command::EncodedCommand), Refused> {
-        let target_available = world.player.is_some() && world.visible(request.target_id);
+        let target_available = world.player.is_some() && target_available(world, request.target_id);
         world
             .player
             .as_ref()
@@ -1192,7 +1200,8 @@ impl Casting {
         )
     }
 
-    /// Casts an item's click effect at a target the player can see.
+    /// Casts an item's click effect at a target the player can see, or at
+    /// none.
     fn use_item(
         &mut self,
         session_id: u64,

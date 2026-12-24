@@ -79,6 +79,7 @@ const DISBANDED: u32 = 6;
 const UPDATED: u32 = 7;
 const NEW_LEADER: u32 = 8;
 const FIRST_INVITE: u32 = 9;
+const LEADERSHIP: u32 = 10;
 /// Disband with a message (native Titanium action 5). `EQMac` also uses a
 /// distinct short form, interpreted separately below.
 const OUT_QUIETLY: u32 = 5;
@@ -212,6 +213,12 @@ pub fn titanium(request: &TitaniumRequest, player: &str) -> Result<EncodedComman
 /// player, which the server does not answer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum GroupUpdate {
+    /// Effective Health of Target's Target rank (Titanium table ID 14) for this
+    /// group. Apply only to the current roster, never as a purchased rank.
+    TargetsTargetRank {
+        /// The raw rank, including zero. None withdraws unavailable authority.
+        rank: Option<u32>,
+    },
     /// The session invited a player to the player's group.
     Inviting {
         /// Who was invited.
@@ -516,8 +523,8 @@ pub fn profile_members(places: &[u8], player: &str) -> Option<GroupUpdate> {
 }
 
 /// Decodes a Titanium group packet from the server; None for any other
-/// opcode, and for an update this crate does not read (the leader's
-/// leadership abilities).
+/// opcode or unrecognized action. A roster packet's supplemental leadership
+/// news follows the roster in the full Titanium message stream.
 ///
 /// # Errors
 /// Rejects a packet too short for its fields.
@@ -549,9 +556,40 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<GroupUpdate>> {
                 reason: byte(body, NAME * 2)?,
             })
         }
+        UPDATE_OPCODE if body.len() >= MEMBER + NAME && action(body)? == LEADERSHIP => {
+            Some(targets_target_rank(body, MEMBER + NAME))
+        }
         UPDATE_OPCODE => update(body)?,
         _ => None,
     })
+}
+
+/// The group bank starts after the two names or the full list. Only the
+/// packed common structures establish complete replacements: 64 rank bytes,
+/// 196 reserved bytes, a four-byte marker and a 56-byte tail. A 768-byte
+/// native read span and the old 836-byte offset comment do not establish
+/// alternate packet lengths. Leave those rosters readable without a grant.
+fn targets_target_rank(body: &[u8], bank: usize) -> GroupUpdate {
+    const TAIL: usize = 64 + 196 + 4 + 56;
+    GroupUpdate::TargetsTargetRank {
+        rank: if body.len() == bank + TAIL {
+            word(body, bank + 14 * 4).ok()
+        } else {
+            None
+        },
+    }
+}
+
+/// The standalone action is already the rank event, unless even its header
+/// failed. A failed replacement must withdraw the previous effective rank.
+pub(crate) fn supplemental_rank(body: &[u8]) -> Option<GroupUpdate> {
+    let bank = match action(body).ok()? {
+        UPDATED => LEADER + NAME,
+        LEFT | NEW_LEADER | FIRST_INVITE => MEMBER + NAME,
+        LEADERSHIP if body.len() < MEMBER + NAME => MEMBER + NAME,
+        _ => return None,
+    };
+    Some(targets_target_rank(body, bank))
 }
 
 /// An `OP_GroupUpdate`, by its action.

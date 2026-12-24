@@ -317,7 +317,7 @@ pub fn titanium(opcode: u16, body: &[u8]) -> Vec<Message> {
             None => return titanium_unread_kind(opcode, body, messages),
         },
     };
-    titanium_raid_news(opcode, body, message, &mut messages);
+    titanium_roster_news(opcode, body, message, &mut messages);
     messages
 }
 
@@ -349,8 +349,15 @@ fn titanium_unread_kind(opcode: u16, body: &[u8], mut messages: Vec<Message>) ->
     messages
 }
 
-/// Keep supplemental Raid authority in the same order as its received message.
-fn titanium_raid_news(opcode: u16, body: &[u8], message: Message, messages: &mut Vec<Message>) {
+/// Keep effective ranks after the roster change in the same packet.
+fn titanium_roster_news(opcode: u16, body: &[u8], message: Message, messages: &mut Vec<Message>) {
+    if opcode == crate::group::UPDATE_OPCODE {
+        messages.push(message);
+        if let Some(update) = crate::group::supplemental_rank(body) {
+            messages.push(Message::Event(WorldEvent::Group(update)));
+        }
+        return;
+    }
     let invalid_role =
         opcode == crate::raid::delegation::OPCODE && matches!(message, Message::Unreadable { .. });
     let leader =
@@ -373,6 +380,11 @@ fn titanium_raid_news(opcode: u16, body: &[u8], message: Message, messages: &mut
         messages.push(Message::Event(WorldEvent::Raid(
             crate::raid::RaidUpdate::FindPcRank {
                 rank: crate::raid::find_pc::rank(body),
+            },
+        )));
+        messages.push(Message::Event(WorldEvent::Raid(
+            crate::raid::RaidUpdate::TargetsTargetRank {
+                rank: crate::raid::delegation::effective_rank(body, 29),
             },
         )));
     }

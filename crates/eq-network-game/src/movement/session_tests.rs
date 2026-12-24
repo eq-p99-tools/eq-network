@@ -2056,9 +2056,10 @@ fn changing_run_speed_keeps_the_moving_sample_and_its_send_deadline() {
         })
         .unwrap());
 
+    // 50 ms at the faster option and 150 without it: 0.42 and 0.90.
     let now = at(600);
     assert!(session
-        .send_move_sample(request(now, 2.6).as_ref(), now, |_| panic!(
+        .send_move_sample(request(now, 1.3 + 1.34).as_ref(), now, |_| panic!(
             "old speed budget"
         ))
         .is_err());
@@ -2190,11 +2191,18 @@ fn caller_stamped_options_preserve_same_frame_motion_without_idle_credit() {
         run_speed_multiplier: RunSpeedMultiplier::from_percent(110).unwrap(),
         ..Default::default()
     };
+    // A sample made before a change that comes after it still counts, unless
+    // the change is of what the player may do.
+    let before = request(caller.checked_sub(Duration::from_millis(1)).unwrap(), 0.2);
+    for (fly, counts) in [(false, true), (true, false)] {
+        let mut other = setup(start);
+        other
+            .set_options(super::super::MovementOptions { fly, ..options }, caller)
+            .unwrap();
+        let sent = other.send_move(before.as_ref(), processing, |_| Ok(()));
+        assert_eq!(sent.is_ok(), counts, "fly {fly}");
+    }
     session.set_options(options, caller).unwrap();
-    let stale = request(caller.checked_sub(Duration::from_millis(1)).unwrap(), 0.2);
-    assert!(session
-        .send_move(stale.as_ref(), processing, |_| Ok(()))
-        .is_err());
     session
         .send_move(request(caller, 0.65).as_ref(), processing, |_| Ok(()))
         .unwrap();
@@ -4126,4 +4134,170 @@ fn entering_the_water_backing_up_glides_on_only_as_its_momentum_carries() {
             |_| Ok(())
         )
         .is_err());
+}
+
+/// Whatever the order of run speed option changes, a
+/// sample covers exactly what each span earns at the faster of its own option
+/// and the one in force, and never more than the option's limit.
+#[test]
+fn no_order_of_option_changes_earns_more_than_the_faster_option() {
+    use crate::movement::MovementOptions;
+    use std::cell::Cell;
+    let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
+    let mut next = |n: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 11) % n
+    };
+    let option = |percent: u16| MovementOptions {
+        run_speed_multiplier: RunSpeedMultiplier::from_percent(percent).unwrap(),
+        ..Default::default()
+    };
+    let factor = |percent: u16| f32::from(percent) / 100.0;
+    let seconds = |micros: u64| Duration::from_micros(micros).as_secs_f32();
+    let (mut count, mut crossed, mut late, mut unordered) = (0, 0, 0, 0);
+    for case in 0..6_000 {
+        let start = Instant::now();
+        let at = |micros: u64| start + Duration::from_micros(micros);
+        let mut session = setup(start);
+        let mut percent = 100 + u16::try_from(next(41)).unwrap();
+        session.set_options(option(percent), start).unwrap();
+        // The options as the session has them: (in force until, percent).
+        let mut spans: Vec<(u64, u16)> = Vec::new();
+        let (mut x, mut last) = (0.0_f32, 0_u64);
+        for round in 0..5 {
+            let gap = 50_000 + next(260_000);
+            let created = last + gap;
+            let mut changes = Vec::new();
+            for _ in 0..next(6) {
+                let stamp = last + next(gap + 30_000);
+                changes.push((stamp, 100 + u16::try_from(next(41)).unwrap()));
+            }
+            if next(3) == 0 {
+                unordered += 1;
+            } else {
+                changes.sort_unstable();
+            }
+            for (stamp, to) in changes {
+                if to == percent {
+                    continue;
+                }
+                session.set_options(option(to), at(stamp)).unwrap();
+                let until = spans.last().map_or(stamp, |ended| ended.0.max(stamp));
+                spans.push((until, percent));
+                percent = to;
+                crossed += u32::from(until < created);
+                late += u32::from(until >= created);
+            }
+            // What the spans add up to over the interval, at most 250 ms.
+            let from = created.saturating_sub(250_000).max(last);
+            let (mut most, mut own, mut cursor) = (0.0_f32, 0.0_f32, from);
+            for (until, run) in spans.iter().copied().chain([(u64::MAX, percent)]) {
+                let to = until.min(created);
+                if to > cursor {
+                    most += seconds(to - cursor) * 6.0 * factor(run.max(percent));
+                    own += seconds(to - cursor) * 6.0 * factor(run);
+                    cursor = to;
+                }
+            }
+            assert!(most <= seconds(created - from) * 6.0 * 1.4 + 1e-4 && own <= most + 1e-4);
+            let now = at(created + 1_000);
+            let taken = |session: &mut MotionSession, far: f32| {
+                let reached = Cell::new(false);
+                let request = request(at(created), x + far);
+                let _ = session.send_move_sample(request.as_ref(), now, |_| {
+                    reached.set(true);
+                    anyhow::bail!("probe")
+                });
+                reached.get()
+            };
+            let note = format!(
+                "case {case} round {round}: {spans:?} now {percent}, {last} to {created}, \
+                 most {most} own {own}"
+            );
+            assert!(!taken(&mut session, most + 0.03), "too far; {note}");
+            assert!(taken(&mut session, most - 0.012), "its due; {note}");
+            assert!(taken(&mut session, own - 0.012), "its own pace; {note}");
+            // Go on from somewhere within it.
+            x += own * f32::from(u16::try_from(next(101)).unwrap()) / 100.0;
+            session
+                .send_move_sample(request(at(created), x).as_ref(), now, |_| Ok(()))
+                .unwrap_or_else(|error| panic!("{error}; {note}"));
+            last = created;
+            count += 1;
+        }
+    }
+    assert!(
+        count == 30_000 && crossed > 10_000 && late > 1_000 && unordered > 5_000,
+        "{count} {crossed} {late} {unordered}"
+    );
+}
+
+/// Flight's climb takes no option, so a faster option
+/// that ended within the sample adds nothing to it.
+#[test]
+fn a_lowered_option_in_flight_leaves_the_climb_at_the_grant() {
+    use crate::movement::MovementOptions;
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let flying = |run_speed_multiplier| MovementOptions {
+        run_speed_multiplier,
+        fly: true,
+        ..Default::default()
+    };
+    let mut session = setup(start);
+    session
+        .set_options(flying(RunSpeedMultiplier::MAX), start)
+        .unwrap();
+    session
+        .set_options(flying(RunSpeedMultiplier::NORMAL), at(150))
+        .unwrap();
+    // 200 ms at 6 units/s: 1.2 up, whatever the option was before.
+    let mut climb = request(at(200), 0.5);
+    climb.command.position.z = 1.25;
+    assert!(session
+        .send_move_sample(climb.as_ref(), at(200), |_| panic!(
+            "the earlier option raised the climb"
+        ))
+        .is_err());
+    climb.command.position.z = 1.19;
+    session
+        .send_move_sample(climb.as_ref(), at(200), |_| Ok(()))
+        .unwrap();
+}
+
+/// Past the limit of changes kept before one sample, the
+/// time before counts as standing still, never as the fastest of them.
+#[test]
+fn more_changes_than_are_kept_count_as_time_standing_still() {
+    use crate::movement::MovementOptions;
+    let start = Instant::now();
+    let at = |ms: u64| start + Duration::from_millis(ms);
+    let option = |percent| MovementOptions {
+        run_speed_multiplier: RunSpeedMultiplier::from_percent(percent).unwrap(),
+        ..Default::default()
+    };
+    let mut session = setup(start);
+    let mut changes = 0;
+    while session.earlier.len() < MAX_EARLIER {
+        changes += 1;
+        let percent = if changes % 2 == 0 { 100 } else { 140 };
+        session.set_options(option(percent), at(changes)).unwrap();
+    }
+    assert!(changes >= 63, "{changes}");
+    // One more: all before it is forgotten.
+    let last = changes + 1;
+    session.set_options(option(120), at(last)).unwrap();
+    // Only the time since counts, at the option now.
+    #[allow(clippy::cast_precision_loss)]
+    let due = (200 - last) as f32 / 1000.0 * 6.0 * 1.2;
+    assert!(session
+        .send_move_sample(request(at(200), due + 0.03).as_ref(), at(200), |_| panic!(
+            "forgotten time moved the player"
+        ))
+        .is_err());
+    session
+        .send_move_sample(request(at(200), due - 0.012).as_ref(), at(200), |_| Ok(()))
+        .unwrap();
 }

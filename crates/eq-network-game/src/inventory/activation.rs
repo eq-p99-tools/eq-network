@@ -40,7 +40,10 @@ pub struct ItemUse {
     pub revision: u64,
     /// Occupied equipment or main inventory slot.
     pub slot: super::InventorySlot,
-    /// Explicit own or known zone spawn ID.
+    /// The cast's target: the player, a known zone spawn, or 0 with none,
+    /// as the Titanium program sends it (0x413605, read R48b a). The host
+    /// refuses an effect that needs a target from its spell data; on TAKP
+    /// and Quarm the session refuses 0.
     pub target_id: u16,
     /// The host's word, from its installed spell data, on whether the
     /// item's spell is the player's class's: the class's level for it
@@ -177,7 +180,8 @@ impl super::Inventory {
     /// Validates an admitted item-use intent before encoding its current effect,
     /// returning the effect's spell and the cast packet. The zone session has
     /// already refused a request for an earlier admission or made too long ago.
-    /// `target_available` must come from the controller's current zone spawn state.
+    /// `target_available` must come from the controller's current zone spawn
+    /// state; it is true for a request with no target (0).
     ///
     /// # Errors
     /// Rejects unavailable targets and invalid inventory, in the words
@@ -210,7 +214,7 @@ impl super::Inventory {
         target_available: bool,
     ) -> Result<u32, Refused> {
         Refused::unless(target_available, "Item-use target is unavailable")?;
-        self.check_item_cast(request.revision, request.slot, level, request.target_id)
+        self.check_item_cast(request.revision, request.slot, level)
     }
 
     /// Builds a Titanium item cast from the current instance, without consuming charges.
@@ -226,7 +230,7 @@ impl super::Inventory {
         target_id: u16,
     ) -> Result<[u8; 20]> {
         let spell_id = self
-            .check_item_cast(revision, slot, level, target_id)
+            .check_item_cast(revision, slot, level)
             .map_err(|refused| refused.to_error())?;
         titanium_item_cast_body(ITEM_CAST_SLOT, spell_id, slot, target_id)
     }
@@ -241,7 +245,6 @@ impl super::Inventory {
         revision: u64,
         slot: super::InventorySlot,
         level: u8,
-        target_id: u16,
     ) -> Result<u32, Refused> {
         Refused::unless(
             self.received && !self.stale(),
@@ -256,7 +259,6 @@ impl super::Inventory {
             (0..=29).contains(&slot.0),
             "Place the item in equipment or a main inventory slot",
         )?;
-        Refused::unless(target_id != 0, "Item casting requires a target")?;
         Refused::unless(
             !self.bandage_stock_uncertain(slot),
             "Wait for current stock in the affected bandage slot",
@@ -305,7 +307,7 @@ impl super::Inventory {
 
 /// The body of Titanium's `OP_CastSpell` for an item's click effect: the
 /// casting slot (10 for a click, 11 from the potion belt), the spell, the
-/// item's slot and the target.
+/// item's slot and the target, 0 with none.
 fn titanium_item_cast_body(
     cast_slot: u16,
     spell_id: u32,

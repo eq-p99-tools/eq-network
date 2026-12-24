@@ -77,6 +77,12 @@ pub(super) struct Groups {
 }
 
 impl Groups {
+    // A rank never creates membership, even when the previous message in the
+    // same packet removed this player.
+    fn orphan_rank(&self, update: &GroupUpdate) -> bool {
+        self.group.is_none() && matches!(update, GroupUpdate::TargetsTargetRank { .. })
+    }
+
     /// Groups whose requests go as the server takes them.
     pub(super) const fn new(requests: GroupRequests) -> Self {
         Self {
@@ -260,6 +266,12 @@ impl Feature for Groups {
     }
 
     fn explain(&mut self, message: &mut Message, world: &World, _now: Instant) {
+        if world.ready()
+            && matches!(message, Message::Event(WorldEvent::Group(update)) if self.orphan_rank(update))
+        {
+            *message = Message::Dropped("group leadership with no group known");
+            return;
+        }
         let Message::Event(WorldEvent::Group(GroupUpdate::Invited {
             inviter,
             player,
@@ -415,6 +427,7 @@ impl Feature for Groups {
                     | GroupUpdate::Joined { .. }
                     | GroupUpdate::Left { .. }
                     | GroupUpdate::Formed { .. }
+                    | GroupUpdate::TargetsTargetRank { .. }
                     | GroupUpdate::Disbanded
             ))
         )
@@ -427,6 +440,7 @@ impl Feature for Groups {
             | GroupUpdate::Joined { .. }
             | GroupUpdate::Left { .. }
             | GroupUpdate::Formed { .. }
+            | GroupUpdate::TargetsTargetRank { .. }
             | GroupUpdate::Disbanded),
         )) = message
         {
@@ -437,6 +451,9 @@ impl Feature for Groups {
 
     fn admitted(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
         for update in std::mem::take(&mut self.staged) {
+            if self.orphan_rank(&update) {
+                continue;
+            }
             self.follow_news(&update, out.sender.name);
             self.project_group(world);
             out.log

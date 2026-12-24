@@ -134,6 +134,19 @@ pub enum TargetCommand {
         /// Ordinary target choices leave this unset.
         expected_pet: Option<crate::pets::PetIdentity>,
     },
+    /// Move the target as [`Self::Select`] does, and tell the server nothing.
+    /// The Titanium program leaves the player's pet targeted after a pet's
+    /// spell (0x41287a) and the drinker after a potion (0x412e11), and names
+    /// them in the cast request alone (0x413689). A server told of them
+    /// would end the player's attack.
+    SelectUntold {
+        /// Host selection sequence, shared with [`Self::Select`].
+        request_id: u64,
+        /// None clears the target; zero is not a valid selected spawn.
+        spawn_id: Option<u16>,
+        /// The owned pet this choice was made for, where it is one.
+        expected_pet: Option<crate::pets::PetIdentity>,
+    },
     /// Remove the selected NPC in a network-constrained local `EQEmu` fixture.
     DepopLocalNpc {
         /// The available target and its reconciled selection revision.
@@ -148,7 +161,7 @@ impl TargetCommand {
     pub const fn expires(&self) -> bool {
         match self {
             Self::DepopLocalNpc { .. } => true,
-            Self::Select { .. } => false,
+            Self::Select { .. } | Self::SelectUntold { .. } => false,
         }
     }
 
@@ -157,6 +170,7 @@ impl TargetCommand {
     pub const fn name(&self) -> &'static str {
         match self {
             Self::Select { .. } => "SelectTarget",
+            Self::SelectUntold { .. } => "SelectTargetUntold",
             Self::DepopLocalNpc { .. } => "DepopLocalNpc",
         }
     }
@@ -166,7 +180,8 @@ impl TargetCommand {
 /// in an [`Admitted`](crate::stamp::Admitted) envelope.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub enum TargetAnswer {
-    /// Selection request was handed to transport; this is not a server acknowledgment.
+    /// Selection request was handed to transport, or taken without one for
+    /// [`TargetCommand::SelectUntold`]; this is not a server acknowledgment.
     Sent {
         /// Host choice whose submission completed.
         request_id: u64,
