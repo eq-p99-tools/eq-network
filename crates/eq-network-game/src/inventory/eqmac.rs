@@ -461,6 +461,7 @@ fn item_at_for(
             titanium_link_hash: None,
             titanium_light: None,
             titanium_worn: None,
+            titanium_weapon: None,
             ground_drop_serial: None,
             no_drop: false,
             eqmac: if common {

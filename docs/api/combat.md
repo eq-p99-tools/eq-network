@@ -158,8 +158,10 @@ is `/sheathe` (`Stance::Sheathed`, state bit 2) or `/aggressive`
 state word and sends `OP_PlayerStateAdd` (0x63da) or
 `OP_PlayerStateRemove` (0x381d), 8 bytes {own spawn, bit}, as the program
 does (R49-6n). Nothing answers and no line is shown. The server passes it
-to the others and not back, so the session keeps the player's word itself
-until a new zone or the server's own word on the player's states.
+to the others and not back, so the session keeps the player's word itself, in
+the player's record. The server's own word on the player's states joins it
+there, and so does what the hands hold
+([What the player wears](items.md#what-the-player-wears)).
 
 ## Applying a poison
 

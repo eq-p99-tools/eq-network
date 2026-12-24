@@ -1,6 +1,6 @@
 //! What a worn item shows on whoever wears it, from its Titanium record.
 use super::{Inventory, InventorySlot};
-use crate::appearance::{tint, TextureSlot, WearChange};
+use crate::appearance::{tint, SpawnStates, TextureSlot, WearChange};
 use crate::read::{each, word};
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
@@ -56,6 +56,69 @@ impl WornLook {
                 .context("invalid item color")?,
         })
     }
+}
+
+/// The items in the hands that are no weapon whatever damage they do: arrows
+/// and these three (program read of 0x48083a).
+const NO_WEAPONS: [u8; 4] = [27, 28, 43, 44];
+
+/// The items that put an instrument in a hand (program read of 0x48083a).
+const INSTRUMENTS: std::ops::RangeInclusive<u8> = 23..=26;
+
+/// The field of a Titanium item with a weapon's number for its holder's clips
+/// (program read: it fills the +0x2a4 that 0x480bfb tells of). `EQEmu` writes
+/// a fixed 0 there, and all the weapons recorded on P99 have 0.
+const CLIPS_FIELD: usize = 123;
+
+/// What an item is as a weapon in the hand.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+pub struct HeldWeapon {
+    /// Whether it, or an augment in it, does damage.
+    pub strikes: bool,
+    /// Its own number for the clips its holder moves with.
+    pub clips: i32,
+}
+
+impl HeldWeapon {
+    /// Reads the damage and clips from a Titanium item's fields.
+    ///
+    /// # Errors
+    /// Rejects fields that are missing or no numbers.
+    pub(super) fn titanium(fields: &[&str]) -> Result<Self> {
+        let number = |index| -> Result<i32> {
+            match crate::items::field(fields, index)? {
+                // As the program reads it.
+                "" => Ok(0),
+                text => text.parse().context("invalid item weapon number"),
+            }
+        };
+        Ok(Self {
+            strikes: number(50)? != 0,
+            clips: number(CLIPS_FIELD)?,
+        })
+    }
+}
+
+/// How the items in both hands have the player stand and move.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HandStance {
+    /// Which of [`Self::STATES`] they are in.
+    pub states: SpawnStates,
+    /// The clips the main hand's weapon asks for; -1 without a weapon there.
+    pub clips: i32,
+}
+
+impl HandStance {
+    /// What the hands decide of a player's states, in the order the Titanium
+    /// program tells of them.
+    pub const STATES: [SpawnStates; 3] = [
+        SpawnStates::INSTRUMENT,
+        SpawnStates::PRIMARY_WEAPON,
+        SpawnStates::SECONDARY_WEAPON,
+    ];
+
+    /// The clips of a hand without a weapon.
+    pub const NO_CLIPS: i32 = -1;
 }
 
 /// The color the player dyed each [`TextureSlot`]'s armor, in
@@ -126,6 +189,40 @@ impl TextureSlot {
 }
 
 impl Inventory {
+    /// How the items in the hands have the player stand, as the Titanium
+    /// program works it out (program read of 0x48083a). None while what is
+    /// held is not known: before the inventory arrives, while it needs
+    /// refreshing, and for an item whose record does not say.
+    #[must_use]
+    pub fn titanium_stance(&self) -> Option<HandStance> {
+        if !self.received() || self.stale() {
+            return None;
+        }
+        let mut stance = HandStance {
+            states: SpawnStates::default(),
+            clips: HandStance::NO_CLIPS,
+        };
+        for (slot, armed) in [
+            (InventorySlot(13), SpawnStates::PRIMARY_WEAPON),
+            (InventorySlot(14), SpawnStates::SECONDARY_WEAPON),
+        ] {
+            let Some(item) = self.items().get(&slot) else {
+                continue;
+            };
+            let weapon = item.rules.titanium_weapon?;
+            if INSTRUMENTS.contains(&item.rules.item_type) {
+                stance.states = stance.states.with(SpawnStates::INSTRUMENT);
+            }
+            if weapon.strikes && !NO_WEAPONS.contains(&item.rules.item_type) {
+                stance.states = stance.states.with(armed);
+                if armed == SpawnStates::PRIMARY_WEAPON {
+                    stance.clips = weapon.clips;
+                }
+            }
+        }
+        Some(stance)
+    }
+
     /// What the item in a worn slot shows, as the Titanium program works it
     /// out (program read of 0x43dd14): an armor's material, a helm's or held
     /// item's model, and the item's color or, on what shows a material or a
@@ -278,6 +375,77 @@ mod tests {
         );
         inventory.apply(InventoryUpdate::Invalidated);
         assert_eq!(inventory.titanium_worn(chest, &dyes), None);
+    }
+
+    /// A held item of this type and damage, with these clips, and an augment
+    /// of this damage where one is given.
+    fn weapon(slot: i32, [kind, damage, clips]: [&str; 3], augment: Option<&str>) -> InventoryItem {
+        let with = |slot, kind, damage, depth, children: &[(usize, String)]| {
+            let plain = super::super::tests::wire(slot, 42, 0, false, depth, children);
+            let quote = format!("{}\"", "\\".repeat(depth));
+            let (head, rest) = plain.split_once(&quote).unwrap();
+            let (fields, tail) = rest.split_once(&quote).unwrap();
+            let mut fields: Vec<_> = fields.split('|').collect();
+            fields[50] = damage;
+            fields[56] = kind;
+            fields[CLIPS_FIELD] = clips;
+            let fields = fields.join("|");
+            format!("{head}{quote}{fields}{quote}{tail}")
+        };
+        let children: Vec<_> = augment
+            .map(|damage| (0, with(0, "54", damage, 1, &[])))
+            .into_iter()
+            .collect();
+        titanium::parse(with(slot, kind, damage, 0, &children).as_bytes())
+            .unwrap()
+            .remove(0)
+    }
+
+    #[test]
+    fn the_hands_say_how_the_player_stands() {
+        const NONE: i32 = HandStance::NO_CLIPS;
+        let main = |item, augment| weapon(13, item, augment);
+        let off = |item| weapon(14, item, None);
+        let sword = ["0", "9", "3"];
+        for (worn, states, clips) in [
+            (vec![], 0, NONE),
+            (vec![main(sword, None)], 64, 3),
+            (vec![off(sword)], 128, NONE),
+            (vec![main(sword, None), off(["0", "4", "2"])], 192, 3),
+            // Without damage it is no weapon, unless an augment does some.
+            (vec![main(["0", "0", "3"], None)], 0, NONE),
+            (vec![main(["0", "0", "3"], Some("0"))], 0, NONE),
+            (vec![main(["0", "0", "3"], Some("2"))], 64, 3),
+            // Nor are arrows and the like, whatever they do.
+            (vec![main(["27", "9", "3"], None)], 0, NONE),
+            (vec![main(["44", "9", "3"], None)], 0, NONE),
+            (vec![main(["45", "9", "3"], None)], 64, 3),
+            (vec![main(["0", "9", ""], None)], 64, 0),
+            // An instrument in either hand is one, and may strike too.
+            (vec![off(["23", "0", "3"])], 16, NONE),
+            (vec![main(["26", "9", "3"], None)], 80, 3),
+        ] {
+            let what = format!("{worn:?}");
+            assert_eq!(
+                wearing(worn).titanium_stance(),
+                Some(HandStance {
+                    states: SpawnStates::from_bits(states),
+                    clips
+                }),
+                "{what}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_stance_is_unknown_without_an_inventory_and_with_an_unread_weapon() {
+        assert_eq!(Inventory::default().titanium_stance(), None);
+        let mut inventory = wearing(vec![weapon(13, ["0", "9", "three"], None)]);
+        assert_eq!(inventory.titanium_stance(), None);
+        inventory.apply(InventoryUpdate::Remove(InventorySlot(13)));
+        assert!(inventory.titanium_stance().is_some());
+        inventory.apply(InventoryUpdate::Invalidated);
+        assert_eq!(inventory.titanium_stance(), None);
     }
 
     #[test]

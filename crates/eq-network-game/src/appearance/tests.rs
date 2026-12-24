@@ -233,6 +233,38 @@ fn wear_changes_update_one_slot() {
 }
 
 #[test]
+fn a_wear_change_of_the_tenth_slot_is_another_face() {
+    let mut body = [9, 0, 4, 0, 0, 0, 0, 0, 9];
+    let Some(WorldEvent::Appearance { spawn_id, change }) =
+        titanium(WEAR_CHANGE_OPCODE, &body).unwrap()
+    else {
+        panic!("no face")
+    };
+    assert_eq!((spawn_id, change), (9, AppearanceChange::Face(4)));
+    let mut look = Appearance {
+        hair_style: 3,
+        ..Appearance::default()
+    };
+    look.apply_update(&change);
+    assert_eq!((look.face, look.hair_style), (4, 3));
+    assert!(titanium(WEAR_CHANGE_OPCODE, &body[..8]).is_err());
+    // A face past a byte, no spawn, and the slot after it.
+    for (at, value) in [(3, 1), (0, 0), (8, 10)] {
+        let held = std::mem::replace(&mut body[at], value);
+        assert!(titanium(WEAR_CHANGE_OPCODE, &body).is_err(), "byte {at}");
+        body[at] = held;
+    }
+}
+
+#[test]
+fn a_weapons_clips_name_the_player_the_main_hand_and_the_number() {
+    let told = titanium_weapon_clips(0x0102, -1);
+    assert_eq!(told.opcode, 0x6c5e);
+    assert_eq!(told.body, [2, 1, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255]);
+    assert_eq!(titanium_weapon_clips(7, 3).body[8..], [3, 0, 0, 0]);
+}
+
+#[test]
 fn a_told_wear_change_reads_back() {
     let look = WornLook {
         material: 3,
