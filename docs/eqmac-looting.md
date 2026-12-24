@@ -86,6 +86,8 @@ together; the official program's own pace between loot clicks is unread
 
 `LootUpdate::Acknowledged` is informational. Consumers must handle this new
 enum variant separately from `Taken`: it does not prove an item was received.
+The session itself takes it as proof of the item moves sent before the request
+([inventory move predictions](inventory-move-predictions.md)).
 A close request stops new item requests but retains the session until the
 server closes it. A late inventory delivery still belongs to the inventory
 owner after close. Death, corpse removal, zone departure and disconnection

@@ -364,6 +364,38 @@ fn a_mac_kit_combine_follows_the_deletes_even_when_the_kit_is_replaced() {
 }
 
 #[test]
+fn a_mac_kit_combine_of_parts_just_put_in_leaves_the_inventory_usable() {
+    for protocol in MAC {
+        let (mut features, mut world) = setup(protocol);
+        // The second component goes to another place in the kit.
+        for (from, to) in [(262, 30), (30, 263)] {
+            let moving = move_item(&world, from, to);
+            let outcome = command(protocol, &mut features, &mut world, &moving);
+            assert_eq!(outcome.sent.len(), 1, "{protocol:?}");
+        }
+        command(
+            protocol,
+            &mut features,
+            &mut world,
+            &combine(InventorySlot(23)),
+        );
+        // Each component's delete, in Mac numbers, the product and the reset.
+        hear(protocol, &mut features, &mut world, 0x2c41, &delete(260));
+        hear(protocol, &mut features, &mut world, 0x2c41, &delete(262));
+        hear(protocol, &mut features, &mut world, 0x7841, &record(55, 0));
+        hear(protocol, &mut features, &mut world, 0x0541, &[]);
+        assert!(!world.inventory.stale(), "{protocol:?}");
+        assert_eq!(
+            world.inventory.items().keys().copied().collect::<Vec<_>>(),
+            [InventorySlot(23), InventorySlot::CURSOR]
+        );
+        let moving = move_item(&world, 30, 24);
+        let outcome = command(protocol, &mut features, &mut world, &moving);
+        assert_eq!(outcome.sent.len(), 1, "{protocol:?}");
+    }
+}
+
+#[test]
 fn a_mac_combine_refused_without_a_reset_waits_a_bounded_time() {
     for protocol in MAC {
         let (mut features, mut world) = setup(protocol);

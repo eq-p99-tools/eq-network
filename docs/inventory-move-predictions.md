@@ -40,11 +40,49 @@ remain refused. Replaying an already-applied intent cannot duplicate a send.
 Server evidence resolves only what it reports. A matching replacement or
 removal resolves its covered slots across the affected records. This may
 retire several projections or a later projection first; neither case assigns
-an ACK to an individual move. Duplicate replacements are idempotent. A reply
-that disagrees with the current EQMac projection, including a late intermediate
-state, is treated as a correction. Updates remain visible, but further actions
-require a fresh complete snapshot; more replies or elapsed time cannot clear
-that invalidation. A snapshot resets all prediction history and cursor queues.
+an ACK to an individual move. Duplicate replacements are idempotent. A snapshot
+resets all prediction history and cursor queues.
+
+A record that disagrees with the current EQMac projection refuses a move, is
+older than one, or is news from after the moves: loot, a purchase, a trade, a
+combine. Both EQMac servers begin a refusal with a "Copper Coin" (item 22292) in
+each slot (`Client::SwapItemResync`), and otherwise put an item only into a free
+slot. So a record without that coin is news when it
+
+- puts an item into a slot shown empty,
+- changes the count of the item shown, which is not a bag, or
+- removes the item shown.
+
+News proves what the moves left in its slot. The session tells the host that
+content first, as an ordinary replacement or removal, and then the record.
+Actions go on.
+
+Every other disagreement is treated as a correction. Updates remain visible, but
+further actions require a fresh complete snapshot; more replies or elapsed time
+cannot clear that invalidation. That holds for
+
+- a coin, however late;
+- another item in place of the one shown, a late intermediate state included;
+- an item put onto the cursor that an unproven move is thought to have put
+  elsewhere;
+- a change of the item shown on the cursor, behind which more may wait, or its
+  removal, with which a station refuses an item the player may not have twice;
+- a place in a bag that is not there;
+- a record that may have left the server before a move got there.
+
+A move is in doubt until the server has had it for the refusal window: two
+seconds in which it leaves nothing unacknowledged. Until then a record may be
+older that changes the count of the item the move took from the slot or added to
+there, that removes an item from a slot that held another before, or that puts an
+item onto the cursor when the move picked one up. An item that comes back as it
+was is not older, since the servers tell of changes only. Nor is one being bought,
+since moves wait for the merchant's answer.
+
+The echo of an item's loot request is an answer about the moves too. Both servers
+take requests in order, refuse a move at once and echo the request before any
+check (`Corpse::LootCorpseItem`). So where the inventory has not changed since the
+request, the server has made every move sent before it. The session emits
+`Settled` then, ahead of the looted item's record.
 
 An authoritative `Cursor` item delivery fills an empty cursor or queues behind
 its current item. It does not acknowledge prior moves. A predicted empty

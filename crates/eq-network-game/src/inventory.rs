@@ -509,7 +509,8 @@ pub enum InventoryUpdate {
     Unknown(InventorySlot),
     /// A mutation needs a refreshed definition before quantities can be trusted.
     Invalidated,
-    /// Ordinary moves passed the refusal window. This does not confirm custody.
+    /// Ordinary moves passed the refusal window or, on the `EQMac` servers, the
+    /// server answered a later request. This does not confirm custody.
     /// Unresolved station transfers and destructive submissions keep their
     /// prediction origins. Servers such as `EQEmu` never acknowledge an
     /// ordinary successful move and can resend the slots of a refused one.

@@ -267,7 +267,9 @@ both EQMac policies require authoritative evidence and never settle on a timer.
 `Inventory::unresolved_predictions()` counts ordered changed-slot projections
 whose uncertainty remains, not positive move acknowledgments. A covering slot
 update resolves only its slots across affected projections; it never confirms
-an unrelated move by order. EQMac contradictions invalidate until `Snapshot`.
+an unrelated move by order. An EQMac refusal, or a contradiction that may be one
+or be older than a move, invalidates until `Snapshot`. News from after the moves
+does not: the update before it states what they left in its slot.
 See [inventory prediction semantics](docs/inventory-move-predictions.md).
 
 One feature owns each command and its state. Wire generation determines layout;

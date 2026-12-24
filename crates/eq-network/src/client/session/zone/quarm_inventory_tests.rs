@@ -219,12 +219,11 @@ fn quarm_prediction_pacing_keeps_an_unproven_weight_grant() {
     // Unproven: the grant in force stays (6.451).
     assert_eq!(speed(&mut world), Some(full));
     assert!(world.inventory.predicted());
-    // A contradiction stays unusable after pacing; only the full snapshot recovers.
-    observe(
-        &mut features,
-        &mut world,
-        InventoryUpdate::Set(vec![testing::item(22)]),
-    );
+    // A refusal, which begins with a coin, stays unusable after pacing; only
+    // the full snapshot recovers.
+    let mut token = testing::item(22);
+    token.details.id = 22292;
+    observe(&mut features, &mut world, InventoryUpdate::Set(vec![token]));
     paced(&mut features, &mut world);
     assert_eq!(
         world.inventory.carried_weight_tenths(GameDialect::EqMac, 0),

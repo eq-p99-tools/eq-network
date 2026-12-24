@@ -2516,6 +2516,7 @@ fn standing_titanium_bandage_refuses_real_motion_until_terminal_reply() {
     }
 }
 
+mod changed_since;
 mod pack_meals;
 mod selected_bandage;
 

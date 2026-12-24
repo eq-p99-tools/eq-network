@@ -230,6 +230,16 @@ impl MerchantTrades {
         self.waiting.is_active()
     }
 
+    /// The places on the merchant's list of the purchases waited for.
+    pub(super) fn buying(&self) -> impl Iterator<Item = u32> + '_ {
+        self.waiting
+            .active()
+            .filter_map(|record| match record.trade {
+                Trade::Purchase { slot, .. } => Some(slot),
+                Trade::Sale(_) => None,
+            })
+    }
+
     /// Whether a trade the merchant never answered may yet have been made,
     /// so that what the purse holds is not known.
     pub(super) fn unsettled(&self) -> bool {
@@ -420,6 +430,7 @@ struct Window {
 }
 
 struct Listed {
+    item_id: u32,
     most_per_unit: u64,
     charged: bool,
     stack_limit: u32,
@@ -435,6 +446,7 @@ impl Window {
         self.places.insert(
             listed.slot,
             Listed {
+                item_id: listed.item.details.id,
                 most_per_unit: quotes.most_per_unit(quote, self.rate),
                 charged: listed.item.activation.maximum_charges > 1,
                 stack_limit: if listed.item.stack_count.is_some() {
@@ -548,6 +560,11 @@ impl OpenMerchant {
         self.0
             .as_ref()
             .is_some_and(|window| window.merchant_id == merchant_id)
+    }
+
+    /// The ID of the item at a place on the open merchant's list.
+    pub(super) fn item_id(&self, slot: u32) -> Option<u32> {
+        self.listed(slot).map(|listed| listed.item_id)
     }
 
     fn listed(&self, slot: u32) -> Option<&Listed> {

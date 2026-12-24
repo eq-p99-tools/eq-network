@@ -680,6 +680,9 @@ pub(super) struct Belongings {
     moves: MoveOrder,
     /// Moves waiting to settle.
     settlement: Settlement,
+    /// Moves that a record may still be older than, where records and not
+    /// silence settle them.
+    in_flight: resync::InFlight,
     /// Drops not yet seen to land, oldest first.
     drops: Vec<Dropped>,
     /// A purchase or sale waiting for the merchant.
@@ -732,6 +735,7 @@ impl Belongings {
             rules,
             moves: MoveOrder::default(),
             settlement: Settlement::default(),
+            in_flight: resync::InFlight::default(),
             drops: Vec::new(),
             trades: MerchantTrades::default(),
             merchant: OpenMerchant::default(),
@@ -786,6 +790,9 @@ impl Belongings {
                 // A failed send ends the admission; an uncertain move is
                 // never retried.
                 out.send(&packet)?;
+                if !self.rules.settles_by_silence() {
+                    self.in_flight.sent(now, &world.inventory, &update);
+                }
                 world.inventory.write(&OWNER).0.apply(update.clone());
                 self.moves.accepted = request.sequence.map(|sequence| sequence.id);
                 Ok(update)
@@ -1509,6 +1516,7 @@ impl Feature for Belongings {
     /// unknown as it was; a later snapshot replaces the empty one.
     fn admitted(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
         self.moves = MoveOrder::default();
+        self.in_flight = resync::InFlight::default();
         self.trades.clear();
         self.merchant.clear();
         let mut admission = world.inventory.admission_updates();
@@ -1703,6 +1711,9 @@ impl Feature for Belongings {
                     "Local inventory settlement after the refusal window slots={slots:?}"
                 ))?;
             }
+        } else {
+            self.in_flight
+                .tick(now, out.sink.unacknowledged_seconds() == 0);
         }
         if self.trades.tick(now, world.session_id(), out)? {
             merchant_unanswered(world, out)?;
@@ -1849,16 +1860,7 @@ impl Belongings {
                 }
             }
             Message::Event(WorldEvent::Inventory(update)) => {
-                let resync = !self.rules.settles_by_silence()
-                    && resync::contradicts(&world.inventory, update);
-                apply(update, world, out)?;
-                if resync {
-                    // EQMac resyncs can send temporary items, incomplete bag
-                    // roots and then disconnect ordinary clients. Only a new
-                    // snapshot can restore safe action state, never a timer.
-                    change(InventoryUpdate::Invalidated, world, out)?;
-                }
-                out.log.diagnostic(told(update))?;
+                self.inventory_news(update, world, out)?;
             }
             // A whole list: the places gone, then each item, told as the
             // merchant news a list sent item by item would be.
@@ -1905,6 +1907,44 @@ impl Belongings {
             _ => (),
         }
         Ok(())
+    }
+
+    /// Follows a change of the inventory the server tells of. On the `EQMac`
+    /// servers it may refuse a move, or prove what the moves before it left.
+    fn inventory_news(
+        &self,
+        update: &InventoryUpdate,
+        world: &mut World,
+        out: &mut Out<'_, '_>,
+    ) -> Result<()> {
+        let evidence_only = !self.rules.settles_by_silence();
+        let answered = *world.loot_answered == Some(world.inventory.revision());
+        if evidence_only && answered && world.inventory.has_settleable_moves() {
+            change(InventoryUpdate::Settled, world, out)?;
+            out.log
+                .diagnostic("The answer to a later loot request proves the item moves".into())?;
+        }
+        let mut resync = evidence_only && resync::contradicts(&world.inventory, update);
+        if resync {
+            let buying = |id| {
+                let mut places = self.trades.buying();
+                places.any(|place| self.merchant.item_id(place) == Some(id))
+            };
+            let left = self.in_flight.left_before(&world.inventory, update, buying);
+            if let Some(left) = left {
+                // News from after the moves proves what they left.
+                change(left, world, out)?;
+                resync = false;
+            }
+        }
+        apply(update, world, out)?;
+        if resync {
+            // EQMac resyncs can send temporary items, incomplete bag
+            // roots and then disconnect ordinary clients. Only a new
+            // snapshot can restore safe action state, never a timer.
+            change(InventoryUpdate::Invalidated, world, out)?;
+        }
+        out.log.diagnostic(told(update))
     }
 }
 

@@ -351,6 +351,10 @@ pub(in crate::client) struct World {
     pub(super) inventory: Owned<Carried, super::inventory::Owner>,
     /// The player's coins, which only the inventory feature changes.
     pub(super) coins: Owned<Ledger, super::inventory::Owner>,
+    /// The inventory's revision when the player asked for the looted item
+    /// that an `EQMac` server answered last. It takes requests in order, so at
+    /// that revision it has had every move.
+    pub(super) loot_answered: Owned<Option<u64>, super::looting::Owner>,
     /// The player's spawn ID, from the zone's first spawn record for them.
     pub(super) own_spawn: Owned<Option<u16>, super::admission::Owner>,
     /// Whether this zone admission made the server's validation exchange
@@ -471,6 +475,7 @@ impl World {
             control: Owned::new(OwnControl::default()),
             inventory: Owned::new(Carried::default()),
             coins: Owned::new(Ledger::default()),
+            loot_answered: Owned::new(None),
             own_spawn: Owned::new(None),
             validated: Owned::new(false),
             grouped: Owned::new(false),

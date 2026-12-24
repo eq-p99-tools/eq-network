@@ -16,9 +16,15 @@ use eq_network_game::{
     zoning,
 };
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     time::{Duration, Instant},
 };
+
+/// What lets this feature, and no other, write its part of the shared world.
+pub(super) struct Owner(());
+
+/// This feature's token for [`super::feature::Owned::write`].
+const OWNER: Owner = Owner(());
 
 /// Retains original host context even when shared validation rejects a command.
 fn disposition(command: &ClientCommand, status: LootRequestStatus) -> Option<WorldEvent> {
@@ -155,7 +161,7 @@ impl Looting {
                     listing: Listing::Requested,
                     closing: false,
                     places: BTreeSet::new(),
-                    submitted: BTreeSet::new(),
+                    submitted: BTreeMap::new(),
                     last_item: None,
                 });
             }
@@ -188,7 +194,7 @@ impl Looting {
                     || corpse.listing != Listing::Ready
                     || corpse.closing
                     || !corpse.places.contains(&place)
-                    || corpse.submitted.contains(&place)
+                    || corpse.submitted.contains_key(&place)
                 {
                     return actions::refuse(
                         command,
@@ -206,7 +212,7 @@ impl Looting {
                 if submit(command, out)? {
                     // Do not send the same non-idempotent request again.
                     // An echo does not put the item in the inventory.
-                    corpse.submitted.insert(place);
+                    corpse.submitted.insert(place, world.inventory.revision());
                     corpse.last_item = Some(now);
                 }
             }
@@ -230,7 +236,8 @@ struct Corpse {
     listing: Listing,
     closing: bool,
     places: BTreeSet<u16>,
-    submitted: BTreeSet<u16>,
+    /// The places asked for, with the inventory's revision at the time.
+    submitted: BTreeMap<u16, u64>,
     /// When the last item request on this corpse was sent.
     last_item: Option<Instant>,
 }
@@ -313,7 +320,7 @@ impl Feature for Looting {
             {
                 corpse.listing = Listing::Ready;
             }
-            LootUpdate::Taken { place, accepted } if corpse.submitted.contains(place) => {
+            LootUpdate::Taken { place, accepted } if corpse.submitted.contains_key(place) => {
                 if *accepted {
                     corpse.places.remove(place);
                 } else {
@@ -322,7 +329,7 @@ impl Feature for Looting {
                     corpse.submitted.remove(place);
                 }
             }
-            LootUpdate::Acknowledged { place } if corpse.submitted.contains(place) => (),
+            LootUpdate::Acknowledged { place } if corpse.submitted.contains_key(place) => (),
             LootUpdate::Closed => self.corpse = None,
             _ => *message = Message::Dropped("loot news the open corpse does not expect"),
         }
@@ -342,6 +349,11 @@ impl Feature for Looting {
             }
             _ => false,
         };
+        if let Message::Event(WorldEvent::Loot(LootUpdate::Acknowledged { place })) = message {
+            let submitted = self.corpse.as_ref().map(|corpse| &corpse.submitted);
+            let asked = submitted.and_then(|submitted| submitted.get(place));
+            *world.loot_answered.write(&OWNER) = asked.copied();
+        }
         if reset && self.corpse.take().is_some() {
             out.log
                 .send(ClientEvent::World(WorldEvent::Loot(LootUpdate::Closed)))?;
