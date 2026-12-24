@@ -220,8 +220,8 @@ fn validation_uses_host_metadata_and_the_current_session_key() {
         username: "test-user".into(),
     };
     let ip = "192.0.2.10".parse().unwrap();
-    let first = crc1(&assets, ip, &identity, b"0123456789").unwrap();
-    let mut second = crc1(&assets, ip, &identity, b"abcdefghij").unwrap();
+    let first = crc1(&assets, ip, &identity, Vec::new(), b"0123456789").unwrap();
+    let mut second = crc1(&assets, ip, &identity, Vec::new(), b"abcdefghij").unwrap();
     assert_ne!(first, second);
     p99::session_xor(&mut second[..2048], b"abcdefghij").unwrap();
     assert_eq!(second.len(), 2056);
@@ -230,6 +230,59 @@ fn validation_uses_host_metadata_and_the_current_session_key() {
     assert_eq!(cstr(&second[50..66]), b"TEST-DEVICE");
     assert_eq!(cstr(&second[66..82]), b"test-user");
     assert_eq!(&second[82..90], &[127, 0, 0, 1, 192, 0, 2, 10]);
+}
+
+fn login_record(addresses: Vec<std::net::Ipv4Addr>) -> Vec<u8> {
+    let assets: Assets = serde_json::from_str(
+        r#"{"client":"test","files":{"spells_us.txt":{"crc32":1234,"size":5678}}}"#,
+    )
+    .unwrap();
+    let identity = ClientIdentity::new("EXAMPLE", "EXAMPLE");
+    let mut bytes = crc1(
+        &assets,
+        "10.0.0.2".parse().unwrap(),
+        &identity,
+        addresses,
+        b"0123456789",
+    )
+    .unwrap();
+    p99::session_xor(&mut bytes[..2048], b"0123456789").unwrap();
+    bytes
+}
+
+#[test]
+fn login_orders_nonzero_host_addresses_in_network_order() {
+    let bytes = login_record(vec![
+        [192, 168, 1, 1].into(),
+        [172, 16, 1, 2].into(),
+        [127, 0, 0, 1].into(),
+        [0; 4].into(),
+        [100, 64, 0, 7].into(),
+        [10, 0, 0, 9].into(),
+        [10, 0, 0, 9].into(),
+    ]);
+    assert_eq!(
+        &bytes[82..106],
+        &[10, 0, 0, 9, 10, 0, 0, 9, 100, 64, 0, 7, 127, 0, 0, 1, 172, 16, 1, 2, 192, 168, 1, 1]
+    );
+    assert!(bytes[106..].iter().all(|&b| b == 0));
+}
+
+#[test]
+fn login_keeps_the_first_493_addresses_after_sorting() {
+    let bytes = login_record((1..=494_u32).rev().map(std::net::Ipv4Addr::from).collect());
+    assert_eq!(bytes.len(), 2056);
+    assert_eq!(&bytes[82..86], &1_u32.to_be_bytes());
+    assert_eq!(&bytes[2050..2054], &493_u32.to_be_bytes());
+    assert_eq!(&bytes[2054..], &[0; 2]);
+}
+
+#[test]
+fn login_without_usable_addresses_keeps_loopback_then_connection() {
+    let bytes = login_record(Vec::new());
+    assert_eq!(&bytes[82..90], &[127, 0, 0, 1, 10, 0, 0, 2]);
+    assert!(bytes[90..].iter().all(|&b| b == 0));
+    assert_eq!(login_record(vec![[0; 4].into()]), bytes);
 }
 
 #[test]
@@ -266,8 +319,8 @@ fn requested_measurements_preserve_full_crc1_and_manifest_response_bytes() {
     let identity = ClientIdentity::new("SYNTHETIC-HOST", "SYNTHETIC-USER");
     let ip = "127.0.0.1".parse().unwrap();
     assert_eq!(
-        crc1(&measured, ip, &identity, b"0123456789").unwrap(),
-        crc1(&fresh, ip, &identity, b"0123456789").unwrap()
+        crc1(&measured, ip, &identity, Vec::new(), b"0123456789").unwrap(),
+        crc1(&fresh, ip, &identity, Vec::new(), b"0123456789").unwrap()
     );
     assert_eq!(
         measured.file_response(manifest).unwrap(),

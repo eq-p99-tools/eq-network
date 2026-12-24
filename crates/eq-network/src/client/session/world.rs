@@ -67,6 +67,7 @@ fn crc1(
     assets: &Assets,
     local_ip: IpAddr,
     identity: &ClientIdentity,
+    _addresses: Vec<std::net::Ipv4Addr>,
     key: &[u8],
 ) -> Result<Vec<u8>> {
     let spells = assets.spells()?;
@@ -801,6 +802,7 @@ fn titanium_owned(
                         &measured,
                         session.local_address()?.ip(),
                         context.identity,
+                        Vec::new(),
                         &credentials.key,
                     )?,
                 )?;
