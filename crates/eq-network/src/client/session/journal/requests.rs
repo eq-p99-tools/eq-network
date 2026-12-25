@@ -45,7 +45,7 @@ use super::Entry;
 use eq_network_game::tasks::TaskCommand;
 use eq_network_game::{
     request::Request,
-    tasks::{offers::TaskOffers, CompletedTask, TaskSlot},
+    tasks::{offers::TaskOffers, CompletedList, TaskSlot},
     world::SpawnKind,
 };
 use std::{
@@ -82,7 +82,7 @@ impl Requests {
         &mut self,
         command: &ClientCommand,
         entries: &HashMap<TaskSlot, Entry>,
-        completed: Option<&[CompletedTask]>,
+        completed: Option<&CompletedList>,
         world: &World,
         out: &mut Out<'_, '_>,
     ) -> Handled {
@@ -118,7 +118,16 @@ impl Requests {
                 Ok(())
             }
             TaskCommand::AskHistory { index, .. } => {
-                let listed = completed.map_or(0, <[CompletedTask]>::len);
+                // EQEmu's ClientTaskState::SendTaskHistory indexes the original
+                // completion window, even when the list skipped definitions.
+                // We cannot tell which row would be returned for this index.
+                if completed.is_some_and(|list| list.rows.len() != list.count) {
+                    return Err(Refused::because(
+                        "This task list is incomplete, so its history indices are unknown.",
+                    )
+                    .into());
+                }
+                let listed = completed.map_or(0, |list| list.rows.len());
                 if usize::try_from(index).map_or(true, |index| index >= listed) {
                     return Err(Refused::because("No finished task is listed there.").into());
                 }

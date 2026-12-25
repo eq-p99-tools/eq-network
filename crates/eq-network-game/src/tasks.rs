@@ -490,13 +490,27 @@ pub fn completion(body: &[u8]) -> Result<TaskCompletion> {
     })
 }
 
-/// Reads `OP_CompletedTasks`.
+/// The count on the wire and the finished tasks actually sent.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CompletedList {
+    /// Number of recent completions before the server skips missing definitions.
+    pub count: usize,
+    /// Complete rows in wire order. Missing rows have no known position.
+    pub rows: Vec<CompletedTask>,
+}
+
+/// Reads the complete rows in `OP_CompletedTasks`. Use [`titanium`] to
+/// distinguish a list with omissions before asking for history by index.
 ///
 /// # Errors
 ///
-/// A list that is short, long, counts more than `EQEmu` sends, or has a
-/// title out of range.
+/// Rejects a partial row, trailing bytes, a count above the server limit
+/// or a title out of range.
 pub fn completed_list(body: &[u8]) -> Result<Vec<CompletedTask>> {
+    Ok(read_completed(body)?.rows)
+}
+
+fn read_completed(body: &[u8]) -> Result<CompletedList> {
     let mut record = Cursor::new(body);
     let count = usize::try_from(record.word("finished task count")?)
         .context("finished task count out of range")?;
@@ -521,7 +535,7 @@ pub fn completed_list(body: &[u8]) -> Result<Vec<CompletedTask>> {
         });
     }
     record.end("finished task list")?;
-    Ok(list)
+    Ok(CompletedList { count, rows: list })
 }
 
 /// Reads the server's `OP_CancelTask`: the entry it took out.
@@ -552,6 +566,8 @@ pub enum News {
     Concluded(TaskCompletion),
     /// The tasks the player has finished.
     Completed(Vec<CompletedTask>),
+    /// The server omitted rows. The displayed indices cannot identify history.
+    CompletedWithOmissions(CompletedList),
     /// The server took an entry out.
     Removed(TaskSlot),
     /// An NPC's offer of tasks.
@@ -571,7 +587,13 @@ pub fn titanium(opcode: u16, body: &[u8]) -> Option<Result<News>> {
         DESCRIPTION_OPCODE => description(body).map(News::Described),
         ACTIVITY_OPCODE => activity(body).map(News::Step),
         COMPLETION_OPCODE => completion(body).map(News::Concluded),
-        COMPLETED_OPCODE => completed_list(body).map(News::Completed),
+        COMPLETED_OPCODE => read_completed(body).map(|list| {
+            if list.rows.len() == list.count {
+                News::Completed(list.rows)
+            } else {
+                News::CompletedWithOmissions(list)
+            }
+        }),
         REMOVAL_OPCODE => removal(body).map(News::Removed),
         offers::OFFERS_OPCODE => offers::offers(body).map(News::Offered),
         offers::HISTORY_OPCODE => offers::history(body).map(News::History),
@@ -610,7 +632,7 @@ pub enum TaskCommand {
         at: TaskSlot,
     },
     /// Ask for the done steps of the finished task at this index of the
-    /// last finished list ([`offers`]).
+    /// last finished list ([`offers`]). Refused if the list omitted rows.
     AskHistory {
         /// The index in the last finished list.
         index: u32,
