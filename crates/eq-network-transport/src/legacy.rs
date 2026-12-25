@@ -4,7 +4,7 @@ use crate::clock;
 use crate::inbox::{Arrival, Inbox, Waker};
 use crate::modern::Application;
 use crate::socket::{read, timed_out};
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{ensure, Context, Result};
 use std::{
     collections::{HashMap, VecDeque},
     net::{SocketAddr, UdpSocket},
@@ -77,6 +77,12 @@ enum State {
     ServerClosed,
     Ended,
 }
+
+/// Both legacy closing flags arrived from the server. The flags give
+/// no reason for the close.
+#[derive(Debug, thiserror::Error)]
+#[error("server closed session")]
+pub struct ServerClosed;
 
 /// One legacy EQ UDP stream. Unlike the later Daybreak stream, it begins with
 /// an application packet and has no separate session negotiation datagram.
@@ -297,8 +303,8 @@ impl OldSession {
     /// # Errors
     ///
     /// Returns an error for malformed datagrams, protocol-limit violations,
-    /// timeouts, or UDP socket failures, and once the server has closed the
-    /// session and every packet it sent before that has been returned.
+    /// timeouts, or UDP socket failures. After a server close, the first
+    /// read past the last available message returns [`ServerClosed`].
     pub fn receive(&mut self) -> Result<Option<Application>> {
         self.turn(None)
     }
@@ -311,7 +317,8 @@ impl OldSession {
     /// # Errors
     ///
     /// Returns an error for malformed datagrams, protocol-limit violations,
-    /// timeouts, or UDP socket failures.
+    /// timeouts, or UDP socket failures. The same [`ServerClosed`] rule
+    /// applies as in [`Self::receive`].
     pub fn receive_until(&mut self, deadline: Instant) -> Result<Option<Application>> {
         self.turn(Some(deadline))
     }
@@ -338,10 +345,11 @@ impl OldSession {
         if let Some(application) = self.applications.pop_front() {
             return Ok(Some(application));
         }
-        if self.state != State::Open {
+        if self.state == State::ServerClosed {
             self.state = State::Ended;
-            bail!("server closed session");
+            return Err(ServerClosed.into());
         }
+        ensure!(self.state != State::Ended, "server closed session");
 
         if self.ack_pending && clock::since(self.last_ack) >= Duration::from_millis(100) {
             self.send_ack()?;
@@ -833,6 +841,19 @@ mod tests {
     fn assert_ended(session: &mut OldSession) {
         let error = session.receive().unwrap_err();
         assert_eq!(error.to_string(), "server closed session");
+        assert!(error.is::<ServerClosed>());
+        assert!(!session
+            .receive_until(Instant::now())
+            .unwrap_err()
+            .is::<ServerClosed>());
+    }
+
+    #[test]
+    fn a_local_close_does_not_claim_the_server_ended_the_session() {
+        let (mut stream, _peer) = session();
+        stream.close().unwrap();
+        assert!(!stream.receive().unwrap_err().is::<ServerClosed>());
+        assert!(!stream.send(0x1234, &[]).unwrap_err().is::<ServerClosed>());
     }
 
     /// A Mac world server sends the zone's address and closes right behind
