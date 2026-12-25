@@ -292,6 +292,22 @@ fn incoming_chat_does_not_restart_the_oldest_unanswered_send() {
     assert_eq!(near.session.unacknowledged_for(), seconds(30) + TURN);
 }
 
+/// Without the owner's shorter check, transport has its own deadline.
+#[test]
+fn the_chat_transport_backstop_counts_from_the_first_send() {
+    let mut simulation = Simulation::<Session>::even(&cut(Duration::ZERO, seconds(100)), 0);
+    simulation.sides[0].session.set_titanium_chat_timeouts();
+    simulation.send(0, message(0, 0));
+    simulation.turns(seconds(90));
+    simulation.turn();
+    assert_eq!(simulation.sides[0].ended, None);
+    simulation.turns(seconds(1));
+    assert_eq!(
+        simulation.sides[0].ended.as_deref(),
+        Some("server did not acknowledge a reliable packet")
+    );
+}
+
 #[test]
 fn a_titanium_world_ends_at_three_minutes_without_a_receive() {
     let mut simulation = Simulation::<Session>::even(&cut(Duration::ZERO, seconds(300)), 0);
