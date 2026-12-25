@@ -320,6 +320,14 @@ fn missing_definitions_can_shorten_a_finished_list_only_between_records() {
     let expected = completed_list(&completed_record(2, 2)).unwrap();
     assert_eq!(completed_list(&completed_record(3, 2)).unwrap(), expected);
     assert_eq!(completed_list(&completed_record(50, 0)).unwrap(), vec![]);
+    assert!(matches!(
+        titanium(COMPLETED_OPCODE, &completed_record(3, 2)),
+        Some(Ok(News::CompletedWithOmissions(CompletedList { count: 3, rows }))) if rows == expected
+    ));
+    assert!(matches!(
+        titanium(COMPLETED_OPCODE, &completed_record(2, 2)),
+        Some(Ok(News::Completed(rows))) if rows == expected
+    ));
     let complete = completed_record(3, 3);
     let boundary = completed_record(3, 2).len();
     for end in boundary + 1..complete.len() {
