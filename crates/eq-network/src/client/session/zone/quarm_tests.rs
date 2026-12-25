@@ -387,7 +387,7 @@ fn quarm_still_reports_death_when_a_bind_arrives_during_an_ordinary_transfer() {
     bind[132] = 2;
     let later = receive(eqmac(quarm::ZONE_TO_BIND, &bind));
     assert!(later.result.unwrap().is_none());
-    assert!(later.sent.is_empty());
+    assert_eq!(later.sent, []);
     assert_eq!(
         later
             .events
@@ -414,7 +414,7 @@ fn quarm_still_reports_death_when_a_bind_arrives_during_an_ordinary_transfer() {
         success: -2,
     })]);
     assert!(refused.result.unwrap().is_none());
-    assert!(refused.sent.is_empty());
+    assert_eq!(refused.sent, []);
     assert!(world.lifecycle.pending().is_none());
     assert!(world.lifecycle.is_dead());
     assert!(world.lifecycle.blocks_motion());
@@ -462,7 +462,7 @@ fn quarm_keeps_the_bind_request_when_the_server_sends_the_player_home_too() {
         )
     });
     assert!(second.result.unwrap().is_none());
-    assert!(second.sent.is_empty());
+    assert_eq!(second.sent, []);
     assert!(!second.events.iter().any(|e| matches!(
         e,
         ClientEvent::World(

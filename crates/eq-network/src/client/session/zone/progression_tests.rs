@@ -747,7 +747,7 @@ fn eqmac_ignores_a_local_move_until_the_zone_has_answered() {
         body[8..12].copy_from_slice(&23_f32.to_le_bytes());
         let second = receive(eqmac(ZONE_CHANGE_REQUEST, &body));
         assert!(second.result.unwrap().is_none());
-        assert!(second.sent.is_empty());
+        assert_eq!(second.sent, []);
         assert!(!second.events.iter().any(|event| matches!(
             event,
             ClientEvent::World(WorldEvent::ZoneTransfer(_) | WorldEvent::SameZoneRelocated(_))
@@ -760,7 +760,7 @@ fn eqmac_ignores_a_local_move_until_the_zone_has_answered() {
             success: -2,
         })]);
         assert!(refused.result.unwrap().is_none());
-        assert!(refused.sent.is_empty());
+        assert_eq!(refused.sent, []);
         let fresh = receive(eqmac(ZONE_CHANGE_REQUEST, &body));
         assert!(fresh.result.unwrap().is_none());
         assert!(fresh
