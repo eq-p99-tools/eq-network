@@ -428,6 +428,16 @@ ordinary interval. Login steps, reliable sends and zone entry keep their
 own deadlines. Hosts using the transport directly can select this limit
 after negotiation with `Session::set_titanium_world_timeouts`.
 
+## A legacy server closes the connection
+
+When a TAKP or Quarm server closes the connection, the session still
+delivers earlier messages and lets the host answer them. On the first
+read past the last available message, the error keeps its text
+`server closed session` and carries `eq_network::old_transport::ServerClosed`.
+With reconnects off, match `RunError::Failed(error)` and check
+`error.is::<ServerClosed>()`. A local stop, silence alone or another read
+after the end does not carry this type. The flags give no reason for the close.
+
 ## Local addresses at world login
 
 On a P99 world login request the session asks the configured

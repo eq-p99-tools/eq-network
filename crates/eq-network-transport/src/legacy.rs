@@ -4,7 +4,7 @@ use crate::clock;
 use crate::inbox::{Arrival, Inbox, Waker};
 use crate::modern::Application;
 use crate::socket::{read, timed_out};
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{ensure, Context, Result};
 use std::{
     collections::{HashMap, VecDeque},
     net::{SocketAddr, UdpSocket},
@@ -303,8 +303,8 @@ impl OldSession {
     /// # Errors
     ///
     /// Returns an error for malformed datagrams, protocol-limit violations,
-    /// timeouts, or UDP socket failures, and once the server has closed the
-    /// session and every packet it sent before that has been returned.
+    /// timeouts, or UDP socket failures. After a server close, the first
+    /// read past the last available message returns [`ServerClosed`].
     pub fn receive(&mut self) -> Result<Option<Application>> {
         self.turn(None)
     }
@@ -317,7 +317,8 @@ impl OldSession {
     /// # Errors
     ///
     /// Returns an error for malformed datagrams, protocol-limit violations,
-    /// timeouts, or UDP socket failures.
+    /// timeouts, or UDP socket failures. The same [`ServerClosed`] rule
+    /// applies as in [`Self::receive`].
     pub fn receive_until(&mut self, deadline: Instant) -> Result<Option<Application>> {
         self.turn(Some(deadline))
     }
@@ -344,10 +345,11 @@ impl OldSession {
         if let Some(application) = self.applications.pop_front() {
             return Ok(Some(application));
         }
-        if self.state != State::Open {
+        if self.state == State::ServerClosed {
             self.state = State::Ended;
-            bail!("server closed session");
+            return Err(ServerClosed.into());
         }
+        ensure!(self.state != State::Ended, "server closed session");
 
         if self.ack_pending && clock::since(self.last_ack) >= Duration::from_millis(100) {
             self.send_ack()?;
