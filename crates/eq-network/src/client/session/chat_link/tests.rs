@@ -401,7 +401,7 @@ fn a_link_ends_once_when_a_command_waits_past_30_seconds_even_with_incoming_traf
     assert_eq!(
         news,
         [
-            News::Why("the server did not acknowledge a reliable packet".to_owned()),
+            News::Why("a chat acknowledgment was overdue".to_owned()),
             News::Link(ChannelLink::Lost {
                 reason: LinkLoss::Dropped
             })

@@ -446,10 +446,7 @@ fn run(thread: &Thread) -> Option<LinkLoss> {
             return Some(LinkLoss::Login);
         }
         if up && overdue(&*transport, &mut checked, *ack_check, Instant::now()) {
-            why(
-                thread,
-                "the server did not acknowledge a reliable packet".to_owned(),
-            );
+            why(thread, "a chat acknowledgment was overdue".to_owned());
             let _ = transport.close();
             return Some(LinkLoss::Dropped);
         }
