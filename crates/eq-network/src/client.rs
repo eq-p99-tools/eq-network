@@ -493,7 +493,8 @@ pub enum RunError {
     #[error(transparent)]
     Terminated(SessionTermination),
     /// The connection, the protocol or the run's configuration failed, and
-    /// reconnecting is off or its attempts are spent. Its words say how.
+    /// reconnecting is off or its attempts are spent. For a received
+    /// legacy close the cause is [`crate::old_transport::ServerClosed`].
     #[error(transparent)]
     Failed(anyhow::Error),
 }
@@ -1011,7 +1012,7 @@ impl Client {
     ///
     /// Returns [`RunError::Login`] for rejected credentials,
     /// [`RunError::Handler`] with the handler's own error,
-    /// [`RunError::Terminated`] when the server ended the session, and
+    /// [`RunError::Terminated`] when the server ended a modern session, and
     /// [`RunError::Failed`] for the connection, the protocol or the run's
     /// configuration.
     pub fn run(
