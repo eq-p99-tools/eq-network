@@ -50,9 +50,24 @@ pub(super) const OUTBOUND: usize = 16;
 /// bound.
 pub(super) const INBOUND: usize = 256;
 
+pub(super) trait ChatTransport: Transport + Send {
+    fn established(&mut self);
+    fn unanswered_for(&self) -> Duration;
+}
+
+impl ChatTransport for crate::transport::Session {
+    fn established(&mut self) {
+        self.set_titanium_chat_timeouts();
+    }
+
+    fn unanswered_for(&self) -> Duration {
+        self.unacknowledged_for()
+    }
+}
+
 /// Opens the transport to the chat server a login names.
 pub(super) type Connect =
-    dyn Fn(&Login, bool, &AtomicBool) -> Result<Box<dyn Transport + Send>, LinkLoss> + Send + Sync;
+    dyn Fn(&Login, bool, &AtomicBool) -> Result<Box<dyn ChatTransport>, LinkLoss> + Send + Sync;
 
 // Every opcode the link sends fits the chat stream's one byte, which the
 // transport would otherwise refuse with an error rather than cut short.
@@ -72,12 +87,12 @@ fn connect(
     login: &Login,
     local_only: bool,
     stop: &AtomicBool,
-) -> Result<Box<dyn Transport + Send>, LinkLoss> {
+) -> Result<Box<dyn ChatTransport>, LinkLoss> {
     let server = login.server();
     let address = crate::client::endpoint(&server.host, server.port, local_only, None)
         .map_err(|_| LinkLoss::Address)?;
     crate::transport::Session::connect_cancellable(address, false, stop)
-        .map(|session| Box::new(session.with_one_byte_opcodes()) as Box<dyn Transport + Send>)
+        .map(|session| Box::new(session.with_one_byte_opcodes()) as Box<dyn ChatTransport>)
         .map_err(|_| LinkLoss::Connect)
 }
 
@@ -358,7 +373,7 @@ struct Thread {
 
 /// The program's keep-alive check (read R49-12 a): once every `every`,
 /// whether the server has been silent past [`SILENCE_LIMIT_SECS`].
-fn silent(transport: &dyn Transport, checked: &mut Instant, every: Duration) -> bool {
+fn silent(transport: &dyn ChatTransport, checked: &mut Instant, every: Duration) -> bool {
     if checked.elapsed() < every {
         return false;
     }

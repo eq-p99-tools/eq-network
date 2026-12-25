@@ -29,9 +29,9 @@ enum Stub {
     Floods,
     /// Takes the login, then waits long in each receive.
     Slow,
-    /// Takes the login, then says nothing for 31 whole seconds.
-    Silent,
-    /// Takes the login, then says nothing for 30 whole seconds.
+    /// Still sends to us but does not acknowledge our command.
+    Unanswered,
+    /// Says nothing for over three minutes.
     Quiet,
 }
 
@@ -41,6 +41,7 @@ struct Fake {
     script: VecDeque<Application>,
     sent: Sent,
     logged_in: bool,
+    established: bool,
 }
 
 fn strings(parts: &[&str]) -> Vec<u8> {
@@ -60,7 +61,7 @@ impl Transport for Fake {
                 | Stub::Drops
                 | Stub::Floods
                 | Stub::Slow
-                | Stub::Silent
+                | Stub::Unanswered
                 | Stub::Quiet => {
                     self.script.push_back(Application {
                         opcode: chat_server::LOGIN_OPCODE,
@@ -94,7 +95,7 @@ impl Transport for Fake {
                 | Stub::Rubbish
                 | Stub::Drops
                 | Stub::Slow
-                | Stub::Silent
+                | Stub::Unanswered
                 | Stub::Quiet => {}
             }
         }
@@ -122,10 +123,35 @@ impl Transport for Fake {
 
     fn last_received_seconds(&self) -> u64 {
         match self.stub {
-            Stub::Silent if self.logged_in => 31,
-            Stub::Quiet if self.logged_in => 30,
+            Stub::Quiet if self.logged_in => 181,
             _ => 0,
         }
+    }
+}
+
+impl ChatTransport for Fake {
+    fn established(&mut self) {
+        assert!(self.logged_in);
+        assert!(!self.established);
+        self.established = true;
+    }
+
+    fn unanswered_for(&self) -> Duration {
+        assert!(self.established);
+        if self
+            .sent
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(op, _)| *op == chat_server::COMMAND_OPCODE)
+        {
+            match self.stub {
+                Stub::Unanswered => return Duration::from_millis(30_001),
+                Stub::Quiet => return Duration::from_secs(30),
+                _ => {}
+            }
+        }
+        Duration::ZERO
     }
 }
 
@@ -154,7 +180,8 @@ fn link_waiting(stub: Option<Stub>, wait: Duration) -> (Arc<ChatLink>, Sent, Arc
             script: VecDeque::new(),
             sent: Arc::clone(&into),
             logged_in: false,
-        }) as Box<dyn Transport + Send>)
+            established: false,
+        }) as Box<dyn ChatTransport>)
     }))
     .waiting(wait);
     (Arc::new(link), sent, connects)
@@ -361,44 +388,48 @@ fn a_camp_or_the_character_list_ends_the_link_and_its_thread() {
 }
 
 #[test]
-fn a_link_ends_once_after_more_than_30_seconds_of_silence_and_not_at_30() {
-    let checking = |stub, every| {
-        let (made, sent, connects) = link(Some(stub));
-        let made = Arc::new(Arc::into_inner(made).unwrap().checking(every));
-        (made, sent, connects)
-    };
-    // Past 30 whole seconds without a word, the check ends the link
-    // once, closing it and sending nothing more (read R49-12 a).
-    let (silent, sent, connects) = checking(Stub::Silent, Duration::from_millis(10));
-    silent.open(login(), false);
-    let news = until(&silent, |news| {
+fn a_link_ends_once_when_a_command_waits_past_30_seconds_even_with_incoming_traffic() {
+    let (made, sent, connects) = link(Some(Stub::Unanswered));
+    let active = Arc::into_inner(made).unwrap().checking(Duration::ZERO);
+    active.open(login(), false);
+    until(&active, |news| news.contains(&News::Link(ChannelLink::Up)));
+    active.send("/list").unwrap();
+    let news = until(&active, |news| {
         news.iter()
             .any(|n| matches!(n, News::Link(ChannelLink::Lost { .. })))
     });
     assert_eq!(
         news,
         [
-            News::Link(ChannelLink::Up),
-            News::Why("the server was silent too long".to_owned()),
+            News::Why("the server did not acknowledge a reliable packet".to_owned()),
             News::Link(ChannelLink::Lost {
                 reason: LinkLoss::Dropped
             })
         ]
     );
-    assert!(eventually(|| !silent.running()));
+    assert!(eventually(|| !active.running()));
     let sent = sent.lock().unwrap().clone();
-    assert_eq!(sent.len(), 2, "the login and the close only");
-    assert_eq!(sent[1].0, CLOSED);
+    assert_eq!(sent.len(), 3, "login, command and close only");
+    assert_eq!(sent[1].0, chat_server::COMMAND_OPCODE);
+    assert_eq!(sent[2].0, CLOSED);
     assert_eq!(*connects.lock().unwrap(), 1);
-    // At 30 seconds it stays up, however often it checks.
-    let (quiet, _, _) = checking(Stub::Quiet, Duration::from_millis(5));
+    assert_eq!(active.drain(), []);
+}
+
+#[test]
+fn a_quiet_link_with_nothing_outstanding_or_exactly_30_seconds_pending_stays_up() {
+    let (made, sent, _) = link(Some(Stub::Quiet));
+    let quiet = Arc::into_inner(made).unwrap().checking(Duration::ZERO);
     quiet.open(login(), false);
     until(&quiet, |news| news.contains(&News::Link(ChannelLink::Up)));
-    std::thread::sleep(Duration::from_millis(60));
-    assert!(quiet.running());
-    assert_eq!(quiet.drain(), []);
-    quiet.send("/list").unwrap();
+    for count in 2..=3 {
+        quiet.send("/list").unwrap();
+        assert!(eventually(|| sent.lock().unwrap().len() >= count));
+        assert!(quiet.running());
+        assert_eq!(quiet.drain(), []);
+    }
     quiet.close();
+    assert_eq!(sent.lock().unwrap().last().unwrap().0, CLOSED);
 }
 
 #[test]
@@ -451,7 +482,8 @@ fn closing_never_waits_on_a_connect_that_cannot_be_cut_short() {
             script: VecDeque::new(),
             sent: Arc::clone(&into),
             logged_in: false,
-        }) as Box<dyn Transport + Send>)
+            established: false,
+        }) as Box<dyn ChatTransport>)
     }));
     link.open(login(), false);
     std::thread::sleep(Duration::from_millis(20));

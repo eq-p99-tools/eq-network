@@ -192,6 +192,11 @@ impl Session {
         self.timeouts = Timeouts::TitaniumWorld;
     }
 
+    /// Select the established Titanium chat connection deadlines.
+    pub const fn set_titanium_chat_timeouts(&mut self) {
+        self.timeouts = Timeouts::Standard;
+    }
+
     /// Use Titanium zone deadlines after UDP negotiation. Receive silence
     /// and a missing acknowledgment each have their own three-minute clock.
     /// Resending does not extend the lifetime of a packet.
@@ -254,9 +259,16 @@ impl Session {
     /// acknowledged was first sent; 0 when it has acknowledged them all.
     #[must_use]
     pub fn unacknowledged_seconds(&self) -> u64 {
+        self.unacknowledged_for().as_secs()
+    }
+
+    /// How long the oldest unacknowledged reliable packet has been waiting
+    /// since its first send. Zero if the server has acknowledged them all.
+    #[must_use]
+    pub fn unacknowledged_for(&self) -> Duration {
         self.pending
             .front()
-            .map_or(0, |oldest| clock::since(oldest.first_sent).as_secs())
+            .map_or(Duration::ZERO, |oldest| clock::since(oldest.first_sent))
     }
 
     /// The session's round trip times so far ([`PingTimes`]).
