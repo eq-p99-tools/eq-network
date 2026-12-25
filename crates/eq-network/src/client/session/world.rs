@@ -81,9 +81,8 @@ fn crc1(
     body[46] = 27;
     put_string(&mut body[50..66], &identity.hostname)?;
     put_string(&mut body[66..82], &identity.username)?;
-    // The P99 Titanium module takes the sorted IPv4 table, omitting
-    // unspecified entries. Keep the old two-address order for hosts that
-    // supply no table, even when the connection sorts before loopback.
+    // Sort a supplied list in network byte order without unspecified
+    // entries. With no list, keep loopback then the connection address.
     addresses.retain(|address| !address.is_unspecified());
     if addresses.is_empty() {
         addresses.push(std::net::Ipv4Addr::LOCALHOST);
