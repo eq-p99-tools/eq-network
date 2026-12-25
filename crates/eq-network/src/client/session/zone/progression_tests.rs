@@ -729,7 +729,50 @@ fn a_second_offer_cannot_move_the_player_locally_until_the_first_is_answered() {
 }
 
 #[test]
-fn another_offer_does_not_renew_the_zone_deadline_or_change_mac_handling() {
+fn eqmac_ignores_a_local_move_until_the_zone_has_answered() {
+    use eq_network_game::{message::eqmac, quarm::ZONE_CHANGE_REQUEST};
+    for protocol in [ServerProtocol::Quarm, ServerProtocol::Takp] {
+        let mut visit = Visit::on(protocol);
+        let mut receive = |messages| {
+            testing::run_on(servers::server_type(protocol).wire(), |out| {
+                hear(messages, &mut visit.features, &mut visit.world, out, true)
+            })
+        };
+        let mut body = [0; 24];
+        body[0] = 8;
+        let first = receive(eqmac(ZONE_CHANGE_REQUEST, &body));
+        assert!(first.result.unwrap().is_none());
+        assert_eq!(first.sent.len(), 1);
+        body[0] = 4;
+        body[8..12].copy_from_slice(&23_f32.to_le_bytes());
+        let second = receive(eqmac(ZONE_CHANGE_REQUEST, &body));
+        assert!(second.result.unwrap().is_none());
+        assert!(second.sent.is_empty());
+        assert!(!second.events.iter().any(|event| matches!(
+            event,
+            ClientEvent::World(WorldEvent::ZoneTransfer(_) | WorldEvent::SameZoneRelocated(_))
+        )));
+        let refused = receive(vec![Message::ZoneAnswer(ZoneAnswer {
+            character: "Tester".into(),
+            zone_id: 8,
+            instance_id: 0,
+            position: None,
+            success: -2,
+        })]);
+        assert!(refused.result.unwrap().is_none());
+        assert!(refused.sent.is_empty());
+        let fresh = receive(eqmac(ZONE_CHANGE_REQUEST, &body));
+        assert!(fresh.result.unwrap().is_none());
+        assert!(fresh
+            .events
+            .iter()
+            .any(|event| matches!(event, ClientEvent::World(WorldEvent::SameZoneRelocated(_)))));
+        assert!(visit.world.lifecycle.pending().is_none());
+    }
+}
+
+#[test]
+fn another_offer_does_not_end_the_session_or_renew_the_zone_deadline() {
     for protocol in [
         ServerProtocol::EqEmu,
         ServerProtocol::Project1999,
@@ -763,13 +806,7 @@ fn another_offer_does_not_renew_the_zone_deadline_or_change_mac_handling() {
         assert_eq!(first.sent.len(), 1);
         offer.zone_id = 9;
         let later = receive(&offer, 44);
-        if matches!(protocol, ServerProtocol::Quarm | ServerProtocol::Takp) {
-            assert!(
-                matches!(later.result, Err(error) if error.to_string() == "conflicting zone transfer offer")
-            );
-        } else {
-            assert!(later.result.unwrap().is_none());
-        }
+        assert!(later.result.unwrap().is_none());
         assert_eq!(later.sent, []);
         let state = &visit.world.lifecycle;
         assert_eq!(state.pending().unwrap().zone_id, 8);
