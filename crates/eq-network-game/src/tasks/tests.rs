@@ -290,7 +290,7 @@ fn completed_record(count: u32, entries: usize) -> Vec<u8> {
 }
 
 #[test]
-fn the_finished_list_reads_up_to_fifty_and_its_count_must_match() {
+fn the_finished_list_reads_at_most_the_count_and_never_more_than_fifty() {
     let list = completed_list(&completed_record(2, 2)).unwrap();
     assert_eq!(
         list,
@@ -310,9 +310,21 @@ fn the_finished_list_reads_up_to_fifty_and_its_count_must_match() {
     assert_eq!(completed_list(&completed_record(0, 0)).unwrap(), vec![]);
     assert_eq!(completed_list(&completed_record(50, 50)).unwrap().len(), 50);
     assert!(completed_list(&completed_record(51, 51)).is_err());
-    assert!(completed_list(&completed_record(3, 2)).is_err());
+    assert!(completed_list(&completed_record(51, 0)).is_err());
     assert!(completed_list(&completed_record(1, 2)).is_err());
     assert!(completed_list(&[]).is_err());
+}
+
+#[test]
+fn missing_definitions_can_shorten_a_finished_list_only_between_records() {
+    let expected = completed_list(&completed_record(2, 2)).unwrap();
+    assert_eq!(completed_list(&completed_record(3, 2)).unwrap(), expected);
+    assert_eq!(completed_list(&completed_record(50, 0)).unwrap(), vec![]);
+    let complete = completed_record(3, 3);
+    let boundary = completed_record(3, 2).len();
+    for end in boundary + 1..complete.len() {
+        assert!(completed_list(&complete[..end]).is_err(), "end {end}");
+    }
 }
 
 #[test]
