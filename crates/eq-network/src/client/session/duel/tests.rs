@@ -338,7 +338,7 @@ fn the_card_never_names_a_challenger_gone_from_the_zone() {
         feature.observe(&challenge(12), &mut world, out)
     }))
     .unwrap();
-    // A challenger's departure doesn't clear the program's state.
+    // The host can still answer an old question after its closure.
     testing::run(|out| feature.observe(&Message::Event(WorldEvent::Despawn(12)), &mut world, out));
     let mut gone = World::new(5);
     gone.admitted = world.admitted;

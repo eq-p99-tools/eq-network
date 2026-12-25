@@ -342,7 +342,15 @@ impl ProgramDuel {
     /// before it the challenge lapses. Either way all is forgotten
     /// (R49-6d). The `EQMac` program has no such case (read 11h).
     fn departed(&mut self, spawn: u16, out: &mut Out<'_, '_>) -> Result<()> {
-        if self.eqmac() || !self.partner(spawn) {
+        if self.eqmac() {
+            return Ok(());
+        }
+        if !self.partner(spawn) {
+            // Our question cannot be answered once its challenger is gone.
+            // Release it locally so another challenge can be considered.
+            if self.incoming == Some(spawn) {
+                return self.clear(out);
+            }
             return Ok(());
         }
         let news = if self.active {
