@@ -78,6 +78,12 @@ enum State {
     Ended,
 }
 
+/// Both legacy closing flags arrived from the server. The flags give
+/// no reason for the close.
+#[derive(Debug, thiserror::Error)]
+#[error("server closed session")]
+pub struct ServerClosed;
+
 /// One legacy EQ UDP stream. Unlike the later Daybreak stream, it begins with
 /// an application packet and has no separate session negotiation datagram.
 pub struct OldSession {
@@ -833,6 +839,19 @@ mod tests {
     fn assert_ended(session: &mut OldSession) {
         let error = session.receive().unwrap_err();
         assert_eq!(error.to_string(), "server closed session");
+        assert!(error.is::<ServerClosed>());
+        assert!(!session
+            .receive_until(Instant::now())
+            .unwrap_err()
+            .is::<ServerClosed>());
+    }
+
+    #[test]
+    fn a_local_close_does_not_claim_the_server_ended_the_session() {
+        let (mut stream, _peer) = session();
+        stream.close().unwrap();
+        assert!(!stream.receive().unwrap_err().is::<ServerClosed>());
+        assert!(!stream.send(0x1234, &[]).unwrap_err().is::<ServerClosed>());
     }
 
     /// A Mac world server sends the zone's address and closes right behind
