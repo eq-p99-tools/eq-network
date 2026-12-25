@@ -295,7 +295,10 @@ A waiting challenge also comes as `WorldEvent::DuelOffer` with a
 it only as a setting that says it departs from the original. Answer it
 with `DuelCommand::Answer`, copying `id` into `offer_id`. A yes sends
 exactly what `/duel` at the challenger sends. A no forgets the challenge
-here and sends nothing: Titanium has no decline. It closes with
+here and sends nothing: Titanium has no decline. If a waiting challenger
+leaves the zone, the session also forgets that unanswered challenge locally.
+This lets the host take a fresh challenge without sending a refusal or
+announcing a forfeit. The question closes with
 `WorldEvent::ConsentClosed`, `AnswerSent` after an answer and
 `Interrupted` when the duel state is forgotten. A stale answer, or one naming a
 challenger gone from the zone, is refused and sends nothing (ours:
