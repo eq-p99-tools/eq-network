@@ -419,6 +419,15 @@ this off, and the `EQMac` and RoF2 generations get no catalog here. The
 server's `OP_LogServer` words, which the program reads for the zone term,
 are taken as 0 (stock `EQEmu`'s) until they reach the zone session.
 
+## Waiting at character selection
+
+On a Titanium world connection the session allows three minutes without
+a reply or other incoming traffic. This lets a quiet character selection
+survive a lost statistics request or reply. The client still asks at the
+ordinary interval. Login steps, reliable sends and zone entry keep their
+own deadlines. Hosts using the transport directly can select this limit
+after negotiation with `Session::set_titanium_world_timeouts`.
+
 ## Local addresses at world login
 
 On a P99 world login request the session asks the configured

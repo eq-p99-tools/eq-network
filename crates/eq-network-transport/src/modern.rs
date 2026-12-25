@@ -59,28 +59,30 @@ const READ_TIMEOUT: Duration = Duration::from_millis(50);
 const RELIABLE_RETRY_INTERVAL: Duration = Duration::from_secs(1);
 const MAX_RELIABLE_ATTEMPTS: u8 = 15;
 
-// Titanium gives an established zone connection and each outstanding
-// reliable packet the same lifetime, measured from different events.
-const TITANIUM_ZONE_LIMIT: Duration = Duration::from_secs(180);
+// Titanium's world and zone connections share the receive limit set
+// by the connection manager. In a zone we also use this duration for
+// an outstanding reliable packet, measured from its first send.
+const TITANIUM_LIMIT: Duration = Duration::from_secs(180);
 
 #[derive(Clone, Copy)]
 enum Timeouts {
     Standard,
+    TitaniumWorld,
     TitaniumZone,
 }
 
 impl Timeouts {
     fn retry_allowed(self, pending: &Pending, now: Instant) -> bool {
         match self {
-            Self::Standard => pending.attempts < MAX_RELIABLE_ATTEMPTS,
-            Self::TitaniumZone => now.duration_since(pending.first_sent) <= TITANIUM_ZONE_LIMIT,
+            Self::Standard | Self::TitaniumWorld => pending.attempts < MAX_RELIABLE_ATTEMPTS,
+            Self::TitaniumZone => now.duration_since(pending.first_sent) <= TITANIUM_LIMIT,
         }
     }
 
     const fn silence_limit(self) -> Duration {
         match self {
             Self::Standard => Duration::from_secs(60),
-            Self::TitaniumZone => TITANIUM_ZONE_LIMIT,
+            Self::TitaniumWorld | Self::TitaniumZone => TITANIUM_LIMIT,
         }
     }
 }
@@ -184,10 +186,10 @@ pub struct Session {
 }
 
 impl Session {
-    /// Select the receive limit for a negotiated Titanium world connection.
-    /// Login steps and reliable sends keep their own deadlines.
+    /// Allow three minutes without a receive on a negotiated Titanium world
+    /// connection. Login steps and reliable sends keep their own deadlines.
     pub const fn set_titanium_world_timeouts(&mut self) {
-        self.timeouts = Timeouts::Standard;
+        self.timeouts = Timeouts::TitaniumWorld;
     }
 
     /// Use Titanium zone deadlines after UDP negotiation. Receive silence
