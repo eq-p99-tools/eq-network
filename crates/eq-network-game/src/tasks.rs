@@ -506,6 +506,11 @@ pub fn completed_list(body: &[u8]) -> Result<Vec<CompletedTask>> {
     );
     let mut list = Vec::with_capacity(count);
     for _ in 0..count {
+        // EQEmu's SendCompletedTasksToClient counts the most recent entries,
+        // but skips missing definitions when sizing and writing the list.
+        if record.at == body.len() {
+            break;
+        }
         let task_id = record.word("finished task's number")?;
         let title = record.string(TITLE_LONGEST, "finished task's title")?;
         let completed_at = record.word("finished task's time")?;
