@@ -1,11 +1,12 @@
 //! Connections that stop for a while, or for good.
 
 use super::{
-    converse, for_both_generations, message, millis, seconds, Conditions, End, Side, Simulation,
-    TURN,
+    converse, for_both_generations, message, millis, seconds, seeds, Conditions, End, Side,
+    Simulation, TURN,
 };
 use crate::{
     clock::held::HeldClock,
+    legacy::OldSession,
     modern::{Session, SessionTermination},
 };
 use std::time::Duration;
@@ -97,6 +98,31 @@ fn a_zone_arrival_waits_whole_behind_one_lost_packet() {
     simulation.settle(Session::RETRY);
     let sent = simulation.tallies()[1].offered;
     assert_eq!(sent, packets + 1, "{packets} packets");
+}
+
+/// A Mac server closes right behind its last messages, and its closing
+/// packet may arrive before some of them.
+#[test]
+fn a_closing_packet_that_overtakes_messages_loses_none() {
+    let conditions = Conditions {
+        delay: millis(40),
+        jitter: millis(300),
+        ..Conditions::default()
+    };
+    for seed in seeds() {
+        let mut simulation = Simulation::<OldSession>::even(&conditions, seed);
+        converse(&mut simulation, seconds(1));
+        simulation.sides[1].session.close().unwrap();
+        simulation.turns(seconds(1));
+        let [client, server] = &simulation.sides;
+        assert_eq!(
+            client.received,
+            server.sent.len(),
+            "{}",
+            simulation.report()
+        );
+        assert_eq!(client.ended.as_deref(), Some("server closed session"));
+    }
 }
 
 /// A Titanium zone waits three minutes, not fifteen seconds.

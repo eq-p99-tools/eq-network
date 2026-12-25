@@ -86,3 +86,29 @@ Use the single consolidated build after integrating the profile-skills fix:
 4. Check P99 login, selection dwell, admission and normal camp with its unchanged
    modern transport. Separately exercise TAKP startup/dwell when its fixture is
    available; source comparison is not live compatibility validation.
+
+## The server's closing packet
+
+TAKP and Quarm close a session right behind their last message, without
+waiting until that is acknowledged. TAKP's world sends the zone's address and
+closes
+([`Clearance`, lines 1074-1084](https://github.com/EQMacEmu/Server/blob/c905527b09e5681e77b209fadaf12531e13e7cde/world/client.cpp#L1074-L1084)),
+and the zones of both answer a camp and close. The closing packet has its
+number in the reliable order, after everything sent before it:
+[`tx_send_fin`](https://github.com/EQMacEmu/Server/blob/c905527b09e5681e77b209fadaf12531e13e7cde/submodules/rdplib/src/tx.c#L791-L823)
+on TAKP, and
+[`MakeClosePacket`](https://github.com/SecretsOTheP/EQMacEmu/blob/c2cd2651045ab063b236b08f3a9e83cbf10289e9/common/eq_stream.cpp#L2246-L2258)
+on Quarm. Both go on repeating what is missing after it.
+
+`OldSession` had ended the session with the closing packet, whatever was still
+on its way. Where the zone's address was lost or slower than the closing
+packet, the zone change failed. Now the closing packet waits for everything
+before it, as in the original clients: a FIN "is held until every reliable ID
+through the FIN is present"
+([rdplib's protocol description](https://github.com/solar984/rdp/blob/4de42fed009da7e999326ab27df36185c9b2b562/docs/PROTOCOL.md#receiving-stop-and-fin)).
+Until the owner has taken the last message it can still send, so a feature
+that answers one of them does not end the session early.
+
+A server that is gone never fills the gap. The session then ends after five
+seconds without any datagram. That limit is our choice: Quarm repeats every
+450 ms while it closes, and TAKP after a few round trips.

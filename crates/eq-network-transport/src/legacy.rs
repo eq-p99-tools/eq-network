@@ -4,7 +4,7 @@ use crate::clock;
 use crate::inbox::{Arrival, Inbox, Waker};
 use crate::modern::Application;
 use crate::socket::{read, timed_out};
-use anyhow::{ensure, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use std::{
     collections::{HashMap, VecDeque},
     net::{SocketAddr, UdpSocket},
@@ -23,6 +23,11 @@ const MAX_FRAGMENT_GROUPS: usize = 16;
 const WINDOW: usize = 2048;
 /// How long a read of the socket waits for a datagram.
 const READ_TIMEOUT: Duration = Duration::from_millis(50);
+/// How long a server that has closed may be silent while something it sent
+/// before that is still missing. Our choice: Quarm repeats it every 450 ms
+/// (`EQOldStream::SendPacketQueue`) and TAKP after a few round trips, so by
+/// then several repeats are lost, or the server is gone.
+const CLOSING_SILENCE: Duration = Duration::from_secs(5);
 
 const A_ARQ: u8 = 1 << 1;
 const A_CLOSING_1: u8 = 1 << 2;
@@ -57,6 +62,22 @@ struct Decoded {
     body: Vec<u8>,
 }
 
+impl Decoded {
+    /// Whether the sender closes the stream with this packet.
+    const fn closes(&self) -> bool {
+        self.header_a & (A_CLOSING_1 | A_CLOSING_2) == (A_CLOSING_1 | A_CLOSING_2)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum State {
+    Open,
+    /// The server has closed, and all it sent before that is here. The
+    /// session ends once its owner has taken the last application.
+    ServerClosed,
+    Ended,
+}
+
 /// One legacy EQ UDP stream. Unlike the later Daybreak stream, it begins with
 /// an application packet and has no separate session negotiation datagram.
 pub struct OldSession {
@@ -81,7 +102,7 @@ pub struct OldSession {
     fragments: HashMap<u16, Fragment>,
     applications: VecDeque<Application>,
     last_receive: Instant,
-    closed: bool,
+    state: State,
 }
 
 impl OldSession {
@@ -126,7 +147,7 @@ impl OldSession {
             fragments: HashMap::new(),
             applications: VecDeque::new(),
             last_receive: clock::now(),
-            closed: false,
+            state: State::Open,
         }
     }
 
@@ -159,7 +180,7 @@ impl OldSession {
     /// Returns an error when the session is closed, a protocol limit is
     /// exceeded, or the UDP socket cannot send a fragment.
     pub fn send(&mut self, opcode: u16, body: &[u8]) -> Result<()> {
-        ensure!(!self.closed, "session is closed");
+        ensure!(self.state != State::Ended, "session is closed");
         ensure!(body.len() <= MAX_APPLICATION, "application too large");
         if body.len() < FRAGMENT_NEXT {
             self.send_part(Some(opcode), body, None, true)?;
@@ -276,7 +297,8 @@ impl OldSession {
     /// # Errors
     ///
     /// Returns an error for malformed datagrams, protocol-limit violations,
-    /// timeouts, or UDP socket failures.
+    /// timeouts, or UDP socket failures, and once the server has closed the
+    /// session and every packet it sent before that has been returned.
     pub fn receive(&mut self) -> Result<Option<Application>> {
         self.turn(None)
     }
@@ -316,7 +338,10 @@ impl OldSession {
         if let Some(application) = self.applications.pop_front() {
             return Ok(Some(application));
         }
-        ensure!(!self.closed, "server closed session");
+        if self.state != State::Open {
+            self.state = State::Ended;
+            bail!("server closed session");
+        }
 
         if self.ack_pending && clock::since(self.last_ack) >= Duration::from_millis(100) {
             self.send_ack()?;
@@ -355,6 +380,11 @@ impl OldSession {
         if let Some(packet) = packet {
             self.last_receive = clock::now();
             self.process(packet)?;
+        } else if clock::since(self.last_receive) >= CLOSING_SILENCE
+            && self.reorder.values().any(Decoded::closes)
+        {
+            // What it sent before closing is lost for good.
+            self.state = State::ServerClosed;
         }
         Ok(self.applications.pop_front())
     }
@@ -397,10 +427,6 @@ impl OldSession {
                 }
             }
         }
-        if packet.header_a & (A_CLOSING_1 | A_CLOSING_2) == (A_CLOSING_1 | A_CLOSING_2) {
-            self.closed = true;
-            return Ok(());
-        }
 
         let Some(arq) = packet.arq else {
             return self.deliver(packet);
@@ -430,6 +456,10 @@ impl OldSession {
             let distance = arq.wrapping_sub(expected);
             if distance >= 32768 {
                 self.ack_pending = true;
+                if packet.closes() {
+                    // No repeat: the session would have ended with the first.
+                    self.state = State::ServerClosed;
+                }
                 return Ok(());
             }
             ensure!(
@@ -459,6 +489,10 @@ impl OldSession {
     }
 
     fn deliver(&mut self, packet: Decoded) -> Result<()> {
+        if packet.closes() {
+            self.state = State::ServerClosed;
+            return Ok(());
+        }
         let Some((sequence, current, total)) = packet.fragment else {
             if let Some(opcode) = packet.opcode {
                 self.applications.push_back(Application {
@@ -525,7 +559,7 @@ impl OldSession {
     ///
     /// Returns an error when the UDP socket cannot send the closing packet.
     pub fn close(&mut self) -> Result<()> {
-        if !self.closed {
+        if self.state != State::Ended {
             let arq = self.next_arq;
             self.next_arq = self.next_arq.wrapping_add(1);
             let wire = self.frame(
@@ -537,7 +571,7 @@ impl OldSession {
                 false,
             );
             self.socket.send(&wire)?;
-            self.closed = true;
+            self.state = State::Ended;
         }
         Ok(())
     }
@@ -632,6 +666,9 @@ mod bad_link_end;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::clock::held::HeldClock;
+
+    const CLOSING: u8 = A_CLOSING_1 | A_CLOSING_2 | A_ARQ;
 
     fn session() -> (OldSession, UdpSocket) {
         let peer = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -771,6 +808,148 @@ mod tests {
         assert_eq!(receiver.last_received_arq, Some(100));
         assert_eq!(receiver.applications.pop_front().unwrap().opcode, 0x0710);
         assert!(receiver.reorder.is_empty());
+    }
+
+    /// Datagrams of a server, numbered from 10: a start, two messages with
+    /// their number for a body, and the closing packet behind them.
+    fn closing_server() -> [Vec<u8>; 4] {
+        let (mut server, _peer) = session();
+        [
+            (A_SEQUENCE_START | A_ARQ, 10, Some(0xc341)),
+            (A_ARQ, 11, Some(0x4740)),
+            (A_ARQ, 12, Some(0x0480)),
+            (CLOSING, 13, None),
+        ]
+        .map(|(flags, arq, opcode)| {
+            let body: &[u8] = if opcode.is_some() { &[arq] } else { &[] };
+            server.frame(flags, Some(arq.into()), None, opcode, body, false)
+        })
+    }
+
+    fn hear(session: &mut OldSession, wire: &[u8]) {
+        session.process(decode(wire).unwrap()).unwrap();
+    }
+
+    fn assert_ended(session: &mut OldSession) {
+        let error = session.receive().unwrap_err();
+        assert_eq!(error.to_string(), "server closed session");
+    }
+
+    /// A Mac world server sends the zone's address and closes right behind
+    /// it. Where the address is lost, or slower, it still counts.
+    #[test]
+    fn a_closing_packet_waits_for_what_was_sent_before_it() {
+        let [start, list, address, closing] = closing_server();
+        let (mut session, _peer) = session();
+        for wire in [&start, &list, &closing, &closing] {
+            hear(&mut session, wire);
+        }
+        for opcode in [0xc341, 0x4740] {
+            assert_eq!(session.receive().unwrap().unwrap().opcode, opcode);
+        }
+        assert!(session.receive().unwrap().is_none());
+        hear(&mut session, &address);
+        let application = session.receive().unwrap().unwrap();
+        assert_eq!((application.opcode, application.body), (0x0480, vec![12]));
+        assert_ended(&mut session);
+    }
+
+    /// The owner takes held messages one at a time and may answer each, as
+    /// it does where they arrive one by one.
+    #[test]
+    fn what_a_closed_server_sent_before_can_still_be_answered() {
+        let [start, list, address, closing] = closing_server();
+        let (mut session, _peer) = session();
+        for wire in [&start, &closing, &address, &list] {
+            hear(&mut session, wire);
+        }
+        for opcode in [0xc341, 0x4740, 0x0480] {
+            assert_eq!(session.receive().unwrap().unwrap().opcode, opcode);
+            session.send(0x5900, &[]).unwrap();
+        }
+        assert_ended(&mut session);
+        assert_eq!(
+            session.send(0x5900, &[]).unwrap_err().to_string(),
+            "session is closed"
+        );
+    }
+
+    /// A server that refuses the session closes it with its first packet:
+    /// TAKP marks that as the start, and Quarm counts from zero.
+    #[test]
+    fn a_closing_packet_with_nothing_before_it_ends_the_session_at_once() {
+        for (flags, arq) in [
+            (CLOSING | A_SEQUENCE_START, Some(700)),
+            (CLOSING, Some(0)),
+            (CLOSING & !A_ARQ, None),
+        ] {
+            let (mut server, _peer) = session();
+            // A datagram without a number carries an acknowledgement.
+            (server.last_received_arq, server.ack_pending) = (Some(2), true);
+            let closing = server.frame(flags, arq, None, None, &[], false);
+            let (mut session, _peer) = session();
+            hear(&mut session, &closing);
+            assert_ended(&mut session);
+        }
+    }
+
+    #[test]
+    fn a_closing_packet_with_an_old_number_ends_the_session_at_once() {
+        let [start, ..] = closing_server();
+        let (mut server, _peer) = session();
+        let closing = server.frame(CLOSING, Some(10), None, None, &[], false);
+        let (mut session, _peer) = session();
+        hear(&mut session, &start);
+        hear(&mut session, &closing);
+        assert!(session.receive().unwrap().is_some());
+        assert_ended(&mut session);
+    }
+
+    #[test]
+    fn a_closed_server_is_waited_for_until_it_is_silent() {
+        let clock = HeldClock::hold();
+        let [start, _list, address, closing] = closing_server();
+        let (mut session, server) = session();
+        let near = session.socket.local_addr().unwrap();
+        for wire in [&start, &address, &closing] {
+            server.send_to(wire, near).unwrap();
+        }
+        assert_eq!(session.receive().unwrap().unwrap().opcode, 0xc341);
+        for _ in 0..2 {
+            assert!(session.receive().unwrap().is_none());
+        }
+        // Each repeat shows that the server is still there.
+        for _ in 0..3 {
+            clock.advance(CLOSING_SILENCE * 999 / 1000);
+            assert!(session.receive().unwrap().is_none());
+            server.send_to(&closing, near).unwrap();
+            assert!(session.receive().unwrap().is_none());
+        }
+        // A repeat that waits to be read counts, however late the read is.
+        clock.advance(CLOSING_SILENCE * 2);
+        server.send_to(&closing, near).unwrap();
+        for _ in 0..2 {
+            assert!(session.receive().unwrap().is_none());
+        }
+        clock.advance(CLOSING_SILENCE);
+        assert!(session.receive().unwrap().is_none());
+        assert_ended(&mut session);
+    }
+
+    /// Only a server that has closed is given up that soon.
+    #[test]
+    fn a_missing_packet_alone_does_not_shorten_the_wait() {
+        let clock = HeldClock::hold();
+        let [start, _list, address, _closing] = closing_server();
+        let (mut session, _peer) = session();
+        for wire in [&start, &address] {
+            hear(&mut session, wire);
+        }
+        assert!(session.receive().unwrap().is_some());
+        clock.advance(CLOSING_SILENCE * 2);
+        for _ in 0..2 {
+            assert!(session.receive().unwrap().is_none());
+        }
     }
 
     #[test]
