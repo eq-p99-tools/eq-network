@@ -433,9 +433,46 @@ fn a_quiet_link_with_nothing_outstanding_or_exactly_30_seconds_pending_stays_up(
 }
 
 #[test]
-fn the_silence_check_runs_every_5_seconds_past_30() {
-    assert_eq!(SILENCE_CHECK, Duration::from_secs(5));
-    assert_eq!(SILENCE_LIMIT_SECS, 30);
+fn the_acknowledgment_check_runs_every_5_seconds_past_30() {
+    assert_eq!(ACK_CHECK, Duration::from_secs(5));
+    assert_eq!(ACK_LIMIT, Duration::from_secs(30));
+    let mut transport = Fake {
+        stub: Stub::Quiet,
+        script: VecDeque::new(),
+        sent: Arc::default(),
+        logged_in: true,
+        established: false,
+    };
+    transport.established();
+    transport
+        .send(chat_server::COMMAND_OPCODE, b"/list")
+        .unwrap();
+    let start = Instant::now();
+    let mut checked = start;
+    let period = ACK_CHECK + Duration::from_millis(1);
+    // Exactly 30 seconds outstanding is still in time.
+    assert!(!overdue(
+        &transport,
+        &mut checked,
+        ACK_CHECK,
+        start + period
+    ));
+    assert_eq!(checked, start + period);
+    transport.stub = Stub::Unanswered;
+    // Even an overdue send must wait until the next check.
+    assert!(!overdue(
+        &transport,
+        &mut checked,
+        ACK_CHECK,
+        start + period + ACK_CHECK
+    ));
+    assert_eq!(checked, start + period);
+    assert!(overdue(
+        &transport,
+        &mut checked,
+        ACK_CHECK,
+        start + period * 2
+    ));
 }
 
 #[test]

@@ -69,6 +69,7 @@ enum Timeouts {
     Standard,
     TitaniumWorld,
     TitaniumZone,
+    TitaniumChat,
 }
 
 impl Timeouts {
@@ -76,13 +77,17 @@ impl Timeouts {
         match self {
             Self::Standard | Self::TitaniumWorld => pending.attempts < MAX_RELIABLE_ATTEMPTS,
             Self::TitaniumZone => now.duration_since(pending.first_sent) <= TITANIUM_LIMIT,
+            // Titanium's chat manager keeps a longer transport deadline
+            // than the chat window's own check on the oldest pending send.
+            Self::TitaniumChat => now.duration_since(pending.first_sent) <= Duration::from_secs(90),
         }
     }
 
-    const fn silence_limit(self) -> Duration {
+    fn receive_expired(self, age: Duration) -> bool {
         match self {
-            Self::Standard => Duration::from_secs(60),
-            Self::TitaniumWorld | Self::TitaniumZone => TITANIUM_LIMIT,
+            Self::Standard => age >= Duration::from_secs(60),
+            Self::TitaniumWorld | Self::TitaniumZone => age >= TITANIUM_LIMIT,
+            Self::TitaniumChat => false,
         }
     }
 }
@@ -192,9 +197,11 @@ impl Session {
         self.timeouts = Timeouts::TitaniumWorld;
     }
 
-    /// Select the established Titanium chat connection deadlines.
+    /// After a Titanium chat login, allow a quiet server and time retries
+    /// from the first send. The chat owner checks [`Self::unacknowledged_for`]
+    /// against its own shorter deadline.
     pub const fn set_titanium_chat_timeouts(&mut self) {
-        self.timeouts = Timeouts::Standard;
+        self.timeouts = Timeouts::TitaniumChat;
     }
 
     /// Use Titanium zone deadlines after UDP negotiation. Receive silence
@@ -721,7 +728,9 @@ impl Session {
             }
         }
         ensure!(
-            now.duration_since(self.last_receive) < self.timeouts.silence_limit(),
+            !self
+                .timeouts
+                .receive_expired(now.duration_since(self.last_receive)),
             "server stopped responding"
         );
         Ok(())
