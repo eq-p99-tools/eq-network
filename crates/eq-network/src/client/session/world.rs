@@ -613,6 +613,7 @@ fn titanium_owned(
     let credentials = context.credentials;
     let stop = context.stop;
     let mut session = Session::connect_cancellable(address, true, stop.flag())?;
+    session.set_titanium_world_timeouts();
     let server = servers::server_type(config.protocol);
     let mut shield = open_world(&mut session, server, credentials, zoning)?;
     let mut deadline = Instant::now() + Duration::from_secs(60);

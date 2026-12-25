@@ -187,6 +187,76 @@ fn a_quiet_connection_lives_through_a_lost_statistics_exchange() {
     assert_eq!(simulation.tallies()[0].cut, 1);
 }
 
+/// Only the client asks for statistics. Losing either half leaves the
+/// client without a reply for a full minute, even on a healthy link.
+fn quiet_world(lost: usize) {
+    let mut links = [(); 2].map(|()| Conditions {
+        delay: millis(40),
+        ..Conditions::default()
+    });
+    links[lost] = cut(seconds(39), seconds(41));
+    let mut simulation = Simulation::<Session>::new(links, 0);
+    for side in &mut simulation.sides {
+        side.session.set_titanium_world_timeouts();
+    }
+    simulation.sides[1].session.ask_later(seconds(300));
+    simulation.turns(seconds(10));
+    assert_eq!(simulation.tallies()[0].offered, 0);
+    simulation.turns(seconds(1));
+    assert_eq!(simulation.tallies().map(|s| s.delivered), [1, 1]);
+    simulation.turns(seconds(30));
+    assert_eq!(simulation.tallies()[lost].cut, 1);
+    simulation.turns(seconds(29));
+    assert_eq!(simulation.tallies()[0].offered, 2);
+    simulation.turns(seconds(1));
+    for side in &simulation.sides {
+        assert_eq!(side.ended, None, "{}", simulation.report());
+    }
+    let [asks, replies] = simulation.tallies();
+    assert_eq!(asks.offered, 3);
+    assert_eq!(replies.delivered, 2);
+    simulation.send(0, message(0, 0));
+    simulation.settle(seconds(2));
+}
+
+#[test]
+fn a_quiet_titanium_world_recovers_from_a_lost_request() {
+    quiet_world(0);
+}
+
+#[test]
+fn a_quiet_titanium_world_recovers_from_a_lost_reply() {
+    quiet_world(1);
+}
+
+#[test]
+fn a_titanium_world_ends_at_three_minutes_without_a_receive() {
+    let mut simulation = Simulation::<Session>::even(&cut(Duration::ZERO, seconds(300)), 0);
+    simulation.sides[0].session.set_titanium_world_timeouts();
+    simulation.turns(seconds(180));
+    assert_eq!(simulation.sides[0].ended, None);
+    assert_eq!(simulation.tallies()[0].offered, 6);
+    simulation.turn();
+    assert_eq!(
+        simulation.sides[0].ended.as_deref(),
+        Some("server stopped responding")
+    );
+}
+
+#[test]
+fn a_titanium_world_keeps_the_ordinary_retry_limit() {
+    let mut simulation = Simulation::<Session>::even(&cut(Duration::ZERO, seconds(60)), 0);
+    simulation.sides[0].session.set_titanium_world_timeouts();
+    simulation.send(0, message(0, 0));
+    simulation.turns(seconds(15));
+    assert_eq!(simulation.sides[0].ended, None);
+    simulation.turn();
+    assert_eq!(
+        simulation.sides[0].ended.as_deref(),
+        Some("server did not acknowledge a reliable packet")
+    );
+}
+
 /// A goodbye is said once. Where it is lost, the other side finds out by
 /// itself, and where it arrives twice, the first one counts.
 #[test]

@@ -184,6 +184,12 @@ pub struct Session {
 }
 
 impl Session {
+    /// Select the receive limit for a negotiated Titanium world connection.
+    /// Login steps and reliable sends keep their own deadlines.
+    pub const fn set_titanium_world_timeouts(&mut self) {
+        self.timeouts = Timeouts::Standard;
+    }
+
     /// Use Titanium zone deadlines after UDP negotiation. Receive silence
     /// and a missing acknowledgment each have their own three-minute clock.
     /// Resending does not extend the lifetime of a packet.
