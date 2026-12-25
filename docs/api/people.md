@@ -43,10 +43,12 @@ session's end; a later offer replaces it, and nothing retries.
 when its world opened a link; it is never added or removed mid-zone.
 Whether the link is up is told by `WorldEvent::ChannelLink`: `Up` once the
 chat server takes the login, `Lost { reason }` once when it ends (the
-reason names no address; a login unanswered for 30 seconds ends it, and
-so does a logged-in link the server has sent nothing on for more than 30
-seconds, checked every 5, as `Lost { reason: Dropped }`; anything the
-transport takes counts, its acks and keepalives among them). Each
+reason names no address). A login unanswered for 30 seconds ends the link.
+Once logged in, the link checks about every 5 seconds whether a reliable
+packet has waited more than 30 seconds since its first send for an
+acknowledgment. If so, it ends with `Lost { reason: Dropped }`.
+A retry or unrelated traffic does not restart the timer. A quiet link with
+nothing outstanding stays up. Each event
 is told once, in the zone that hears it, and not again at the next zone's
 `Entered`: the host keeps the link's state across zones until `Lost` or the
 character list. `ChatCommand::Channel { text }` carries the chat server's own command text (`join a, b`,

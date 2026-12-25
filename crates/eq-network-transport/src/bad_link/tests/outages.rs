@@ -215,7 +215,7 @@ fn a_quiet_connection_lives_through_a_lost_statistics_exchange() {
 
 /// Only the client asks for statistics. Losing either half leaves the
 /// client without a reply for a full minute, even on a healthy link.
-fn quiet_world(lost: usize) {
+fn quiet_connection(lost: usize, timeouts: fn(&mut Session)) {
     let mut links = [(); 2].map(|()| Conditions {
         delay: millis(40),
         ..Conditions::default()
@@ -223,7 +223,7 @@ fn quiet_world(lost: usize) {
     links[lost] = cut(seconds(39), seconds(41));
     let mut simulation = Simulation::<Session>::new(links, 0);
     for side in &mut simulation.sides {
-        side.session.set_titanium_world_timeouts();
+        timeouts(&mut side.session);
     }
     simulation.sides[1].session.ask_later(seconds(300));
     simulation.turns(seconds(10));
@@ -247,12 +247,65 @@ fn quiet_world(lost: usize) {
 
 #[test]
 fn a_quiet_titanium_world_recovers_from_a_lost_request() {
-    quiet_world(0);
+    quiet_connection(0, Session::set_titanium_world_timeouts);
 }
 
 #[test]
 fn a_quiet_titanium_world_recovers_from_a_lost_reply() {
-    quiet_world(1);
+    quiet_connection(1, Session::set_titanium_world_timeouts);
+}
+
+#[test]
+fn an_established_titanium_chat_link_can_miss_a_statistics_exchange() {
+    for lost in [0, 1] {
+        quiet_connection(lost, Session::set_titanium_chat_timeouts);
+    }
+}
+
+#[test]
+fn an_idle_titanium_chat_link_has_no_receive_deadline() {
+    let mut simulation = Simulation::<Session>::even(&cut(Duration::ZERO, seconds(300)), 0);
+    simulation.sides[0].session.set_titanium_chat_timeouts();
+    simulation.turns(seconds(181));
+    let near = &simulation.sides[0];
+    assert_eq!(near.ended, None);
+    assert_eq!(near.session.unacknowledged_for(), Duration::ZERO);
+    assert_eq!(simulation.tallies()[0].offered, 6);
+}
+
+#[test]
+fn incoming_chat_does_not_restart_the_oldest_unanswered_send() {
+    let mut simulation =
+        Simulation::<Session>::new([cut(Duration::ZERO, seconds(35)), Conditions::default()], 0);
+    simulation.sides[0].session.set_titanium_chat_timeouts();
+    simulation.send(0, message(0, 0));
+    simulation.turns(seconds(29));
+    simulation.send(1, message(1, 0));
+    simulation.turns(seconds(1));
+    let near = &simulation.sides[0];
+    assert_eq!(near.ended, None);
+    assert_eq!(near.received, 1);
+    assert_eq!(near.session.unacknowledged_for(), seconds(30));
+    simulation.turn();
+    let near = &simulation.sides[0];
+    assert_eq!(near.ended, None);
+    assert_eq!(near.session.unacknowledged_for(), seconds(30) + TURN);
+}
+
+/// Without the owner's shorter check, transport has its own deadline.
+#[test]
+fn the_chat_transport_backstop_counts_from_the_first_send() {
+    let mut simulation = Simulation::<Session>::even(&cut(Duration::ZERO, seconds(100)), 0);
+    simulation.sides[0].session.set_titanium_chat_timeouts();
+    simulation.send(0, message(0, 0));
+    simulation.turns(seconds(90));
+    simulation.turn();
+    assert_eq!(simulation.sides[0].ended, None);
+    simulation.turns(seconds(1));
+    assert_eq!(
+        simulation.sides[0].ended.as_deref(),
+        Some("server did not acknowledge a reliable packet")
+    );
 }
 
 #[test]

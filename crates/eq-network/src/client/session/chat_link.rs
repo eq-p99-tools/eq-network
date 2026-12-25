@@ -12,11 +12,9 @@
 //! world and zone go on. It sends nothing but the login and the commands the
 //! player gives (reviewer C3); the transport sends its own keepalives.
 //!
-//! Once the login is taken, the link checks every 5 s how long the server
-//! has been silent and ends after more than 30 s, as the Titanium program
-//! does (read R49-12 a, checklist 6.616). [I] What counts as a word from the
-//! server is unread, so anything the transport takes counts, its acks and
-//! keepalives among them, which an idle healthy link still gets.
+//! Once the login is taken, Titanium's chat timer reads the age of the
+//! oldest reliable send still awaiting acknowledgment. A quiet link with
+//! nothing outstanding has no such deadline.
 //!
 //! Nothing it logs or tells names the server's address, the key or the
 //! mailbox (reviewer C2).
@@ -50,9 +48,24 @@ pub(super) const OUTBOUND: usize = 16;
 /// bound.
 pub(super) const INBOUND: usize = 256;
 
+pub(super) trait ChatTransport: Transport + Send {
+    fn established(&mut self);
+    fn unanswered_for(&self) -> Duration;
+}
+
+impl ChatTransport for crate::transport::Session {
+    fn established(&mut self) {
+        self.set_titanium_chat_timeouts();
+    }
+
+    fn unanswered_for(&self) -> Duration {
+        self.unacknowledged_for()
+    }
+}
+
 /// Opens the transport to the chat server a login names.
 pub(super) type Connect =
-    dyn Fn(&Login, bool, &AtomicBool) -> Result<Box<dyn Transport + Send>, LinkLoss> + Send + Sync;
+    dyn Fn(&Login, bool, &AtomicBool) -> Result<Box<dyn ChatTransport>, LinkLoss> + Send + Sync;
 
 // Every opcode the link sends fits the chat stream's one byte, which the
 // transport would otherwise refuse with an error rather than cut short.
@@ -72,12 +85,12 @@ fn connect(
     login: &Login,
     local_only: bool,
     stop: &AtomicBool,
-) -> Result<Box<dyn Transport + Send>, LinkLoss> {
+) -> Result<Box<dyn ChatTransport>, LinkLoss> {
     let server = login.server();
     let address = crate::client::endpoint(&server.host, server.port, local_only, None)
         .map_err(|_| LinkLoss::Address)?;
     crate::transport::Session::connect_cancellable(address, false, stop)
-        .map(|session| Box::new(session.with_one_byte_opcodes()) as Box<dyn Transport + Send>)
+        .map(|session| Box::new(session.with_one_byte_opcodes()) as Box<dyn ChatTransport>)
         .map_err(|_| LinkLoss::Connect)
 }
 
@@ -121,12 +134,9 @@ impl Inbound {
 /// own bound, inferred (the program's own is asked as R49-12 d).
 pub(super) const LOGIN_WAIT: Duration = Duration::from_secs(30);
 
-/// How often a logged-in link checks the server's silence (read R49-12 a:
-/// every 5000 ms).
-pub(super) const SILENCE_CHECK: Duration = Duration::from_secs(5);
-/// The whole seconds of silence past which a logged-in link ends (read
-/// R49-12 a: a value over 30000 ms).
-pub(super) const SILENCE_LIMIT_SECS: u64 = 30;
+/// Titanium checks the first send time at five-second intervals.
+const ACK_CHECK: Duration = Duration::from_secs(5);
+const ACK_LIMIT: Duration = Duration::from_secs(30);
 
 /// A link while its thread runs.
 struct Running {
@@ -159,8 +169,8 @@ pub(in crate::client) struct ChatLink {
     connect: Arc<Connect>,
     /// How long a login may go unanswered.
     login_wait: Duration,
-    /// How often a logged-in link checks the server's silence.
-    silence_check: Duration,
+    /// How often the link checks for an overdue acknowledgment.
+    ack_check: Duration,
     running: Mutex<Option<Running>>,
     /// What a closed link left untold, kept for the next drain.
     left: Mutex<Vec<News>>,
@@ -178,7 +188,7 @@ impl ChatLink {
         Self {
             connect,
             login_wait: LOGIN_WAIT,
-            silence_check: SILENCE_CHECK,
+            ack_check: ACK_CHECK,
             running: Mutex::new(None),
             left: Mutex::new(Vec::new()),
         }
@@ -191,10 +201,10 @@ impl ChatLink {
         self
     }
 
-    /// The same link checking the server's silence this often.
+    /// The same link checking acknowledgments this often.
     #[cfg(test)]
-    pub(super) fn checking(mut self, silence_check: Duration) -> Self {
-        self.silence_check = silence_check;
+    pub(super) fn checking(mut self, ack_check: Duration) -> Self {
+        self.ack_check = ack_check;
         self
     }
 
@@ -214,7 +224,7 @@ impl ChatLink {
                 login,
                 local_only,
                 login_wait: self.login_wait,
-                silence_check: self.silence_check,
+                ack_check: self.ack_check,
                 commands,
                 inbound: Arc::clone(&inbound),
                 stop: Arc::clone(&stop),
@@ -349,21 +359,24 @@ struct Thread {
     login: Login,
     local_only: bool,
     login_wait: Duration,
-    silence_check: Duration,
+    ack_check: Duration,
     commands: Receiver<Vec<u8>>,
     inbound: Arc<Mutex<Inbound>>,
     stop: Arc<AtomicBool>,
     connecting: Arc<AtomicBool>,
 }
 
-/// The program's keep-alive check (read R49-12 a): once every `every`,
-/// whether the server has been silent past [`SILENCE_LIMIT_SECS`].
-fn silent(transport: &dyn Transport, checked: &mut Instant, every: Duration) -> bool {
-    if checked.elapsed() < every {
+fn overdue(
+    transport: &dyn ChatTransport,
+    checked: &mut Instant,
+    every: Duration,
+    now: Instant,
+) -> bool {
+    if now.duration_since(*checked).as_millis() <= every.as_millis() {
         return false;
     }
-    *checked = Instant::now();
-    transport.last_received_seconds() > SILENCE_LIMIT_SECS
+    *checked = now;
+    transport.unanswered_for().as_millis() > ACK_LIMIT.as_millis()
 }
 
 /// Tells the log why the link ended.
@@ -384,7 +397,7 @@ fn run(thread: &Thread) -> Option<LinkLoss> {
         login,
         local_only,
         login_wait,
-        silence_check,
+        ack_check,
         commands,
         inbound,
         stop,
@@ -432,9 +445,8 @@ fn run(thread: &Thread) -> Option<LinkLoss> {
             let _ = transport.close();
             return Some(LinkLoss::Login);
         }
-        if up && silent(&*transport, &mut checked, *silence_check) {
-            // Whether the program says anything then is unread.
-            why(thread, "the server was silent too long".to_owned());
+        if up && overdue(&*transport, &mut checked, *ack_check, Instant::now()) {
+            why(thread, "a chat acknowledgment was overdue".to_owned());
             let _ = transport.close();
             return Some(LinkLoss::Dropped);
         }
@@ -473,10 +485,15 @@ fn run(thread: &Thread) -> Option<LinkLoss> {
                 return Some(lost(up));
             }
         };
+        let was_up = up;
         if let Err(text) = heard(inbound, &packet, &mut up) {
             why(thread, text);
             let _ = transport.close();
             return Some(LinkLoss::Malformed);
+        }
+        if up && !was_up {
+            transport.established();
+            checked = Instant::now();
         }
     }
 }
