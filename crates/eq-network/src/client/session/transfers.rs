@@ -246,6 +246,15 @@ impl Transfers {
     /// Takes the server's offer to move the player, within the zone or out
     /// of it.
     fn offered(offer: &zoning::ZoneOffer, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
+        // Keep the first request and its deadline. In particular, Quarm can
+        // offer a move home while our own bind request awaits its answer.
+        // This is a session policy. A bind that also reported a death has
+        // already delivered that news before we consider the move here.
+        if world.lifecycle.pending().is_some() {
+            return out
+                .log
+                .skipped("a second move while waiting for the zone answer");
+        }
         // A server zone command forgets the boat before anything else
         // (Titanium 0x456110; read R36 B), and so does the move home after
         // death (0x4564ba). The server places the player now, so an arrival
@@ -256,10 +265,6 @@ impl Transfers {
             // The explicit movement instruction supplies its own absolute
             // landing. Preserve-value sentinels belong to zone-point routes.
             return relocate(position, world, out.now);
-        }
-        if let Some(pending) = world.lifecycle.pending() {
-            ensure!(pending == &offer, "conflicting zone transfer offer");
-            return Ok(());
         }
         Self::start(offer, world, out)
     }
