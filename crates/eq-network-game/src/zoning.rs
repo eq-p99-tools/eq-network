@@ -3,7 +3,7 @@
 //! Layout references: EQEmu common/patches/titanium_structs.h and
 //! `common/eq_packet_structs.h`. Spatial boundary detection belongs to the client;
 //! the network layer validates its request against current admission state.
-use crate::read::{between, float, half, rest, signed_word, word};
+use crate::read::{between, byte, float, half, rest, signed_word, word};
 use crate::{command::EncodedCommand, world::Position};
 use anyhow::{ensure, Result};
 use serde::Serialize;
@@ -405,7 +405,8 @@ pub struct Death {
     pub killer_id: u32,
     /// Corpse entity ID.
     pub corpse_id: u32,
-    /// Bind destination reported by the server; not an instruction to zone yet.
+    /// Legacy word at byte 20 (zero on `EQMac`). Titanium reads its low
+    /// byte as the attack type. Do not use it as a bind destination.
     pub bind_zone_id: u32,
     /// Titanium's last hit for display, absent on other generations.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -416,21 +417,48 @@ pub struct Death {
     pub corpse_name: Option<String>,
 }
 
-/// Decode a Titanium death notification without interpreting NPC death as player death.
-/// `RoF2` reads the same 32 bytes (6.519): stock `EQEmu` sends neither generation an encoded
-/// one.
-///
-/// The bind zone is read at word 20, where both `common/patches/titanium_structs.h` and
-/// `rof2_structs.h` declare it, with the attack skill at 12. Stock `EQEmu` has no encoder for
-/// either generation and sends its own `Death_Struct` (`common/eq_packet_structs.h`), which has
-/// the two the other way round. So on stock `EQEmu` this bind zone carries the killing blow's
-/// damage type, and word 12 the bind zone (`Client::Death` in `zone/attack.cpp` fills
-/// `bindzoneid` from the first bind). That is the server's quirk, the one an original client
-/// meets too. Which word each program reads is a decompile question.
+impl Death {
+    /// The last hit as Titanium displays it, before naming the corpse.
+    /// This is part of the death, never a second hit or a push.
+    #[must_use]
+    pub fn display_damage(&self) -> Option<crate::combat::Damage> {
+        fn display_id(id: u32) -> u16 {
+            let [lo, hi, ..] = id.to_le_bytes();
+            u16::from_le_bytes([lo, hi])
+        }
+
+        let hit = self.killing_blow?;
+        Some(crate::combat::damage_fields(
+            (display_id(self.spawn_id), display_id(self.killer_id)),
+            hit.kind,
+            hit.spell_id,
+            hit.amount,
+            None,
+        ))
+    }
+}
+
+/// Decode one Titanium death. Before naming the corpse, the original
+/// program's death handler calls the ordinary damage formatter with the
+/// low halves of the two spawn IDs and spell, the low byte at 20 and the
+/// signed amount at 24. This agrees with the attack type in stock
+/// `EQEmu`'s unencoded `Death_Struct` (`common/eq_packet_structs.h`).
 ///
 /// # Errors
 /// Rejects malformed lengths.
 pub fn death(body: &[u8]) -> Result<Death> {
+    let mut event = death_record(body)?;
+    event.killing_blow = Some(KillingBlow {
+        kind: byte(body, 20)?,
+        spell_id: half(body, 16)?,
+        amount: signed_word(body, 24)?,
+    });
+    Ok(event)
+}
+
+/// Stock `EQEmu` sends the same layout to Titanium and `RoF2`.
+/// Keep the old word at 20 intact for readers of either generation.
+pub(crate) fn death_record(body: &[u8]) -> Result<Death> {
     ensure!(body.len() == 32, "invalid Titanium death length");
     Ok(Death {
         spawn_id: word(body, 0)?,

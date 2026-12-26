@@ -401,6 +401,16 @@ fn titanium_death_keeps_the_last_hit_with_the_full_spawn_ids() {
         assert_eq!(read.spawn_id, 0x1234_0049);
         assert_eq!(read.killer_id, 0x5678_0028);
         assert_eq!(read.corpse_id, 74);
+        let mut hit = [0; 23];
+        hit[..2].copy_from_slice(&73u16.to_le_bytes());
+        hit[2..4].copy_from_slice(&40u16.to_le_bytes());
+        hit[4] = kind;
+        hit[5..7].copy_from_slice(&spell_id.to_le_bytes());
+        hit[7..11].copy_from_slice(&amount.to_le_bytes());
+        assert_eq!(
+            read.display_damage(),
+            Some(crate::combat::damage(&hit).unwrap())
+        );
         assert_eq!(read.bind_zone_id, 0xffff_ff00 | u32::from(kind));
         assert_eq!(
             read.killing_blow,
