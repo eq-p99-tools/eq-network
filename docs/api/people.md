@@ -412,8 +412,12 @@ Project 1999 and EQEmu offer `Capability::ServerDialogs` and
 `Capability::PlayerInspection`. Present a `PopupOpened` offer using its
 admission and serial. Pass both to `AnswerCommand::Popup`.
 `popups::PopupAnswer::Closed` identifies which presentation to dismiss. The worker sends a
-reply only for a supported choice with a response ID. Closing and expiration
-are local, and a successful send does not establish a quest outcome.
+reply only for a supported choice with a nonzero response ID. Use
+`Popup::asks_question()` to choose between Yes and No (first byte nonzero)
+or OK (first byte zero). For example, 100 offers Yes and No, while 256
+offers OK. `Popup::shows_sound_controls()` reads the second byte independently.
+The raw `buttons` word is unchanged. Dismissal is local. Expiration uses only
+the timer's own nonzero response ID. A send does not establish a quest outcome.
 
 `InspectCommand::Player` uses the current available `TargetState`.
 `InspectCommand::Spawn` inspects a spawn by its ID without selecting it,

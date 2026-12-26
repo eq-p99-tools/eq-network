@@ -1,0 +1,1 @@
+- Use the first byte of a Titanium popup to offer OK or Yes and No. Expose the sound controls flag separately and keep the full word for hosts.

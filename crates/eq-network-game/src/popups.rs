@@ -47,8 +47,8 @@ pub struct Popup {
     pub title: String,
     /// Its text, in the client's own HTML-like markup, as sent.
     pub text: String,
-    /// Its buttons, as the sender gave them: 1 for two, by `EQEmu`'s notes
-    /// on later clients' records. Titanium's record drops their names.
+    /// The sender's full word. Titanium reads its first two bytes independently
+    /// for [answers](Self::asks_question) and [sound](Self::shows_sound_controls).
     pub buttons: u32,
     /// How long it stays open; None until the player closes it.
     pub duration: Option<Duration>,
@@ -87,19 +87,26 @@ pub enum PopupAction {
 }
 
 impl Popup {
-    /// Whether this dialog uses the known Yes/No layout.
+    /// Whether to offer Yes and No instead of OK. Titanium reads two bytes
+    /// separately at 0x5537e6. Only the first chooses answers at 0x525ffc.
     #[must_use]
     pub const fn asks_question(&self) -> bool {
-        self.buttons == 1
+        self.buttons.to_le_bytes()[0] != 0
+    }
+
+    /// Whether the popup requests mute, replay and volume controls. Titanium
+    /// shows these together from the second byte at 0x526043.
+    #[must_use]
+    pub const fn shows_sound_controls(&self) -> bool {
+        self.buttons.to_le_bytes()[1] != 0
     }
 
     /// Whether a particular action belongs to this dialog's button layout.
     #[must_use]
     pub const fn allows(&self, action: PopupAction) -> bool {
         match action {
-            PopupAction::Positive => self.buttons <= 1,
+            PopupAction::Positive | PopupAction::Dismiss => true,
             PopupAction::Negative => self.asks_question(),
-            PopupAction::Dismiss => true,
         }
     }
 }
@@ -369,6 +376,24 @@ mod tests {
             assert!(offer.allows(PopupAction::Negative));
             assert!(titanium_response(&offer, PopupAction::Negative).is_none());
             assert!(titanium_response(&offer, PopupAction::Dismiss).is_none());
+        }
+    }
+
+    #[test]
+    fn only_the_second_byte_requests_sound_controls() {
+        for (buttons, sound) in [
+            (100, false),
+            (256, true),
+            (257, true),
+            (0x0200, true),
+            (0xffff_0001, false),
+        ] {
+            let body = popup(b"Notice", b"Read", [buttons, 0, 0]);
+            assert_eq!(
+                titanium_popup(&body).unwrap().shows_sound_controls(),
+                sound,
+                "{buttons}"
+            );
         }
     }
 
