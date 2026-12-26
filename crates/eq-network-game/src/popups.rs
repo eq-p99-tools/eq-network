@@ -315,11 +315,61 @@ mod tests {
         assert_eq!(yes.body, [0, 0, 0, 0, 42, 0, 0, 0]);
         assert_eq!(no.body, [1, 0, 0, 0, 65, 0, 0, 0]);
         assert!(titanium_response(&offer, PopupAction::Dismiss).is_none());
-        let unknown = Popup {
-            buttons: 3,
+        let zero_yes = Popup {
+            popup_id: 0,
+            ..offer.clone()
+        };
+        assert!(titanium_response(&zero_yes, PopupAction::Positive).is_none());
+        assert_eq!(
+            titanium_response(&zero_yes, PopupAction::Negative)
+                .unwrap()
+                .body,
+            no.body
+        );
+        let zero_no = Popup {
+            negative_id: 0,
             ..offer
         };
-        assert!(titanium_response(&unknown, PopupAction::Positive).is_none());
+        assert!(titanium_response(&zero_no, PopupAction::Negative).is_none());
+        assert_eq!(
+            titanium_response(&zero_no, PopupAction::Positive)
+                .unwrap()
+                .body,
+            yes.body
+        );
+    }
+
+    #[test]
+    fn a_zero_first_byte_keeps_ok_even_with_sound_controls() {
+        for buttons in [0, 256, 0xffff_ff00] {
+            let mut body = popup(b"Notice", b"Read", [buttons, 0, 42]);
+            body[TITLE + TEXT + 12..TITLE + TEXT + 16].copy_from_slice(&65_u32.to_le_bytes());
+            let offer = titanium_popup(&body).unwrap();
+            assert_eq!(offer.buttons, buttons);
+            assert!(!offer.asks_question());
+            assert_eq!(
+                titanium_response(&offer, PopupAction::Positive)
+                    .unwrap()
+                    .body,
+                [0, 0, 0, 0, 42, 0, 0, 0]
+            );
+            assert!(!offer.allows(PopupAction::Negative));
+            assert!(titanium_response(&offer, PopupAction::Negative).is_none());
+        }
+    }
+
+    #[test]
+    fn any_nonzero_first_byte_offers_both_answers() {
+        for buttons in [1, 2, 3, 100, 257, u32::MAX] {
+            let body = popup(b"Question", b"Choose", [buttons, 0, 42]);
+            let offer = titanium_popup(&body).unwrap();
+            assert_eq!(offer.buttons, buttons);
+            assert!(offer.asks_question(), "{buttons}");
+            assert!(offer.allows(PopupAction::Positive));
+            assert!(offer.allows(PopupAction::Negative));
+            assert!(titanium_response(&offer, PopupAction::Negative).is_none());
+            assert!(titanium_response(&offer, PopupAction::Dismiss).is_none());
+        }
     }
 
     #[test]

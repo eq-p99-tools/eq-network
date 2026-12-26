@@ -36,6 +36,49 @@ fn choose(session_id: u64, serial: u64, action: PopupAction, now: Instant) -> Cl
 }
 
 #[test]
+fn a_question_with_button_value_100_closes_only_on_the_chosen_answer() {
+    for (action, index, id) in [
+        (PopupAction::Positive, 0_u32, 42_u32),
+        (PopupAction::Negative, 1, 65),
+        (PopupAction::Negative, 1, 0),
+    ] {
+        let mut feature = Dialogs::default();
+        let mut world = World::new(5);
+        let now = Instant::now();
+        let serial = open(
+            &mut feature,
+            &mut world,
+            Popup {
+                buttons: 100,
+                negative_id: if id == 0 { 0 } else { 65 },
+                ..popup()
+            },
+            now,
+        );
+        let clicked = testing::run(|out| {
+            out.now = now;
+            feature.handle(&choose(5, serial, action, now), &mut world, out)
+        });
+        clicked.result.unwrap();
+        if id == 0 {
+            assert!(clicked.sent.is_empty());
+        } else {
+            assert_eq!(clicked.sent.len(), 1);
+            assert_eq!(clicked.sent[0].opcode, popups::POPUP_RESPONSE_OPCODE);
+            assert_eq!(
+                clicked.sent[0].body,
+                [index.to_le_bytes(), id.to_le_bytes()].concat()
+            );
+        }
+        assert!(matches!(clicked.events.as_slice(),
+            [ClientEvent::World(WorldEvent::PopupAnswer(Admitted {
+                session_id: 5, event: PopupAnswer::Closed { serial: closed },
+            }))] if *closed == serial));
+        assert!(feature.popup.is_none());
+    }
+}
+
+#[test]
 fn a_popup_timer_uses_only_its_nonzero_id_once_after_the_strict_deadline() {
     for timeout_id in [0, 77, u32::MAX] {
         let mut feature = Dialogs::default();
