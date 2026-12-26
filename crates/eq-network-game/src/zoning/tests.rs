@@ -377,6 +377,44 @@ fn an_event_save_is_the_zone_saves_body_with_its_reason() {
 }
 
 #[test]
+fn titanium_death_keeps_the_last_hit_with_the_full_spawn_ids() {
+    use crate::world::{titanium_update, WorldEvent};
+
+    for (kind, spell_id, amount) in [
+        (3u8, u16::MAX, 19i32),
+        (231, 412, 56),
+        (0, 0, 0),
+        (255, 512, i32::MIN),
+        (42, 1, i32::MAX),
+    ] {
+        let mut body = [0xff; 32];
+        body[..4].copy_from_slice(&0x1234_0049_u32.to_le_bytes());
+        body[4..8].copy_from_slice(&0x5678_0028_u32.to_le_bytes());
+        body[8..12].copy_from_slice(&74u32.to_le_bytes());
+        body[12..16].copy_from_slice(&9u32.to_le_bytes());
+        body[16..18].copy_from_slice(&spell_id.to_le_bytes());
+        body[20] = kind;
+        body[24..28].copy_from_slice(&amount.to_le_bytes());
+        let Some(WorldEvent::Death(read)) = titanium_update(0x6160, &body).unwrap() else {
+            panic!("expected one death");
+        };
+        assert_eq!(read.spawn_id, 0x1234_0049);
+        assert_eq!(read.killer_id, 0x5678_0028);
+        assert_eq!(read.corpse_id, 74);
+        assert_eq!(read.bind_zone_id, 0xffff_ff00 | u32::from(kind));
+        assert_eq!(
+            read.killing_blow,
+            Some(KillingBlow {
+                kind,
+                spell_id,
+                amount,
+            })
+        );
+    }
+    assert!(titanium_update(0x6160, &[0; 33]).is_err());
+}
+
+#[test]
 fn truncation_never_becomes_an_offer_or_death() {
     for len in 0..24 {
         assert!(offer(0x7834, &vec![0; len]).is_err());

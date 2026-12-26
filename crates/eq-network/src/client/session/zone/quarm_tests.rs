@@ -77,6 +77,7 @@ fn quarm_death_bind_without_a_death_packet_notifies_before_transfer_and_follows_
                 killer_id: 8,
                 corpse_id: 7,
                 bind_zone_id: 0,
+                killing_blow: None,
                 corpse_name: None,
             })));
         }
@@ -438,6 +439,7 @@ fn quarm_keeps_the_bind_request_when_the_server_sends_the_player_home_too() {
                 killer_id: 8,
                 corpse_id: 7,
                 bind_zone_id: 2,
+                killing_blow: None,
                 corpse_name: None,
             })),
         ];
@@ -511,6 +513,7 @@ fn quarm_server_reported_death_stops_motion_and_requests_the_saved_bind() {
                 killer_id: 8,
                 corpse_id: 7,
                 bind_zone_id: 0,
+                killing_blow: None,
                 corpse_name: None,
             })),
             &mut world,

@@ -169,6 +169,7 @@ impl Feature for BleedingOut {
             killer_id: 0,
             corpse_id: u32::from(spawn_id),
             bind_zone_id: 0,
+            killing_blow: None,
             corpse_name: None,
         })));
         Ok(())

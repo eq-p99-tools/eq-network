@@ -384,6 +384,18 @@ impl ZoneOffer {
     }
 }
 
+/// What Titanium passes to its damage display before announcing a death.
+/// The raw fields remain available even for an unfamiliar attack type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct KillingBlow {
+    /// Damage type, as in [`crate::combat::Damage::kind`].
+    pub kind: u8,
+    /// Spell field, including zero or the no-spell sentinel.
+    pub spell_id: u16,
+    /// Signed hit amount or outcome code.
+    pub amount: i32,
+}
+
 /// One death notification; other entities dying must not interrupt the player.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Death {
@@ -395,6 +407,9 @@ pub struct Death {
     pub corpse_id: u32,
     /// Bind destination reported by the server; not an instruction to zone yet.
     pub bind_zone_id: u32,
+    /// Titanium's last hit for display, absent on other generations.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub killing_blow: Option<KillingBlow>,
     /// The corpse's name, which the session gives it from the spawn that
     /// died, by the client generation's rule ([`crate::world::corpse_name`]);
     /// None where the rule is not checked or the spawn was not seen.
@@ -422,6 +437,7 @@ pub fn death(body: &[u8]) -> Result<Death> {
         killer_id: word(body, 4)?,
         corpse_id: word(body, 8)?,
         bind_zone_id: word(body, 20)?,
+        killing_blow: None,
         corpse_name: None,
     })
 }

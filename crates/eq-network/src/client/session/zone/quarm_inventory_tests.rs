@@ -693,6 +693,7 @@ fn quarm_banking_requires_a_live_admitted_session_even_beside_a_banker() {
                             killer_id: 9,
                             corpse_id: 7,
                             bind_zone_id: 0,
+                            killing_blow: None,
                             corpse_name: None,
                         })),
                         &mut world,

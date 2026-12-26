@@ -201,6 +201,7 @@ fn a_partners_death_ends_the_duel_and_a_challengers_changes_nothing() {
             killer_id,
             corpse_id: 0,
             bind_zone_id: 0,
+            killing_blow: None,
             corpse_name: None,
         }))
     };
@@ -397,6 +398,7 @@ mod eqmac {
             killer_id,
             corpse_id: 0,
             bind_zone_id: 0,
+            killing_blow: None,
             corpse_name: None,
         }))
     }

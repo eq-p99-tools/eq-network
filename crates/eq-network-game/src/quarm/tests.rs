@@ -1137,6 +1137,7 @@ fn a_death_names_who_died_their_killer_and_corpse() {
     let read = death(&body).unwrap();
     assert_eq!((read.spawn_id, read.killer_id, read.corpse_id), (7, 9, 7));
     assert_eq!(read.bind_zone_id, 0);
+    assert_eq!(read.killing_blow, None);
     assert!(matches!(
         updates(ZONE_DEATH, &body).unwrap().as_slice(),
         [WorldEvent::Death(_)]
