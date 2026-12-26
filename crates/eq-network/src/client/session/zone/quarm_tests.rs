@@ -368,6 +368,129 @@ fn quarm_moves_and_jumps_with_eqmac_packets_and_obeys_corrections() {
 }
 
 #[test]
+fn quarm_still_reports_death_when_a_bind_arrives_during_an_ordinary_transfer() {
+    use eq_network_game::{message::eqmac, quarm, zoning::ZoneAnswer};
+    let server = servers::server_type(ServerProtocol::Quarm);
+    let (mut features, mut world) = admitted();
+    *world.zone = (4, 0);
+    let mut receive = |messages| {
+        testing::run_on(server.wire(), |out| {
+            hear(messages, &mut features, &mut world, out, true)
+        })
+    };
+    let mut movement = [0; 24];
+    movement[0] = 8;
+    let first = receive(eqmac(quarm::ZONE_CHANGE_REQUEST, &movement));
+    assert!(first.result.unwrap().is_none());
+    assert_eq!(first.sent.len(), 1);
+    let mut bind = [0; 152];
+    bind[132] = 2;
+    let later = receive(eqmac(quarm::ZONE_TO_BIND, &bind));
+    assert!(later.result.unwrap().is_none());
+    assert_eq!(later.sent, []);
+    assert_eq!(
+        later
+            .events
+            .iter()
+            .filter(|event| matches!(
+                event,
+                ClientEvent::World(WorldEvent::ZoningAnswer(Admitted {
+                    session_id: 5,
+                    event: ZoningAnswer::DeathBind
+                }))
+            ))
+            .count(),
+        1
+    );
+    assert!(!later
+        .events
+        .iter()
+        .any(|event| matches!(event, ClientEvent::World(WorldEvent::ZoneTransfer(_)))));
+    let refused = receive(vec![Message::ZoneAnswer(ZoneAnswer {
+        character: "Tester".into(),
+        zone_id: 8,
+        instance_id: 0,
+        position: None,
+        success: -2,
+    })]);
+    assert!(refused.result.unwrap().is_none());
+    assert_eq!(refused.sent, []);
+    assert!(world.lifecycle.pending().is_none());
+    assert!(world.lifecycle.is_dead());
+    assert!(world.lifecycle.blocks_motion());
+}
+
+#[test]
+fn quarm_keeps_the_bind_request_when_the_server_sends_the_player_home_too() {
+    use eq_network_game::{message::eqmac, quarm::ZONE_TO_BIND, zoning::ZoneAnswer};
+    let server = servers::server_type(ServerProtocol::Quarm);
+    let (mut features, mut world) = admitted();
+    *world.zone = (4, 0);
+    let bind = BindPoint {
+        zone_id: 2,
+        position: Position::default(),
+    };
+    let first = testing::run_on(server.wire(), |out| {
+        let messages = vec![
+            Message::Bind(bind),
+            Message::Event(WorldEvent::Death(Death {
+                spawn_id: 7,
+                killer_id: 8,
+                corpse_id: 7,
+                bind_zone_id: 2,
+                corpse_name: None,
+            })),
+        ];
+        assert!(hear(messages, &mut features, &mut world, out, true)?.is_none());
+        features.tick(out.now, &mut world, out)
+    });
+    first.result.unwrap();
+    assert_eq!(first.sent.len(), 1);
+    assert_eq!(first.sent[0].opcode, 0xa340);
+    assert_eq!(bind.offer().reason, 10);
+    assert_eq!(world.lifecycle.pending(), Some(&bind.offer()));
+
+    let mut body = [0; 152];
+    body[132] = 2;
+    let second = testing::run_on(server.wire(), |out| {
+        hear(
+            eqmac(ZONE_TO_BIND, &body),
+            &mut features,
+            &mut world,
+            out,
+            true,
+        )
+    });
+    assert!(second.result.unwrap().is_none());
+    assert_eq!(second.sent, []);
+    assert!(!second.events.iter().any(|e| matches!(
+        e,
+        ClientEvent::World(
+            WorldEvent::ZoneTransfer(_)
+                | WorldEvent::ZoningAnswer(Admitted {
+                    event: ZoningAnswer::DeathBind,
+                    ..
+                })
+        )
+    )));
+    assert_eq!(world.lifecycle.pending(), Some(&bind.offer()));
+    assert!(world.lifecycle.is_dead());
+
+    let answer = Message::ZoneAnswer(ZoneAnswer {
+        character: "Tester".into(),
+        zone_id: 2,
+        instance_id: 0,
+        position: None,
+        success: 1,
+    });
+    let approved = testing::run_on(server.wire(), |out| {
+        hear(vec![answer], &mut features, &mut world, out, true)
+    });
+    assert!(approved.result.unwrap().is_none());
+    assert_eq!(world.lifecycle.departing_to(), Some((2, 0)));
+}
+
+#[test]
 fn quarm_server_reported_death_stops_motion_and_requests_the_saved_bind() {
     let server = servers::server_type(ServerProtocol::Quarm);
     let (mut features, mut world) = admitted();

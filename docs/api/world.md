@@ -357,13 +357,18 @@ bound withholds observations.
 [EQEmu Titanium AA layouts](https://github.com/EQEmu/EQEmu/blob/f5ec714c8835b2afd2be1812bb9033ff70a17a64/common/patches/titanium_structs.h#L3229-L3261)
 [EQEmu AA encoders](https://github.com/EQEmu/EQEmu/blob/f5ec714c8835b2afd2be1812bb9033ff70a17a64/common/patches/titanium.cpp#L1749-L1816)
 
-## Overlapping zone offers on Titanium
+## Overlapping zone offers on Titanium and EQMac
 
 After the client requests a zone change, a second move or bind offer before
 the answer does not start another transfer, move the player locally or extend
 the wait. The host receives one `WorldEvent::ZoneTransfer`. The server's answer
 decides where the player goes. If the server refuses, a death received during
 the wait still holds movement. The client does not retry the skipped offer.
+
+Titanium filters the second offer before dispatch. On Quarm and TAKP the
+session keeps the first request as a client policy. If Quarm sends the first
+notice of a death in a move home, the host still receives
+`ZoningAnswer::DeathBind` even when another transfer is pending.
 
 The session emits a `ClientEvent::Diagnostic` for each move or bind offer
 and each zone answer. The offer includes `skipped_pending=true` when the
