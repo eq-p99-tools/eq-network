@@ -882,6 +882,7 @@ fn died() -> Message {
         killer_id: 0,
         corpse_id: 7,
         bind_zone_id: 0,
+        killing_blow: None,
         corpse_name: None,
     }))
 }
@@ -996,6 +997,7 @@ fn the_player_dying_waits_for_the_offer_home() {
             killer_id: 0,
             corpse_id: 9,
             bind_zone_id: 2,
+            killing_blow: None,
             corpse_name: None,
         }))
     };

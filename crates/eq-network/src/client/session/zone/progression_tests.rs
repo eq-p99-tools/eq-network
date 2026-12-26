@@ -597,6 +597,7 @@ fn first_transfer(visit: &mut Visit, bind_first: bool) -> ZoneOffer {
     death[0] = 7;
     death[8] = 7;
     death[20] = 9;
+    death[24] = 31;
     let request = (MOVE_OPCODE, movement.as_slice());
     let home = (TO_BIND_OPCODE, bind.as_slice());
     let died = (0x6160, death.as_slice());
@@ -627,7 +628,12 @@ fn first_transfer(visit: &mut Visit, bind_first: bool) -> ZoneOffer {
                     assert_eq!(sent, offer);
                     seen.push("transfer");
                 }
-                ClientEvent::World(WorldEvent::Death(_)) => seen.push("death"),
+                ClientEvent::World(WorldEvent::Death(event)) => {
+                    let hit = event.killing_blow.unwrap();
+                    assert_eq!((hit.kind, hit.amount), (9, 31));
+                    seen.push("death");
+                }
+                ClientEvent::World(WorldEvent::Damage(_)) => panic!("unexpected extra hit"),
                 ClientEvent::World(WorldEvent::SameZoneRelocated(_)) => panic!("unexpected move"),
                 _ => {}
             }

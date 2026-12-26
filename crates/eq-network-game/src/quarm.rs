@@ -195,6 +195,7 @@ pub fn death(body: &[u8]) -> Result<crate::zoning::Death> {
         killer_id: u32::from(half(body, 2)?),
         corpse_id: u32::from(half(body, 4)?),
         bind_zone_id: 0,
+        killing_blow: None,
         corpse_name: None,
     })
 }

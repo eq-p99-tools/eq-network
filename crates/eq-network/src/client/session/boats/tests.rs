@@ -413,6 +413,7 @@ fn mac_control_is_four_bytes_and_releases_on_leaving_zoning_or_dying() {
         killer_id: 0,
         corpse_id: 0,
         bind_zone_id: 0,
+        killing_blow: None,
         corpse_name: None,
     }));
     for protocol in MAC {

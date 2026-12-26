@@ -688,6 +688,7 @@ fn a_player_seen_dying_is_dragged_and_summoned_by_the_name_of_the_corpse() {
             killer_id: 9,
             corpse_id: 8,
             bind_zone_id: 0,
+            killing_blow: None,
             corpse_name: None,
         }));
         let heard = testing::run_on(wire, |out| {

@@ -577,6 +577,7 @@ fn real_death_or_zone_offer_discards_waiting_without_submitting_camp() {
             killer_id: 0,
             corpse_id: 0,
             bind_zone_id: 0,
+            killing_blow: None,
             corpse_name: None,
         }),
         WorldEvent::ZoneTransfer(ZoneOffer {
@@ -705,6 +706,7 @@ fn overlapping_invalidation_transfer_and_death_notify_once_in_either_order() {
                     killer_id: 0,
                     corpse_id: 0,
                     bind_zone_id: 0,
+                    killing_blow: None,
                     corpse_name: None,
                 })),
                 &mut world,

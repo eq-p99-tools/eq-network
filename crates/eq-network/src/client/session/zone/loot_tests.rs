@@ -293,6 +293,7 @@ fn death_removal_and_connection_end_discard_corpse_access() {
             killer_id: 0,
             corpse_id: 12,
             bind_zone_id: 2,
+            killing_blow: None,
             corpse_name: None,
         })),
         Some(WorldEvent::Despawn(9)),

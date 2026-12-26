@@ -153,7 +153,8 @@ unreachable because validation refuses the generation:
   Titanium's encoder drops (not read); the damage record carries a 32-bit spell id, refused past
   16 bits, and the push at 13; the consider answer carries no hit points; the skill update ends
   in four constants. The death record's bind zone and attack skill sit the other way round on
-  stock `EQEmu` from where both programs' structs declare them, for both generations. The mana
+  stock `EQEmu` from where both programs' structs declare them. Only Titanium's use
+  of the type for the last hit is established. The mana
   and endurance updates with their maxima, and the group and raid percents, stay unlisted.
 - Its chat and the server's own lines (`chat`'s `RoF2` reading, 6.521): the channel message is
   its own layout, two NUL-ended names, five fixed fields, the text and a 15-byte zero tail;

@@ -433,6 +433,7 @@ fn a_mac_forge_closes_on_death_and_ends_on_despawn_or_a_new_zone() {
             killer_id: 0,
             corpse_id: 0,
             bind_zone_id: 0,
+            killing_blow: None,
             corpse_name: None,
         }));
         let outcome = testing::run_on(servers::server_type(protocol).wire(), |out| {

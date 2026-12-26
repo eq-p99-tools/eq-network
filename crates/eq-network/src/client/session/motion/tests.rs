@@ -878,6 +878,7 @@ fn the_player_dying_withdraws_movement_and_stops_the_body() {
         killer_id: 0,
         corpse_id: 9,
         bind_zone_id: 2,
+        killing_blow: None,
         corpse_name: None,
     }));
     let outcome = testing::run(|out| motion.observe(&death, &mut world, out));
