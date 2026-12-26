@@ -138,6 +138,16 @@ const fn rules(request: WaitedRequest) -> Rules {
             repeat: UNTIL_GIVEN_UP,
             late: Late::AppliesUntilGivenUp,
         },
+        // `Client::Handle_OP_AdventureMerchantRequest` sends the list at once.
+        // From a merchant who is closed, gone or out of reach it sends none.
+        // The list does not name its merchant, so another is asked only once
+        // this one's can no longer come.
+        WaitedRequest::AdventureOpening => Rules {
+            whom: "the adventure merchant",
+            limit: seconds(5),
+            repeat: UNTIL_GIVEN_UP,
+            late: Late::Dropped,
+        },
         // The server answers when it changed the book, and refuses most
         // edits without a word. While it may still take a scribed scroll,
         // the inventory waits too: moving items then desynchronized P99's

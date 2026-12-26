@@ -28,6 +28,7 @@ pub(super) const RULES: ServerRules = ServerRules {
     gameplay_departures: unused(false, PLACEHOLDER),
     event_saves: unused(false, PLACEHOLDER),
     peer_close: unused(PeerClose::Failure, PLACEHOLDER),
+    held_until_close: unused(false, PLACEHOLDER),
     same_zone_line: unused(false, PLACEHOLDER),
     same_zone_bind_reply: unused(None, PLACEHOLDER),
     bind_offer_means_death: unused(false, PLACEHOLDER),

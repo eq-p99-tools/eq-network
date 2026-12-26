@@ -757,6 +757,26 @@ fn strikes_share_a_timer_and_other_abilities_keep_their_own() {
     assert_eq!(refused(&outcome.events), ["You do not have that ability"]);
 }
 
+/// `EQEmu` ends sneaking on the request that begins it, so a second press is
+/// that request again.
+#[test]
+fn titaniums_second_press_of_sneak_is_the_same_request() {
+    let mut abilities = Abilities::new(&Ability::ALL, BandageStock::Unwatched);
+    let mut world = warrior();
+    world.player.corrected().unwrap().skills.as_mut().unwrap()[42] = 50;
+    let now = Instant::now();
+    let first = try_ability(&mut abilities, &mut world, Ability::Sneak, now).sent;
+    assert_eq!(first.len(), 1);
+    let success = Message::Event(WorldEvent::Appearance {
+        spawn_id: 7,
+        change: AppearanceChange::Sneaking(true),
+    });
+    abilities.admit(&success, &mut world, now).unwrap();
+    let ready = now + Ability::Sneak.reuse(GameDialect::Titanium);
+    let second = try_ability(&mut abilities, &mut world, Ability::Sneak, ready).sent;
+    assert_eq!(second, first);
+}
+
 #[test]
 fn standing_bandage_kneel_is_independent_of_other_posture_departures() {
     use eq_network_game::movement::{MotionSession, MovementOptions, PostureOptions};

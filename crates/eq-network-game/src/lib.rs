@@ -456,14 +456,16 @@ impl GameDialect {
     }
 
     /// What this generation's program refuses or hides by a spawn's body
-    /// type ([`targets::TargetRules`]): Titanium's (program read R44); none
-    /// for the Mac-era generation and `RoF2`, whose programs are unread, so
-    /// their spawns are targeted, used and drawn as before.
+    /// type ([`targets::TargetRules`]): Titanium's (program read R44) and,
+    /// from what its servers do, the targets the Mac-era client refuses; none
+    /// for `RoF2`, whose program is unread, so its spawns are targeted, used
+    /// and drawn as before.
     #[must_use]
     pub const fn targeting(self) -> Option<targets::TargetRules> {
         match self {
             Self::Titanium => Some(targets::TITANIUM_TARGETING),
-            Self::EqMac | Self::Rof2 => None,
+            Self::EqMac => Some(targets::EQMAC_TARGETING),
+            Self::Rof2 => None,
         }
     }
 }

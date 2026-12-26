@@ -1211,7 +1211,7 @@ struct Events<'a> {
     gaps: gaps::Tally,
     /// The packet being read, until it is known what became of it.
     packet: Option<gaps::OpenPacket>,
-    /// When this run's zone admitted the player, if it did.
+    /// When this run's stay in a zone began, played or only recorded.
     ready: Option<Instant>,
     /// Whether this attempt already sampled Titanium's unread rules tail.
     rules_tail_sampled: bool,
@@ -1279,7 +1279,10 @@ impl<'a> Events<'a> {
         ) {
             self.freshness.retire();
         }
-        if matches!(event, ClientEvent::Progress(ConnectionStage::Ready)) {
+        if matches!(
+            event,
+            ClientEvent::Progress(ConnectionStage::Ready | ConnectionStage::Recording)
+        ) {
             self.ready.get_or_insert_with(Instant::now);
         }
         let revision = self.liquid_inputs.observe(&event);

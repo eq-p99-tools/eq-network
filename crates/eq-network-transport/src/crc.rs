@@ -1,13 +1,16 @@
 #[must_use]
 /// Calculate the keyed CRC-32 variant used by the SOE transport.
 pub fn soe_crc32(data: &[u8], key: u32) -> u32 {
-    let table = crc_table();
-    let mut crc = u32::MAX;
-    for byte in key.to_le_bytes().into_iter().chain(data.iter().copied()) {
-        let idx = ((crc ^ u32::from(byte)) & 0xFF) as usize;
-        crc = table[idx] ^ (crc >> 8);
-    }
-    !crc
+    let mut hash = keyed(key);
+    hash.update(data);
+    hash.finalize()
+}
+
+/// A session's CRC, before the packet it is of.
+pub(crate) fn keyed(key: u32) -> crc32fast::Hasher {
+    let mut hash = crc32fast::Hasher::new();
+    hash.update(&key.to_le_bytes());
+    hash
 }
 
 #[must_use]
@@ -33,25 +36,6 @@ pub fn strip_crc(packet: &[u8], crc_bytes: u8) -> &[u8] {
         return packet;
     }
     &packet[..packet.len() - crc_bytes as usize]
-}
-
-fn crc_table() -> &'static [u32; 256] {
-    static TABLE: std::sync::OnceLock<[u32; 256]> = std::sync::OnceLock::new();
-    TABLE.get_or_init(|| {
-        let mut table = [0u32; 256];
-        for (i, slot) in table.iter_mut().enumerate() {
-            let mut crc = u32::try_from(i).expect("CRC table index fits in u32");
-            for _ in 0..8 {
-                if crc & 1 != 0 {
-                    crc = (crc >> 1) ^ 0xEDB8_8320;
-                } else {
-                    crc >>= 1;
-                }
-            }
-            *slot = crc;
-        }
-        table
-    })
 }
 
 #[cfg(test)]

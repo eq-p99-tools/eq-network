@@ -260,12 +260,12 @@ impl SpawnKind {
 }
 
 /// The name a server gives the corpse of a spawn that dies in view, by the
-/// client generation's rule. On Titanium servers it is `EQEmu`'s
-/// `Corpse::CalcCorpseName` form: the living name without its digits, then
+/// client generation's rule: the living name without its digits, then
 /// `'s corpse` for a player's or `` `s_corpse `` for anything else's, then the
-/// spawn ID, within 63 characters. That the official client shows the same
-/// name is inferred. None where a generation's rule is not checked: `EqMac`
-/// until it is seen on TAKP, and `RoF2`.
+/// spawn ID, within 63 characters. `EQEmu`, TAKP and Quarm share it
+/// (`Corpse::CalcCorpseName` in `zone/corpse.cpp`, which says that the client
+/// does this too). That the official client shows the same name is inferred.
+/// None for `RoF2`, whose rule is not checked.
 #[must_use]
 pub fn corpse_name(
     dialect: crate::GameDialect,
@@ -274,7 +274,7 @@ pub fn corpse_name(
     spawn_id: u16,
 ) -> Option<String> {
     match dialect {
-        crate::GameDialect::Titanium => {
+        crate::GameDialect::Titanium | crate::GameDialect::EqMac => {
             let suffix = if matches!(kind, SpawnKind::Player | SpawnKind::PlayerCorpse) {
                 format!("'s corpse{spawn_id}")
             } else {
@@ -287,7 +287,7 @@ pub fn corpse_name(
                 .collect();
             Some(base + &suffix)
         }
-        crate::GameDialect::EqMac | crate::GameDialect::Rof2 => None,
+        crate::GameDialect::Rof2 => None,
     }
 }
 

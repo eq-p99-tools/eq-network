@@ -1,15 +1,18 @@
 //! Ordinary socials through the assembled Project 1999 zone policy.
 use super::super::feature::testing;
 use super::*;
+use crate::client::RecordEvent;
 use eq_network_game::listing::ListingAnswer;
 use eq_network_game::socials::SocialCommand;
 use eq_network_game::targets::TargetCommand;
-use eq_network_game::{listing::ListingCommand, stamp::Stamp};
 use eq_network_game::{
+    corpses::CorpseCommand,
     listing::{Anonymity, ListingChange},
     socials::{self, ASSIST_OPCODE, EMOTE_OPCODE, ROLL_OPCODE},
     world::SpawnKind,
+    zoning::Death,
 };
+use eq_network_game::{listing::ListingCommand, stamp::Stamp};
 use eq_network_game::{stamp::Admitted, targets::TargetAnswer};
 
 struct Visit {
@@ -666,4 +669,61 @@ fn titanium_malformed_anonymity_keeps_its_existing_gap_reason() {
         visit.world.spawns.get(8).unwrap().listing.anonymity,
         Anonymity::Open
     );
+}
+
+/// The servers find a corpse by the name they gave it and ignore a request
+/// with any other without a word (`Client::Handle_OP_CorpseDrag` and
+/// `Client::OPGMSummon`).
+#[test]
+fn a_player_seen_dying_is_dragged_and_summoned_by_the_name_of_the_corpse() {
+    use crate::client::ServerProtocol::{EqEmu, Project1999, Quarm, Takp};
+    for protocol in [EqEmu, Project1999, Quarm, Takp] {
+        let mut visit = Visit::new_on(protocol);
+        let mut friend = testing::spawn(8, SpawnKind::Player);
+        friend.name = "Friend".into();
+        visit.world.spawns.insert(friend);
+        let wire = servers::server_type(protocol).wire();
+        let death = Message::Event(WorldEvent::Death(Death {
+            spawn_id: 8,
+            killer_id: 9,
+            corpse_id: 8,
+            bind_zone_id: 0,
+            corpse_name: None,
+        }));
+        let heard = testing::run_on(wire, |out| {
+            hear(
+                vec![death],
+                &mut visit.features,
+                &mut visit.world,
+                out,
+                true,
+            )
+        });
+        assert!(heard.result.unwrap().is_none());
+        for command in [
+            CorpseCommand::Drag { spawn_id: 8 },
+            CorpseCommand::Summon { spawn_id: 8 },
+        ] {
+            let command = ClientCommand::Corpse(Stamp::now(5).on(command));
+            let asked = testing::run_on(wire, |out| {
+                apply_commands_now(
+                    std::slice::from_ref(&command),
+                    &mut visit.features,
+                    &mut visit.world,
+                    out,
+                    true,
+                )
+            });
+            assert!(asked.result.unwrap().is_none());
+            let [packet] = asked.sent.as_slice() else {
+                panic!("{protocol:?} sends one packet for {command:?}");
+            };
+            let name = packet.body.split(|byte| *byte == 0).next().unwrap();
+            assert_eq!(
+                std::str::from_utf8(name),
+                Ok("Friend's corpse8"),
+                "{protocol:?} {command:?}"
+            );
+        }
+    }
 }

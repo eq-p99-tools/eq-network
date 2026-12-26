@@ -8,8 +8,9 @@ use crate::{
     clock::held::HeldClock,
     legacy::OldSession,
     modern::{Session, SessionTermination},
+    socket::refusal::Refusal,
 };
-use std::time::Duration;
+use std::{io::ErrorKind, time::Duration};
 
 /// A link that carries nothing from `from` to `to`.
 fn cut(from: Duration, to: Duration) -> Conditions {
@@ -60,10 +61,58 @@ fn an_outage_that_never_ends_ends_both_sessions<E: End>() {
     }
 }
 
+/// The computer itself is without a network for a while, so the system
+/// refuses to send.
+fn a_computer_that_loses_its_network_keeps_its_session<E: End>() {
+    let mut kinds = vec![
+        ErrorKind::NetworkUnreachable,
+        ErrorKind::NetworkDown,
+        ErrorKind::HostUnreachable,
+        ErrorKind::AddrNotAvailable,
+        ErrorKind::PermissionDenied,
+    ];
+    if cfg!(windows) {
+        kinds.push(ErrorKind::InvalidInput);
+    }
+    for kind in kinds {
+        let mut simulation = Simulation::<E>::even(&Conditions::default(), 0);
+        converse(&mut simulation, seconds(1));
+        let offered = |simulation: &Simulation<E>| simulation.tallies().map(|tally| tally.offered);
+        let before = offered(&simulation);
+        let refusal = Refusal::with(kind);
+        converse(&mut simulation, seconds(12));
+        drop(refusal);
+        assert_eq!(offered(&simulation), before, "{kind}");
+        converse(&mut simulation, seconds(1));
+        simulation.settle(E::RETRY + seconds(1));
+    }
+}
+
+fn a_network_that_stays_away_ends_the_session<E: End>() {
+    let mut simulation = Simulation::<E>::even(&Conditions::default(), 0);
+    let _refusal = Refusal::with(ErrorKind::NetworkUnreachable);
+    simulation.send(0, message(0, 0));
+    simulation.turns(seconds(10));
+    assert_eq!(simulation.sides[0].ended, None);
+    simulation.turns(seconds(25));
+    let why = simulation.sides[0].ended.as_deref().unwrap();
+    assert!(why.starts_with("server did not acknowledge a"), "{why}");
+}
+
+fn any_other_failure_to_send_is_told_at_once<E: End>() {
+    let mut simulation = Simulation::<E>::even(&Conditions::default(), 0);
+    let _refusal = Refusal::with(ErrorKind::ConnectionRefused);
+    let (opcode, body) = message(0, 0);
+    assert!(simulation.sides[0].session.send(opcode, &body).is_err());
+}
+
 for_both_generations!(
     an_outage_shorter_than_the_retries_loses_nothing,
     messages_resent_for_lost_answers_arrive_once,
     an_outage_that_never_ends_ends_both_sessions,
+    a_computer_that_loses_its_network_keeps_its_session,
+    a_network_that_stays_away_ends_the_session,
+    any_other_failure_to_send_is_told_at_once,
 );
 
 /// A crowded zone's arrival all behind one lost packet: the profile, 800

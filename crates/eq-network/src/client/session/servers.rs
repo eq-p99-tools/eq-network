@@ -159,6 +159,12 @@ pub(super) trait ServerType: Sync {
     /// The client generation's packets the server speaks.
     fn wire(&self) -> &'static dyn Wire;
 
+    /// The client generation the server speaks, as its wire names it. Every
+    /// feature that goes by the generation is given this one.
+    fn dialect(&self) -> GameDialect {
+        self.wire().dialect()
+    }
+
     /// Protects a world connection, from the login body sent to it: P99's
     /// world approval, encrypted file manifests and checksum answers, and
     /// spawns encrypted with the login session key.
@@ -186,7 +192,7 @@ pub(super) trait ServerType: Sync {
     /// ([`eq_network_game::filters::sent_on_every_change`]), whatever the
     /// server. Elsewhere a change waits for the next zone-in.
     fn server_filters_at_once(&self) -> bool {
-        eq_network_game::filters::sent_on_every_change(self.wire().dialect())
+        eq_network_game::filters::sent_on_every_change(self.dialect())
     }
 
     /// Runs the character's stay in a zone: the shared zone session, with
@@ -777,12 +783,12 @@ mod shared {
         Box::<Camp>::default()
     }
 
-    pub(super) fn doors() -> Box<dyn Feature> {
-        Box::<Doors>::default()
+    pub(super) fn doors(dialect: GameDialect) -> Box<dyn Feature> {
+        Box::new(Doors::for_generation(dialect))
     }
 
-    pub(super) fn ground_items() -> Box<dyn Feature> {
-        Box::<GroundObjects>::default()
+    pub(super) fn ground_items(dialect: GameDialect) -> Box<dyn Feature> {
+        Box::new(GroundObjects::for_generation(dialect))
     }
 
     /// The Mac-era Bazaar search, source-derived and not live (6.580):
@@ -790,14 +796,6 @@ mod shared {
     /// `Client::SendBazaarResults` are the same.
     pub(super) fn eqmac_bazaar() -> Box<dyn Feature> {
         Box::new(super::super::bazaar::Bazaar::eqmac())
-    }
-
-    pub(super) fn eqmac_doors() -> Box<dyn Feature> {
-        Box::new(Doors::eqmac())
-    }
-
-    pub(super) fn eqmac_ground_items() -> Box<dyn Feature> {
-        Box::new(GroundObjects::for_generation(GameDialect::EqMac))
     }
 
     pub(super) fn transfers(
@@ -1010,7 +1008,9 @@ impl ServerType for Project1999 {
     /// The same Titanium program rides boats on P99; its riding wire is the
     /// program's own, not a server choice (reads R36, R36b).
     fn riders(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::<super::riders::Riders>::default())
+        offer(Box::new(super::riders::Riders::for_generation(
+            self.dialect(),
+        )))
     }
 
     fn resurrection(&self, _setup: &Setup<'_>) -> Provided {
@@ -1044,7 +1044,7 @@ impl ServerType for Project1999 {
     }
 
     fn tradeskills(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::tradeskills(GameDialect::Titanium, self.rules()))
+        offer(shared::tradeskills(self.dialect(), self.rules()))
     }
 
     fn posture(&self, _setup: &Setup<'_>) -> Provided {
@@ -1155,11 +1155,11 @@ impl ServerType for Project1999 {
     }
 
     fn character(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::character(GameDialect::Titanium))
+        offer(shared::character(self.dialect()))
     }
 
     fn entities(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::entities(GameDialect::Titanium))
+        offer(shared::entities(self.dialect()))
     }
 
     fn targeting(&self, _setup: &Setup<'_>) -> Provided {
@@ -1191,11 +1191,11 @@ impl ServerType for Project1999 {
     }
 
     fn doors(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::doors())
+        offer(shared::doors(self.dialect()))
     }
 
     fn ground_items(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::ground_items())
+        offer(shared::ground_items(self.dialect()))
     }
 
     fn transfers(&self, setup: &Setup<'_>) -> Provided {
@@ -1213,7 +1213,7 @@ impl ServerType for Project1999 {
     /// Ordinary Titanium requests and received dice/assist/emote paths
     /// (6.404). The session guards the untagged assist answer.
     fn socials(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::socials(GameDialect::Titanium, self.rules()))
+        offer(shared::socials(self.dialect(), self.rules()))
     }
 
     /// The Titanium AFK and anonymity appearance types (6.404).
@@ -1340,15 +1340,17 @@ impl ServerType for EqEmu {
     }
 
     fn riders(&self, _setup: &Setup<'_>) -> Provided {
-        offer(Box::<super::riders::Riders>::default())
+        offer(Box::new(super::riders::Riders::for_generation(
+            self.dialect(),
+        )))
     }
 
     fn character(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::character(GameDialect::Titanium))
+        offer(shared::character(self.dialect()))
     }
 
     fn entities(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::entities(GameDialect::Titanium))
+        offer(shared::entities(self.dialect()))
     }
 
     fn targeting(&self, _setup: &Setup<'_>) -> Provided {
@@ -1386,11 +1388,11 @@ impl ServerType for EqEmu {
     }
 
     fn doors(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::doors())
+        offer(shared::doors(self.dialect()))
     }
 
     fn ground_items(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::ground_items())
+        offer(shared::ground_items(self.dialect()))
     }
 
     fn transfers(&self, setup: &Setup<'_>) -> Provided {
@@ -1435,7 +1437,7 @@ impl ServerType for EqEmu {
     /// The existing Titanium duel; offered on P99 as well, with its attended
     /// verification pending.
     fn duel(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::duel(GameDialect::Titanium))
+        offer(shared::duel(self.dialect()))
     }
 
     fn reading(&self, _setup: &Setup<'_>) -> Provided {
@@ -1443,7 +1445,7 @@ impl ServerType for EqEmu {
     }
 
     fn tradeskills(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::tradeskills(GameDialect::Titanium, self.rules()))
+        offer(shared::tradeskills(self.dialect(), self.rules()))
     }
 
     fn map(&self, _setup: &Setup<'_>) -> Provided {
@@ -1502,7 +1504,7 @@ impl ServerType for EqEmu {
 
     /// Checked live on `EQEmu` with two characters.
     fn socials(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::socials(GameDialect::Titanium, self.rules()))
+        offer(shared::socials(self.dialect(), self.rules()))
     }
 
     /// Asked and answered as `Client::Handle_OP_Surname` reads it, from
@@ -1603,14 +1605,14 @@ impl ServerType for Quarm {
     /// Quarm's own source establishes definitions/actions, separately from
     /// click support. No Doors capability or click sender is offered yet.
     fn doors(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::eqmac_doors())
+        offer(shared::doors(self.dialect()))
     }
 
     /// Ground placement/click layouts and cursor delivery were checked in
     /// Quarm's own source. Server restrictions remain authoritative; no live
     /// compatibility is inferred from the shared generation.
     fn ground_items(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::eqmac_ground_items())
+        offer(shared::ground_items(self.dialect()))
     }
 
     /// Quarm handles normal attack toggles and consideration with the shared
@@ -1649,7 +1651,7 @@ impl ServerType for Quarm {
     /// `Handle_OP_YellForHelp` (6.604 E1, E2). Source-derived, not live
     /// (6.585, 6.604).
     fn socials(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::socials(GameDialect::EqMac, self.rules()))
+        offer(shared::socials(self.dialect(), self.rules()))
     }
 
     /// Cancelling a beneficial buff in the 20-byte `OP_Buff` its own
@@ -1746,7 +1748,7 @@ impl ServerType for Quarm {
     /// Quarm's `SwapItem`: in from the cursor, out onto the empty cursor.
     /// Source-derived, not live (6.598).
     fn tradeskills(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::tradeskills(GameDialect::EqMac, self.rules()))
+        offer(shared::tradeskills(self.dialect(), self.rules()))
     }
 
     /// Quarm's source-derived corpse flow uses the existing inventory owner
@@ -1814,7 +1816,7 @@ impl ServerType for Quarm {
     fn inventory(&self, setup: &Setup<'_>) -> Provided {
         shared::inventory_under(
             self.rules(),
-            Quotes::of(GameDialect::EqMac),
+            Quotes::of(self.dialect()),
             Allowances {
                 items: true,
                 ground_drop: false,
@@ -1865,11 +1867,11 @@ impl ServerType for Quarm {
     }
 
     fn character(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::character(GameDialect::EqMac))
+        offer(shared::character(self.dialect()))
     }
 
     fn entities(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::entities(GameDialect::EqMac))
+        offer(shared::entities(self.dialect()))
     }
 
     fn talk(&self, setup: &Setup<'_>) -> Provided {
@@ -1926,7 +1928,7 @@ impl ServerType for Quarm {
     /// `Handle_OP_DuelResponse` ends both sides and tells the challenger
     /// with a line. The duel-won word 0x415e has no handler there.
     fn duel(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::duel(GameDialect::EqMac))
+        offer(shared::duel(self.dialect()))
     }
 }
 
@@ -1970,13 +1972,13 @@ impl ServerType for Takp {
     /// Definitions/actions from TAKP's door producer; unverified interaction
     /// remains unavailable while admission still replays the server state.
     fn doors(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::eqmac_doors())
+        offer(shared::doors(self.dialect()))
     }
 
     /// Ground pickups using TAKP's own placement/click layouts, with item
     /// delivery applied solely by the existing inventory feature.
     fn ground_items(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::eqmac_ground_items())
+        offer(shared::ground_items(self.dialect()))
     }
 
     /// The same verified packets and eligibility as Quarm; no blanket ALL grant.
@@ -2028,7 +2030,7 @@ impl ServerType for Takp {
     }
 
     fn character(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::character(GameDialect::EqMac))
+        offer(shared::character(self.dialect()))
     }
 
     /// What TAKP's item packets say the player holds, item moves under
@@ -2043,7 +2045,7 @@ impl ServerType for Takp {
     fn inventory(&self, setup: &Setup<'_>) -> Provided {
         shared::inventory_under(
             self.rules(),
-            Quotes::of(GameDialect::EqMac),
+            Quotes::of(self.dialect()),
             Allowances {
                 splitting: true,
                 ..Allowances::STANDARD
@@ -2053,7 +2055,7 @@ impl ServerType for Takp {
     }
 
     fn entities(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::entities(GameDialect::EqMac))
+        offer(shared::entities(self.dialect()))
     }
 
     fn talk(&self, setup: &Setup<'_>) -> Provided {
@@ -2111,7 +2113,7 @@ impl ServerType for Takp {
     /// `Handle_OP_DuelAccept` starts the duel. The duel-won word 0x415e has
     /// no handler there.
     fn duel(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::duel(GameDialect::EqMac))
+        offer(shared::duel(self.dialect()))
     }
 
     /// `/who all` and friends in the `EQMac` program's packets
@@ -2141,7 +2143,7 @@ impl ServerType for Takp {
     /// `Handle_OP_YellForHelp` (6.604 E1, E2). Source-derived, not live
     /// (6.585, 6.604).
     fn socials(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::socials(GameDialect::EqMac, self.rules()))
+        offer(shared::socials(self.dialect(), self.rules()))
     }
 
     /// Cancelling a beneficial buff in the 20-byte `OP_Buff` its own
@@ -2230,7 +2232,7 @@ impl ServerType for Takp {
     /// leaves the container's items in it. Moves keep to Quarm's stricter
     /// rule, which TAKP also accepts. Source-derived, not live (6.598).
     fn tradeskills(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::tradeskills(GameDialect::EqMac, self.rules()))
+        offer(shared::tradeskills(self.dialect(), self.rules()))
     }
 
     /// Corpse looting in the `EQMac` program's packets

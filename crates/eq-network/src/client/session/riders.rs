@@ -203,7 +203,6 @@ impl Riding {
 }
 
 /// The riding wire's state in one zone session.
-#[derive(Default)]
 pub(super) struct Riders {
     /// Whose program's boarding cadence the session keeps.
     dialect: GameDialect,
@@ -218,6 +217,14 @@ pub(super) struct Riders {
     found: Option<u16>,
 }
 
+/// The tests' own: the riding wire the Titanium program keeps.
+#[cfg(test)]
+impl Default for Riders {
+    fn default() -> Self {
+        Self::for_generation(GameDialect::Titanium)
+    }
+}
+
 impl Riders {
     fn waits_for_tick(&self, now: Instant, next: Instant) -> bool {
         // eqgame.exe 0x42313f-0x423145 waits at equality.
@@ -228,14 +235,13 @@ impl Riders {
     }
 
     /// The riding wire as `dialect`'s program keeps it.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "no Mac-era server type offers riding yet (6.618)")
-    )]
     pub(super) fn for_generation(dialect: GameDialect) -> Self {
         Self {
             dialect,
-            ..Self::default()
+            next_tick: None,
+            unlinked: 0,
+            profiled: None,
+            found: None,
         }
     }
 

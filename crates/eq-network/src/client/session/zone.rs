@@ -5,8 +5,8 @@ use super::{
     doors::Received,
     ensure,
     feature::{Feature, Out, World},
-    servers, CharacterSession, ClientCommand, ClientEvent, ConnectionStage, ConnectionState,
-    DecodeError, Duration, Events, Instant, RecordEvent, Result, Shield, ZoneExit,
+    record_chat, servers, CharacterSession, ClientCommand, ClientEvent, ConnectionStage,
+    ConnectionState, Duration, Events, Instant, Result, Shield, ZoneExit,
 };
 use eq_network_game::movement::MotionCommand;
 use eq_network_game::{chat::ChatCommand, stamp::Stamp};
@@ -18,7 +18,7 @@ use eq_network_game::{
 
 use super::admission::{Handshake, HandshakeComplete, Zone};
 use super::coverage::{Stage, Unheard};
-use crate::client::{GapKind, PlayerAdmissionError};
+use crate::client::{CancellationToken, GapKind, PlayerAdmissionError};
 use eq_network_game::{
     message::{Message, Part},
     objects::ObjectUpdate,
@@ -112,7 +112,7 @@ impl Features {
             choices,
             server: rules.server,
             answers_list_polls: rules.list_polls.value,
-            dialect: server.wire().dialect(),
+            dialect: server.dialect(),
             server_filters_at_once: server.server_filters_at_once(),
             gameplay_departures: rules.gameplay_departures.value,
         }
@@ -518,6 +518,40 @@ fn observe_receive_clock(
     })
     .flatten();
     log.freshness.observe(active);
+}
+
+/// How long a player whom the zone logged out waits for it to close, where
+/// the account stays taken until then. As long as the wait for the logout's
+/// reply, and ours: what the official client does is unread.
+const LOGOUT_CLOSE: Duration = Duration::from_secs(10);
+
+/// How long the world server then gets to hear of the logout. The zone tells
+/// it just before it closes, on a connection of their own that holds a small
+/// message back while the one before is not acknowledged: for some 40 ms, or
+/// 200 at most (Linux's delayed acknowledgement). Ours.
+const WORLD_TOLD: Duration = Duration::from_millis(500);
+
+/// Whether the zone closes the connection within `limit`. What it still
+/// sends is for a player who has left.
+fn closes(session: &mut impl Transport, stop: &CancellationToken, limit: Duration) -> bool {
+    let began = Instant::now();
+    while !stop.is_cancelled() && began.elapsed() < limit {
+        if session
+            .receive_until(Instant::now() + pacing::TURN)
+            .is_err()
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Lets `time` pass, unless the player quits.
+fn pause(stop: &CancellationToken, time: Duration) {
+    let began = Instant::now();
+    while !stop.is_cancelled() && began.elapsed() < time {
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 // The linear handshake keeps packet ordering and state transitions together.
@@ -933,7 +967,13 @@ fn run_connected_owner(
             follows_zones,
         )? {
             log.freshness.retire();
-            session.close()?;
+            let held =
+                matches!(exit, ZoneExit::CharacterSelect) && server.rules().held_until_close.value;
+            if held && closes(session, stop, LOGOUT_CLOSE) {
+                pause(stop, WORLD_TOLD);
+            } else {
+                session.close()?;
+            }
             return Ok(exit);
         }
         observe_receive_clock(
@@ -943,33 +983,8 @@ fn run_connected_owner(
             !recording_only && !stop.is_cancelled(),
         );
         let zone = log.zone.clone();
-        match server
-            .wire()
-            .chat(packet.opcode, &packet.body, config.include_raw)
-        {
-            Ok(Some(event)) => {
-                log.take_packet();
-                log.record(&zone, RecordEvent::Chat(event))?;
-            }
-            Ok(None) => (),
-            Err(error) => {
-                log.take_packet();
-                log.gap(
-                    packet.opcode,
-                    None,
-                    &packet.body,
-                    super::chat_unreadable(&error),
-                )?;
-                log.record(
-                    &zone,
-                    RecordEvent::DecodeError(DecodeError {
-                        kind: "decode_error",
-                        opcode: packet.opcode,
-                        payload_hex: hex::encode(&packet.body),
-                        error: error.to_string(),
-                    }),
-                )?;
-            }
+        if record_chat(config, &zone, &packet, log)? {
+            log.take_packet();
         }
         unheard.tell(server.wire(), packet.opcode, &packet.body, log)?;
     }

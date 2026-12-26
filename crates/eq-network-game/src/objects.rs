@@ -138,10 +138,15 @@ impl GroundObject {
 }
 
 /// The number of an item model, which is named `IT` and a number, with or
-/// without `_ACTORDEF`.
+/// without `_ACTORDEF`. Quarm has room for fifteen letters, as TAKP had until
+/// b1daff29, so a five-digit model that a player dropped comes as
+/// `IT10650_ACTORDE`.
 fn item_model(model: &str) -> Option<String> {
     let name = model.trim().to_ascii_uppercase();
-    let name = name.strip_suffix("_ACTORDEF").unwrap_or(&name);
+    let name = name
+        .strip_suffix("_ACTORDEF")
+        .or_else(|| name.strip_suffix("_ACTORDE"))
+        .unwrap_or(&name);
     name.strip_prefix("IT")
         .filter(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
         .map(str::to_owned)
@@ -583,7 +588,17 @@ mod tests {
         object.object_type = 17;
         assert_eq!(object.kind(), ObjectKind::Fixture);
         object.object_type = 0;
-        for model in ["FORGE_ACTORDEF", "IT_ACTORDEF", "ITEM", "IT12B"] {
+        // Quarm cuts a five-digit model by a letter.
+        object.model = "IT10650_ACTORDE".into();
+        assert_eq!(object.kind(), ObjectKind::Item);
+        for model in [
+            "FORGE_ACTORDEF",
+            "FORGE_ACTORDE",
+            "IT_ACTORDEF",
+            "IT_ACTORDE",
+            "ITEM",
+            "IT12B",
+        ] {
             object.model = model.into();
             assert_eq!(object.kind(), ObjectKind::Fixture, "{model}");
         }

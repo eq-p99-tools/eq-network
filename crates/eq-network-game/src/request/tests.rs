@@ -148,6 +148,20 @@ fn only_the_eqmac_client_drops_invisibility_as_its_program_does() {
 }
 
 #[test]
+fn only_the_eqmac_client_says_that_it_stopped_sneaking() {
+    let packet = eqmac(&Request::StopSneaking, PLAYER).unwrap();
+    assert_eq!(packet.opcode, crate::quarm::ZONE_SPAWN_APPEARANCE);
+    assert_eq!(packet.body, [7, 0, 15, 0, 0, 0, 0, 0]);
+    // Without a spawn it is about no one.
+    let unspawned = Sender {
+        spawn_id: None,
+        ..PLAYER
+    };
+    assert!(eqmac(&Request::StopSneaking, unspawned).is_err());
+    assert!(titanium(&Request::StopSneaking, PLAYER).is_err());
+}
+
+#[test]
 fn only_the_eqmac_client_reports_that_it_bled_out() {
     assert_eq!(
         eqmac(&Request::BledOut { level: 34 }, PLAYER).unwrap(),

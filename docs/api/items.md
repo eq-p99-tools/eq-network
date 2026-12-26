@@ -256,7 +256,10 @@ too, must be positively droppable: EQEmu
 [deletes a container](https://github.com/EQEmu/EQEmu/blob/4aceae18b94ffaafc08e2b17bc41cd72c77f795d/zone/inventory.cpp#L684-L717)
 with its contents when one of them, or an augment in one, is no-drop. `Inventory::cursor_no_drop`
 says which of the two is known to be no-drop or attuned, for the program's own
-refusal: string 12921 for the item, 12922 for its contents. After a move or a destroy
+refusal: string 12921 for the item, 12922 for its contents. An attuneable item
+(`ItemPlacement::attuneable`) counts as attuned once it was put on: EQEmu
+[attunes it then](https://github.com/EQEmu/EQEmu/blob/4aceae18b94ffaafc08e2b17bc41cd72c77f795d/zone/inventory.cpp#L2079-L2092)
+without a word, and only the item's next record shows it. After a move or a destroy
 settles, the owner must still know the cursor instance; an item that reaches the
 cursor after a destroy is known like any other. A missing serial, an unknown drop flag or an
 unsettled move prevents submission.

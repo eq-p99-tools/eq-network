@@ -421,13 +421,20 @@ impl Inventory {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::inventory::parse_items;
+    use crate::inventory::{parse_items, InventoryActor, InventoryMove, MoveQuantity};
 
     fn serialized(serial: &str, no_drop: &str, attuned: &str) -> String {
+        record(serial, attuned, &[(7, no_drop)])
+    }
+
+    /// An item's own text, with these fields in its definition.
+    fn record(serial: &str, attuned: &str, fields: &[(usize, &str)]) -> String {
         let mut definition = vec!["0"; 159];
         definition[1] = "Synthetic drop fixture";
         definition[4] = "42";
-        definition[7] = no_drop;
+        for (index, value) in fields {
+            definition[*index] = value;
+        }
         let header = [
             "0", "0", "30", "0", "1", "0", serial, "0", "0", attuned, "0",
         ];
@@ -454,7 +461,10 @@ mod tests {
     }
 
     fn augmented(augment: String) -> String {
-        let item = serialized("18", "255", "0");
+        holds_augment(&serialized("18", "255", "0"), augment)
+    }
+
+    fn holds_augment(item: &str, augment: String) -> String {
         with(
             item.trim_end_matches("|\0").trim_end_matches('|'),
             &[(1, augment)],
@@ -612,6 +622,79 @@ mod tests {
                 let line = if refused { line } else { "carried item weight" };
                 assert!(error.contains(line), "{error}");
             }
+        }
+    }
+
+    #[test]
+    fn an_item_is_attuneable_by_its_own_definition_or_an_augments() {
+        let item = |attuneable| record("18", "0", &[(7, "1"), (125, attuneable)]);
+        for (items, attuneable) in [
+            (item("0"), false),
+            (item("1"), true),
+            (holds_augment(&item("0"), item("0")), false),
+            (holds_augment(&item("0"), item("1")), true),
+        ]
+        .map(|(text, attuneable)| (parse_items(text.as_bytes()).unwrap(), attuneable))
+        .into_iter()
+        // What a bag holds is worn without the bag.
+        .chain([(bag("1", &[(0, item("1"))]), false)])
+        {
+            assert!(!items[0].is_unreadable() && !items[0].rules.no_drop);
+            assert_eq!(items[0].rules.attuneable, attuneable);
+        }
+    }
+
+    #[test]
+    fn a_worn_attuneable_item_is_neither_dropped_nor_offered_to_a_player() {
+        let actor = InventoryActor {
+            bank_access: false,
+            class: Some(1),
+            deity: None,
+            dual_wield: None,
+            race: 1,
+            level: 1,
+            trade_slots: 8,
+            trade_no_drop: false,
+            world_container: false,
+        };
+        for (attuneable, kept) in [("0", false), ("1", true)] {
+            // Droppable, for the primary hand, the first class and race.
+            let fields = [
+                (7, "1"),
+                (9, "8192"),
+                (52, "1"),
+                (53, "1"),
+                (125, attuneable),
+            ];
+            let mut inventory =
+                holding(parse_items(record("17", "0", &fields).as_bytes()).unwrap());
+            let plan = |inventory: &Inventory, from, to| {
+                let action = InventoryMove {
+                    revision: inventory.revision(),
+                    sequence: None,
+                    from,
+                    to,
+                    quantity: MoveQuantity::Whole,
+                };
+                inventory.plan_move(&action, actor)
+            };
+            let cursor = InventorySlot::CURSOR;
+            let refused = |inventory: &Inventory| {
+                let drop = request(inventory, inventory.items()[&cursor].clone());
+                [
+                    inventory.plan_ground_drop(&drop).is_err(),
+                    plan(inventory, cursor, InventorySlot(3000)).is_err(),
+                ]
+            };
+            assert_eq!(refused(&inventory), [false; 2]);
+            let hand = InventorySlot(13);
+            for (from, to) in [(cursor, hand), (hand, cursor)] {
+                let update = plan(&inventory, from, to).unwrap();
+                inventory.apply(update);
+            }
+            inventory.apply(InventoryUpdate::Settled);
+            assert_eq!(refused(&inventory), [kept; 2]);
+            assert_eq!(inventory.cursor_no_drop(), kept.then_some(NoDrop::Item));
         }
     }
 

@@ -66,10 +66,40 @@ not simulate the preceding zone's camp countdown or drive the graphical form.
 
 Transport regressions cover a nonzero sequence-start, server startup at zero
 without sequence-start, reordered fragments, duplicate starts, distinct starts,
-cumulative/selective ACKs, wraparound, byte-identical retries without consuming
-ARQ, and exhaustion of the unchanged retry budget. Mutation checks restore
+cumulative/selective ACKs, wraparound, retries without consuming ARQ, and
+exhaustion of the unchanged retry budget. Mutation checks restore
 startup zero, startup one, and the former duplicate-start handling independently;
 the corresponding regression fails for each.
+
+## Lost packets on TAKP
+
+rdplib is a reconstruction of the EQMac and TAKP clients' own transport, with
+a [protocol description](https://github.com/solar984/rdp/blob/4de42fed009da7e999326ab27df36185c9b2b562/docs/PROTOCOL.md).
+Its source in EQMacEmu/Server at
+[`c905527b09e5681e77b209fadaf12531e13e7cde`](https://github.com/EQMacEmu/Server/tree/c905527b09e5681e77b209fadaf12531e13e7cde)
+has two rules for what follows a lost packet:
+
+- **Every send has its own packet number, a repeat too.**
+  [`rx_validate_seqnum_arrival`, `rx.c` lines 223-260](https://github.com/EQMacEmu/Server/blob/c905527b09e5681e77b209fadaf12531e13e7cde/submodules/rdplib/src/rx.c#L223-L260)
+  drops a number it has seen, and one more than 64 behind the newest, before
+  it reads the rest. A repeat under its old number never brings back a lost
+  acknowledgement. The world hears nothing else from a player who is choosing
+  a character, so the session gave up 30 seconds after its last message.
+  `OldSession` now numbers each repeat anew. The ARQ stays, and so do the
+  retry interval and budget.
+- **An acknowledgement after a gap names one packet, not all up to it.**
+  [`rx_append_ack`, `rx.c` lines 454-512](https://github.com/EQMacEmu/Server/blob/c905527b09e5681e77b209fadaf12531e13e7cde/submodules/rdplib/src/rx.c#L454-L512)
+  sets flag 0x08 in place of 0x04 when the packets it acknowledges begin more
+  than eight after the last one without a gap. The number that follows is
+  acknowledged itself, and the bit field counts on from it
+  ([`tx_record_ack_arrival`, `tx.c` lines 556-572](https://github.com/EQMacEmu/Server/blob/c905527b09e5681e77b209fadaf12531e13e7cde/submodules/rdplib/src/tx.c#L556-L572)).
+  `OldSession` had counted that field from packet one, and early in a session
+  could take a packet for acknowledged that the server never got.
+
+Quarm's old stream compares the packet number with nothing
+([`ProcessPacket`, line 2016](https://github.com/SecretsOTheP/EQMacEmu/blob/c2cd2651045ab063b236b08f3a9e83cbf10289e9/common/eq_stream.cpp#L2016))
+and never sends the second form
+([`ReturnPacket`, line 752](https://github.com/SecretsOTheP/EQMacEmu/blob/c2cd2651045ab063b236b08f3a9e83cbf10289e9/common/eq_packet.cpp#L752)).
 
 ## Live retest still required
 

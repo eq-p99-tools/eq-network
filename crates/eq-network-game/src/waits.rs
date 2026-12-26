@@ -36,6 +36,8 @@ pub enum WaitedRequest {
     Ask,
     /// Joining a group by accepting an invitation to it.
     GroupJoin,
+    /// Asking an adventure merchant for a list of what they sell.
+    AdventureOpening,
 }
 
 impl WaitedRequest {
@@ -55,6 +57,7 @@ impl WaitedRequest {
             Self::Poison => "poison",
             Self::Ask => "ask",
             Self::GroupJoin => "group_join",
+            Self::AdventureOpening => "adventure_opening",
         }
     }
 }
@@ -104,6 +107,7 @@ mod tests {
             WaitedRequest::Poison,
             WaitedRequest::Ask,
             WaitedRequest::GroupJoin,
+            WaitedRequest::AdventureOpening,
         ] {
             assert_eq!(serde_json::to_value(request).unwrap(), request.name());
         }

@@ -1,6 +1,6 @@
 use crate::inbox::{Arrival, Inbox, Waker};
-use crate::socket::{read, timed_out};
-use crate::{clock, combined};
+use crate::socket::{read, send, timed_out};
+use crate::{clock, combined, crc};
 use anyhow::{bail, ensure, Result};
 use std::{
     cell::Cell,
@@ -353,7 +353,7 @@ impl Session {
                 "UDP session negotiation timed out"
             );
             if last_send.is_none_or(|sent| sent.elapsed() >= Duration::from_secs(1)) {
-                socket.send(&request)?;
+                send(&socket, &request)?;
                 last_send = Some(Instant::now());
             }
             let n = match read(&socket, &mut buffer) {
@@ -366,7 +366,7 @@ impl Session {
             }
             let session = Self::negotiated(socket, id, &buffer[..n], 1 + u64::from(echo_response))?;
             if echo_response {
-                session.socket.send(&buffer[..n])?;
+                send(&session.socket, &buffer[..n])?;
             }
             return Ok(session);
         }
@@ -530,7 +530,7 @@ impl Session {
         }
         // One hash runs along the record, so that a long unreadable one is
         // not read again for every size tried.
-        let mut hash = keyed(self.crc_seed);
+        let mut hash = crc::keyed(self.crc_seed);
         for (end, byte) in record.iter().enumerate() {
             let size = end + self.crc_bytes;
             if size >= record.len() {
@@ -571,13 +571,13 @@ impl Session {
         } else {
             packet.extend_from_slice(body);
         }
-        let crc = checksum(self.crc_seed, &packet).to_be_bytes();
+        let crc = crc::soe_crc32(&packet, self.crc_seed).to_be_bytes();
         packet.extend_from_slice(&crc[4 - self.crc_bytes..]);
         packet
     }
 
     fn control(&self, opcode: u16, body: &[u8]) -> Result<()> {
-        self.socket.send(&self.datagram(opcode, body))?;
+        send(&self.socket, &self.datagram(opcode, body))?;
         self.sent_count.set(self.sent_count.get() + 1);
         Ok(())
     }
@@ -638,13 +638,13 @@ impl Session {
         } else {
             packet.extend(rest);
         }
-        let crc = checksum(self.crc_seed, &packet).to_be_bytes();
+        let crc = crc::soe_crc32(&packet, self.crc_seed).to_be_bytes();
         packet.extend_from_slice(&crc[4 - self.crc_bytes..]);
         ensure!(
             packet.len() <= self.max_datagram,
             "unreliable packet exceeds datagram limit"
         );
-        self.socket.send(&packet)?;
+        send(&self.socket, &packet)?;
         self.sent_count.set(self.sent_count.get() + 1);
         Ok(())
     }
@@ -660,7 +660,7 @@ impl Session {
         let mut framed = sequence.to_be_bytes().to_vec();
         framed.extend_from_slice(body);
         let packet = self.datagram(opcode, &framed);
-        self.socket.send(&packet)?;
+        send(&self.socket, &packet)?;
         self.sent_count.set(self.sent_count.get() + 1);
         let sent = clock::now();
         self.pending.push_back(Pending {
@@ -721,7 +721,7 @@ impl Session {
                     self.timeouts.retry_allowed(pending, now),
                     "server did not acknowledge a reliable packet"
                 );
-                self.socket.send(&pending.packet)?;
+                send(&self.socket, &pending.packet)?;
                 self.sent_count.set(self.sent_count.get() + 1);
                 pending.sent = now;
                 pending.attempts += 1;
@@ -802,7 +802,7 @@ impl Session {
         let Some(end) = datagram.len().checked_sub(self.crc_bytes) else {
             return false;
         };
-        let expected = checksum(self.crc_seed, &datagram[..end]).to_be_bytes();
+        let expected = crc::soe_crc32(&datagram[..end], self.crc_seed).to_be_bytes();
         end >= 2 && datagram[end..] == expected[4 - self.crc_bytes..]
     }
 
@@ -910,10 +910,11 @@ impl Session {
                     self.ack_pending = true;
                     return Ok(true);
                 }
-                ensure!(distance < WINDOW, "incoming reliable window exceeded");
                 let part = &body[2..];
                 if distance > 0 {
-                    if !self.reorder.hold(sequence, opcode, part) {
+                    // The server sends on through an outage, so what comes
+                    // first after one can be further ahead than a window.
+                    if distance >= WINDOW || !self.reorder.hold(sequence, opcode, part) {
                         // Without a receipt the server sends it again, and
                         // by then the missing packet may have come.
                         return Ok(true);
@@ -1142,17 +1143,6 @@ impl Drop for Session {
 
 fn be32(b: &[u8]) -> u32 {
     u32::from_be_bytes(b.try_into().unwrap())
-}
-/// A session's CRC, before the packet it is of.
-fn keyed(seed: u32) -> crc32fast::Hasher {
-    let mut hash = crc32fast::Hasher::new();
-    hash.update(&seed.to_le_bytes());
-    hash
-}
-fn checksum(seed: u32, packet: &[u8]) -> u32 {
-    let mut hash = keyed(seed);
-    hash.update(packet);
-    hash.finalize()
 }
 
 #[cfg(test)]

@@ -343,10 +343,6 @@ fn a_spawn_says_its_class_and_level() {
             (12, Some(2), 1)
         ]
     );
-    // The Mac-era record's body type is unread, so none is reported and
-    // nothing is refused or hidden by it (eq-network-game GameDialect::targeting).
-    assert!(spawns.iter().all(|spawn| spawn.body_type.is_none()));
-    assert!(crate::GameDialect::EqMac.targeting().is_none());
     assert!(decoded_spawns(&data[1..]).is_err());
     // The record's light and fly mode reach the spawn's look.
     data[94] = 2;
@@ -356,6 +352,40 @@ fn a_spawn_says_its_class_and_level() {
         (look.light, look.fly_mode),
         (2, crate::appearance::FlyMode::Levitating)
     );
+}
+
+#[test]
+fn a_spawn_says_whether_it_can_be_targeted() {
+    use crate::message::{self, Message};
+    // The body type at +78 (`bodytype`), in both packets that carry spawn
+    // records: a humanoid, a trap, and an unseen trigger.
+    let mut data = vec![0; SPAWN_SIZE * 3];
+    for (record, (id, body)) in
+        data.as_chunks_mut::<SPAWN_SIZE>()
+            .0
+            .iter_mut()
+            .zip([(20u16, 1u16), (21, 65), (22, 67)])
+    {
+        record[76..78].copy_from_slice(&id.to_le_bytes());
+        record[78..80].copy_from_slice(&body.to_le_bytes());
+        record[86] = 1;
+    }
+    let rules = crate::GameDialect::EqMac.targeting().unwrap();
+    for opcode in [0x5f41, 0x6b42] {
+        let [Message::Event(WorldEvent::Spawns(spawns))] =
+            &message::eqmac(opcode, &packed_spawns(&data))[..]
+        else {
+            panic!("no spawns from {opcode:#06x}");
+        };
+        assert_eq!(
+            spawns
+                .iter()
+                .map(|spawn| (spawn.body_type, rules.refuses(spawn.body_type)))
+                .collect::<Vec<_>>(),
+            [(Some(1), false), (Some(65), false), (Some(67), true)],
+            "{opcode:#06x}"
+        );
+    }
 }
 
 #[test]

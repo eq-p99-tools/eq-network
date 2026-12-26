@@ -75,7 +75,7 @@ pub(super) fn set(
         )?;
         return Ok(true);
     }
-    let packet = match filters::encode(server.wire().dialect(), filters) {
+    let packet = match filters::encode(server.dialect(), filters) {
         Ok(packet) => packet,
         Err(error) => {
             actions::refuse(command, &error.to_string(), log)?;

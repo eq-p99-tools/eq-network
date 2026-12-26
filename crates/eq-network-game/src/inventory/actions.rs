@@ -431,8 +431,7 @@ impl Inventory {
                 Some((n.get(), available))
             }
         };
-        let mut moved = source.clone();
-        moved.slot = request.to;
+        let mut moved = placed(source, request.to);
         match count {
             Some((amount, available)) if amount < available => {
                 moved.stack_count = Some(amount);
@@ -580,10 +579,8 @@ impl Inventory {
                 None
             };
             if let Some(target) = target {
-                let mut moved = item.clone();
-                moved.slot = target;
                 ensure!(
-                    result.insert(target, moved).is_none(),
+                    result.insert(target, placed(item, target)).is_none(),
                     "Conflicting container contents"
                 );
             }
@@ -718,7 +715,8 @@ impl Inventory {
 }
 impl Inventory {
     /// What servers accept into a trade slot. `EQEmu` may disconnect a
-    /// client that sends an invalid move or offers a NO DROP item.
+    /// client that sends an invalid move. An item offered to a player that is
+    /// NO DROP or attuned, or holds one that is, it also deletes.
     fn check_trade(&self, request: &InventoryMove, actor: InventoryActor) -> Result<()> {
         ensure!(
             request.from == InventorySlot::CURSOR,
@@ -735,9 +733,11 @@ impl Inventory {
         });
         for (slot, item) in handed {
             self.usable(*slot).map_err(Error::msg)?;
+            let no_drop =
+                item.rules.no_drop || item.details.flags.iter().any(|flag| flag == "NO DROP");
             ensure!(
-                actor.trade_no_drop || !item.details.flags.iter().any(|flag| flag == "NO DROP"),
-                "NO DROP items cannot be traded"
+                actor.trade_no_drop || !no_drop,
+                "NO DROP and attuned items cannot be traded"
             );
         }
         Ok(())
@@ -841,6 +841,18 @@ impl Inventory {
         }
         Ok(())
     }
+}
+
+/// The item in its new slot. Putting an attuneable item on makes it no-drop,
+/// and `EQEmu` tells the client nothing of it (`Client::SwapItem`).
+fn placed(item: &InventoryItem, slot: InventorySlot) -> InventoryItem {
+    let mut item = item.clone();
+    item.slot = slot;
+    if slot.is_equipment() && item.rules.attuneable {
+        item.rules.no_drop = true;
+        item.rules.ground_drop_serial = None;
+    }
+    item
 }
 
 fn movable(slot: InventorySlot, actor: InventoryActor) -> bool {

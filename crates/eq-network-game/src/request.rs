@@ -225,6 +225,9 @@ pub enum Request {
     /// server's end of its hiding: its own appearance, invisibility 0
     /// ([`abilities::titanium_unhide`]).
     Unhide,
+    /// Say the player no longer sneaks, as an `EQMac` client does: its own
+    /// appearance, sneaking 0 ([`crate::quarm::stop_sneaking`]).
+    StopSneaking,
     /// Call for help to the players nearby (Titanium's `/yell`).
     YellForHelp,
     /// Ask to be put back where the player last stood well (Titanium's
@@ -974,6 +977,7 @@ pub fn titanium(request: &Request, sender: Sender<'_>) -> Result<EncodedCommand>
         Request::EnvironmentalNotice { .. }
         | Request::AttackNotice { .. }
         | Request::DropInvisibility(_)
+        | Request::StopSneaking
         | Request::BledOut { .. } => anyhow::bail!("the Titanium client cannot send {request:?}"),
         Request::FeignDeathPosture => crate::feign::titanium_posture(sender.spawn())?,
         Request::BandagePosture => command::titanium_stance(sender.spawn(), 105)?,
@@ -1097,6 +1101,7 @@ pub fn eqmac(request: &Request, sender: Sender<'_>) -> Result<EncodedCommand> {
             opcode: crate::buffs::EQMAC_BUFF_OPCODE,
             body: crate::buffs::eqmac_fade(sender.spawn(), *step)?.to_vec(),
         }),
+        Request::StopSneaking => crate::quarm::stop_sneaking(sender.spawn()),
         Request::AttackNotice { enabled } => Ok(EncodedCommand {
             opcode: crate::combat::EQMAC_AUTO_ATTACK2_OPCODE,
             body: crate::combat::auto_attack(*enabled).to_vec(),

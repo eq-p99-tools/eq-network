@@ -52,6 +52,8 @@ enum PickupResults {
     SeparateCursorDelivery,
 }
 
+/// The tests' own: the Titanium program's pickups.
+#[cfg(test)]
 impl Default for GroundObjects {
     fn default() -> Self {
         Self::for_generation(eq_network_game::GameDialect::Titanium)

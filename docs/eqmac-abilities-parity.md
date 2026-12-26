@@ -53,7 +53,7 @@ source-compatible requests, not newly captured official-client packets.
 | Dragon Punch / Tail Rake (21) | `5ee8`, strike | `6041`, strike(21) | Monk, qualified skill | 6.2 |
 | Taunt (73) | `5e48`, target `u32` | `3b41`, target `u16` | Warrior/paladin/ranger/shadow knight, qualified skill, NPC in melee reach | 6 |
 | Hide (29) | `4312`, empty | `8641`, empty | Positive qualified skill; success is server-owned | 10 |
-| Sneak (42) | `74e1`, empty | `8541`, empty | Positive qualified skill; already-sneaking requests refused | 10 |
+| Sneak (42) | `74e1`, empty | `8541`, empty | Positive qualified skill; a press while sneaking ends it (own appearance, type 15, value 0) | 10 |
 | Forage (27) | `4796`, empty | `9440`, empty | Positive qualified skill; sitting refused | 100 |
 | Fishing (55) | `0b36`, empty | Known opcode `8f41`, empty handler input | **Gap:** resource, location, delayed completion and refusal flow not ported; refused | None offered |
 | Bind Wound (9) | `601d`, 8 bytes | Known `9340`, target `u16`, type `u8`, reserved byte | **Gap:** 4-byte request/reply and consumption/completion flow not ported; refused | None offered |
@@ -142,7 +142,11 @@ event for consumers, without releasing recovery or acknowledging the packet.
 [CommonBreakSneakHide](https://github.com/SecretsOTheP/EQMacEmu/blob/c2cd2651045ab063b236b08f3a9e83cbf10289e9/zone/attack.cpp#L4619)
 clears server state before sending it. Spell invisibility is not guessed from
 a sneak-only cancellation: only the visibility packet changes visibility.
-Explicit user toggles to cancel active Hide/Sneak remain unimplemented.
+A second press ends Sneak: both servers take the client's own appearance
+(type 15, value 0) for it and tell everybody but the sender, so the session
+emits the appearance event itself. That the official client sends it on that
+press is inferred from their handler. An explicit user toggle to cancel active
+Hide remains unimplemented.
 
 EQMac melee reach is three-dimensional and based on model bounding radii and
 Z offsets, unlike the shared Titanium formula. Quarm

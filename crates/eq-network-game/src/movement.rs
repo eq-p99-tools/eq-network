@@ -1499,8 +1499,6 @@ impl MovementGuard {
         }
     }
 
-    /// The seconds a request stamped `created` covers since the last
-    /// accepted one, on the host's stamps, at most [`MAX_SAMPLE_INTERVAL`].
     /// The farthest momentum can carry a swimmer behind a stroke's ending
     /// heading over `elapsed` seconds from the guard's last sample, beyond
     /// the stroke's own backing rate (0x4bfe0f, read R33 section 2).
@@ -1561,6 +1559,8 @@ impl MovementGuard {
         };
     }
 
+    /// The seconds a request stamped `created` covers since the last
+    /// accepted one, on the host's stamps, at most [`MAX_SAMPLE_INTERVAL`].
     fn interval(&self, created: Instant) -> f32 {
         created
             .saturating_duration_since(self.sampled)

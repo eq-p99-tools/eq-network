@@ -9,6 +9,17 @@ fn event(event: WorldEvent) -> Message {
     Message::Event(event)
 }
 
+/// A death as the server reports it, which names no corpse.
+fn death(spawn_id: u32) -> Death {
+    Death {
+        spawn_id,
+        killer_id: 0,
+        corpse_id: 0,
+        bind_zone_id: 0,
+        corpse_name: None,
+    }
+}
+
 #[test]
 fn eqmac_wear_changes_update_only_the_named_existing_spawn() {
     use eq_network_game::appearance::{Appearance, TextureSlot, EQMAC_WEAR_CHANGE_OPCODE};
@@ -67,7 +78,7 @@ const EQMAC: &dyn super::super::wire::Wire = &super::super::wire::EqMac;
 /// record giving `record` as its posture, and `reported` the postures
 /// the server reported before admission.
 fn staged(record: Option<PostureState>, reported: &[(u16, PostureState)]) -> (Entities, World) {
-    let mut entities = Entities::default();
+    let mut entities = Entities::new(GameDialect::Titanium);
     let mut world = World::new(5);
     *world.own_spawn = Some(7);
     let mut player = testing::player(7);
@@ -291,7 +302,7 @@ fn the_table_keeps_what_appearance_listing_and_pet_updates_change() {
         appearance::{AppearanceChange, FlyMode},
         listing::{GuildRank, ListingChange},
     };
-    let mut entities = Entities::default();
+    let mut entities = Entities::new(GameDialect::Titanium);
     let mut world = World::new(5);
     let spawns = vec![spawn(7, SpawnKind::Player), spawn(8, SpawnKind::Npc)];
     entities
@@ -374,7 +385,7 @@ fn the_table_keeps_what_appearance_listing_and_pet_updates_change() {
 #[test]
 fn illusions_and_named_face_changes_change_the_table() {
     use eq_network_game::appearance::{AppearanceChange, Features, Illusion};
-    let mut entities = Entities::default();
+    let mut entities = Entities::new(GameDialect::Titanium);
     let mut world = World::new(5);
     let spawns = vec![spawn(7, SpawnKind::Player), spawn(8, SpawnKind::Player)];
     entities
@@ -434,7 +445,7 @@ fn illusions_and_named_face_changes_change_the_table() {
 fn a_rename_names_its_spawn_and_renames_it_in_the_table() {
     let mut entities = Entities::new(GameDialect::Titanium);
     let mut world = World::new(5);
-    let mut npc = spawn(8, SpawnKind::NpcCorpse);
+    let mut npc = spawn(8, SpawnKind::Npc);
     npc.name = "a_rat008".into();
     let mut guard = spawn(9, SpawnKind::Npc);
     guard.name = "Guard_Synth000".into();
@@ -455,6 +466,11 @@ fn a_rename_names_its_spawn_and_renames_it_in_the_table() {
         rename
     };
     // An NPC's corpse, from the name the client gave it to the server's.
+    let mut death = event(WorldEvent::Death(death(8)));
+    entities.explain(&mut death, &world, Instant::now());
+    testing::run(|out| entities.observe(&death, &mut world, out))
+        .result
+        .unwrap();
     let corpse = named(&mut entities, &world, "a_rat's_corpse8", "a_rat`s_corpse8");
     assert!(matches!(
         corpse,
@@ -489,7 +505,7 @@ fn a_rename_names_its_spawn_and_renames_it_in_the_table() {
 
 #[test]
 fn the_table_keeps_titles_suffixes_and_last_names() {
-    let mut entities = Entities::default();
+    let mut entities = Entities::new(GameDialect::Titanium);
     let mut world = World::new(5);
     let mut player = spawn(7, SpawnKind::Player);
     player.name = "Examplar".into();
@@ -620,32 +636,29 @@ fn a_death_names_its_corpse_by_the_generations_rule() {
     world.spawns.0.get_mut(&8).unwrap().name = "a_rat001".into();
     world.spawns.0.insert(9, spawn(9, SpawnKind::Player));
     world.spawns.0.get_mut(&9).unwrap().name = "Synthetic".into();
+    world
+        .spawns
+        .0
+        .insert(11, spawn(11, SpawnKind::PlayerCorpse));
+    world.spawns.0.get_mut(&11).unwrap().name = "Synthetic's corpse11".into();
     let named = |dialect, spawn_id| {
-        let mut death = event(WorldEvent::Death(eq_network_game::zoning::Death {
-            spawn_id,
-            killer_id: 0,
-            corpse_id: 0,
-            bind_zone_id: 0,
-            corpse_name: None,
-        }));
+        let mut death = event(WorldEvent::Death(death(spawn_id)));
         Entities::new(dialect).explain(&mut death, &world, Instant::now());
         match death {
             Message::Event(WorldEvent::Death(death)) => death.corpse_name,
             _ => unreachable!("a death stays a death"),
         }
     };
-    assert_eq!(
-        named(GameDialect::Titanium, 8).as_deref(),
-        Some("a_rat`s_corpse8")
-    );
-    assert_eq!(
-        named(GameDialect::Titanium, 9).as_deref(),
-        Some("Synthetic's corpse9")
-    );
+    for dialect in [GameDialect::Titanium, GameDialect::EqMac] {
+        assert_eq!(named(dialect, 8).as_deref(), Some("a_rat`s_corpse8"));
+        assert_eq!(named(dialect, 9).as_deref(), Some("Synthetic's corpse9"));
+        // A corpse keeps its name.
+        assert_eq!(named(dialect, 11).as_deref(), Some("Synthetic's corpse11"));
+    }
     // An unseen spawn, and a generation whose rule is not checked, name
     // no corpse.
     assert_eq!(named(GameDialect::Titanium, 10), None);
-    assert_eq!(named(GameDialect::EqMac, 8), None);
+    assert_eq!(named(GameDialect::Rof2, 8), None);
 }
 
 #[test]
@@ -744,7 +757,7 @@ fn titanium_ignores_a_charm_of_the_races_its_program_ignores() {
 
 #[test]
 fn another_spawn_dying_leaves_a_corpse_under_the_same_id() {
-    let mut entities = Entities::default();
+    let mut entities = Entities::new(GameDialect::Titanium);
     let mut world = World::new(5);
     *world.own_spawn = Some(7);
     let spawns = vec![spawn(7, SpawnKind::Player), spawn(8, SpawnKind::Npc)];
@@ -755,17 +768,9 @@ fn another_spawn_dying_leaves_a_corpse_under_the_same_id() {
             Instant::now(),
         )
         .unwrap();
-    let death = |spawn_id| {
-        event(WorldEvent::Death(eq_network_game::zoning::Death {
-            spawn_id,
-            killer_id: 0,
-            corpse_id: 0,
-            bind_zone_id: 0,
-            corpse_name: None,
-        }))
-    };
     for spawn_id in [7, 8] {
-        testing::run(|out| entities.observe(&death(spawn_id), &mut world, out))
+        let death = event(WorldEvent::Death(death(spawn_id)));
+        testing::run(|out| entities.observe(&death, &mut world, out))
             .result
             .unwrap();
     }

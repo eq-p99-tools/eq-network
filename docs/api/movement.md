@@ -486,6 +486,10 @@ repeat, wire format or movement authority changes.
 ## Camp completion evidence
 
 `CampStatus::Camped` now means an actual `Message::LoggedOut` was received.
+On TAKP and Quarm the account stays taken until the zone closes the connection
+(`held_until_close` in [the rules](server-rules.md)). There the session waits
+for that after `Camped`, for 10 seconds at most, and then half a second more for
+the zone's word to reach the world server, before it logs in there again.
 On P99, a matching no-reason peer disconnect after successful Logout submission
 ends the local camp with `CampStatus::ServerClosedWithoutReply`. This is distinct
 from a received LogoutReply and the local close deadline: it does not confirm

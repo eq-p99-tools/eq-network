@@ -374,29 +374,66 @@ fn another_player_is_offered_no_no_drop_item_or_bag_holding_one() {
         trade_no_drop: false,
         ..actor()
     };
-    let mut cursed = item(30, None, 0);
-    cursed.details.flags = vec!["NO DROP".into()];
-    let inventory = state(vec![cursed]);
-    assert!(inventory
-        .plan_move(&request(&inventory, 30, 3000), trading)
-        .is_err());
-    // An NPC takes it.
     let giving = InventoryActor {
         trade_no_drop: true,
         ..trading
     };
-    assert!(inventory
-        .plan_move(&request(&inventory, 30, 3000), giving)
-        .is_ok());
-    // A bag on the cursor holding a NO DROP item stays with the player.
-    let mut held = item(331, None, 0);
-    held.details.flags = vec!["NO DROP".into()];
-    let inventory = state(vec![item(30, None, 2), held]);
-    assert!(inventory
-        .plan_move(&request(&inventory, 30, 3001), trading)
-        .is_err());
+    let marks: [fn(&mut InventoryItem); 2] = [
+        |item| item.details.flags = vec!["NO DROP".into()],
+        // Attuned, or with a no-drop augment in it: no flag says so.
+        |item| item.rules.no_drop = true,
+    ];
+    for mark in marks {
+        let mut cursed = item(30, None, 0);
+        mark(&mut cursed);
+        let inventory = state(vec![cursed]);
+        let offer = request(&inventory, 30, 3000);
+        assert!(inventory.plan_move(&offer, trading).is_err());
+        // An NPC takes it.
+        assert!(inventory.plan_move(&offer, giving).is_ok());
+        // A bag on the cursor holding one stays with the player.
+        let mut held = item(331, None, 0);
+        mark(&mut held);
+        let inventory = state(vec![item(30, None, 2), held]);
+        assert!(inventory
+            .plan_move(&request(&inventory, 30, 3001), trading)
+            .is_err());
+    }
     let plain = state(vec![item(30, None, 2), item(331, None, 0)]);
     assert!(plain.plan_move(&request(&plain, 30, 3001), trading).is_ok());
+}
+
+#[test]
+fn an_attuneable_item_is_no_drop_once_it_was_worn() {
+    let serial = NonZeroU32::new(17);
+    // Into an empty slot, and in place of what was worn there.
+    for (attuneable, replaced) in [(true, false), (true, true), (false, false), (false, true)] {
+        let mut new = item(30, None, 0);
+        new.rules.attuneable = attuneable;
+        new.rules.ground_drop_serial = serial;
+        let mut inventory = state(vec![new]);
+        if replaced {
+            inventory.apply(InventoryUpdate::Set(vec![item(13, None, 0)]));
+        }
+        let rules = |inventory: &Inventory, slot: i32| {
+            let rules = &inventory.items[&InventorySlot(slot)].rules;
+            (rules.no_drop, rules.ground_drop_serial)
+        };
+        let mut go = |from, to| {
+            let action = request(&inventory, from, to);
+            inventory.submit_move(&action, actor(), |_| Ok(())).unwrap();
+            rules(&inventory, to)
+        };
+        // Carrying it around changes nothing.
+        assert_eq!(go(30, 22), (false, serial));
+        assert_eq!(go(22, 30), (false, serial));
+        let worn = (attuneable, serial.filter(|_| !attuneable));
+        assert_eq!(go(30, 13), worn);
+        if replaced {
+            assert_eq!(go(30, 23), (false, None));
+        }
+        assert_eq!(go(13, 30), worn);
+    }
 }
 
 #[test]
