@@ -293,7 +293,7 @@ impl Abilities {
             // Titanium's, inferred for RoF2 (6.489).
             GameDialect::Rof2 => {}
             GameDialect::EqMac => {
-                self.eqmac_refusal(ability, world, player)?;
+                Self::eqmac_refusal(ability, world, player)?;
             }
         }
         if ability.at_target() {
@@ -310,17 +310,9 @@ impl Abilities {
     }
 
     /// Refuse known `EQMac` prerequisites before sending or changing posture.
-    fn eqmac_refusal(
-        &self,
-        ability: Ability,
-        world: &World,
-        player: &PlayerState,
-    ) -> Result<(), Refusal> {
+    fn eqmac_refusal(ability: Ability, world: &World, player: &PlayerState) -> Result<(), Refusal> {
         if ability == Ability::Forage && world.posture.current() == Some(PostureState::Sitting) {
             return Err("You must stand to forage".into());
-        }
-        if ability == Ability::Sneak && self.sneaking {
-            return Err("You are already sneaking".into());
         }
         // The program's Tracking press does nothing while byte [0x8092d8] is
         // set (TAKP program read row 10d), inferred to be a trade or give
@@ -465,6 +457,14 @@ impl Abilities {
         if ability == Ability::BindWound {
             return self.use_bandage(session_id, world, out, now);
         }
+        if ability == Ability::Sneak && self.sneaking {
+            match out.wire.dialect() {
+                GameDialect::EqMac => return self.stop_sneaking(session_id, world, out),
+                // `EQEmu` ends it on the request that begins it (inferred for
+                // P99 and RoF2).
+                GameDialect::Titanium | GameDialect::Rof2 => (),
+            }
+        }
         match self.aim(ability, world, now, out.wire.dialect()) {
             Ok(target) => {
                 // A player who chose to feign standing (6.454) sends the
@@ -494,6 +494,29 @@ impl Abilities {
             }
             Err(refusal) => refuse(session_id, ability, refusal, out),
         }
+    }
+
+    /// Ends the player's sneaking, as a second press does. TAKP and Quarm take
+    /// every `OP_Sneak` for an attempt to sneak (`zone/client_packet.cpp`
+    /// `Handle_OP_Sneak`): the client itself says that it ended, and they tell
+    /// everybody but the player. So the session hears it from itself. The
+    /// recovery is for the next attempt.
+    fn stop_sneaking(
+        &self,
+        session_id: u64,
+        world: &mut World,
+        out: &mut Out<'_, '_>,
+    ) -> Result<()> {
+        let spawn_id = match self.usable(Ability::Sneak, world, out.wire.dialect()) {
+            Ok(((spawn_id, _), _)) => spawn_id,
+            Err(refusal) => return refuse(session_id, Ability::Sneak, refusal, out),
+        };
+        out.request_or_end(&Request::StopSneaking)?;
+        world.happened(Message::Event(WorldEvent::Appearance {
+            spawn_id,
+            change: AppearanceChange::Sneaking(false),
+        }));
+        Ok(())
     }
 
     /// Ends what a bandaging held: its stock becomes what `ended` says, and

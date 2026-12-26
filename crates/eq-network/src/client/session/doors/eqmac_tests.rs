@@ -26,7 +26,7 @@ fn door() -> Door {
 }
 
 fn setup() -> (Doors, World) {
-    let mut owner = Doors::eqmac();
+    let mut owner = Doors::for_generation(GameDialect::EqMac);
     let mut world = World::new(5);
     world.player.admit(testing::player(7));
     let mut inventory = Inventory::default();

@@ -83,6 +83,10 @@ Quarm and TAKP offer `Rolling`, `Assisting` and `Splitting` the same way
 Titanium accepts a selected player or NPC corpse for summon and drag requests.
 The server decides ownership, consent and movement permission.
 
+A corpse request names the corpse as the server does, also when the session saw
+the player die (`world::corpse_name`): `Name's corpse12`. `EQEmu`, TAKP and Quarm
+find the corpse by that name and ignore any other without a word.
+
 Quarm and TAKP offer `Corpses` the same way (6.591), from Quarm fc75fcf and TAKP
 44afcbf.
 - **Consent.** A consent is the name and its NUL on 0xb740. It toggles on

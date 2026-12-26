@@ -97,6 +97,23 @@ pub const TITANIUM_TARGETING: TargetRules = TargetRules {
     hidden_above: 0x40,
 };
 
+/// The Mac-era client's rules, as far as its servers show them. The program
+/// itself is unread.
+///
+/// - Refused: 11, 60, 66 and 67, mostly the unseen triggers a zone works
+///   with. TAKP and Quarm undo the choice of one and record the player for a
+///   possible hack (`Client::Handle_OP_TargetCommand` and
+///   `Mob::IsUnTargetable`), so the program is taken not to send it
+///   (inferred). They let one of type 66 pass if its race is not the
+///   invisible man's (127). TAKP's data has four such, by their names
+///   helpers too, and this rule refuses them as well.
+/// - No interaction and hidden: open, so neither is claimed.
+pub const EQMAC_TARGETING: TargetRules = TargetRules {
+    refused: &[11, 60, 66, 67],
+    no_interaction: &[],
+    hidden_above: u32::MAX,
+};
+
 impl TargetRules {
     /// Whether the program's target setter refuses a spawn of this body type.
     #[must_use]
@@ -237,10 +254,23 @@ mod tests {
     }
 
     #[test]
+    fn the_mac_client_refuses_the_targets_its_servers_take_for_a_hack() {
+        let rules = EQMAC_TARGETING;
+        for body in 0..=255 {
+            // `Mob::IsUnTargetable` in TAKP's and Quarm's zone/mob.cpp.
+            let refused = matches!(body, 11 | 60 | 66 | 67);
+            assert_eq!(rules.refuses(Some(body)), refused, "{body}");
+            assert!(rules.interacts(Some(body)), "{body}");
+            assert!(!rules.hides(Some(body)), "{body}");
+        }
+    }
+
+    #[test]
     fn an_unknown_body_type_is_never_refused_kept_from_use_or_hidden() {
-        let rules = TITANIUM_TARGETING;
-        assert!(!rules.refuses(None));
-        assert!(rules.interacts(None));
-        assert!(!rules.hides(None));
+        for rules in [TITANIUM_TARGETING, EQMAC_TARGETING] {
+            assert!(!rules.refuses(None));
+            assert!(rules.interacts(None));
+            assert!(!rules.hides(None));
+        }
     }
 }

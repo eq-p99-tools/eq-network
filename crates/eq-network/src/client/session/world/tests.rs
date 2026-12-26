@@ -1,4 +1,5 @@
 use super::*;
+use crate::chat;
 use crate::client::ClientConfig;
 use crate::p99::{self, WorldCodec};
 
@@ -785,11 +786,12 @@ mod phases {
 
     const MANIFEST: &[u8] = b"\x11\x00\x01example.s3d\0";
 
-    /// What the stage ended with, the diagnostics it gave and every message
-    /// the client sent, in order.
+    /// What the stage ended with, the diagnostics it gave, the messages it
+    /// could not read and every message the client sent, in order.
     struct Ended {
         outcome: Result<Option<(String, u16)>, String>,
         diagnostics: Vec<String>,
+        unreadable: Vec<u16>,
         sent: Vec<u16>,
     }
 
@@ -871,9 +873,14 @@ mod phases {
             )
             .unwrap();
             let mut diagnostics = Vec::new();
+            let mut unreadable = Vec::new();
             let mut handler = |event| {
-                if let ClientEvent::Diagnostic(message) = event {
-                    diagnostics.push(message);
+                match event {
+                    ClientEvent::Diagnostic(message) => diagnostics.push(message),
+                    ClientEvent::Gap(gap) if matches!(gap.kind, GapKind::Unreadable { .. }) => {
+                        unreadable.push(gap.opcode);
+                    }
+                    _ => (),
                 }
                 Ok(())
             };
@@ -882,7 +889,7 @@ mod phases {
                 .map(|zone| zone.map(|zone| (zone.host, zone.port)))
                 .map_err(|error| error.to_string());
             drop(log);
-            done.send((outcome, diagnostics)).unwrap();
+            done.send((outcome, diagnostics, unreadable)).unwrap();
         });
         let (address, _) = peer::negotiate(&socket);
         for (sequence, (opcode, body)) in (0..).zip(messages) {
@@ -912,6 +919,7 @@ mod phases {
         Ended {
             outcome: ended.0,
             diagnostics: ended.1,
+            unreadable: ended.2,
             sent: opcodes(&packets),
         }
     }
@@ -994,6 +1002,22 @@ mod phases {
             ended.sent[1..],
             [0x5072, 0x1251, 0x7752, 0x5e99, 0x7cba, 0x509d]
         );
+    }
+
+    #[test]
+    fn an_unreadable_communication_does_not_end_the_login() {
+        let ended = run(
+            false,
+            &[
+                // Too short for a channel message.
+                (0x1004, &[0; 4]),
+                (0x4513, &list()),
+                (0x52a4, &[]),
+                (0x61b6, &handoff()),
+            ],
+        );
+        assert_eq!(ended.outcome, Ok(Some(("127.0.0.1".into(), 7000))));
+        assert_eq!(ended.unreadable, [0x1004]);
     }
 
     #[test]

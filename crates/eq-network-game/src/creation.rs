@@ -243,10 +243,13 @@ impl NewCharacter {
             body[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
         };
         put(0, self.class);
-        put(4, u32::from(self.cosmetics.hair_style));
-        put(8, u32::from(self.cosmetics.beard));
-        put(12, u32::from(self.cosmetics.beard_color));
-        put(28, u32::from(self.cosmetics.hair_color));
+        // The four places where `EQEmu` reads them and keeps them for the
+        // character: Titanium's `CharCreate_Struct`, whose comments doubt the
+        // order, and `Client::OPCharCreate`.
+        put(4, u32::from(self.cosmetics.hair_color));
+        put(8, u32::from(self.cosmetics.beard_color));
+        put(12, u32::from(self.cosmetics.beard));
+        put(28, u32::from(self.cosmetics.hair_style));
         put(68, u32::from(self.cosmetics.eye_color_1));
         put(72, u32::from(self.cosmetics.eye_color_2));
         put(16, self.gender);

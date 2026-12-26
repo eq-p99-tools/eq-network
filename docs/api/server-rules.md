@@ -20,6 +20,7 @@ the code and fails when the two differ.
 | `gameplay_departures` | Whether options the original client lacks are offered | yes | yes | yes | yes |
 | `event_saves` | Whether the client asks for a save after certain events | yes | yes | no | no |
 | `peer_close` | What a close without a reason means | `CampDone` | `Failure` | `Failure` | `Failure` |
+| `held_until_close` | Whether an account stays taken after a logout until the zone closes | no | no | yes | yes |
 | `same_zone_line` | Whether a zone line inside the zone moves the player locally | yes | yes | no | no |
 | `same_zone_bind_reply` | The zone number that stands for this zone when a bind move is approved | none | none | none | `185` |
 | `bind_offer_means_death` | Whether an unasked move to the bind point says the player died | no | no | no | yes |
@@ -88,6 +89,7 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `gameplay_departures` | owner's decision | offered on every server while they are being tested |
 | `event_saves` | assumed | as on EQEmu; the Titanium program sends them |
 | `peer_close` | watched there | a finished camp ends in a close with no reason |
+| `held_until_close` | not used | the close itself ends a camp there |
 | `same_zone_line` | client program | the Titanium program moves the player itself (0x48aaa6) |
 | `same_zone_bind_reply` | assumed | as on EQEmu |
 | `bind_offer_means_death` | assumed | as on EQEmu |
@@ -146,6 +148,7 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `gameplay_departures` | owner's decision | offered on every server while they are being tested |
 | `event_saves` | server source | zone/client_packet.cpp saves on any OP_Save |
 | `peer_close` | server source | the server answers a logout, and that reply ends the camp |
+| `held_until_close` | server source | world/client.cpp HandleSendLoginInfoPacket lets the account in at once |
 | `same_zone_line` | client program | the Titanium program moves the player itself (0x48aaa6) |
 | `same_zone_bind_reply` | assumed | no other number was ever read or seen |
 | `bind_offer_means_death` | assumed | a death is named by its own packet; what else moves a player home is not read |
@@ -204,6 +207,7 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `gameplay_departures` | owner's decision | offered on every server while they are being tested |
 | `event_saves` | not used | whether the EQMac program saves on events is not read |
 | `peer_close` | server source | the server answers a logout, and that reply ends the camp |
+| `held_until_close` | server source | Client::Logout answers, then FinishDisconnect saves, tells the world and closes; the world refuses until told |
 | `same_zone_line` | not used | what the EQMac program does there is not read, so it is refused |
 | `same_zone_bind_reply` | assumed | not read; Quarm's stand-in was read in its own source only |
 | `bind_offer_means_death` | assumed | not read; a death packet is waited for |
@@ -262,6 +266,7 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `gameplay_departures` | owner's decision | offered on every server while they are being tested |
 | `event_saves` | not used | whether the EQMac program saves on events is not read |
 | `peer_close` | server source | the server answers a logout, and that reply ends the camp |
+| `held_until_close` | server source | Handle_OP_Logout answers, then ~Client tells the world, saves and closes; the world refuses until told |
 | `same_zone_line` | not used | what the EQMac program does there is not read, so it is refused |
 | `same_zone_bind_reply` | server source | zone/worldserver.cpp puts zone 185 in the approval of a bind move within the zone |
 | `bind_offer_means_death` | server source | its only unasked move to the bind point is the one a death makes |

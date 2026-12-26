@@ -12,8 +12,14 @@
 //! puts an item into a free slot, and a combine or a spell uses one up. It
 //! proves the moves instead of refusing them, unless it left the server before
 //! one of them got there.
+//!
+//! One kind of record tells nothing new. Once a bag from the cursor lies in a
+//! slot, both servers send what it holds (`Client::SwapItem`: TAKP c905527,
+//! line 1535, in the pack and the bank; Quarm 4e606e2, line 2201, in the pack).
 use super::REFUSAL_WINDOW;
-use eq_network_game::inventory::{Inventory, InventoryItem, InventorySlot, InventoryUpdate};
+use eq_network_game::inventory::{
+    Inventory, InventoryItem, InventoryMove, InventorySlot, InventoryUpdate,
+};
 use std::{collections::BTreeMap, time::Instant};
 
 /// The item a resync puts into a slot before it sends what the slot holds: a
@@ -48,7 +54,8 @@ impl Sent {
         match (before, item) {
             // What was there may have been used up.
             (before, None) => before.is_some(),
-            // The servers tell of changes only, so it left and came back.
+            // But for what a bag holds ([`Repeats`]), the servers tell of
+            // changes only, so it left and came back.
             (Some(_), item) if InventoryItem::same_slot_contents(before.as_ref(), item) => false,
             // They fill the cursor only while it's empty.
             (before, Some(_)) if on_cursor(root) => before.is_none(),
@@ -58,6 +65,42 @@ impl Sent {
                 shown.is_some() || before.is_some_and(|before| before.details.id == item.details.id)
             }
         }
+    }
+}
+
+/// What the bags put down held, which the server is still to send again.
+#[derive(Default)]
+pub(super) struct Repeats(Vec<InventoryItem>);
+
+impl Repeats {
+    /// Notes what lies in the bag that a move just sent puts down.
+    pub(super) fn sent(&mut self, request: &InventoryMove, moved: &InventoryUpdate) {
+        if let InventoryUpdate::Prediction(items) = moved {
+            let put_down = |item: &&InventoryItem| {
+                request.from == InventorySlot::CURSOR
+                    && item.slot.parent().is_some_and(|(bag, _)| bag == request.to)
+            };
+            self.0.extend(items.iter().filter(put_down).cloned());
+        }
+    }
+
+    /// Whether a record only repeats what a bag held when it was put down,
+    /// and a later move has changed that place. The server's stream is in
+    /// order, so the next record about a place is the repeated one, however
+    /// late it comes.
+    pub(super) fn outdated(&mut self, inventory: &Inventory, record: &InventoryUpdate) -> bool {
+        let InventoryUpdate::Set(items) = record else {
+            return false;
+        };
+        let [item] = items.as_slice() else {
+            return false;
+        };
+        let Some(at) = self.0.iter().position(|held| held.slot == item.slot) else {
+            return false;
+        };
+        let held = self.0.remove(at);
+        let same = |held| InventoryItem::same_slot_contents(held, Some(item));
+        same(Some(&held)) && !same(inventory.items().get(&item.slot))
     }
 }
 
@@ -247,6 +290,26 @@ mod tests {
                 left,
                 proved.then_some(InventoryUpdate::Remove(InventorySlot(22)))
             );
+        }
+    }
+
+    #[test]
+    fn the_next_record_about_a_place_in_a_bag_put_down_is_the_repeated_one() {
+        let put_down = InventoryMove {
+            revision: 0,
+            sequence: None,
+            from: InventorySlot::CURSOR,
+            to: InventorySlot(23),
+            quantity: MoveQuantity::Whole,
+        };
+        let mut repeats = resync::Repeats::default();
+        repeats.sent(&put_down, &InventoryUpdate::Prediction(vec![item(261)]));
+        let elsewhere = Inventory::default();
+        // It may differ: one was used up before the bag was put down.
+        let mut one_less = item(261);
+        one_less.stack_count = Some(1);
+        for record in [item(262), one_less, item(261)] {
+            assert!(!repeats.outdated(&elsewhere, &InventoryUpdate::Set(vec![record])));
         }
     }
 

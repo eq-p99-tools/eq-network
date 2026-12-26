@@ -683,6 +683,8 @@ pub(super) struct Belongings {
     /// Moves that a record may still be older than, where records and not
     /// silence settle them.
     in_flight: resync::InFlight,
+    /// What records are still to repeat of the bags put down.
+    repeats: resync::Repeats,
     /// Drops not yet seen to land, oldest first.
     drops: Vec<Dropped>,
     /// A purchase or sale waiting for the merchant.
@@ -736,6 +738,7 @@ impl Belongings {
             moves: MoveOrder::default(),
             settlement: Settlement::default(),
             in_flight: resync::InFlight::default(),
+            repeats: resync::Repeats::default(),
             drops: Vec::new(),
             trades: MerchantTrades::default(),
             merchant: OpenMerchant::default(),
@@ -792,6 +795,7 @@ impl Belongings {
                 out.send(&packet)?;
                 if !self.rules.settles_by_silence() {
                     self.in_flight.sent(now, &world.inventory, &update);
+                    self.repeats.sent(request, &update);
                 }
                 world.inventory.write(&OWNER).0.apply(update.clone());
                 self.moves.accepted = request.sequence.map(|sequence| sequence.id);
@@ -1517,6 +1521,7 @@ impl Feature for Belongings {
     fn admitted(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
         self.moves = MoveOrder::default();
         self.in_flight = resync::InFlight::default();
+        self.repeats = resync::Repeats::default();
         self.trades.clear();
         self.merchant.clear();
         let mut admission = world.inventory.admission_updates();
@@ -1730,8 +1735,14 @@ impl Feature for Belongings {
     /// offered, before the ledger and the host hear it (inferred: TAKP's
     /// echo price comes from padding). An echo answering no sale the
     /// session remembers adds nothing, so the purse never rises past what
-    /// the server added.
-    fn explain(&mut self, message: &mut Message, _world: &World, _now: Instant) {
+    /// the server added. A record of what a bag held before a later move
+    /// reaches nobody.
+    fn explain(&mut self, message: &mut Message, world: &World, _now: Instant) {
+        if let Message::Event(WorldEvent::Inventory(update)) = message {
+            if self.repeats.outdated(&world.inventory, update) {
+                *message = Message::Skipped("what a bag held before a later item move");
+            }
+        }
         merchant_view(message);
         if let Message::Event(event) = message {
             self.sharing.heard(event);

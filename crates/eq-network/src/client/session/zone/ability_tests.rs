@@ -461,12 +461,6 @@ fn eqmac_abilities_keep_server_stealth_state_and_cancellation_separate_from_reco
         )
         .result
         .unwrap();
-        refused(use_ability(
-            protocol,
-            &mut features,
-            &mut world,
-            Ability::Sneak,
-        ));
         let output = receive(protocol, &mut features, &mut world, 0x5a41, &[]);
         output.result.unwrap();
         assert!(
@@ -519,6 +513,55 @@ fn eqmac_abilities_keep_server_stealth_state_and_cancellation_separate_from_reco
         .result
         .unwrap();
         assert!(world.spawns.visible(7).is_some());
+    }
+}
+
+#[test]
+fn a_second_press_of_sneak_ends_it_on_the_mac_servers() {
+    for protocol in SERVERS {
+        let (mut features, mut world) = setup(protocol, 9);
+        let attempt = use_ability(protocol, &mut features, &mut world, Ability::Sneak).sent;
+        assert_eq!(attempt.len(), 1);
+        // The server says that it worked.
+        let success = [7, 0, 15, 0, 1, 0, 0, 0];
+        receive(protocol, &mut features, &mut world, 0xf540, &success)
+            .result
+            .unwrap();
+        // The recovery that still runs does not keep the player sneaking.
+        let output = use_ability(protocol, &mut features, &mut world, Ability::Sneak);
+        assert!(output.result.unwrap());
+        assert_eq!(
+            output.sent,
+            [eq_network_game::quarm::stop_sneaking(7).unwrap()]
+        );
+        // The server tells everybody else, so the session tells the host.
+        let output = testing::run_on(servers::server_type(protocol).wire(), |out| {
+            settle(&mut features, &mut world, out, true)
+        });
+        assert!(output.result.unwrap().is_none());
+        assert!(output.events.iter().any(|event| matches!(
+            event,
+            ClientEvent::World(WorldEvent::Appearance {
+                spawn_id: 7,
+                change: AppearanceChange::Sneaking(false)
+            })
+        )));
+        assert!(!world.spawns.visible(7).unwrap().appearance.sneaking);
+        // The next press is an attempt again, which waits for the recovery.
+        refused(use_ability(
+            protocol,
+            &mut features,
+            &mut world,
+            Ability::Sneak,
+        ));
+        let ready = [42, 0, 0, 0, 0, 0, 0, 0];
+        receive(protocol, &mut features, &mut world, 0x3d42, &ready)
+            .result
+            .unwrap();
+        assert_eq!(
+            use_ability(protocol, &mut features, &mut world, Ability::Sneak).sent,
+            attempt
+        );
     }
 }
 

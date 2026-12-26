@@ -51,6 +51,10 @@ pub(super) const RULES: ServerRules = ServerRules {
         PeerClose::Failure,
         "the server answers a logout, and that reply ends the camp",
     ),
+    held_until_close: source(
+        true,
+        "Handle_OP_Logout answers, then ~Client tells the world, saves and closes; the world refuses until told",
+    ),
     same_zone_line: unused(
         false,
         "what the EQMac program does there is not read, so it is refused",

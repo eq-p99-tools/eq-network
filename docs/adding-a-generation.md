@@ -55,14 +55,16 @@ server's rules, not copy them.
    `request::titanium` and `request::eqmac`. Opcodes stay in the generation's own modules.
 4. **Login and world.** Next to `login::titanium` and `login::eqmac::login`, and next to
    `world::titanium`, with admission next to `TitaniumAdmission` and `EqMacAdmission`.
-5. **The server type.** A `ServerProtocol` variant (with `default_endpoint`, its generation in
-   `From<ServerProtocol> for GameDialect`, and a `FromStr` name once it can log in), a `Server`
-   variant with its file in `server_rules/`, which doesn't build until every rule is answered, and
-   a `ServerType` implementation whose `wire()` returns the new wire and whose `rules()` returns
-   that file's value. Offer a feature once the server's source, a recording or a live check shows
-   how that server handles it, and say which in the method's comment. A missing live check is noted
-   there and does not withhold the feature on its own. The README's capability table needs a column
-   for the type, and `zone/readme_tests.rs` holds it to the code.
+5. **The server type.** A `ServerProtocol` variant (with `default_endpoint`, and a `FromStr` name
+   once it can log in), a `Server` variant with its generation in `Server::dialect` and its file in
+   `server_rules/`, which doesn't build until every rule is answered, and a `ServerType`
+   implementation whose `wire()` returns the new wire and whose `rules()` returns that file's
+   value. Give a feature that goes by the generation `self.dialect()`, which is the wire's; add the
+   type to the test in `servers/tests.rs` that holds it to `Server::dialect`. Offer a feature once
+   the server's source, a recording or a live check shows how that server handles it, and say which
+   in the method's comment. A missing live check is noted there and does not withhold the feature on
+   its own. The README's capability table needs a column for the type, and `zone/readme_tests.rs`
+   holds it to the code.
 6. **eq-client.** Repin, then follow the compiler there too. See eq-client's ARCHITECTURE.md,
    "Client generations".
 

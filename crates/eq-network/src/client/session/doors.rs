@@ -40,16 +40,11 @@ pub(super) struct Doors {
     return_clicks: BTreeMap<u8, Instant>,
 }
 
+/// The tests' own: the Titanium program's doors.
+#[cfg(test)]
 impl Default for Doors {
     fn default() -> Self {
-        Self {
-            table: eq_network_game::doors::Doors::default(),
-            records: Records::default(),
-            changed_at: Instant::now(),
-            dialect: GameDialect::Titanium,
-            hinges: BTreeMap::new(),
-            return_clicks: BTreeMap::new(),
-        }
+        Self::for_generation(GameDialect::Titanium)
     }
 }
 
@@ -140,12 +135,17 @@ impl Doors {
         self.table.admission()
     }
 
-    /// Offers ordinary hinged doors whose request, motion and guards are read.
-    /// Specialized or unknown mechanisms remain definitions without use.
-    pub(super) fn eqmac() -> Self {
+    /// The doors as `dialect`'s program keeps them. `EQMac`'s offers ordinary
+    /// hinged doors whose request, motion and guards are read; specialized or
+    /// unknown mechanisms remain definitions without use.
+    pub(super) fn for_generation(dialect: GameDialect) -> Self {
         Self {
-            dialect: GameDialect::EqMac,
-            ..Self::default()
+            table: eq_network_game::doors::Doors::default(),
+            records: Records::default(),
+            changed_at: Instant::now(),
+            dialect,
+            hinges: BTreeMap::new(),
+            return_clicks: BTreeMap::new(),
         }
     }
 

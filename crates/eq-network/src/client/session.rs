@@ -329,7 +329,11 @@ pub(in crate::client) fn record_chat(
         Ok(Some(event)) => log.record(zone, RecordEvent::Chat(event)).map(|()| true),
         Ok(None) => Ok(false),
         Err(error) => {
-            log.gap(packet.opcode, None, &packet.body, chat_unreadable(&error))?;
+            let unreadable = GapKind::Unreadable {
+                part: "communication".to_owned(),
+                error: error.to_string(),
+            };
+            log.gap(packet.opcode, None, &packet.body, unreadable)?;
             log.record(
                 zone,
                 RecordEvent::DecodeError(DecodeError {
@@ -341,14 +345,6 @@ pub(in crate::client) fn record_chat(
             )?;
             Ok(true)
         }
-    }
-}
-
-/// The gap a communication the generation's reader could not read leaves.
-pub(in crate::client) fn chat_unreadable(error: &anyhow::Error) -> GapKind {
-    GapKind::Unreadable {
-        part: "communication".to_owned(),
-        error: error.to_string(),
     }
 }
 

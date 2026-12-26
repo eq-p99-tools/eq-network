@@ -286,20 +286,11 @@ fn a_bag_with_an_unreadable_item_in_it_is_handed_to_nobody() {
         let mut inventory = admitted(&[bag(child.clone())]);
         let inside = InventorySlot::CURSOR.child(1).unwrap();
         // The bag alone could be handed over.
-        inventory
-            .items
-            .get_mut(&inside)
-            .unwrap()
-            .details
-            .flags
-            .clear();
-        inventory
-            .items
-            .get_mut(&InventorySlot::CURSOR)
-            .unwrap()
-            .details
-            .flags
-            .clear();
+        for slot in [inside, InventorySlot::CURSOR] {
+            let item = inventory.items.get_mut(&slot).unwrap();
+            item.details.flags.clear();
+            item.rules.no_drop = false;
+        }
         assert!(hand(&inventory).is_ok());
         inventory
             .items

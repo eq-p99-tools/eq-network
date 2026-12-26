@@ -255,6 +255,15 @@ impl<'a> Record<'a> {
         }
     }
 
+    /// Whether the definition of the item, or of an augment in it, says that
+    /// it attunes when worn (`Attuneable`).
+    fn attuneable(&self) -> bool {
+        let own = crate::items::field(&self.fields, 125)
+            .is_ok_and(|flag| flag.parse::<u8>().is_ok_and(|flag| flag > 0));
+        let mut augments = self.children.iter().filter(|_| self.common());
+        own || augments.any(|(_, augment)| augment.attuneable())
+    }
+
     /// Interprets the record as the item in `slot`, without its contents.
     ///
     /// # Errors
@@ -300,6 +309,7 @@ impl<'a> Record<'a> {
                 titanium_weapon: self.weapon().ok(),
                 ground_drop_serial,
                 no_drop: no_drop == Some(true),
+                attuneable: self.attuneable(),
                 eqmac: None,
                 stack_size: number(131)?,
                 size: u8::try_from(number(8)?)?,

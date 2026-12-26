@@ -78,6 +78,13 @@ item onto the cursor when the move picked one up. An item that comes back as it
 was is not older, since the servers tell of changes only. Nor is one being bought,
 since moves wait for the merchant's answer.
 
+One kind of record tells of no change. Once a bag from the cursor lies in a slot,
+both servers send what it holds (`Client::SwapItem`; TAKP for the pack and the
+bank, Quarm for the pack). Where a later move has changed a place in that bag, or
+moved the bag on, the session withholds this record, and neither the inventory nor
+the host hears of it. The server's stream is in order, so the next record about a
+place is the repeated one, however late a bad link delivers it.
+
 The echo of an item's loot request is an answer about the moves too. Both servers
 take requests in order, refuse a move at once and echo the request before any
 check (`Corpse::LootCorpseItem`). So where the inventory has not changed since the

@@ -29,6 +29,28 @@ Its existing local close deadline instead emits `ClosedWithoutReply`, keeping
 the normal timing and local destination without asserting server cleanup or a
 reconnect cooldown waiver. A peer termination before a reply remains an error.
 
+## When the computer loses its network
+
+While a computer is without a network, as when Wi-Fi drops for a moment, its
+system refuses to send. Linux says "Network is unreachable" as soon as the
+address or the route is gone. Sessions of both kinds count such a datagram as
+lost on its way (`send` in `socket.rs`), and the host sees the silence that any
+outage brings. The session goes on once the network is back with the same address.
+On Linux the same socket simply works again. Windows gives a connected socket up
+with its address and refuses for good with "An invalid argument was supplied", so
+there it is connected again as soon as the way to the server starts at the same
+address as before. A network that stays away ends the session by the limits
+every outage has: 180 seconds in an established Titanium zone, 15 sends a second
+apart in other modern sessions, and ten sends three seconds apart on Quarm and
+TAKP. Any other failure to send ends the session at once. So does a login or a
+zone's connection that starts without a network, since `connect` fails there.
+
+This is our choice for Quarm and TAKP: the original Mac transport ends its session
+at the first refused send that is not "would block"
+([`usend.c` lines 30-54](https://github.com/EQMacEmu/Server/blob/c905527b09e5681e77b209fadaf12531e13e7cde/submodules/rdplib/src/usend.c#L30-L54)
+and [`tx.c` lines 1777-1780](https://github.com/EQMacEmu/Server/blob/c905527b09e5681e77b209fadaf12531e13e7cde/submodules/rdplib/src/tx.c#L1777-L1780),
+built with `RDPLIB_SOURCE_FAITHFUL`). What Titanium's program does is open.
+
 ## Accepted inbound controls
 
 | Control | Established form and checks |

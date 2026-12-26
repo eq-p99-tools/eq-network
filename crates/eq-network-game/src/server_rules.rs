@@ -308,6 +308,12 @@ server_rules! {
     event_saves: bool,
     /// What a close without a reason means
     peer_close: PeerClose,
+    /// Whether an account stays taken after a logout until the zone closes
+    ///
+    /// The zone answers the logout first. Then it saves the character, tells
+    /// the world server and closes the connection. The world server refuses
+    /// the account for as long as it has not been told.
+    held_until_close: bool,
     /// Whether a zone line inside the zone moves the player locally
     same_zone_line: bool,
     /// The zone number that stands for this zone when a bind move is approved

@@ -37,10 +37,10 @@ pub const COINS_OPCODE: u16 = 0xe440;
 pub const ITEM_OPCODE: u16 = 0xdf40;
 
 /// The item record kinds 0x40df carries, and how much of each the program
-/// copies: an item (360 bytes), a bag (276) and a book (264); the names of
-/// the last two are inferred.
+/// copies: an item (360 bytes), a bag (276) and a book (264). TAKP sends the
+/// item's class for the kind.
 const RECORDS: [(u8, usize); 3] = [(0, ITEM_RECORD), (1, 276), (2, 264)];
-/// A whole item record, which this client's reader takes.
+/// A whole item record.
 const ITEM_RECORD: usize = 360;
 /// The kind that empties the slot.
 const CLEARED: u8 = 0xff;
@@ -140,15 +140,14 @@ pub fn cancel(own_id: u16, with: u16) -> Result<EncodedCommand> {
 ///   by the slot the record names at +0xb8. One in their eight slots is
 ///   shown; one inside their bag is left to item updates; kind 0xff empties
 ///   slot +2. The program copies 276 bytes of a bag's record (kind 1) and
-///   264 of a book's (kind 2); where the whole 360-byte record came, it is
-///   read as any item, and where only the copied part came, no reader here
-///   takes it yet: it is decoded as [`TradeItem::Unread`], its slot (+2)
-///   known and its record not, which the session logs and drops.
+///   264 of a book's (kind 2), and TAKP sends no more of them (its
+///   `ENCODE(OP_TradeItemPacket)`). The rest of a record holds charges, an
+///   effect and who may use the item, which then read as none.
 ///
 /// # Errors
 /// Rejects a packet shorter than what the program reads, an unknown coin
-/// kind or record kind, and an item record that doesn't read.
-pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<TradeMessage>> {
+/// kind or record kind.
+pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<ExchangeUpdate>> {
     let needs = |length: usize| {
         ensure!(body.len() >= length, "short EQMac trade packet");
         Ok(())
@@ -197,65 +196,39 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<TradeMessage>> {
                 amount: word(body, 4)?,
             }
         }
-        ITEM_OPCODE => return item(body).map(|item| item.map(TradeMessage::Item)),
+        ITEM_OPCODE => return item(body),
         _ => return Ok(None),
     };
-    Ok(Some(TradeMessage::Update(update)))
+    Ok(Some(update))
 }
 
-/// What one `EQMac` exchange packet says.
-#[derive(Clone, Debug, PartialEq)]
-pub enum TradeMessage {
-    /// What the exchange shares with Titanium's.
-    Update(ExchangeUpdate),
-    /// An item the other player put in or took out.
-    Item(TradeItem),
-}
-
-/// An item the other player put in their trade slots, or took out.
-#[derive(Clone, Debug, PartialEq)]
-pub enum TradeItem {
-    /// Read as the exchange shares it: an item shown, or a slot emptied.
-    Read(ExchangeUpdate),
-    /// A bag or book record no reader here takes yet, in their slot.
-    Unread {
-        /// Their trade slot, 0 to 7.
-        index: u8,
-        /// The record's kind: 1 a bag, 2 a book (names inferred).
-        kind: u8,
-    },
-}
-
-/// An item packet: {x u16, slot u16, kind u8, record}.
-fn item(body: &[u8]) -> Result<Option<TradeItem>> {
+/// An item packet: {x u16, slot u16, kind u8, record}. Quarm leaves the kind
+/// zero and sends every record whole.
+fn item(body: &[u8]) -> Result<Option<ExchangeUpdate>> {
     ensure!(body.len() >= 5, "short EQMac trade packet");
     let kind = byte(body, 4)?;
     if kind == CLEARED {
         let slot = signed_half(body, 2)?;
-        return Ok(
-            their_slot(slot).map(|index| TradeItem::Read(ExchangeUpdate::Withdrawn { index }))
-        );
+        return Ok(their_slot(slot).map(|index| ExchangeUpdate::Withdrawn { index }));
     }
     let length = RECORDS
         .iter()
         .find(|(known, _)| *known == kind)
         .map(|(_, length)| *length)
         .context("unknown EQMac trade record kind")?;
-    ensure!(body.len() >= 5 + length, "short EQMac trade record");
-    // A bag or book record the program copies only in part is read as an
-    // item where the whole record came; otherwise its slot is all that is
-    // known.
-    let Some(record) = body.get(5..5 + ITEM_RECORD) else {
-        let slot = signed_half(body, 2)?;
-        return Ok(their_slot(slot).map(|index| TradeItem::Unread { index, kind }));
-    };
-    let Some((index, item)) = crate::inventory::eqmac_trade_view(record, their_slot)? else {
-        return Ok(None);
-    };
-    Ok(Some(TradeItem::Read(ExchangeUpdate::Offered {
-        index,
-        item: Box::new(item),
-    })))
+    let sent = body
+        .get(5..5 + length)
+        .context("short EQMac trade record")?;
+    let mut record = sent.to_vec();
+    record.resize(ITEM_RECORD, 0);
+    Ok(
+        crate::inventory::eqmac_trade_view(&record, their_slot)?.map(|(index, item)| {
+            ExchangeUpdate::Offered {
+                index,
+                item: Box::new(item),
+            }
+        }),
+    )
 }
 
 /// One of the other player's eight trade slots; None for the contents of
@@ -271,7 +244,7 @@ fn their_slot(slot: i16) -> Option<u8> {
 mod tests {
     use super::*;
 
-    fn update(opcode: u16, body: &[u8]) -> Option<TradeMessage> {
+    fn update(opcode: u16, body: &[u8]) -> Option<ExchangeUpdate> {
         decode(opcode, body).unwrap()
     }
 
@@ -324,31 +297,30 @@ mod tests {
 
     #[test]
     fn the_server_says_who_asked_took_clicked_refused_and_closed() {
-        let shared = |update| Some(TradeMessage::Update(update));
         assert_eq!(
             update(REQUEST_OPCODE, &[7, 0, 50, 0]),
-            shared(ExchangeUpdate::Requested { from: 50 })
+            Some(ExchangeUpdate::Requested { from: 50 })
         );
         assert_eq!(
             update(ACKNOWLEDGE_OPCODE, &[7, 0, 42, 0]),
-            shared(ExchangeUpdate::Opened { with: 42 })
+            Some(ExchangeUpdate::Opened { with: 42 })
         );
         assert_eq!(
             update(ACCEPT_OPCODE, &[50, 0, 1, 0xcc]),
-            shared(ExchangeUpdate::Accepted { by: 50 })
+            Some(ExchangeUpdate::Accepted { by: 50 })
         );
         assert_eq!(
             update(ACCEPT_OPCODE, &[50, 0, 0]),
-            shared(ExchangeUpdate::AcceptsReset)
+            Some(ExchangeUpdate::AcceptsReset)
         );
         assert_eq!(
             update(CANCEL_OPCODE, &[42, 0, 7, 0]),
-            shared(ExchangeUpdate::Cancelled { by: 42 })
+            Some(ExchangeUpdate::Cancelled { by: 42 })
         );
-        assert_eq!(update(FINISH_OPCODE, &[]), shared(ExchangeUpdate::Finished));
+        assert_eq!(update(FINISH_OPCODE, &[]), Some(ExchangeUpdate::Finished));
         assert_eq!(
             update(REFUSED_OPCODE, &[7, 0, 50, 0, 0x62, 0]),
-            shared(ExchangeUpdate::Busy {
+            Some(ExchangeUpdate::Busy {
                 by: 50,
                 reason: Some(0x62)
             })
@@ -356,7 +328,7 @@ mod tests {
         // Platinum is 3, and the amount is what was added.
         assert_eq!(
             update(COINS_OPCODE, &[0, 0, 3, 0, 15, 0, 0, 0]),
-            shared(ExchangeUpdate::Coins {
+            Some(ExchangeUpdate::Coins {
                 coin: Coin::Platinum,
                 amount: 15,
             })
@@ -379,54 +351,96 @@ mod tests {
             let [low, high] = by.to_le_bytes();
             assert_eq!(
                 update(CANCEL_OPCODE, &[low, high, action[0], action[1]]),
-                Some(TradeMessage::Update(ExchangeUpdate::Cancelled {
-                    by: by.into()
-                }))
+                Some(ExchangeUpdate::Cancelled { by: by.into() })
             );
         }
         assert_eq!(action, [0x81, 0x06]);
     }
 
+    /// An item record as `MacItem` begins it on both servers, for their
+    /// third slot.
+    fn record(class: i16) -> [u8; ITEM_RECORD] {
+        let mut record = [0; ITEM_RECORD];
+        record[..14].copy_from_slice(b"Synthetic item");
+        record[174] = 30;
+        record[175] = 1;
+        record[176] = 1;
+        record[177] = 3;
+        record[178..180].copy_from_slice(&class.to_le_bytes());
+        record[180..182].copy_from_slice(&1001i16.to_le_bytes());
+        record[182..184].copy_from_slice(&539u16.to_le_bytes());
+        record[184..186].copy_from_slice(&2i16.to_le_bytes());
+        record
+    }
+
+    /// The item an item packet of this kind shows, and in which slot. Both
+    /// servers end the packet with five more bytes, which say nothing.
+    fn offered(kind: u8, record: &[u8]) -> (u8, crate::inventory::InventoryItem) {
+        let body = [&[0, 0, 2, 0, kind][..], record, &[0xff; 5]].concat();
+        let Some(ExchangeUpdate::Offered { index, item }) = update(ITEM_OPCODE, &body) else {
+            panic!("an offered item");
+        };
+        (index, *item)
+    }
+
     #[test]
-    fn their_slots_empty_and_unread_records_keep_their_place() {
+    fn what_they_offer_shows_in_its_slot_until_they_take_it_back() {
+        let (index, item) = offered(0, &record(0));
+        assert_eq!(index, 2);
+        assert_eq!(item.slot.0, super::super::THEIR_FIRST_SLOT + 2);
+        assert_eq!((item.details.id, item.details.icon), (1001, Some(539)));
         // Kind 0xff empties slot +2.
         assert_eq!(
             update(ITEM_OPCODE, &[0, 0, 3, 0, 0xff]),
-            Some(TradeMessage::Item(TradeItem::Read(
-                ExchangeUpdate::Withdrawn { index: 3 }
-            )))
+            Some(ExchangeUpdate::Withdrawn { index: 3 })
         );
         // Inside their bag, it's not this codec's.
         assert_eq!(update(ITEM_OPCODE, &[0, 0, 31, 0, 0xff]), None);
-        // A bag record: the slot is known, the record unread.
-        let mut bag = vec![0, 0, 2, 0, 1];
-        bag.extend_from_slice(&[0; 276]);
-        assert_eq!(
-            update(ITEM_OPCODE, &bag),
-            Some(TradeMessage::Item(TradeItem::Unread { index: 2, kind: 1 }))
-        );
-        assert!(decode(ITEM_OPCODE, &bag[..200]).is_err());
         assert!(decode(ITEM_OPCODE, &[0, 0, 2, 0, 7]).is_err());
-        // A whole item record in their third slot.
-        let mut record = vec![0; ITEM_RECORD];
-        record[..14].copy_from_slice(b"Synthetic item");
-        record[175] = 1;
-        record[176] = 1;
-        record[180..182].copy_from_slice(&1001i16.to_le_bytes());
-        record[184..186].copy_from_slice(&2i16.to_le_bytes());
-        let mut offered = vec![0, 0, 2, 0, 0];
-        offered.extend_from_slice(&record);
-        let Some(TradeMessage::Item(TradeItem::Read(ExchangeUpdate::Offered { index, item }))) =
-            update(ITEM_OPCODE, &offered)
-        else {
-            panic!("an offered item");
-        };
-        assert_eq!(
-            (index, item.slot),
-            (
-                2,
-                crate::inventory::InventorySlot(super::super::THEIR_FIRST_SLOT + 2)
-            )
-        );
+    }
+
+    /// TAKP's `ENCODE(OP_TradeItemPacket)` (`EQMacEmu/Server` c905527
+    /// `common/patches/mac.cpp`) sends what the program copies of a bag or a
+    /// book, under its class. Quarm's (`SecretsOTheP/EQMacEmu` 4e606e2)
+    /// sends the whole record and leaves the kind zero.
+    #[test]
+    fn a_bag_and_a_book_show_though_takp_cuts_their_records() {
+        let mut bag = record(1);
+        // `BagType`, `BagSlots`, `IsBagOpen`, `BagSize` and `BagWR`.
+        bag[268..273].copy_from_slice(&[1, 8, 0, 3, 10]);
+        let (index, cut) = offered(1, &bag[..276]);
+        assert_eq!(index, 2);
+        assert!(!cut.is_unreadable());
+        assert_eq!(cut.details.name, "Synthetic item");
+        assert_eq!(cut.details.weight_tenths, 30);
+        assert_eq!((cut.bag_slots, cut.rules.bag_size), (8, 3));
+        assert_eq!(cut.rules.bag_weight_reduction, 10);
+        assert_eq!(offered(0, &bag), (2, cut));
+
+        let mut book = record(2);
+        // `BookType`, `Book` and `Filename`.
+        book[230] = 1;
+        book[231..240].copy_from_slice(b"Synthetic");
+        let (_, cut) = offered(2, &book[..264]);
+        assert!(cut.book.is_some());
+        assert_eq!(offered(0, &book), (2, cut));
+
+        // Less than the program copies is not a record.
+        for (kind, length) in [(0, 359), (1, 275), (2, 263)] {
+            let body = [&[0, 0, 2, 0, kind][..], &bag[..length]].concat();
+            assert!(decode(ITEM_OPCODE, &body).is_err(), "{kind}");
+        }
+    }
+
+    #[test]
+    fn a_record_that_does_not_read_still_takes_its_slot() {
+        let mut bag = record(1);
+        // More places than a bag has.
+        bag[269] = 11;
+        let (index, item) = offered(1, &bag[..276]);
+        assert_eq!(index, 2);
+        assert!(item.is_unreadable());
+        assert_eq!(item.details.name, "Synthetic item");
+        assert_eq!(item.details.icon, Some(539));
     }
 }

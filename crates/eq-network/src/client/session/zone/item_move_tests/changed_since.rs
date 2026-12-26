@@ -60,16 +60,21 @@ impl Play {
         !outcome.sent.is_empty()
     }
 
-    /// Hears a record of the server's; the host hears it after the session.
+    /// Hears a record of the server's; the host hears it after the session,
+    /// unless the session keeps it from everyone.
     fn hears(&mut self, update: InventoryUpdate) {
-        let message = Message::Event(WorldEvent::Inventory(update.clone()));
+        let mut message = Message::Event(WorldEvent::Inventory(update));
+        self.features
+            .explain(&mut message, &self.world, Instant::now());
         let wire = servers::server_type(self.protocol).wire();
         let outcome = testing::run_on(wire, |out| {
             self.features.observe(&message, &mut self.world, out)
         });
         outcome.result.unwrap();
         self.follow(outcome.events);
-        self.host.apply(update);
+        if let Message::Event(WorldEvent::Inventory(update)) = message {
+            self.host.apply(update);
+        }
     }
 
     /// Lets the refusal window pass on a link that acknowledges everything.
@@ -399,5 +404,105 @@ fn another_item_or_a_bag_alone_where_a_moved_one_is_shown_is_a_contradiction() {
         bag.slot = InventorySlot(23);
         play.hears(InventoryUpdate::Set(vec![bag]));
         assert!(!play.usable(), "{protocol:?}");
+    }
+}
+
+/// A bag of ten places in `slot`.
+fn bag(slot: i32) -> InventoryItem {
+    let mut bag = other(slot, 1000);
+    bag.bag_slots = 10;
+    bag
+}
+
+#[test]
+fn what_a_bag_held_when_put_down_brings_nothing_back() {
+    for protocol in MAC {
+        // Its item is taken out or exchanged, or the bag itself moves on.
+        for later in [
+            [(261, 30), (30, 24)],
+            [(26, 30), (30, 261)],
+            [(23, 30), (30, 25)],
+        ] {
+            for lost_once in [false, true] {
+                let items = vec![bag(22), testing::item(251), other(26, 1001)];
+                let mut play = Play::new(protocol, items);
+                assert!(play.moves(22, 30) && play.moves(30, 23));
+                assert!(later.iter().all(|&(from, to)| play.moves(from, to)));
+                let shown = play.shown();
+                // Sent when the bag was put down, and here only now. A record
+                // that got lost comes seconds later.
+                if lost_once {
+                    play.waits();
+                }
+                play.hears(InventoryUpdate::Set(vec![testing::item(261)]));
+                assert!(play.usable(), "{protocol:?} {later:?} {lost_once}");
+                assert_eq!(play.shown(), shown, "{protocol:?} {later:?} {lost_once}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_bag_put_down_twice_is_repeated_twice() {
+    for protocol in MAC {
+        let items = vec![bag(22), testing::item(251), other(26, 1001)];
+        let mut play = Play::new(protocol, items);
+        assert!(play.moves(22, 30) && play.moves(30, 23));
+        // Its item makes room for another before the bag comes back.
+        assert!(play.moves(26, 30) && play.moves(30, 261) && play.moves(30, 26));
+        assert!(play.moves(23, 30) && play.moves(30, 23));
+        let shown = play.shown();
+        // Only the second is about what lies there now, and proves it.
+        for (item, proved) in [(testing::item(261), false), (other(261, 1001), true)] {
+            play.hears(InventoryUpdate::Set(vec![item]));
+            assert!(play.usable(), "{protocol:?}");
+            assert_eq!(play.shown(), shown, "{protocol:?}");
+            let mut unproven = play.host.prediction_origins();
+            assert_eq!(unproven.all(|(slot, _)| slot.0 != 261), proved);
+        }
+    }
+}
+
+#[test]
+fn each_thing_in_a_bag_put_down_is_repeated_once() {
+    for protocol in MAC {
+        // Before or after the item is taken out, the first record repeats
+        // and the second tells of an item like it: from a trade, for example.
+        for taken_first in [false, true] {
+            let mut play = Play::new(protocol, vec![bag(22), testing::item(251)]);
+            assert!(play.moves(22, 30) && play.moves(30, 23));
+            let record = InventoryUpdate::Set(vec![testing::item(261)]);
+            if taken_first {
+                assert!(play.moves(261, 30) && play.moves(30, 24));
+                play.hears(record.clone());
+            } else {
+                play.hears(record.clone());
+                assert!(play.moves(261, 30) && play.moves(30, 24));
+            }
+            play.hears(record);
+            assert!(play.usable(), "{protocol:?} {taken_first}");
+            assert_eq!(
+                play.shown(),
+                [(23, 1000, None), (24, 42, None), (261, 42, None)],
+                "{protocol:?} {taken_first}"
+            );
+        }
+    }
+}
+
+#[test]
+fn nothing_else_is_repeated() {
+    for protocol in MAC {
+        // What a bag holds that was not on the cursor, and what lies beside
+        // one put down.
+        for (bag_moves, taken) in [(vec![(22, 23)], 261), (vec![(22, 30), (30, 23)], 25)] {
+            let items = vec![bag(22), testing::item(251), testing::item(25)];
+            let mut play = Play::new(protocol, items);
+            assert!(bag_moves.iter().all(|&(from, to)| play.moves(from, to)));
+            assert!(play.moves(taken, 30) && play.moves(30, 24));
+            play.hears(InventoryUpdate::Set(vec![testing::item(taken)]));
+            assert!(play.usable(), "{protocol:?} {taken}");
+            assert!(play.shown().contains(&(taken, 42, None)));
+        }
     }
 }

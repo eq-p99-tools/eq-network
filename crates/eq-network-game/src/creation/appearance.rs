@@ -302,10 +302,10 @@ mod tests {
                             assert_eq!(
                                 [word(4), word(8), word(12), word(28), word(68), word(72)],
                                 [
-                                    c.cosmetics.hair_style,
-                                    c.cosmetics.beard,
-                                    c.cosmetics.beard_color,
                                     c.cosmetics.hair_color,
+                                    c.cosmetics.beard_color,
+                                    c.cosmetics.beard,
+                                    c.cosmetics.hair_style,
                                     c.cosmetics.eye_color_1,
                                     c.cosmetics.eye_color_2
                                 ]

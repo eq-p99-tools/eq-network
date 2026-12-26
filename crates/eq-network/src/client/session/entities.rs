@@ -12,6 +12,7 @@ use eq_network_game::{
     pets,
     spells::SpellUpdate,
     world::{PostureState, SpawnKind, SpawnState, WorldEvent},
+    zoning::Death,
     GameDialect,
 };
 use std::collections::BTreeMap;
@@ -71,28 +72,46 @@ impl Spawns {
         pets::owned_pet(owner, self.all())
     }
 
+    /// The spawn a rename is about, which the record does not name: the one
+    /// with the old name, or the NPC corpse that has the new one already, as
+    /// the server renames a corpse from the name the client gives it to its
+    /// own.
+    fn renamed(&self, old_name: &str, new_name: &str) -> Option<u16> {
+        self.all()
+            .find(|spawn| spawn.name == old_name)
+            .or_else(|| {
+                self.all()
+                    .find(|spawn| spawn.kind == SpawnKind::NpcCorpse && spawn.name == new_name)
+            })
+            .map(|spawn| spawn.spawn_id)
+    }
+
     /// Puts a spawn in the zone for a test.
     #[cfg(test)]
     pub(super) fn insert(&mut self, spawn: SpawnState) {
         self.0.insert(spawn.spawn_id, spawn);
     }
 
-    /// Converts a seen spawn other than our own to a corpse and clears its pet owner.
     fn forget_own_player(&mut self, id: u32) {
         if self.1.map(u32::from) == Some(id) {
             self.1 = None;
         }
     }
 
-    fn mark_corpse(&mut self, spawn_id: u32, own_spawn: Option<u16>) {
-        self.forget_own_player(spawn_id);
-        if let Some(spawn) = u16::try_from(spawn_id)
+    /// Converts a seen spawn other than our own to a corpse, under the name
+    /// the server finds it by, and clears its pet owner.
+    fn mark_corpse(&mut self, death: &Death, own_spawn: Option<u16>) {
+        self.forget_own_player(death.spawn_id);
+        if let Some(spawn) = u16::try_from(death.spawn_id)
             .ok()
             .filter(|id| Some(*id) != own_spawn)
             .and_then(|id| self.0.get_mut(&id))
         {
             spawn.kind = spawn.kind.corpse();
             spawn.pet_owner = None;
+            if let Some(name) = &death.corpse_name {
+                spawn.name.clone_from(name);
+            }
         }
     }
 
@@ -109,7 +128,7 @@ impl Spawns {
                 self.forget_own_player(u32::from(*id));
                 self.0.remove(id);
             }
-            WorldEvent::Death(death) => self.mark_corpse(death.spawn_id, own_spawn),
+            WorldEvent::Death(death) => self.mark_corpse(death, own_spawn),
             WorldEvent::Visibility { spawn_id, state } => {
                 if let Some(spawn) = self.0.get_mut(spawn_id) {
                     state.apply(spawn);
@@ -207,7 +226,7 @@ impl Spawns {
 
 /// Keeps the spawn table, and the postures reported before admission until
 /// the admission report.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct Entities {
     postures: BTreeMap<u16, PostureState>,
     /// The client generation, whose rules name a corpse and say whom a
@@ -233,15 +252,11 @@ impl Entities {
     }
     pub(super) fn new(dialect: GameDialect) -> Self {
         Self {
+            postures: BTreeMap::new(),
             dialect,
-            ..Self::default()
         }
     }
 
-    /// Names the player in the notices `EQMac`'s server sends them alone
-    /// without naming anyone: a cast interruption (TAKP
-    /// `Mob::InterruptSpell`) and a buff's fade
-    /// (`Client::MakeBuffFadePacket`).
     /// The race of a charm's pet when the program ignores that charm: the
     /// Titanium program's `OP_Charm` handler does nothing for the races in
     /// [`CHARM_IGNORED_RACES`] (read R49-22a). `EQMac`'s and `RoF2`'s are
@@ -260,6 +275,10 @@ impl Entities {
             .is_some_and(|spawn| applies && CHARM_IGNORED_RACES.contains(&spawn.race))
     }
 
+    /// Names the player in the notices `EQMac`'s server sends them alone
+    /// without naming anyone: a cast interruption (TAKP
+    /// `Mob::InterruptSpell`) and a buff's fade
+    /// (`Client::MakeBuffFadePacket`).
     fn name_the_player(&self, event: &mut WorldEvent, world: &World) {
         let (GameDialect::EqMac, Some(own)) = (self.dialect, *world.own_spawn) else {
             return;
@@ -273,30 +292,6 @@ impl Entities {
             }
             _ => (),
         }
-    }
-
-    /// The spawn a rename is about, which the record does not name: the one
-    /// with the old name, or the NPC corpse whose name by the generation's
-    /// rule is the new one, as the server renames a corpse from the name the
-    /// client gives it to its own.
-    fn renamed(&self, world: &World, old_name: &str, new_name: &str) -> Option<u16> {
-        let spawns = &world.spawns;
-        spawns
-            .all()
-            .find(|spawn| spawn.name == old_name)
-            .or_else(|| {
-                spawns.all().find(|spawn| {
-                    spawn.kind == SpawnKind::NpcCorpse
-                        && eq_network_game::world::corpse_name(
-                            self.dialect,
-                            &spawn.name,
-                            spawn.kind,
-                            spawn.spawn_id,
-                        )
-                        .is_some_and(|name| name == new_name)
-                })
-            })
-            .map(|spawn| spawn.spawn_id)
     }
 }
 
@@ -316,7 +311,7 @@ impl Feature for Entities {
             new_name,
         } = event
         {
-            *spawn_id = self.renamed(world, old_name, new_name);
+            *spawn_id = world.spawns.renamed(old_name, new_name);
             return;
         }
         let WorldEvent::Death(death) = event else {
@@ -325,13 +320,15 @@ impl Feature for Entities {
         let spawn = u16::try_from(death.spawn_id)
             .ok()
             .and_then(|id| world.spawns.0.get(&id));
-        death.corpse_name = spawn.and_then(|spawn| {
-            eq_network_game::world::corpse_name(
+        death.corpse_name = spawn.and_then(|spawn| match spawn.kind {
+            // Dead already, under its corpse's name.
+            SpawnKind::PlayerCorpse | SpawnKind::NpcCorpse => Some(spawn.name.clone()),
+            _ => eq_network_game::world::corpse_name(
                 self.dialect,
                 &spawn.name,
                 spawn.kind,
                 spawn.spawn_id,
-            )
+            ),
         });
     }
 

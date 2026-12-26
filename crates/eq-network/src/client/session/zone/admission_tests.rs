@@ -1,7 +1,8 @@
 //! Scripted zone transports exercise the handshake and feature gates without sockets.
 use super::*;
 use crate::client::{
-    session::login::Credentials, CancellationToken, ClientConfig, ClientIdentity, ServerProtocol,
+    session::login::Credentials, CancellationToken, ClientConfig, ClientIdentity, RecordEvent,
+    ServerProtocol,
 };
 use eq_network_game::guild::GuildAnswer;
 use eq_network_game::settings::SettingCommand;
@@ -24,6 +25,7 @@ use std::{
 
 mod aa_readiness_tests;
 mod dropped_packet_tests;
+mod logout_close_tests;
 mod racial_hide_tests;
 
 struct Script {

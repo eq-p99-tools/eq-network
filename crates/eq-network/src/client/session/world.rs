@@ -3,15 +3,14 @@
 //! generation runs it its own way: Titanium's is here, `EQMac`'s in
 //! [`eqmac`], `RoF2`'s in [`rof2`].
 use super::{
-    creation::Creating, cstr, login::Credentials, put_string, servers, servers::Shield,
-    CharacterSession, ZoneDestination,
+    creation::Creating, cstr, login::Credentials, put_string, record_chat, servers,
+    servers::Shield, CharacterSession, ZoneDestination,
 };
 use crate::{
     assets::{parse_manifest, AssetSource, Assets},
-    chat,
     client::{
         selection::{Choice, Selection},
-        ClientEvent, ClientIdentity, ConnectionStage, Events, GapKind, RecordEvent,
+        ClientEvent, ClientIdentity, ConnectionStage, Events, GapKind,
     },
     transport::Session,
     world::WorldEvent,
@@ -651,7 +650,7 @@ fn titanium_owned(
                 Some(list) => Selection::poll(
                     list,
                     context.commands,
-                    Some((&context.server_filters, server.wire().dialect())),
+                    Some((&context.server_filters, server.dialect())),
                     log,
                 )?,
                 None => None,
@@ -717,13 +716,7 @@ fn titanium_owned(
         )? {
             continue;
         }
-        let chatted = match chat::parse(packet.opcode, &packet.body, config.include_raw)? {
-            Some(event) => {
-                log.record("", RecordEvent::Chat(event))?;
-                true
-            }
-            None => false,
-        };
+        let chatted = record_chat(config, "", &packet, log)?;
         log.diagnostic(format!(
             "World received 0x{:04x} ({} bytes)",
             packet.opcode,

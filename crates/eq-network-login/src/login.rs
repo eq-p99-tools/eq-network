@@ -125,7 +125,6 @@ pub struct LoginPacket {
     password: Zeroizing<String>,
     sub2_offset: usize,
     sub2_len: usize,
-    enc_offset: usize,
 }
 
 impl fmt::Debug for LoginPacket {
@@ -144,9 +143,6 @@ impl LoginPacket {
     /// Decode a combined login request and its credential block.
     pub fn parse(buf: &[u8], key_iv: DesKeyIv) -> Option<Self> {
         if buf.len() < 30 || !buf.starts_with(&[0x00, 0x03, 0x04, 0x00, 0x15]) {
-            return None;
-        }
-        if buf.len() <= ACK_END {
             return None;
         }
         let sub2_len = buf[ACK_END] as usize;
@@ -173,7 +169,6 @@ impl LoginPacket {
             password: Zeroizing::new(password),
             sub2_offset: sub2_start,
             sub2_len,
-            enc_offset: ENC_OFFSET,
         })
     }
 
@@ -212,10 +207,10 @@ impl LoginPacket {
     ///
     /// Returns an error when the rewritten packet exceeds its wire length field.
     pub fn splice_encrypted_credentials(&self, encrypted: &[u8]) -> Result<Vec<u8>> {
-        let new_sub_len = self.enc_offset + encrypted.len();
+        let new_sub_len = ENC_OFFSET + encrypted.len();
         let length = u8::try_from(new_sub_len)
             .map_err(|_| LoginError::SubPacketLengthOverflow { len: new_sub_len })?;
-        let abs_start = self.sub2_offset + self.enc_offset;
+        let abs_start = self.sub2_offset + ENC_OFFSET;
         let abs_end = self.sub2_offset + self.sub2_len;
         let mut out = Vec::new();
         out.extend_from_slice(&self.buf[..abs_start]);

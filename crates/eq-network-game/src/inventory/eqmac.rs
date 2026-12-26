@@ -344,15 +344,14 @@ pub(crate) fn merchant_stock(
         .collect()
 }
 
-/// One item record, as a packet of its own carries it.
 /// An item record the other player put in a trade, placed by the slot it
 /// names at +0xb8 (TAKP program read N4): one of their eight trade slots,
 /// as `place` finds it, at the official client's number for that place;
-/// None for anything else, such as their bag's contents. The record is
-/// read as an item's whole 360 bytes.
+/// None for anything else, such as their bag's contents. One that doesn't
+/// read is unreadable there.
 ///
 /// # Errors
-/// Rejects a short or malformed record.
+/// Rejects a short record.
 pub(crate) fn trade_view(
     record: &[u8],
     place: impl Fn(i16) -> Option<u8>,
@@ -363,9 +362,10 @@ pub(crate) fn trade_view(
         return Ok(None);
     };
     let slot = InventorySlot(crate::exchange::THEIR_FIRST_SLOT + i32::from(index));
-    Ok(Some((index, item_at(&record, slot)?)))
+    Ok(Some((index, record.placed(slot, item_at(&record, slot)))))
 }
 
+/// One item record, as a packet of its own carries it.
 fn single(body: &[u8], rules: ItemRules) -> Result<InventoryItem> {
     ensure!(body.len() == RECORD, "invalid EQMac item length");
     item(&Record(body), rules)
@@ -464,6 +464,7 @@ fn item_at_for(
             titanium_weapon: None,
             ground_drop_serial: None,
             no_drop: false,
+            attuneable: false,
             eqmac: if common {
                 Some(EqMacItemRules {
                     stack_flag: EqMacStackFlag::of(record.byte(276)?),

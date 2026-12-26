@@ -73,6 +73,28 @@ fn packets_beyond_the_budget_are_left_for_the_server_to_resend() {
     assert_eq!(session.next_receive, SENT);
 }
 
+/// What a busy zone sends while the connection is down for some seconds.
+#[test]
+fn packets_beyond_the_window_are_left_for_the_server_to_resend() {
+    const SENT: u16 = 3 * WINDOW;
+    let (mut session, _peer) = session();
+    let body = zeros(20);
+    // The connection is back, and the first packets to arrive are new ones.
+    for sequence in [WINDOW, WINDOW + 1, SENT - 1] {
+        let ahead = packet(&session, 9, sequence, &body);
+        assert!(session.accept(&ahead).unwrap().is_none());
+    }
+    // None is held, so none got a receipt.
+    assert!(session.reorder.is_empty());
+    assert_eq!(session.sent_count.get(), 0);
+    // The server sends all of them again.
+    for sequence in 0..SENT {
+        let again = packet(&session, 9, sequence, &body);
+        assert!(session.accept(&again).unwrap().is_some(), "{sequence}");
+    }
+    assert_eq!(session.next_receive, SENT);
+}
+
 #[test]
 fn one_datagram_inflates_to_no_more_than_a_datagram_can_be() {
     let (mut session, _peer) = session();

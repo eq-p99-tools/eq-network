@@ -7,7 +7,8 @@
 //! zone connection 3 seconds after that (sitting 9, T18 part one). The
 //! `EQMac` program's countdown and close are unread: the session counts the
 //! same marks there (the client words them as the generation does) and keeps
-//! waiting 10 seconds for the reply.
+//! waiting 10 seconds for the reply. TAKP and Quarm refuse the account until
+//! the zone has closed the connection, so the zone loop waits for that too.
 //!
 //! Recording checklist 6.380: a camp requested just after walking waits for
 //! the existing paced stop to be submitted before the camp packet. Official

@@ -60,6 +60,7 @@ pub(super) const RULES: ServerRules = ServerRules {
         PeerClose::CampDone,
         "a finished camp ends in a close with no reason",
     ),
+    held_until_close: unused(false, "the close itself ends a camp there"),
     same_zone_line: program(
         true,
         "the Titanium program moves the player itself (0x48aaa6)",

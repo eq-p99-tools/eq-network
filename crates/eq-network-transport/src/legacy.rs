@@ -3,7 +3,7 @@
 use crate::clock;
 use crate::inbox::{Arrival, Inbox, Waker};
 use crate::modern::Application;
-use crate::socket::{read, timed_out};
+use crate::socket::{read, send, timed_out};
 use anyhow::{ensure, Context, Result};
 use std::{
     collections::{HashMap, VecDeque},
@@ -35,8 +35,12 @@ const A_FRAGMENT: u8 = 1 << 3;
 const A_ASQ: u8 = 1 << 4;
 const A_SEQUENCE_START: u8 = 1 << 5;
 const A_CLOSING_2: u8 = 1 << 6;
+/// The server has every packet up to the number that follows.
 const B_ARSP: u8 = 1 << 2;
-const B_RESEND_BEFORE: u8 = 1 << 3;
+/// The server has the packet of the number that follows, and misses one
+/// before it. TAKP's sends this when the gap is more than eight packets back
+/// (rdplib `rx_append_ack`).
+const B_ARSP_AFTER_GAP: u8 = 1 << 3;
 
 struct Pending {
     arq: u16,
@@ -44,6 +48,24 @@ struct Pending {
     first_sent: Instant,
     sent: Instant,
     attempts: u8,
+}
+
+impl Pending {
+    /// Gives the datagram the packet number of its next send; the message in
+    /// it keeps its ARQ.
+    ///
+    /// The original clients number every send, repeats too, and TAKP's server
+    /// counts on it: before it reads anything else it drops a packet number
+    /// it has seen, or one more than 64 behind the newest (rdplib
+    /// `rx_validate_seqnum_arrival`). Under its old number, a message whose
+    /// acknowledgement was lost is never acknowledged again. Quarm's server
+    /// compares the number with nothing (`EQOldStream::ProcessPacket`).
+    fn renumber(&mut self, sequence: u16) {
+        let end = self.wire.len() - 4;
+        self.wire[2..4].copy_from_slice(&sequence.to_be_bytes());
+        let crc = crc32fast::hash(&self.wire[..end]);
+        self.wire[end..].copy_from_slice(&crc.to_be_bytes());
+    }
 }
 
 struct Fragment {
@@ -54,7 +76,7 @@ struct Fragment {
 struct Decoded {
     header_a: u8,
     arsp: Option<u16>,
-    resend_before: Option<u16>,
+    arsp_after_gap: Option<u16>,
     selective_ack: Vec<u8>,
     arq: Option<u16>,
     fragment: Option<(u16, u16, u16)>,
@@ -241,7 +263,7 @@ impl OldSession {
             header_a |= A_ASQ;
         }
         let wire = self.frame(header_a, Some(arq), fragment, opcode, body, include_asq);
-        self.socket.send(&wire)?;
+        send(&self.socket, &wire)?;
         let now = clock::now();
         self.pending.push_back(Pending {
             arq,
@@ -357,7 +379,9 @@ impl OldSession {
         for pending in &mut self.pending {
             if clock::since(pending.sent) >= Duration::from_secs(3) {
                 ensure!(pending.attempts < 10, "server did not acknowledge a packet");
-                self.socket.send(&pending.wire)?;
+                pending.renumber(self.next_sequence);
+                self.next_sequence = self.next_sequence.wrapping_add(1);
+                send(&self.socket, &pending.wire)?;
                 pending.sent = clock::now();
                 pending.attempts += 1;
             }
@@ -399,7 +423,7 @@ impl OldSession {
 
     fn send_ack(&mut self) -> Result<()> {
         let wire = self.frame(0, None, None, None, &[], false);
-        self.socket.send(&wire)?;
+        send(&self.socket, &wire)?;
         Ok(())
     }
 
@@ -407,9 +431,10 @@ impl OldSession {
         if let Some(arsp) = packet.arsp {
             self.acknowledge(arsp);
         }
-        if let Some(before) = packet.resend_before {
+        if let Some(arsp) = packet.arsp_after_gap {
+            self.pending.retain(|pending| pending.arq != arsp);
             for pending in &mut self.pending {
-                if before.wrapping_sub(pending.arq) < 32768 {
+                if arsp.wrapping_sub(pending.arq) < 32768 {
                     pending.sent = clock::now()
                         .checked_sub(Duration::from_secs(3))
                         .unwrap_or_else(clock::now);
@@ -417,9 +442,14 @@ impl OldSession {
             }
         }
         if !packet.selective_ack.is_empty() {
-            // The legacy bit field describes packets after ARSP. One retires
-            // that packet; zero requests retransmission of that packet.
-            let start = packet.arsp.unwrap_or(0).wrapping_add(1);
+            // The legacy bit field describes the packets after the number it
+            // came with. One retires that packet; zero requests
+            // retransmission of that packet.
+            let start = packet
+                .arsp
+                .or(packet.arsp_after_gap)
+                .unwrap_or(0)
+                .wrapping_add(1);
             for (byte_index, byte) in packet.selective_ack.iter().enumerate() {
                 for bit in 0..8 {
                     let offset = u16::try_from(byte_index * 8 + bit)
@@ -578,7 +608,7 @@ impl OldSession {
                 &[],
                 false,
             );
-            self.socket.send(&wire)?;
+            send(&self.socket, &wire)?;
             self.state = State::Ended;
         }
         Ok(())
@@ -611,7 +641,7 @@ fn decode(wire: &[u8]) -> Result<Decoded> {
     } else {
         None
     };
-    let resend_before = if header_b & B_RESEND_BEFORE != 0 {
+    let arsp_after_gap = if header_b & B_ARSP_AFTER_GAP != 0 {
         Some(take_word(wire, &mut position, payload_end)?)
     } else {
         None
@@ -652,7 +682,7 @@ fn decode(wire: &[u8]) -> Result<Decoded> {
     Ok(Decoded {
         header_a,
         arsp,
-        resend_before,
+        arsp_after_gap,
         selective_ack,
         arq,
         fragment,
@@ -759,7 +789,11 @@ mod tests {
         session.pending[0].sent = Instant::now().checked_sub(Duration::from_secs(3)).unwrap();
         assert!(session.receive().unwrap().is_none());
         let length = peer.recv(&mut wire).unwrap();
-        assert_eq!(&wire[..length], original);
+        // The same message, under the packet number after the three sent.
+        assert!(decode(&wire[..length]).is_ok());
+        assert_eq!(wire[..2], original[..2]);
+        assert_eq!(wire[2..4], 3_u16.to_be_bytes());
+        assert_eq!(wire[4..length - 4], original[4..original.len() - 4]);
         assert_eq!(session.pending[0].attempts, 2);
         // Another send does not make the packet any younger.
         assert_eq!(session.unacknowledged_seconds(), 3);
@@ -988,6 +1022,69 @@ mod tests {
         );
     }
 
+    /// Whether TAKP's server reads a datagram at all: it drops a packet
+    /// number it has seen, and one more than 64 behind the newest (rdplib
+    /// `rx_validate_seqnum_arrival`).
+    fn takp_reads(seen: &mut Vec<u16>, wire: &[u8]) -> bool {
+        let number = u16::from_be_bytes([wire[2], wire[3]]);
+        let too_old = |newer: &u16| (65..32768).contains(&newer.wrapping_sub(number));
+        let reads = !seen.contains(&number) && !seen.iter().any(too_old);
+        if reads {
+            seen.push(number);
+        }
+        reads
+    }
+
+    #[test]
+    fn takps_server_reads_every_repeat() {
+        let clock = HeldClock::hold();
+        let (mut session, peer) = session();
+        // The packet numbers wrap around on the way.
+        session.next_sequence = u16::MAX - 100;
+        let (mut seen, mut wire) = (Vec::new(), [0; 64]);
+        for index in 0..70 {
+            session.send(0x5818, &[]).unwrap();
+            let length = peer.recv(&mut wire).unwrap();
+            // The first is lost on its way. The others arrive, and what is
+            // lost are the server's acknowledgements.
+            assert!(index == 0 || takp_reads(&mut seen, &wire[..length]));
+        }
+        for repeat in 1..=2 {
+            clock.advance(Duration::from_secs(3));
+            assert!(session.receive().unwrap().is_none());
+            for index in 0..70 {
+                let length = peer.recv(&mut wire).unwrap();
+                assert_eq!(decode(&wire[..length]).unwrap().arq, Some(2 + index));
+                assert!(
+                    takp_reads(&mut seen, &wire[..length]),
+                    "repeat {repeat} of message {index} is dropped unread"
+                );
+            }
+        }
+    }
+
+    /// The server misses packet 10. Once it has acknowledged 11 to 18, the
+    /// next ones, 19 to 29, are more than eight past the gap.
+    #[test]
+    fn an_acknowledgement_after_a_gap_counts_from_its_own_number() {
+        let (mut session, _peer) = session();
+        for _ in 2..=31 {
+            session.send(0x5818, &[]).unwrap();
+        }
+        let acknowledged = [
+            (B_ARSP, 9, [0b0111_1111, 0b1000_0000]),
+            (B_ARSP_AFTER_GAP, 19, [0b1111_1111, 0b1100_0000]),
+        ];
+        for (flag, number, bits) in acknowledged {
+            let mut wire = vec![0, flag | (2 << 4), 0, 0, 0, number];
+            wire.extend(bits);
+            wire.extend(crc32fast::hash(&wire).to_be_bytes());
+            session.process(decode(&wire).unwrap()).unwrap();
+        }
+        let left: Vec<_> = session.pending.iter().map(|pending| pending.arq).collect();
+        assert_eq!(left, [10, 30, 31]);
+    }
+
     #[test]
     fn selective_ack_retires_set_bits_and_retries_clear_bits() {
         let (mut session, _peer) = session();
@@ -999,7 +1096,7 @@ mod tests {
             .process(Decoded {
                 header_a: 0,
                 arsp: Some(2),
-                resend_before: None,
+                arsp_after_gap: None,
                 selective_ack: vec![0x80],
                 arq: None,
                 fragment: None,

@@ -12,10 +12,12 @@ use eq_network_game::{
         Update, ADVENTURE_MERCHANT_CLASS,
     },
     request::Request,
+    waits::WaitedRequest,
     world::{Capability, SpawnKind, WorldEvent},
 };
 
 use super::feature::{Feature, Handled, Out, Refused, World};
+use super::waiting::Waiting;
 use crate::client::{ClientCommand, ClientEvent};
 
 const WAIT: Duration = Duration::from_secs(5);
@@ -29,18 +31,32 @@ struct Purchase {
     item_seen: bool,
 }
 
-#[derive(Default)]
 pub(super) struct Purchases {
     staged: Vec<Update>,
     next_catalog: u64,
-    pending_catalog: Option<(u16, Instant)>,
+    /// The merchant asked for a list, which does not name its merchant: one
+    /// is asked at a time.
+    openings: Waiting<u16>,
     catalog: Option<AdventureCatalog>,
     leadership: Option<[u8; 32]>,
     leadership_points: Option<[u32; 2]>,
     adventure_points: Option<AdventurePoints>,
     pending: Option<Purchase>,
-    /// A late unkeyed response still belongs to its timed-out request.
-    answering_old_catalog: bool,
+}
+
+impl Default for Purchases {
+    fn default() -> Self {
+        Self {
+            staged: Vec::new(),
+            next_catalog: 0,
+            openings: Waiting::new(WaitedRequest::AdventureOpening),
+            catalog: None,
+            leadership: None,
+            leadership_points: None,
+            adventure_points: None,
+            pending: None,
+        }
+    }
 }
 
 fn publish(world: &World, update: Update, out: &mut Out<'_, '_>) -> Result<()> {
@@ -237,8 +253,7 @@ impl Feature for Purchases {
                 self.settle_adventure(world, out)
             }
             Message::PointPurchases(Catalog(offers)) => {
-                let Some((merchant, _)) = self.pending_catalog.take() else {
-                    self.answering_old_catalog = false;
+                let Some(merchant) = self.openings.answered(|_| true).map(|list| list.asked) else {
                     return out
                         .log
                         .dropped("an adventure merchant's list nobody asked for");
@@ -293,20 +308,15 @@ impl Feature for Purchases {
             return Err(Refused::because("Wait for the result of the previous purchase.").into());
         }
         if let Action::OpenAdventure { merchant } = action {
-            if self.pending_catalog.is_some() || self.answering_old_catalog {
-                return Err(Refused::because(
-                    "The previous unkeyed merchant list has not arrived.",
-                )
-                .into());
-            }
+            self.openings.check(|_| true)?;
             if !merchant_near(world, merchant) {
                 return Err(Refused::because(
                     "That adventure merchant is unavailable or out of reach.",
                 )
                 .into());
             }
-            out.request(&Request::PointPurchase(action))?;
-            self.pending_catalog = Some((merchant, out.now));
+            let request = Request::PointPurchase(action);
+            self.openings.ask(merchant, &request, session_id, out)?;
             self.catalog = None;
             return Ok(publish(world, Update::AdventureCatalog(None), out)?);
         }
@@ -326,16 +336,11 @@ impl Feature for Purchases {
     }
 
     fn tick(&mut self, now: Instant, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
-        if let Some((merchant, _)) = self
-            .pending_catalog
-            .take_if(|(_, sent)| now.saturating_duration_since(*sent) >= WAIT)
-        {
-            self.answering_old_catalog = true;
-            publish(
-                world,
-                Update::NoAnswer(Action::OpenAdventure { merchant }),
-                out,
-            )?;
+        if self.openings.tick(now, world.session_id(), out)? {
+            for &merchant in self.openings.late() {
+                let action = Action::OpenAdventure { merchant };
+                publish(world, Update::NoAnswer(action), out)?;
+            }
         }
         if self
             .catalog
@@ -461,6 +466,52 @@ mod tests {
             }))
         )));
         assert!(purchases.pending.is_none());
+    }
+
+    #[test]
+    fn a_merchant_that_sends_no_list_does_not_block_the_others_for_good() {
+        let mut world = admitted();
+        let mut second = testing::spawn(43, SpawnKind::Npc);
+        second.class = Some(ADVENTURE_MERCHANT_CLASS);
+        world.spawns.insert(second);
+        let mut purchases = Purchases::default();
+        let open = |merchant| Action::OpenAdventure { merchant };
+        let list = Message::PointPurchases(PointMessage::Catalog(Some(vec![offer(15)])));
+        let wait = |purchases: &mut Purchases, world: &mut World, seconds| {
+            let later = Instant::now() + Duration::from_secs(seconds);
+            let run = testing::run(|out| purchases.tick(later, world, out));
+            run.result.unwrap();
+            run.events
+        };
+        let listed = |purchases: &Purchases| purchases.catalog.as_ref().map(|list| list.merchant);
+        // A closed merchant sends none, and the host hears of it.
+        assert_eq!(send(&mut purchases, &mut world, open(42)).len(), 1);
+        let events = wait(&mut purchases, &mut world, 6);
+        assert!(events.iter().any(|event| matches!(
+            event,
+            ClientEvent::World(WorldEvent::PurchaseAnswer(Admitted {
+                session_id: 9,
+                event: PurchaseAnswer::Points {
+                    update: Update::NoAnswer(Action::OpenAdventure { merchant: 42 })
+                }
+            }))
+        )));
+        // The list may still come. It names no merchant, so it must not be
+        // taken for another's.
+        assert_eq!(send(&mut purchases, &mut world, open(43)), []);
+        observe(&mut purchases, &mut world, &list);
+        assert_eq!(listed(&purchases), None);
+        assert_eq!(send(&mut purchases, &mut world, open(43)).len(), 1);
+        observe(&mut purchases, &mut world, &list);
+        assert_eq!(listed(&purchases), Some(43));
+        // Where none ever comes, the others can be asked without zoning.
+        assert_eq!(send(&mut purchases, &mut world, open(42)).len(), 1);
+        for seconds in [6, 9, 17] {
+            wait(&mut purchases, &mut world, seconds);
+        }
+        assert_eq!(send(&mut purchases, &mut world, open(43)).len(), 1);
+        observe(&mut purchases, &mut world, &list);
+        assert_eq!(listed(&purchases), Some(43));
     }
 
     #[test]

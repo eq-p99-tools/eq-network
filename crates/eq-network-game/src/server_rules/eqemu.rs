@@ -42,6 +42,10 @@ pub(super) const RULES: ServerRules = ServerRules {
     gameplay_departures: decided(true, "offered on every server while they are being tested"),
     event_saves: source(true, "zone/client_packet.cpp saves on any OP_Save"),
     peer_close: source(PeerClose::Failure, "the server answers a logout, and that reply ends the camp"),
+    held_until_close: source(
+        false,
+        "world/client.cpp HandleSendLoginInfoPacket lets the account in at once",
+    ),
     same_zone_line: program(true, "the Titanium program moves the player itself (0x48aaa6)"),
     same_zone_bind_reply: assumed(None, "no other number was ever read or seen"),
     bind_offer_means_death: assumed(

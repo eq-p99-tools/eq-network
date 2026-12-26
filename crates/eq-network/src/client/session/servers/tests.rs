@@ -190,7 +190,7 @@ fn a_new_server_type_starts_with_every_feature_off() {
 #[test]
 fn the_rof2_placeholder_offers_nothing_on_the_refusing_wire() {
     let rof2 = server_type(ServerProtocol::EqEmuRof2);
-    assert_eq!(rof2.wire().dialect(), eq_network_game::GameDialect::Rof2);
+    assert_eq!(rof2.dialect(), GameDialect::Rof2);
     let setup = Setup::new("Tester", AutoEat::default());
     assert!(rof2.features(&setup).is_empty());
     assert_eq!(rof2.rules().inventory_moves.value, None);
@@ -203,6 +203,27 @@ fn the_rof2_placeholder_offers_nothing_on_the_refusing_wire() {
     assert!(rof2.creation().is_none());
     assert!(rof2.rules().deletion.value.is_none());
     assert_eq!(rof2.rules().spell_landing_flag.value, None);
+}
+
+/// The features go by the generation the server type's wire names, everything
+/// outside the zone session by the one the protocol names. A server type
+/// whose wire is another generation's would run its features on packets they
+/// don't read.
+#[test]
+fn a_server_types_generation_is_the_one_its_protocol_names() {
+    for protocol in [
+        ServerProtocol::Project1999,
+        ServerProtocol::EqEmu,
+        ServerProtocol::Quarm,
+        ServerProtocol::Takp,
+        ServerProtocol::EqEmuRof2,
+    ] {
+        assert_eq!(
+            server_type(protocol).dialect(),
+            GameDialect::from(protocol),
+            "{protocol:?}"
+        );
+    }
 }
 
 #[test]
@@ -278,7 +299,7 @@ fn eqmac_item_decoding_uses_the_server_policy_and_keeps_raw_restrictions() {
             ] {
                 let server = server_type(protocol);
                 assert_eq!(server.item_rules(), rules);
-                assert_eq!(server.wire().dialect(), GameDialect::EqMac);
+                assert_eq!(server.dialect(), GameDialect::EqMac);
                 let messages = server.wire().messages(0x3140, &record, server.item_rules());
                 let [Message::Event(WorldEvent::Inventory(InventoryUpdate::Set(items)))] =
                     messages.as_slice()

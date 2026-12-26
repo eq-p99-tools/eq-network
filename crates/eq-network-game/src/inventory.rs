@@ -283,6 +283,11 @@ pub struct ItemPlacement {
     /// False also where that is unknown.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub no_drop: bool,
+    /// Whether putting the item on attunes it, or an augment in it, and so
+    /// makes it no-drop (Titanium's `Attuneable` field). False also where
+    /// that is unknown.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub attuneable: bool,
     /// Common-item `EQMac` restrictions, retaining unknown values for inspection.
     pub eqmac: Option<EqMacItemRules>,
     /// Maximum stack quantity from the server definition; zero means unknown.

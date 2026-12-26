@@ -284,6 +284,22 @@ fn reconnects_stop_at_the_cap_and_count_again_only_after_a_settled_stay() {
 }
 
 #[test]
+fn a_recorded_stay_in_a_zone_counts_as_a_played_one_does() {
+    let config = ClientConfig::new("ACCOUNT", "PASSWORD", "Test Server", "Tester");
+    let mut handler = |_| Ok(());
+    let mut events = Events::new(&config, &mut handler);
+    for (stage, stays) in [
+        (ConnectionStage::ConnectingZone, false),
+        (ConnectionStage::Ready, true),
+        (ConnectionStage::Recording, true),
+    ] {
+        events.reset();
+        events.send(ClientEvent::Progress(stage)).unwrap();
+        assert_eq!(events.ready.is_some(), stays, "{stage:?}");
+    }
+}
+
+#[test]
 fn commands_queued_before_a_fresh_login_are_dropped_and_told_by_kind_only() {
     use crate::chat::OutboundChat;
     let config = ClientConfig::new("ACCOUNT", "PASSWORD", "Test Server", "Tester");
