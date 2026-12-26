@@ -479,6 +479,40 @@ fn an_entry_told_at_the_admission_can_be_cancelled_by_its_generation() {
 }
 
 #[test]
+fn a_short_finished_list_replaces_the_old_rows_without_guessing_history_indices() {
+    for before_admission in [true, false] {
+        let mut journal = Journal::default();
+        let mut world = World::new(5);
+        let short = message(
+            tasks::COMPLETED_OPCODE,
+            &Record::default().word(3).word(77).string("Done").word(5).0,
+        );
+        let events = if before_admission {
+            journal.admit(&short, &mut world, Instant::now()).unwrap();
+            let told = testing::run(|out| journal.admitted(&mut world, out));
+            told.result.unwrap();
+            told.events
+        } else {
+            hear(&mut journal, &mut world, &completed(3));
+            hear(&mut journal, &mut world, &short)
+        };
+        assert!(matches!(events.as_slice(), [
+            ClientEvent::World(WorldEvent::TaskAnswer(Admitted {
+                session_id: 5,
+                event: TaskAnswer::Completed { list }
+            }))
+        ] if list.len() == 1 && list[0].task_id == 77));
+        assert!(sent_nothing(&run(&mut journal, &mut world, &history(0))));
+        assert!(sent_nothing(&run(&mut journal, &mut world, &history(1))));
+        hear(&mut journal, &mut world, &completed(1));
+        assert_eq!(
+            run(&mut journal, &mut world, &history(0)),
+            (vec![(0x5df4, vec![0; 4])], None)
+        );
+    }
+}
+
+#[test]
 fn a_history_names_a_listed_task_and_is_paced() {
     let mut journal = Journal::default();
     let mut world = World::new(5);

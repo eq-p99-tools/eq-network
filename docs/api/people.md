@@ -523,14 +523,19 @@ capability and nothing is sent. The host hears, each with the admission's
 - `tasks::TaskAnswer::Removed { at }`: the server took the entry out
   (`OP_CancelTask`), the only way an entry leaves the journal here.
 - `tasks::TaskAnswer::Completed { list }`: the tasks finished, at most 50,
-  replacing the earlier list.
+  replacing the earlier list. EQEmu counts up to 50 recent completions but
+  skips missing task definitions when writing the rows. If the packet ends
+  between rows, the session keeps the complete rows in order, even if none
+  remain. The low-level decoder reports `tasks::News::CompletedWithOmissions`
+  when the announced count exceeds the number of rows. A partial row still
+  invalidates the whole list.
 
 What the zone sends before it admits the player is told at the admission,
 the task first, then the quests by slot, each description before its
 steps, then the finished list. Up to 64 stale messages heard before the
 admission go to the gap log there; past that only their count is told, as
 one diagnostic. Each zone starts empty and sends the whole journal again. A message that is short, overruns, has a string without its
-end or too long, counts past what it carries, names a shared task (kind 1,
+end or too long, exceeds a count limit, names a shared task (kind 1,
 after Titanium), a slot past the journal or a step past 20 is refused
 whole, never cut, and goes to the gap log by opcode and length only: no
 journal message's gap keeps a sample, and no diagnostic or error carries a
@@ -579,7 +584,13 @@ Each refusal is `tasks::TaskAnswer::Refused { reason }`, and nothing is sent:
   `RemoveTask` doesn't check the slot, so a quest
   slot past 18 or a second cancel would corrupt its count of quests.
 - `TaskCommand::AskHistory { index }` sends `OP_TaskHistoryRequest`
-  for an index in the last finished list. `TaskCommand::ListTimers`
+  for an index in the last finished list. If the list omitted rows, the
+  session refuses history requests until a complete list arrives. EQEmu
+  indexes the original completions, so a displayed row could otherwise
+  retrieve another task's history. See
+  [the list writer](https://github.com/EQEmu/EQEmu/blob/4aceae18b94ffaafc08e2b17bc41cd72c77f795d/zone/task_manager.cpp#L912-L966)
+  and [the history lookup](https://github.com/EQEmu/EQEmu/blob/4aceae18b94ffaafc08e2b17bc41cd72c77f795d/zone/task_client_state.cpp#L65-L90).
+  `TaskCommand::ListTimers`
   sends `/tasktimers` with an empty body, which `EQEmu` doesn't read (the
   program's body is inferred until read R49-38); the server answers in
   chat. Each is paced at one per second, this library's floor (inferred).

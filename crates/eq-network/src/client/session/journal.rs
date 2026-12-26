@@ -68,7 +68,7 @@ struct Refused {
 #[derive(Debug, Default)]
 pub(super) struct Journal {
     entries: HashMap<TaskSlot, Entry>,
-    completed: Option<Vec<tasks::CompletedTask>>,
+    completed: Option<tasks::CompletedList>,
     /// Refusals heard before the admission, told once it comes: at most
     /// [`MAX_REFUSED`].
     refused: Vec<Refused>,
@@ -152,13 +152,14 @@ impl Journal {
                     },
                 }))
             }
-            News::Completed(list) => {
-                self.completed = Some(list.clone());
-                Ok(WorldEvent::TaskAnswer(Admitted {
-                    session_id,
-                    event: TaskAnswer::Completed { list: list.clone() },
-                }))
-            }
+            News::Completed(rows) => Ok(self.finish(
+                session_id,
+                tasks::CompletedList {
+                    count: rows.len(),
+                    rows: rows.clone(),
+                },
+            )),
+            News::CompletedWithOmissions(list) => Ok(self.finish(session_id, list.clone())),
             News::Removed(at) => {
                 self.entries.remove(at);
                 self.requests.cancelling.remove(at);
@@ -201,13 +202,23 @@ impl Journal {
         Ok(generation)
     }
 
+    fn finish(&mut self, session_id: u64, list: tasks::CompletedList) -> WorldEvent {
+        let event = TaskAnswer::Completed {
+            list: list.rows.clone(),
+        };
+        self.completed = Some(list);
+        WorldEvent::TaskAnswer(Admitted { session_id, event })
+    }
+
     /// The message's opcode and name, for a refusal's gap.
     const fn opcode(news: &News) -> (u16, &'static str) {
         match news {
             News::Described(_) => (tasks::DESCRIPTION_OPCODE, "OP_TaskDescription"),
             News::Step(_) => (tasks::ACTIVITY_OPCODE, "OP_TaskActivity"),
             News::Concluded(_) => (tasks::COMPLETION_OPCODE, "OP_TaskActivityComplete"),
-            News::Completed(_) => (tasks::COMPLETED_OPCODE, "OP_CompletedTasks"),
+            News::Completed(_) | News::CompletedWithOmissions(_) => {
+                (tasks::COMPLETED_OPCODE, "OP_CompletedTasks")
+            }
             News::Removed(_) => (tasks::REMOVAL_OPCODE, "OP_CancelTask"),
             News::Offered(_) => (tasks::offers::OFFERS_OPCODE, "OP_TaskSelectWindow"),
             News::History(_) => (tasks::offers::HISTORY_OPCODE, "OP_TaskHistoryReply"),
@@ -241,13 +252,8 @@ impl Feature for Journal {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Handled {
-        self.requests.handle(
-            command,
-            &self.entries,
-            self.completed.as_deref(),
-            world,
-            out,
-        )
+        self.requests
+            .handle(command, &self.entries, self.completed.as_ref(), world, out)
     }
 
     fn hears(&self, message: &Message, _world: &World) -> bool {
@@ -310,7 +316,9 @@ impl Feature for Journal {
             out.log
                 .send(ClientEvent::World(WorldEvent::TaskAnswer(Admitted {
                     session_id: world.session_id(),
-                    event: TaskAnswer::Completed { list: list.clone() },
+                    event: TaskAnswer::Completed {
+                        list: list.rows.clone(),
+                    },
                 })))?;
         }
         Ok(())

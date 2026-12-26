@@ -292,13 +292,53 @@ fn a_partner_leaving_forfeits_the_duel_or_lapses_the_challenge() {
 }
 
 #[test]
+fn a_departed_challenger_releases_the_question_without_sending_a_refusal() {
+    for next in [12, 13] {
+        let (mut feature, mut world) = (ProgramDuel::new(GameDialect::Titanium), world());
+        let first = testing::run(|out| feature.observe(&challenge(12), &mut world, out));
+        let question = offer(&first).unwrap();
+        let gone = |id| Message::Event(WorldEvent::Despawn(id));
+        let other = testing::run(|out| feature.observe(&gone(13), &mut world, out));
+        other.result.unwrap();
+        assert!(other.events.is_empty() && other.sent.is_empty());
+        let left = testing::run(|out| feature.observe(&gone(12), &mut world, out));
+        left.result.unwrap();
+        assert_eq!(left.sent, []);
+        assert!(matches!(left.events.as_slice(), [ClientEvent::World(
+            WorldEvent::ConsentClosed { id, closure: ConsentClosure::Interrupted }
+        )] if *id == question.id));
+        let repeat = testing::run(|out| feature.observe(&gone(12), &mut world, out));
+        assert!(repeat.events.is_empty() && repeat.sent.is_empty());
+
+        // Exercise a different player and a fresh challenge reusing the old ID.
+        let later = testing::run(|out| feature.observe(&challenge(next), &mut world, out));
+        assert_eq!(later.sent, []);
+        assert_eq!(news(&later), [DuelNews::Challenged { by: next }]);
+        let fresh = offer(&later).unwrap();
+        assert_eq!(fresh.challenger, next);
+        assert_ne!(fresh.id, question.id);
+        let answer = |id| {
+            ClientCommand::Duel(Stamp::now(5).on(DuelCommand::Answer {
+                offer_id: id,
+                accept: true,
+            }))
+        };
+        let stale = testing::run(|out| feature.handle(&answer(question.id), &mut world, out));
+        assert_eq!(stale.sent, []);
+        let accepted = testing::run(|out| feature.handle(&answer(fresh.id), &mut world, out));
+        assert_eq!(accepted.sent.len(), 2);
+        assert_eq!(news(&accepted), [DuelNews::Accepting { challenger: next }]);
+    }
+}
+
+#[test]
 fn the_card_never_names_a_challenger_gone_from_the_zone() {
     let (mut feature, mut world) = (ProgramDuel::new(GameDialect::Titanium), world());
     let question = offer(&testing::run(|out| {
         feature.observe(&challenge(12), &mut world, out)
     }))
     .unwrap();
-    // A challenger's departure doesn't clear the program's state.
+    // The host can still answer an old question after its closure.
     testing::run(|out| feature.observe(&Message::Event(WorldEvent::Despawn(12)), &mut world, out));
     let mut gone = World::new(5);
     gone.admitted = world.admitted;
