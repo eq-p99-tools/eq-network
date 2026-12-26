@@ -594,6 +594,7 @@ fn the_server_disturbing_the_player_cancels_a_waiting_request() {
                 killer_id: 0,
                 corpse_id: 8,
                 bind_zone_id: 2,
+                killing_blow: None,
                 corpse_name: None,
             })),
             "Character died",

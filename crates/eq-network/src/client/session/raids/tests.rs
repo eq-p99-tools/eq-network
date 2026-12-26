@@ -2011,6 +2011,7 @@ fn raid_find_pc_position_update_keeps_incarnation_but_death_retires_it() {
         killer_id: 9,
         corpse_id: 8,
         bind_zone_id: 0,
+        killing_blow: None,
         corpse_name: None,
     }));
     testing::run(|out| raids.observe(&death, &mut world, out))

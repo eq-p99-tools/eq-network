@@ -588,6 +588,7 @@ fn death_forgets_the_boat_and_the_arrival() {
             killer_id: 0,
             corpse_id: 9,
             bind_zone_id: 0,
+            killing_blow: None,
             corpse_name: None,
         }));
         riders.observe(&died, &mut world, out).unwrap();

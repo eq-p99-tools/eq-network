@@ -3,6 +3,7 @@
 [API contract](../../API-CONTRACT.md)
 
 - [Combat requests](#combat-requests)
+- [The last hit](#the-last-hit)
 - [Titanium hit roll](#titanium-hit-roll)
 - [Manual Titanium ranged attacks](#manual-titanium-ranged-attacks)
 - [Pet orders](#pet-orders)
@@ -40,6 +41,24 @@ only and leaves the received color and faction available separately. The
 `combat::Consideration::faction` docs give the wire order and cite the pinned
 server swaps.
 
+
+## The last hit
+
+On Titanium, `WorldEvent::Death` carries the killing blow. The original
+client passes the hit to its ordinary damage display before it names the
+corpse. A host can call `Death::display_damage()` at that point and apply
+the usual range and chat filters. This uses the low 16 bits of the victim
+and killer IDs for display only. The death keeps their full IDs.
+
+`Death::killing_blow` holds the type, the raw spell field and the signed
+amount. The SDK emits just the death. Do not apply a second hit, push or
+animation. A separate damage record still stands on its own, even with
+the same amount. Both the field and the display helper give `None` on
+`EQMac` and `RoF2`, where this display rule has not been established.
+
+For compatibility `bind_zone_id` still holds the word at byte 20 on
+Titanium and `RoF2`. Titanium reads its low byte as the attack type.
+Use the actual zone transfer to decide where to go.
 
 ## Titanium hit roll
 

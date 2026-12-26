@@ -5,8 +5,9 @@
 //! for Titanium: a death (`Mob::Death` and `Client::Death` in
 //! `zone/attack.cpp`), a level (`Client::SetLevel` in `zone/exp.cpp`),
 //! experience, food and water, coins and the time of day. Their bytes are
-//! the ones a Titanium client gets, so Titanium's readers read them under
-//! `RoF2`'s numbers. `OP_ManaChange` also goes out unencoded, but
+//! the ones a Titanium client gets. They share readers under `RoF2`'s
+//! numbers, without Titanium's display of the last hit.
+//! `OP_ManaChange` also goes out unencoded, but
 //! Titanium's encoder cuts it to 16 bytes and `RoF2` gets the server's 20.
 //! The damage, consider and skill records pass through encoders of their
 //! own in `common/patches/rof2.cpp`.
@@ -50,7 +51,7 @@ pub const SKILL_OPCODE: u16 = 0x004c;
 /// Refuses a record its reader refuses.
 pub fn read(opcode: u16, body: &[u8]) -> Result<Option<Vec<WorldEvent>>> {
     Ok(Some(vec![match opcode {
-        DEATH_OPCODE => WorldEvent::Death(crate::zoning::death(body)?),
+        DEATH_OPCODE => WorldEvent::Death(crate::zoning::death_record(body)?),
         LEVEL_OPCODE => crate::world::level_update(body)?,
         EXPERIENCE_OPCODE => {
             // The server's struct is 8 bytes; Titanium's reader takes a

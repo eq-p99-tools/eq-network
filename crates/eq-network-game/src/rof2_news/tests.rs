@@ -87,9 +87,13 @@ fn consider_body(target: u32, filler: u8) -> Vec<u8> {
 #[test]
 fn the_same_bytes_read_as_titaniums_reader_reads_them() {
     for (opcode, titanium, body) in same_bytes() {
-        let expected = crate::world::titanium_update(titanium, &body)
+        let mut expected = crate::world::titanium_update(titanium, &body)
             .unwrap()
             .unwrap();
+        if let WorldEvent::Death(death) = &mut expected {
+            // Only Titanium's display of the last hit is known.
+            death.killing_blow = None;
+        }
         assert_eq!(
             read(opcode, &body).unwrap(),
             Some(vec![expected]),

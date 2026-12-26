@@ -219,6 +219,7 @@ fn died() -> Message {
         killer_id: 9,
         corpse_id: 7,
         bind_zone_id: 2,
+        killing_blow: None,
         corpse_name: None,
     }))
 }

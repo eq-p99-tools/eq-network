@@ -16,6 +16,7 @@ fn death(spawn_id: u32) -> Death {
         killer_id: 0,
         corpse_id: 0,
         bind_zone_id: 0,
+        killing_blow: None,
         corpse_name: None,
     }
 }

@@ -263,6 +263,7 @@ fn a_stand_ends_a_feign_pressed_standing_once() {
         killer_id: 42,
         corpse_id: 7,
         bind_zone_id: 1,
+        killing_blow: None,
         corpse_name: None,
     }));
     testing::run(|out| Stances.observe(&death, &mut world, out))
@@ -332,6 +333,7 @@ fn a_feign_held_standing_is_reported_as_it_starts_and_ends() {
         killer_id: 42,
         corpse_id: 7,
         bind_zone_id: 1,
+        killing_blow: None,
         corpse_name: None,
     }));
     let outcome = testing::run(|out| Stances.observe(&death, &mut world, out));

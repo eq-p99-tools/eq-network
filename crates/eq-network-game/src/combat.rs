@@ -422,7 +422,18 @@ pub(crate) fn damage_from(
 ) -> Result<Damage, crate::read::Short> {
     let kind = byte(body, 4)?;
     let spawns = (half(body, 0)?, half(body, 2)?);
-    Ok(Damage {
+    Ok(damage_fields(spawns, kind, spell_id, raw, push))
+}
+
+/// Titanium displays the same fields for an ordinary hit and a death's last hit.
+pub(crate) fn damage_fields(
+    spawns: (u16, u16),
+    kind: u8,
+    spell_id: u16,
+    raw: i32,
+    push: Option<Push>,
+) -> Damage {
+    Damage {
         target_id: spawns.0,
         source_id: spawns.1,
         kind,
@@ -431,7 +442,7 @@ pub(crate) fn damage_from(
         .then_some(spell_id),
         outcome: DamageOutcome::read(kind, spawns, raw),
         push,
-    })
+    }
 }
 
 /// Decodes `EQMac`'s damage record: Titanium's fields, the type and the
