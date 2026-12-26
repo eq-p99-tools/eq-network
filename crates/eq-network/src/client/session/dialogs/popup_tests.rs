@@ -61,7 +61,7 @@ fn a_question_with_button_value_100_closes_only_on_the_chosen_answer() {
         });
         clicked.result.unwrap();
         if id == 0 {
-            assert!(clicked.sent.is_empty());
+            assert_eq!(clicked.sent, []);
         } else {
             assert_eq!(clicked.sent.len(), 1);
             assert_eq!(clicked.sent[0].opcode, popups::POPUP_RESPONSE_OPCODE);
