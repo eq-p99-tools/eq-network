@@ -52,18 +52,16 @@ def main() -> int:
     if not found:
         print("No fragments to fold.")
         return 0
-    untracked = [
-        path.relative_to(ROOT)
-        for path in found
-        if subprocess.run(
-            ["git", "ls-files", "--error-unmatch", "--", str(path)],
-            cwd=ROOT, capture_output=True,
-        ).returncode
-        != 0
-    ]
-    if untracked:
-        names = ", ".join(str(path) for path in untracked)
-        sys.exit(f"Commit these fragments before folding (nothing was changed): {names}")
+    # git rm rejects local edits, but only after we would have written the
+    # log. Check both the index and the working tree before changing either.
+    paths = [p.relative_to(ROOT).as_posix() for p in found]
+    changes = subprocess.run(
+        ["git", "--literal-pathspecs", "status", "--porcelain", "--ignored",
+         "--untracked-files=all", "--", CHANGELOG.name, *paths],
+        cwd=ROOT, capture_output=True, check=True,
+    ).stdout
+    if changes:
+        sys.exit("Commit changelog and fragment changes before folding (nothing was changed)")
     text = CHANGELOG.read_text(encoding="utf-8")
     heading = HEADING.search(text)
     if heading is None:
@@ -80,10 +78,10 @@ def main() -> int:
     if rest.startswith("#"):
         joined += "\n"  # keep a blank line before the next heading
     folded = text[:insert_at] + "\n\n" + joined + rest
-    CHANGELOG.write_text(folded, encoding="utf-8")
     subprocess.run(
-        ["git", "rm", "-q", "--", *[str(p) for p in found]], cwd=ROOT, check=True
+        ["git", "--literal-pathspecs", "rm", "-q", "--", *paths], cwd=ROOT, check=True
     )
+    CHANGELOG.write_text(folded, encoding="utf-8")
     subprocess.run(["git", "add", "--", str(CHANGELOG)], cwd=ROOT, check=True)
     print(f"Folded {len(found)} fragment(s) into CHANGELOG.md.")
     return 0
