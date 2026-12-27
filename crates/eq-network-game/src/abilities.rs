@@ -20,7 +20,7 @@
 //! `Mob::CommonBreakSneakHide` (`zone/attack.cpp`) for the end of hiding.
 use crate::read::{between, byte, word};
 use crate::{command::EncodedCommand, GameDialect};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 pub mod eqmac;
@@ -73,7 +73,7 @@ const SLAMMERS: [u32; 3] = [2, 9, 10];
 const HIDERS: [u32; 3] = [4, 6, 11];
 
 /// A skill the player uses on demand.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]
 pub enum Ability {
     /// Kick.
     Kick,
@@ -704,6 +704,21 @@ pub fn eqmac_reset_skill(body: &[u8]) -> anyhow::Result<u32> {
 /// across the ground; the server allows more against a target that flees.
 #[must_use]
 pub fn in_melee_range(own: Body, target: Body) -> bool {
+    let (dx, dy) = (own.x - target.x, own.y - target.y);
+    dx * dx + dy * dy <= melee_reach_squared(own, target)
+}
+
+/// Ground reach in EQ units for this pair of bodies, using the same
+/// `EQEmu` rule as [`in_melee_range`]. Only race and size affect the reach.
+/// Use [`in_melee_range`] for the actual check at the boundary.
+#[must_use]
+pub fn melee_reach(own: Body, target: Body) -> f32 {
+    melee_reach_squared(own, target).sqrt()
+}
+
+// Mob::CombatRange compares squares. Squaring the rounded distance again
+// would move the boundary for some body sizes.
+fn melee_reach_squared(own: Body, target: Body) -> f32 {
     // A few dragons and worms have a fixed size for reach.
     let size = |body: Body| match body.race {
         49 | 158 | 196 => 60.0,
@@ -727,8 +742,7 @@ pub fn in_melee_range(own: Body, target: Body) -> bool {
     if reach > 10_000.0 {
         reach /= 7.0;
     }
-    let (dx, dy) = (own.x - target.x, own.y - target.y);
-    dx * dx + dy * dy <= reach
+    reach
 }
 
 /// The size `EQEmu` gives a player of a race on entering a zone
@@ -1061,6 +1075,74 @@ mod tests {
             (Ability::Frenzy, 9_000),
         ] {
             assert_eq!(eqmac(ability), millis, "{ability:?}");
+        }
+    }
+
+    #[test]
+    fn ability_names_round_trip() {
+        for ability in Ability::ALL {
+            let name = serde_json::to_string(&ability).unwrap();
+            assert_eq!(serde_json::from_str::<Ability>(&name).unwrap(), ability);
+        }
+        assert!(serde_json::from_str::<Ability>(r#""Unknown""#).is_err());
+    }
+
+    #[test]
+    fn melee_reach_uses_the_larger_size_then_the_target_race() {
+        let body = |race, size| Body {
+            race,
+            size,
+            x: 0.0,
+            y: 0.0,
+        };
+        let human = body(1, 6.0);
+        for (size, squared) in [
+            (5.0, 256.0_f32),
+            (6.0, 144.0),
+            (19.0, 1444.0),
+            (20.0, 800.0),
+            (29.0, 1682.0),
+            (30.0, 900.0),
+            (100.0, 10_000.0),
+            (101.0, 10_201.0 / 7.0),
+        ] {
+            let other = body(1, size);
+            assert_eq!(melee_reach(human, other), squared.sqrt());
+            assert_eq!(melee_reach(other, human), squared.sqrt());
+        }
+        for race in [49, 158, 196] {
+            assert_eq!(melee_reach(human, body(race, 1.0)), 60.0);
+        }
+        let dragon = body(184, 10.0);
+        assert_eq!(melee_reach(human, dragon), 700.0_f32.sqrt());
+        assert_eq!(melee_reach(dragon, human), 20.0);
+        assert_eq!(melee_reach(human, body(122, 10.0)), 30.0);
+        assert_eq!(melee_reach(human, body(184, 80.0)), 40.0);
+    }
+
+    #[test]
+    fn melee_range_keeps_the_exact_squared_boundary() {
+        // At size 22 the rounded reach squares down, at size 26 it squares up.
+        for size in [22.0_f32, 26.0] {
+            let own = Body {
+                race: 1,
+                size,
+                x: 0.0,
+                y: 0.0,
+            };
+            let target = Body {
+                x: size,
+                y: size,
+                ..own
+            };
+            assert!(in_melee_range(own, target));
+            assert!(!in_melee_range(
+                own,
+                Body {
+                    y: size.next_up(),
+                    ..target
+                }
+            ));
         }
     }
 

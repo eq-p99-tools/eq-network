@@ -41,6 +41,13 @@ only and leaves the received color and faction available separately. The
 `combat::Consideration::faction` docs give the wire order and cite the pinned
 server swaps.
 
+Hosts can round-trip `abilities::Ability` and `combat::ConColor` through Serde,
+including an unknown color carried by `ConColor::Other`.
+
+For a ground distance in EQ units, use `abilities::melee_reach(own, target)`.
+It uses the same body sizes and target race adjustments as `EQEmu`'s
+`Mob::CombatRange`. Use `abilities::in_melee_range` for the decision. It compares
+squared distances directly to preserve the exact boundary.
 
 ## The last hit
 

@@ -9,7 +9,7 @@
 //! ([`Push`](crate::combat::Push)).
 use crate::read::{byte, half, word};
 use anyhow::{ensure, Context, Result};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub mod ranged;
 
@@ -112,7 +112,7 @@ pub struct Consideration {
 }
 
 /// Level-difference colors in the `EQEmu` con encoding.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 pub enum ConColor {
     /// Too low to be worth experience.
     Gray,
@@ -567,6 +567,16 @@ pub enum CombatAnswer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn con_colors_round_trip_including_unrecognized_codes() {
+        for code in [6, 2, 18, 4, 10, 15, 13, u32::MAX] {
+            let color = ConColor::from(code);
+            let value = serde_json::to_value(color).unwrap();
+            assert_eq!(serde_json::from_value::<ConColor>(value).unwrap(), color);
+        }
+        assert!(serde_json::from_str::<ConColor>(r#"{"Other":-1}"#).is_err());
+    }
 
     #[test]
     fn consider_request_and_response_use_the_28_byte_layout() {
