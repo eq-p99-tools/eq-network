@@ -8,7 +8,11 @@ pub const FIRST_FRAG_OVERHEAD: usize = 8;
 /// Bytes consumed by transport opcode and sequence on continuation fragments.
 pub const SUBSEQUENT_FRAG_OVERHEAD: usize = 4;
 
-/// Reassembles possibly reordered SOE fragments by their wrapping sequence number.
+/// Reassembles one SOE application by wrapping sequence number.
+///
+/// With [`Default`], deliver the header first. Continuations have the same
+/// opcode and can start with any four bytes, including a plausible length.
+/// Use [`Self::starting_at`] when the header itself can arrive late.
 #[derive(Debug, Default)]
 pub struct FragmentAssembler {
     fragments: std::collections::BTreeMap<u16, Vec<u8>>,
@@ -17,8 +21,19 @@ pub struct FragmentAssembler {
 }
 
 impl FragmentAssembler {
+    /// Expect the header of this application at the transport's next reliable
+    /// sequence. Earlier arrivals within the forward half of the sequence
+    /// space wait for that header. Completion and reset forget this anchor.
     #[must_use]
-    /// Return whether an incomplete application is being assembled.
+    pub fn starting_at(first_seq: u16) -> Self {
+        Self {
+            first_seq: Some(first_seq),
+            ..Self::default()
+        }
+    }
+
+    #[must_use]
+    /// Whether an application is expected or partially assembled.
     pub fn is_active(&self) -> bool {
         self.first_seq.is_some()
     }
@@ -38,36 +53,25 @@ impl FragmentAssembler {
         }
         let frag_data = &raw_frag[4..];
 
-        let starts_new_sequence = self.first_seq.is_some_and(|first_seq| {
-            seq != first_seq && seq.wrapping_sub(first_seq) > u16::MAX / 2
-        });
-        if self.first_seq.is_none() || starts_new_sequence {
-            if starts_new_sequence {
-                self.fragments.clear();
-            }
-            if frag_data.len() < 4 {
+        let first = self.first_seq.unwrap_or(seq);
+        let payload = if seq == first {
+            let (length, payload) = frag_data.split_first_chunk::<4>()?;
+            let length = u32::from_be_bytes(*length);
+            if self.total_len.is_some_and(|known| known != length) {
                 return None;
             }
-            self.first_seq = Some(seq);
-            self.total_len = Some(u32::from_be_bytes(frag_data[0..4].try_into().ok()?));
-            let payload = frag_data[4..].to_vec();
-            self.fragments.insert(seq, payload);
-        } else if self.first_seq == Some(seq) {
-            // A retransmitted first fragment still contains the 4-byte total
-            // length. Treating it as a continuation corrupts the payload.
-            if frag_data.len() < 4 {
-                return None;
-            }
-            let total_len = u32::from_be_bytes(frag_data[0..4].try_into().ok()?);
-            if self.total_len != Some(total_len) {
-                return None;
-            }
-            self.fragments.insert(seq, frag_data[4..].to_vec());
+            self.first_seq = Some(first);
+            self.total_len = Some(length);
+            payload
+        } else if seq.wrapping_sub(first) <= u16::MAX / 2 {
+            frag_data
         } else {
-            // Replacing by sequence number makes duplicate retransmissions
-            // idempotent instead of counting their bytes more than once.
-            self.fragments.insert(seq, frag_data.to_vec());
-        }
+            // An old retransmission cannot replace the current header.
+            return None;
+        };
+        self.fragments
+            .entry(seq)
+            .or_insert_with(|| payload.to_vec());
 
         let total_len = self.total_len? as usize;
         if self.contiguous_len() >= total_len {
@@ -116,7 +120,6 @@ pub fn parse_first_fragment_header(data: &[u8]) -> Option<(u16, u32, u16)> {
         return None;
     }
     let op = u16::from_be_bytes([data[0], data[1]]);
-    let _seq = u16::from_be_bytes([data[2], data[3]]);
     let total_len = u32::from_be_bytes(data[4..8].try_into().ok()?);
     let app_op = u16::from_le_bytes([data[8], data[9]]);
     Some((op, total_len, app_op))
@@ -173,6 +176,67 @@ mod tests {
 
     fn payload() -> Vec<u8> {
         (0..40).collect()
+    }
+
+    #[test]
+    fn all_arrival_orders_preserve_the_payload_even_across_wrap() {
+        for first in [10_u16, u16::MAX - 1] {
+            let bytes = payload();
+            let parts = build_fragments(&bytes, first, 16).unwrap();
+            assert_eq!(parts.len(), 4);
+            let mut orders = 0;
+            for a in 0..4 {
+                for b in 0..4 {
+                    for c in 0..4 {
+                        if a == b || a == c || b == c {
+                            continue;
+                        }
+                        let order = [a, b, c, 6 - a - b - c];
+                        let mut assembler = FragmentAssembler::starting_at(first);
+                        for (index, part) in order.into_iter().enumerate() {
+                            let seq = first.wrapping_add(u16::try_from(part).unwrap());
+                            let result = assembler.add(seq, &parts[part]);
+                            assert_eq!(
+                                result.as_ref(),
+                                (index == 3).then_some(&bytes),
+                                "{order:?}"
+                            );
+                        }
+                        assert!(!assembler.is_active());
+                        orders += 1;
+                    }
+                }
+            }
+            assert_eq!(orders, 24);
+        }
+    }
+
+    #[test]
+    fn a_continuation_can_look_like_a_complete_first_fragment() {
+        let mut bytes = payload();
+        bytes[8..12].copy_from_slice(&2_u32.to_be_bytes());
+        let parts = build_fragments(&bytes, 0, 16).unwrap();
+        let mut assembler = FragmentAssembler::starting_at(0);
+        assert_eq!(assembler.add(1, &parts[1]), None);
+        assert_eq!(assembler.add(1, &parts[1]), None);
+        assert_eq!(assembler.add(0, &parts[0][..7]), None);
+        assert_eq!(assembler.add(0, &parts[0]), None);
+        assert_eq!(assembler.add(u16::MAX, &parts[0]), None);
+        assert_eq!(assembler.add(3, &parts[3]), None);
+        assert_eq!(assembler.add(2, &parts[2]), Some(bytes));
+    }
+
+    #[test]
+    fn reset_discards_early_continuations_and_the_expected_sequence() {
+        let parts = build_fragments(&[42; 9], 10, 16).unwrap();
+        let mut assembler = FragmentAssembler::starting_at(10);
+        assert_eq!(assembler.add(11, &parts[1]), None);
+        assert!(assembler.is_active());
+        assembler.reset();
+        assert!(!assembler.is_active());
+        let next = build_fragments(&[7; 9], 10, 16).unwrap();
+        assert_eq!(assembler.add(10, &next[0]), None);
+        assert_eq!(assembler.add(11, &next[1]), Some(vec![7; 9]));
     }
 
     #[test]
