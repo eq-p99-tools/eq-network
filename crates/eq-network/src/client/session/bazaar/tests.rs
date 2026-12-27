@@ -280,7 +280,7 @@ fn zoning_or_a_new_admission_forgets_the_search_in_flight() {
 }
 
 mod eqmac {
-    use super::super::super::{feature::testing, ClientEvent};
+    use super::super::super::feature::testing;
     use super::super::*;
     use super::{done, gaps, in_bazaar, refused, search};
     use eq_network_game::bazaar::{BazaarCriteria, BazaarListing};
