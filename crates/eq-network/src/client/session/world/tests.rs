@@ -1125,8 +1125,8 @@ mod phases {
     #[test]
     fn the_world_can_accept_even_when_it_names_a_required_file() {
         let plain = through_file_answer(&[0]);
-        assert!(plain.warnings.is_empty());
-        assert!(plain.doubted.is_empty());
+        assert_eq!(plain.warnings, [] as [Vec<String>; 0]);
+        assert_eq!(plain.doubted, [] as [Vec<String>; 0]);
         let named = through_file_answer(&[0, 0x11, 0]);
         assert_eq!(named.warnings, [["example.s3d"]]);
         assert_eq!(named.doubted, named.warnings);
@@ -1220,11 +1220,11 @@ mod phases {
                         hex::encode(refusal)
                     ))
                 );
-                assert!(ended.warnings.is_empty());
+                assert_eq!(ended.warnings, [] as [Vec<String>; 0]);
                 if phase >= 2 {
                     assert_eq!(ended.doubted, [["example.s3d", "spells_us.txt"]]);
                 } else {
-                    assert!(ended.doubted.is_empty());
+                    assert_eq!(ended.doubted, [] as [Vec<String>; 0]);
                 }
             }
         }
