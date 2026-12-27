@@ -338,7 +338,7 @@ Discard both dialogs when the admission ends.
   the dialog open even after a correct answer.
 - On the player's acknowledgment, submit `Confirm`. If a number is
   still needed, the same `Check` returns. Never fill in the answer or
-  confirm a dialog for the player.
+  send a dialog response on a timer.
 
 A new offer replaces the previous offer. A new check replaces the previous
 check independently. `Resolved` closes the named dialog. `Refused` gives a
@@ -349,7 +349,26 @@ If another check arrives before confirmation, the session sends one fixed
 message, whether or not the player has already typed the number. The dialog
 stays open. If the player acknowledges it before a new check replaces it,
 `Removed` asks the host to close it and show the local removal notice. The
-server's decision is unknown. There is no timer or automatic answer.
+server's decision is unknown.
+
+### Optional plain check confirmation
+
+`Capability::AnsweringListPolls` offers a departure from the original
+client. `ClientConfig::answer_list_polls` starts false.
+`SettingCommand::ListPolls { enabled }` changes it for the current
+character, even while dead. The choice survives zoning. Character
+selection and a fresh login restore the configured value. Neither this
+setting nor a dialog response expires by age. Both require the current
+admission and a response must still name the current dialog.
+
+When enabled, the session immediately confirms plain checks locally,
+including a plain check already open. Show one line for `Confirmed`
+and no prompt. It supersedes every check with an equal or smaller ID
+in this admission. It sends nothing and has no delay. Numbered checks
+still require both steps from the player, even if the setting changes
+after they type the number. This choice never accepts an offer or
+dismisses a missed check. Turning it off leaves future plain checks
+to the player.
 
 ## Incoming player trade and automatic corpse consent
 

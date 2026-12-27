@@ -222,6 +222,11 @@ impl Features {
         world: &World,
         now: Instant,
     ) -> Option<&'static str> {
+        // A character may still change a local preference while dead.
+        // Dialog responses and list requests keep every ordinary gate.
+        if super::item_list::preference(command).is_some() {
+            return actions::stale(command, world.session_id(), now);
+        }
         if !world.ready() || world.lifecycle.blocks_motion() {
             return Some(hold_reason(world));
         }
@@ -279,9 +284,10 @@ impl Features {
                 command: MotionCommand::PacketSnapshot { .. },
                 ..
             })
-        ) {
-            // An observation is not a player action. Bypass gameplay notice
-            // and after-command hooks as well as the owner's motion refresh.
+        ) || super::item_list::preference(command).is_some()
+        {
+            // Observations and local list preferences bypass gameplay
+            // notices and after-command hooks, including motion refresh.
             let Some(owner) = self
                 .provided
                 .iter_mut()

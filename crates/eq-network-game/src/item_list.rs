@@ -1,5 +1,5 @@
-//! Project 1999 item lists. Only the player may join a list, type an
-//! answer or confirm a check. The session never transmits the number.
+//! Project 1999 item lists. Only the player can join or answer a
+//! numbered check. The session never transmits the number.
 use crate::command::EncodedCommand;
 use serde::Serialize;
 

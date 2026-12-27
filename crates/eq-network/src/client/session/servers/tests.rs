@@ -1023,6 +1023,15 @@ fn only_p99_offers_item_lists() {
     assert!(
         server_type(ServerProtocol::Project1999)
             .rules()
+            .list_polls
+            .value
+    );
+    assert!(
+        offers(server_type(ServerProtocol::Project1999)).contains(&Capability::AnsweringListPolls)
+    );
+    assert!(
+        server_type(ServerProtocol::Project1999)
+            .rules()
             .item_lists
             .value
     );
@@ -1031,6 +1040,8 @@ fn only_p99_offers_item_lists() {
         ServerProtocol::Quarm,
         ServerProtocol::Takp,
     ] {
+        assert!(!offers(server_type(protocol)).contains(&Capability::AnsweringListPolls));
+        assert!(!server_type(protocol).rules().list_polls.value);
         assert!(
             !server_type(protocol).rules().item_lists.value,
             "{protocol:?} offers Project 1999 item lists"

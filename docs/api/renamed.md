@@ -40,7 +40,7 @@ A flat command was named for its group and its command, as `GuildInvite` for
 | `Container(Stamped<tradeskills::ContainerCommand>)` | `Open`, `Close`, `Combine` |
 | `Poison(Stamped<poisons::PoisonCommand>)` | `Apply`, `Wait` |
 | `Consent(Stamped<confirmations::ConsentCommand>)` | `Sacrifice`, `Translocate` |
-| `Setting(Stamped<settings::SettingCommand>)` | `ServerFilters`, `ShowHelm`, `LookForGroup` |
+| `Setting(Stamped<settings::SettingCommand>)` | `ServerFilters`, `ListPolls`, `ShowHelm`, `LookForGroup` |
 | `Combat(Stamped<combat::CombatCommand>)` | `Consider`, `AutoAttack`, `Shield` |
 | `Target(Stamped<targets::TargetCommand>)` | `Select`, `DepopLocalNpc` |
 | `Posture(Stamped<command::PostureCommand>)` | `Set`, `Jump`, `FeignLanded` |

@@ -380,7 +380,7 @@ fn the_choice_can_change_during_death_but_only_for_this_admission() {
     testing::run(|out| {
         zone.features
             .observe(&Message::Event(death), &mut zone.world, out)
-            .unwrap()
+            .unwrap();
     });
     assert!(zone.world.lifecycle.is_dead());
     choose(&mut zone, 6, true);

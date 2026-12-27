@@ -3572,6 +3572,8 @@ fn a_titanium_zone_reports_everything_its_features_offer() {
         assert!(p99.contains(&liquid));
         assert!(eqemu.contains(&liquid));
     }
+    assert!(p99.contains(&Capability::AnsweringListPolls));
+    assert!(!eqemu.contains(&Capability::AnsweringListPolls));
     assert!(p99.contains(&Capability::ItemLists));
     assert!(!eqemu.contains(&Capability::ItemLists));
     assert!(eqemu.contains(&Capability::Swimming));

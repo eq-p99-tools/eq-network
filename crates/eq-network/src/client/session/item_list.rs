@@ -1,5 +1,5 @@
 //! Project 1999 item lists. Each admission gets fresh prompts and odds.
-//! The player supplies both the typed number and the dialog response.
+//! Only an originally plain check can use the player's confirmation option.
 use super::{
     feature::{Feature, Handled, Out, Refused, World},
     ClientCommand, ClientEvent,
@@ -8,13 +8,17 @@ use anyhow::{Context, Result};
 use eq_network_game::{
     item_list::{self, ItemListCommand as Command, ItemListEvent as Event, Poll},
     message::Message,
+    settings::SettingCommand,
     stamp::Admitted,
     world::{Capability, WorldEvent},
 };
 use rand::Rng;
+use std::{cell::Cell, rc::Rc};
 
 #[derive(Default)]
 pub(super) struct ItemLists {
+    // Only the preference survives a zone crossing.
+    preference: Option<Rc<Cell<bool>>>,
     serial: u64,
     offer: Option<u64>,
     check: Option<Check>,
@@ -31,7 +35,8 @@ struct Check {
 #[derive(Clone, Copy)]
 enum Pending {
     Number(u32),
-    Acknowledge,
+    Plain,
+    Answered,
     Missed,
 }
 
@@ -43,7 +48,47 @@ fn tell(event: Event, world: &World, out: &mut Out<'_, '_>) -> Result<()> {
         })))
 }
 
+pub(super) fn preference(command: &ClientCommand) -> Option<bool> {
+    match command {
+        ClientCommand::Setting(eq_network_game::stamp::Stamped {
+            command: SettingCommand::ListPolls { enabled },
+            ..
+        }) => Some(*enabled),
+        _ => None,
+    }
+}
+
 impl ItemLists {
+    pub(super) fn new(preference: Option<Rc<Cell<bool>>>) -> Self {
+        Self {
+            preference,
+            ..Self::default()
+        }
+    }
+
+    // A number entered by the player still needs their own button press.
+    // Both paths use confirm so they advance the same odds exactly once.
+    fn confirm_plain(&mut self, world: &World, out: &mut Out<'_, '_>) -> Result<bool> {
+        if !self
+            .preference
+            .as_ref()
+            .is_some_and(|setting| setting.get())
+        {
+            return Ok(false);
+        }
+        let Some(Check {
+            id,
+            pending: Pending::Plain,
+        }) = self.check.as_ref()
+        else {
+            return Ok(false);
+        };
+        let prompt_id = *id;
+        self.confirm(prompt_id).map_err(|error| error.to_error())?;
+        tell(Event::Confirmed { prompt_id }, world, out)?;
+        Ok(true)
+    }
+
     fn needs_number(&self, draw: u32) -> bool {
         draw < self.threshold
     }
@@ -56,7 +101,12 @@ impl ItemLists {
         Ok(self.serial)
     }
 
-    fn presence(&mut self, world: &World, out: &mut Out<'_, '_>) -> Result<()> {
+    fn presence(
+        &mut self,
+        draw: impl FnOnce() -> u32,
+        world: &World,
+        out: &mut Out<'_, '_>,
+    ) -> Result<()> {
         if let Some(check) = &mut self.check {
             if !matches!(check.pending, Pending::Missed) {
                 // Identical even after a correct answer if the player has
@@ -69,12 +119,15 @@ impl ItemLists {
         let mut rng = rand::thread_rng();
         let prompt_id = self.next_id()?;
         let number = self
-            .needs_number(rng.gen_range(0..=100))
+            .needs_number(draw())
             .then(|| rng.gen_range(1000..=9999));
         self.check = Some(Check {
             id: prompt_id,
-            pending: number.map_or(Pending::Acknowledge, Pending::Number),
+            pending: number.map_or(Pending::Plain, Pending::Number),
         });
+        if self.confirm_plain(world, out)? {
+            return Ok(());
+        }
         tell(Event::Check { prompt_id, number }, world, out)
     }
 
@@ -90,11 +143,13 @@ impl ItemLists {
         // A match resets the odds. It never completes the dialog.
         let matches = match check.pending {
             Pending::Number(code) => code == number,
-            Pending::Acknowledge => number == 1,
+            Pending::Plain | Pending::Answered => number == 1,
             Pending::Missed => false,
         };
         if matches {
-            check.pending = Pending::Acknowledge;
+            if matches!(check.pending, Pending::Number(_)) {
+                check.pending = Pending::Answered;
+            }
             self.threshold = 0;
         }
         Ok(())
@@ -108,7 +163,7 @@ impl ItemLists {
                     number: Some(code),
                 })
             }
-            Pending::Acknowledge => Event::Resolved { prompt_id },
+            Pending::Plain | Pending::Answered => Event::Resolved { prompt_id },
             Pending::Missed => Event::Removed { prompt_id },
         };
         self.threshold = self.threshold.saturating_add(5);
@@ -119,11 +174,16 @@ impl ItemLists {
 
 impl Feature for ItemLists {
     fn capabilities(&self) -> Vec<Capability> {
-        vec![Capability::ItemLists]
+        let mut offered = vec![Capability::ItemLists];
+        if self.preference.is_some() {
+            offered.push(Capability::AnsweringListPolls);
+        }
+        offered
     }
 
     fn owns(&self, command: &ClientCommand) -> bool {
         matches!(command, ClientCommand::ItemList(_))
+            || (self.preference.is_some() && preference(command).is_some())
     }
 
     fn carry_out(
@@ -132,6 +192,17 @@ impl Feature for ItemLists {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Handled {
+        if let Some(enabled) = preference(command) {
+            let choice = self
+                .preference
+                .as_ref()
+                .ok_or_else(|| Refused::because("Plain list confirmation is unavailable"))?;
+            choice.set(enabled);
+            if enabled {
+                self.confirm_plain(world, out)?;
+            }
+            return Ok(());
+        }
         let ClientCommand::ItemList(request) = command else {
             return Ok(());
         };
@@ -176,7 +247,7 @@ impl Feature for ItemLists {
                 self.offer = Some(prompt_id);
                 tell(Event::Population { prompt_id, players }, world, out)
             }
-            Poll::Presence => self.presence(world, out),
+            Poll::Presence => self.presence(|| rand::thread_rng().gen_range(0..=100), world, out),
         }
     }
 }
@@ -191,7 +262,7 @@ mod tests {
         assert!(!list.needs_number(0));
         list.check = Some(Check {
             id: 1,
-            pending: Pending::Acknowledge,
+            pending: Pending::Plain,
         });
         assert_eq!(list.confirm(1).unwrap(), Event::Resolved { prompt_id: 1 });
         assert!(list.needs_number(4));
@@ -222,11 +293,88 @@ mod tests {
         assert_eq!(list.threshold, 10);
         list.check = Some(Check {
             id: 4,
-            pending: Pending::Acknowledge,
+            pending: Pending::Plain,
         });
         list.answer(4, 1).unwrap();
         assert_eq!(list.threshold, 0);
         assert_eq!(list.confirm(4).unwrap(), Event::Resolved { prompt_id: 4 });
         assert_eq!(list.threshold, 5);
+    }
+    fn check_at_draw(list: &mut ItemLists, draw: u32) -> Event {
+        use crate::client::session::feature::testing;
+        let world = World::new(7);
+        let result = testing::run(|out| list.presence(|| draw, &world, out).unwrap());
+        assert_eq!(result.sent, []);
+        let [ClientEvent::World(WorldEvent::ItemList(Admitted {
+            session_id: 7,
+            event,
+        }))] = result.events.as_slice()
+        else {
+            panic!("expected one dialog event, got {:?}", result.events)
+        };
+        event.clone()
+    }
+
+    #[test]
+    fn two_plain_checks_on_the_option_use_the_callback_and_a_number_still_needs_the_player() {
+        let mut list = ItemLists::new(Some(Rc::new(Cell::new(true))));
+        assert_eq!(
+            check_at_draw(&mut list, 0),
+            Event::Confirmed { prompt_id: 1 }
+        );
+        assert_eq!(list.threshold, 5);
+        assert_eq!(
+            check_at_draw(&mut list, 5),
+            Event::Confirmed { prompt_id: 2 }
+        );
+        assert_eq!(list.threshold, 10);
+        let Event::Check {
+            prompt_id,
+            number: Some(number),
+        } = check_at_draw(&mut list, 9)
+        else {
+            panic!("number expected")
+        };
+        assert_eq!(prompt_id, 3);
+        list.answer(prompt_id, number).unwrap();
+        assert_eq!(list.threshold, 0);
+        assert_eq!(
+            list.confirm(prompt_id).unwrap(),
+            Event::Resolved { prompt_id }
+        );
+        assert_eq!(
+            check_at_draw(&mut list, 100),
+            Event::Confirmed { prompt_id: 4 }
+        );
+    }
+
+    #[test]
+    fn only_a_repeat_sends_the_fixed_action_even_with_the_option() {
+        use crate::client::session::feature::testing;
+        let mut list = ItemLists::new(Some(Rc::new(Cell::new(true))));
+        assert_eq!(
+            check_at_draw(&mut list, 0),
+            Event::Confirmed { prompt_id: 1 }
+        );
+        assert!(matches!(
+            check_at_draw(&mut list, 0),
+            Event::Check {
+                prompt_id: 2,
+                number: Some(_)
+            }
+        ));
+        let world = World::new(7);
+        let repeat = testing::run(|out| {
+            list.presence(|| panic!("a repeat needs no draw"), &world, out)
+                .unwrap();
+        });
+        assert_eq!(repeat.events.len(), 0);
+        assert_eq!(repeat.sent, [item_list::repeat()]);
+        assert_eq!(
+            check_at_draw(&mut list, 100),
+            Event::Confirmed { prompt_id: 3 }
+        );
+        assert!(list.confirm(2).is_err());
+        assert_eq!(list.threshold, 10);
     }
 }
