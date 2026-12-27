@@ -324,9 +324,9 @@ impl OldSession {
     ///
     /// # Errors
     ///
-    /// Returns an error for malformed datagrams, protocol-limit violations,
-    /// timeouts, or UDP socket failures. After a server close, the first
-    /// read past the last available message returns [`ServerClosed`].
+    /// Returns an error for protocol-limit violations, timeouts, or UDP
+    /// socket failures. After a server close, the first read past the last
+    /// available message returns [`ServerClosed`].
     pub fn receive(&mut self) -> Result<Option<Application>> {
         self.turn(None)
     }
@@ -338,9 +338,9 @@ impl OldSession {
     ///
     /// # Errors
     ///
-    /// Returns an error for malformed datagrams, protocol-limit violations,
-    /// timeouts, or UDP socket failures. The same [`ServerClosed`] rule
-    /// applies as in [`Self::receive`].
+    /// Returns an error for protocol-limit violations, timeouts, or UDP
+    /// socket failures. The same [`ServerClosed`] rule applies as in
+    /// [`Self::receive`].
     pub fn receive_until(&mut self, deadline: Instant) -> Result<Option<Application>> {
         self.turn(Some(deadline))
     }
