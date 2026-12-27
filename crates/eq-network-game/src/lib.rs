@@ -199,6 +199,8 @@ pub mod sysinfo;
 pub mod targets;
 /// The task journal stock `EQEmu` keeps for a Titanium player.
 pub mod tasks;
+#[cfg(test)]
+mod testing;
 /// The server's regeneration tick and how often it comes.
 pub mod ticks;
 /// Tracking: the server's list and following a spawn.

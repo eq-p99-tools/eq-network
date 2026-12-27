@@ -1,18 +1,12 @@
 //! Bodies written by our own writers, from the server's structs.
 use super::*;
+use crate::testing::words;
 use crate::{
     effects::{Cue, Effect, Particle},
-    message::{rof2, Message, Part},
+    message::{rof2, Message},
     socials::{Assisted, Roll},
 };
 use std::time::Duration;
-
-fn words(values: &[u32]) -> Vec<u8> {
-    values
-        .iter()
-        .flat_map(|value| value.to_le_bytes())
-        .collect()
-}
 
 fn roll_body(low: u32, high: u32, result: u32, name: &str) -> Vec<u8> {
     let mut body = words(&[low, high, result]);
@@ -227,35 +221,10 @@ fn every_fixed_length_refuses_a_cut_and_a_trailing_byte() {
 
 #[test]
 fn no_other_generation_reads_these_numbers() {
-    for (opcode, titanium_opcode, body) in messages() {
-        assert!(
-            crate::message::titanium(opcode, &body).is_empty(),
-            "{opcode:#06x}"
-        );
-        assert!(
-            crate::message::eqmac(opcode, &body).is_empty(),
-            "{opcode:#06x}"
-        );
-        assert_eq!(read(titanium_opcode, &body).unwrap(), None);
-    }
+    crate::testing::check_rof2_opcodes(messages(), read);
 }
 
 #[test]
 fn the_zone_reads_each_message_as_the_worlds() {
-    for (opcode, _, body) in messages() {
-        assert!(
-            matches!(rof2(opcode, &body)[..], [Message::Event(_)]),
-            "{opcode:#06x}"
-        );
-        assert!(
-            matches!(
-                rof2(opcode, &[1])[..],
-                [Message::Unreadable {
-                    part: Part::World,
-                    ..
-                }]
-            ),
-            "{opcode:#06x}"
-        );
-    }
+    crate::testing::check_rof2_world_events(messages());
 }

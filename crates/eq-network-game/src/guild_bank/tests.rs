@@ -1,4 +1,5 @@
 use super::*;
+use crate::testing::words;
 
 /// An item update as `SendGuildBankItemUpdate` fills it.
 #[allow(clippy::too_many_arguments, reason = "one argument per field")]
@@ -27,13 +28,6 @@ fn update(
     }
     body[226..228].copy_from_slice(&0xbeefu16.to_le_bytes());
     body
-}
-
-fn words(values: &[u32]) -> Vec<u8> {
-    values
-        .iter()
-        .flat_map(|value| value.to_le_bytes())
-        .collect()
 }
 
 fn read(body: &[u8]) -> Result<GuildBankUpdate> {

@@ -2,13 +2,7 @@
 use super::*;
 use crate::message::{rof2, Message, Part};
 use crate::spells::decode;
-
-fn words(values: &[u32]) -> Vec<u8> {
-    values
-        .iter()
-        .flat_map(|value| value.to_le_bytes())
-        .collect()
-}
+use crate::testing::words;
 
 /// A deletion as the server copies it back: the slot, the client's two
 /// padding bytes, success, the client's three.

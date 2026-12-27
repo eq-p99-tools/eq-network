@@ -3,14 +3,7 @@
 use super::*;
 use crate::combat::ConColor;
 use crate::message::{rof2, Message, Part};
-
-/// Little-endian words, joined.
-fn words(values: &[u32]) -> Vec<u8> {
-    values
-        .iter()
-        .flat_map(|value| value.to_le_bytes())
-        .collect()
-}
+use crate::testing::words;
 
 /// The six records stock `EQEmu` sends both generations unencoded, with
 /// `RoF2`'s number and Titanium's for each.

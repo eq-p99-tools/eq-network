@@ -1,12 +1,6 @@
 use super::*;
+use crate::testing::words;
 use crate::world::{titanium_update, WorldEvent};
-
-fn words(values: &[u32]) -> Vec<u8> {
-    values
-        .iter()
-        .flat_map(|value| value.to_le_bytes())
-        .collect()
-}
 
 #[test]
 fn nimbuses_name_the_effect_its_spawns_and_its_timing() {
