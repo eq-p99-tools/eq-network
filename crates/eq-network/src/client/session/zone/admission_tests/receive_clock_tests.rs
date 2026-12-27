@@ -122,7 +122,6 @@ fn freshness_observed_after_none_receive_before_continue_and_quiet_turns_do_not_
         &mut None,
         Vec::new(),
         &mut log,
-        Instant::now,
     )
     .unwrap();
     assert!(matches!(exit, ZoneExit::Stopped));
@@ -196,7 +195,6 @@ fn freshness_retires_on_receive_failure_and_latched_termination() {
             &mut None,
             Vec::new(),
             &mut log,
-            Instant::now
         )
         .is_err());
         assert!(matches!(
@@ -234,7 +232,6 @@ fn general_handler_failure_retires_observer_without_calling_handler_again() {
         &mut None,
         Vec::new(),
         &mut log,
-        Instant::now,
     ) else {
         panic!("the failing event handler must stop the session");
     };
@@ -280,7 +277,6 @@ fn freshness_retires_before_transfer_notification_and_new_zone_has_new_admission
         &mut None,
         Vec::new(),
         &mut log,
-        Instant::now,
     )
     .unwrap();
     assert!(matches!(exit, ZoneExit::Direct(_)));
@@ -294,7 +290,6 @@ fn freshness_retires_before_transfer_notification_and_new_zone_has_new_admission
             &mut None,
             Vec::new(),
             &mut log,
-            Instant::now
         )
         .unwrap(),
         ZoneExit::Stopped
@@ -338,7 +333,6 @@ fn no_registration_and_failed_admission_produce_no_live_clock() {
             &mut None,
             Vec::new(),
             &mut log,
-            Instant::now
         )
         .is_err());
         let observed = seen.lock().unwrap();
@@ -389,7 +383,6 @@ fn denied_transfer_restores_the_same_owner_clock_without_a_synthetic_receive() {
             &mut None,
             Vec::new(),
             &mut log,
-            Instant::now
         )
         .unwrap(),
         ZoneExit::Stopped
@@ -433,7 +426,6 @@ fn unknown_transport_and_recording_only_admission_remain_unavailable() {
                     &mut None,
                     Vec::new(),
                     &mut log,
-                    Instant::now
                 )
                 .unwrap(),
                 ZoneExit::Stopped

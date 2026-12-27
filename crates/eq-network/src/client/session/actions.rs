@@ -402,6 +402,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Inspect(_)
         | ClientCommand::Group(_)
         | ClientCommand::Listing(_)
+        | ClientCommand::ItemList(_)
         | ClientCommand::Setting(_)
         | ClientCommand::Name(_)
         // The server judges an activation's cast in flight itself; the
@@ -538,6 +539,10 @@ pub(super) fn refuse_naming(
 fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
     let error = Some(reason.to_owned());
     Some(match command {
+        ClientCommand::ItemList(Stamped { stamp, command }) => WorldEvent::ItemList(Admitted{
+           session_id:stamp.session_id,
+           event:eq_network_game::item_list::ItemListEvent::Refused { prompt_id: command.prompt_id(), reason:reason.into() },
+        }),
         ClientCommand::Spellbook(Stamped { stamp, command: SpellbookCommand::Meditate { request_id, enabled } }) => WorldEvent::SpellbookAnswer(Admitted {
             session_id: stamp.session_id,
             event: eq_network_game::spells::SpellbookAnswer::MeditationRefused { request_id: *request_id, enabled: *enabled, reason: reason.into() },
@@ -649,7 +654,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Door(Stamped { command: DoorCommand::Radii { .. }, .. })
         | ClientCommand::Food(Stamped { command: FoodCommand::AutoEat { .. }, .. })
         | ClientCommand::Poison(Stamped { command: PoisonCommand::Wait { .. }, .. })
-        | ClientCommand::Setting(Stamped { command: SettingCommand::ListPolls { .. }, .. })
+        | ClientCommand::Setting(Stamped{command:SettingCommand::ListPolls{..},..})
         | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Poll | SpellbookCommand::Close, .. })
         | ClientCommand::Container(Stamped { command: ContainerCommand::Close { .. }, .. }) => return None,
     })

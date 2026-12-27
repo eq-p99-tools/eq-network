@@ -14,7 +14,8 @@ the code and fails when the two differ.
 | `character_preview` | Whether the character list carries each character's look | yes | yes | yes | yes |
 | `saved_heading_turn` | A full turn in a saved profile's headings | `256.0` | `512.0` | `512.0` | `512.0` |
 | `system_info` | Whether the client reports the player's machine | yes | no | no | no |
-| `list_polls` | Whether a list notice may be answered | yes | no | no | no |
+| `list_polls` | Whether the player can opt in to confirmation of list checks after any required input | yes | no | no | no |
+| `item_lists` | Whether the player can use item lists | yes | no | no | no |
 | `spell_tables` | Where spell definitions come from | `Project1999` | `Installed` | `Installed` | `Installed` |
 | `spell_deletion` | Whether a spell can be deleted from the spellbook | no | yes | yes | yes |
 | `report_meditation` | Whether the spellbook reports changes in meditation | yes | no | no | no |
@@ -84,7 +85,8 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `character_preview` | watched there | recorded lists agree with the profiles and spawns that followed, worn looks and tints too |
 | `saved_heading_turn` | watched there | a recorded profile agrees with the position that followed only on this scale |
 | `system_info` | watched there | the original client sends the report once a week |
-| `list_polls` | assumed | only once the player turns it on; whether the server takes the reply is not checked |
+| `list_polls` | owner's decision | the player may choose confirmation of list checks after any required input |
+| `item_lists` | client program | the player requests a list, chooses whether to join and answers presence checks |
 | `spell_tables` | watched there | recorded registrations and replays; the order of a replay's two numbers is inferred |
 | `spell_deletion` | watched there | the official client could move a spell there but not delete one, 2026-10-03 |
 | `report_meditation` | owner's decision | report the player's Meditate choice on Project 1999 |
@@ -144,7 +146,8 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `character_preview` | server source | world/worlddb.cpp GetCharSelectInfo fills the worn looks |
 | `saved_heading_turn` | server source | the saved profile keeps the 512-unit heading |
 | `system_info` | not used | the Titanium program can send it, but it was never watched leaving for a stock server |
-| `list_polls` | not used | only P99 is known to send list notices |
+| `list_polls` | not used | only Project 1999 offers item list checks |
+| `item_lists` | not used | only P99 is known to send list notices |
 | `spell_tables` | server source | a stock server sends no spell definitions |
 | `spell_deletion` | server source | Client::Handle_OP_DeleteSpell |
 | `report_meditation` | owner's decision | offer the meditation report only on Project 1999 |
@@ -204,7 +207,8 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `character_preview` | server source | world/worlddb.cpp GetCharSelectInfo fills look, level and zone |
 | `saved_heading_turn` | not used | the EQMac admission does not scale the profile's heading |
 | `system_info` | not used | never seen from the EQMac program |
-| `list_polls` | not used | only P99 is known to send list notices |
+| `list_polls` | not used | only Project 1999 offers item list checks |
+| `item_lists` | not used | only P99 is known to send list notices |
 | `spell_tables` | server source | the server sends no spell definitions |
 | `spell_deletion` | server source | Client::Handle_OP_DeleteSpell |
 | `report_meditation` | owner's decision | offer the meditation report only on Project 1999 |
@@ -264,7 +268,8 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `character_preview` | server source | GetCharSelectInfo fills look, level and zone |
 | `saved_heading_turn` | not used | the EQMac admission does not scale the profile's heading |
 | `system_info` | not used | never seen from the EQMac program |
-| `list_polls` | not used | only P99 is known to send list notices |
+| `list_polls` | not used | only Project 1999 offers item list checks |
+| `item_lists` | not used | only P99 is known to send list notices |
 | `spell_tables` | server source | the server sends no spell definitions |
 | `spell_deletion` | server source | Client::Handle_OP_DeleteSpell |
 | `report_meditation` | owner's decision | offer the meditation report only on Project 1999 |

@@ -285,13 +285,9 @@ pub struct ClientConfig {
     /// What the session eats and drinks on its own for a hungry or thirsty
     /// player; by default nothing with modifiers.
     pub auto_eat: eq_network_game::food::AutoEat,
-    /// Startup preference for automatic replies to server-driven P99 list
-    /// presence polls. Disabled by default. Returning to character selection
-    /// restores this preference. [`eq_network_game::settings::SettingCommand::ListPolls`] changes
-    /// it for the current character across zones and cancels an owed reply
-    /// on disable. Replies wait 3..=60 seconds as application policy; that
-    /// delay is not native timing or evidence of server acceptance. Joining
-    /// a list remains a separate player action.
+    /// Confirm item list checks locally on Project 1999. Off by
+    /// default. A numbered prompt still needs the player's number. Never joins a list.
+    /// The character's runtime choice lasts until character selection.
     pub answer_list_polls: bool,
     /// The server filters the character starts with: sent at every zone-in
     /// until [`eq_network_game::settings::SettingCommand::ServerFilters`] changes them for the

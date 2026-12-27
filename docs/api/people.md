@@ -10,7 +10,7 @@
 - [Friends who, guild requests, splitting and banker change](#friends-who-guild-requests-splitting-and-banker-change)
 - [Raid delegation and Find PC](#raid-delegation-and-find-pc)
 - [Looking for a group](#looking-for-a-group)
-- [Optional list presence replies](#optional-list-presence-replies)
+- [Project 1999 item lists](#project-1999-item-lists)
 - [Incoming player trade and automatic corpse consent](#incoming-player-trade-and-automatic-corpse-consent)
 - [Resurrection and translocate consent](#resurrection-and-translocate-consent)
 - [Titanium dialogs and player inspection](#titanium-dialogs-and-player-inspection)
@@ -321,26 +321,53 @@ the state the player is already in sends again but tells nothing. Two
 changes are at least 500 ms apart; a refusal is
 `listing::ListingAnswer::Refused` and sends nothing (checklist 6.515).
 
-## Optional list presence replies
+## Project 1999 item lists
 
-`ClientConfig::answer_list_polls` starts false. P99 offers
-`Capability::AnsweringListPolls`; the choice does not enable itself from that
-capability. `SettingCommand::ListPolls { enabled }` changes
-future reply policy for the current character, retaining it across zone
-crossings. Returning to character selection or reconnecting restores the
-configured startup value. A stale admission cannot change the choice.
-Disabling cancels an owed reply before its send, including while dead or
-zoning. Death, transfer, disconnect and a fresh zone owner drop any owed
-answer; re-enabling never answers an earlier poll.
+Only Project 1999 offers `Capability::ItemLists`. Send
+`ClientCommand::ItemList` with a stamped `item_list::ItemListCommand` for
+the current admission. Show the player each `WorldEvent::ItemList`
+for that admission. Use the prompt ID on screen for every response.
+Discard both dialogs when the admission ends.
 
-Mode 1 reports population and never joins a list automatically. Mode 2 alone
-schedules one presence reply when enabled and admitted. A newer list message
-replaces or invalidates an older owed answer, including unreadable messages.
-The reply is sent once after a uniformly selected whole-second delay in
-3..=60 seconds, on the next loop turn. This is application policy, not native
-timing or evidence of server acceptance. No periodic keepalive, fabricated
-captcha chat, successful queue membership or delivery receipt is inferred.
-Only diagnostic events are produced by this handler.
+- For `/list`, send `Status`. A `Population` event gives the number of
+  players on the list. Ask whether to join. Submit `Join` with the
+  player's decision. Only explicit acceptance sends a request.
+- Show a `Check` immediately. If it includes a number, ask the player to
+  type `/list afk <number>`. Submit the number they actually typed as
+  `Answer`. The session compares it locally and sends nothing. Keep
+  the dialog open until the session closes it.
+- On the player's acknowledgment, submit `Confirm`. If a number is
+  still needed, the same `Check` returns. Never fill in the answer or
+  send a dialog response on a timer.
+
+A new offer replaces the previous offer. A new check replaces the previous
+check independently. `Resolved` closes the named dialog. `Refused` gives a
+reason and leaves any current dialog open. Neither result confirms list
+membership.
+
+If another check arrives before confirmation, the session sends one fixed
+message, whether or not the player has already typed the number. The dialog
+stays open. If the player acknowledges it before a new check replaces it,
+`Removed` asks the host to close it and show the local removal notice. The
+server's decision is unknown.
+
+### Optional confirmation
+
+`Capability::AnsweringListPolls` offers a departure from the original
+client. `ClientConfig::answer_list_polls` starts false.
+`SettingCommand::ListPolls { enabled }` changes it for the current
+character, even while dead. The choice survives zoning. Character
+selection and a fresh login restore the configured value. Neither this
+setting nor a dialog response expires by age. Both require the current
+admission and a response must still name the current dialog.
+
+When enabled, the session confirms a plain check immediately and a numbered
+check only after the player enters the correct number. This also applies
+when the option is turned on with a check open. Never supply a number on
+the player's behalf. Show one line for `Confirmed` and dismiss any check
+with an equal or smaller ID in this admission. The confirmation stays local.
+This choice never accepts an offer or dismisses a missed check. Turning it
+off leaves future confirmations to the player.
 
 ## Incoming player trade and automatic corpse consent
 

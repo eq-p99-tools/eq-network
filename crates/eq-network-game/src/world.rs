@@ -714,7 +714,7 @@ pub enum Capability {
     /// Opening, closing and combining in a world container, independently
     /// of carried manual combines ([`Capability::Tradeskills`]).
     WorldContainers,
-    /// Opt-in automatic P99 list presence replies, independently of joining.
+    /// Optional confirmation of Project 1999 item list checks after any required input.
     AnsweringListPolls,
     /// Explicit cancellation of an ordinary beneficial buff.
     CancellingBuffs,
@@ -897,12 +897,14 @@ pub enum Capability {
     TellingGear,
     /// Reporting meditation from the open spellbook.
     Meditation,
+    /// Project 1999 item list status requests and manual responses.
+    ItemLists,
 }
 
 impl Capability {
     /// Every capability, in order: what a session offers when its server and
     /// client generation support everything.
-    pub const ALL: [Self; 104] = [
+    pub const ALL: [Self; 105] = [
         Self::Casting,
         Self::Spellbook,
         Self::Inventory,
@@ -1007,6 +1009,7 @@ impl Capability {
         Self::SpellScribeUtility,
         Self::TellingGear,
         Self::Meditation,
+        Self::ItemLists,
     ];
 }
 
@@ -1177,6 +1180,8 @@ pub enum WorldEvent {
     /// The player's own casting, songs and memorization as the session follows
     /// them, each for one admission.
     CastAnswer(crate::stamp::Admitted<crate::spells::CastAnswer>),
+    /// Manual item list prompts and their local outcomes.
+    ItemList(crate::stamp::Admitted<crate::item_list::ItemListEvent>),
     /// Local spellbook options and meditation reports for one admission.
     SpellbookAnswer(crate::stamp::Admitted<crate::spells::SpellbookAnswer>),
     /// Server-driven spell and casting state.

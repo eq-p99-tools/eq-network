@@ -244,7 +244,6 @@ fn selection_creation_and_handoff(protocol: ServerProtocol, camp_return: bool) {
             duration: None,
             commands: Some(&incoming),
             sysinfo_reported_at: std::cell::Cell::new(0),
-            answer_list_polls: std::cell::Cell::new(false),
             player_trade: std::rc::Rc::default(),
             server_filters: std::cell::RefCell::default(),
             riding: std::sync::Arc::default(),
@@ -254,6 +253,7 @@ fn selection_creation_and_handoff(protocol: ServerProtocol, camp_return: bool) {
             world_ruleset: std::cell::Cell::new(None),
             spell_scribe_selector: std::cell::Cell::new(None),
             meditation: std::rc::Rc::default(),
+            answer_list_polls: std::rc::Rc::default(),
         };
         let mut handler = |event| {
             events.send(event).unwrap();
@@ -369,7 +369,6 @@ fn deletion_world(
             duration: None,
             commands: Some(&commands),
             sysinfo_reported_at: std::cell::Cell::new(0),
-            answer_list_polls: std::cell::Cell::new(false),
             player_trade: std::rc::Rc::default(),
             server_filters: std::cell::RefCell::default(),
             riding: std::sync::Arc::default(),
@@ -379,6 +378,7 @@ fn deletion_world(
             world_ruleset: std::cell::Cell::new(None),
             spell_scribe_selector: std::cell::Cell::new(None),
             meditation: std::rc::Rc::default(),
+            answer_list_polls: std::rc::Rc::default(),
         };
         let mut handler = |event| {
             events.send(event).unwrap();

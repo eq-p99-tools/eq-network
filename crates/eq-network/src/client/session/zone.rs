@@ -40,7 +40,6 @@ struct Features {
     choices: Vec<crate::world::Capability>,
     /// The server, told to the host with the admission.
     server: Server,
-    answers_list_polls: bool,
     /// The server type's client generation.
     dialect: eq_network_game::GameDialect,
     /// Whether the server type takes a server filter change mid-zone.
@@ -111,7 +110,6 @@ impl Features {
             provided: features,
             choices,
             server: rules.server,
-            answers_list_polls: rules.list_polls.value,
             dialect: server.dialect(),
             server_filters_at_once: server.server_filters_at_once(),
             gameplay_departures: rules.gameplay_departures.value,
@@ -127,9 +125,6 @@ impl Features {
             .flat_map(|feature| feature.capabilities())
             .filter(|capability| !self.choices.contains(capability))
             .collect();
-        if self.answers_list_polls {
-            capabilities.push(crate::world::Capability::AnsweringListPolls);
-        }
         if self.gameplay_departures {
             capabilities.push(crate::world::Capability::GameplayDepartures);
         }
@@ -227,6 +222,11 @@ impl Features {
         world: &World,
         now: Instant,
     ) -> Option<&'static str> {
+        // A character may still change a local preference while dead.
+        // Dialog responses and list requests keep every ordinary gate.
+        if super::item_list::preference(command).is_some() {
+            return actions::stale(command, world.session_id(), now);
+        }
         if !world.ready() || world.lifecycle.blocks_motion() {
             return Some(hold_reason(world));
         }
@@ -284,9 +284,10 @@ impl Features {
                 command: MotionCommand::PacketSnapshot { .. },
                 ..
             })
-        ) {
-            // An observation is not a player action. Bypass gameplay notice
-            // and after-command hooks as well as the owner's motion refresh.
+        ) || super::item_list::preference(command).is_some()
+        {
+            // Observations and local list preferences bypass gameplay
+            // notices and after-command hooks, including motion refresh.
             let Some(owner) = self
                 .provided
                 .iter_mut()
@@ -469,15 +470,7 @@ pub(super) fn run(
         crate::client::endpoint(host, port, config.local_only, Some(log))?,
         context.stop.flag(),
     )?;
-    run_connected(
-        context,
-        server,
-        &mut session,
-        shield,
-        checksums,
-        log,
-        Instant::now,
-    )
+    run_connected(context, server, &mut session, shield, checksums, log)
 }
 
 /// Retire independently of the fallible event handler on every ordinary owner exit.
@@ -488,10 +481,9 @@ fn run_connected(
     shield: &mut Option<Box<dyn Shield>>,
     checksums: Vec<u8>,
     log: &mut Events<'_>,
-    list_now: impl Fn() -> Instant,
 ) -> Result<ZoneExit> {
     log.freshness.retire();
-    let result = run_connected_owner(context, server, session, shield, checksums, log, list_now);
+    let result = run_connected_owner(context, server, session, shield, checksums, log);
     log.freshness.retire();
     result
 }
@@ -565,7 +557,6 @@ fn run_connected_owner(
     shield: &mut Option<Box<dyn Shield>>,
     mut checksums: Vec<u8>,
     log: &mut Events<'_>,
-    list_now: impl Fn() -> Instant,
 ) -> Result<ZoneExit> {
     let config = &context.config;
     let credentials = context.credentials;
@@ -596,12 +587,12 @@ fn run_connected_owner(
     let mut reported_recording_offer = false;
     let mut entry_position_superseded = false;
     let mut unheard = Unheard::new(Stage::Zone);
-    let mut list_replies = super::list_poll::Replies::default();
     let mut setup = zone_setup(config);
     // Channels are offered only where the world offered a chat server and
     // a link was opened from it (the server's own signal).
     setup.chat = Some(std::sync::Arc::clone(&context.chat)).filter(|link| link.opened());
     setup.chat_pace = std::sync::Arc::clone(&context.chat_pace);
+    setup.answer_list_polls = std::rc::Rc::clone(&context.answer_list_polls);
     setup.meditation = std::rc::Rc::clone(&context.meditation);
     setup.guild_roster = context.guild_roster.clone();
     *world.riding.write(&OWNER) = std::sync::Arc::clone(&context.riding);
@@ -685,13 +676,7 @@ fn run_connected_owner(
         if world.ready() || world.lifecycle.blocks_motion() {
             if let Some(queue) = context.commands {
                 for command in queue.try_iter().take(64) {
-                    if !list_replies.configure(
-                        server,
-                        &command,
-                        session_id,
-                        &context.answer_list_polls,
-                        log,
-                    )? && !super::server_filters::set(
+                    if !super::server_filters::set(
                         server,
                         &command,
                         session_id,
@@ -712,15 +697,6 @@ fn run_connected_owner(
         {
             pacing.woke(waited);
         }
-        // Apply opt-outs before any due send. Death and transfers invalidate
-        // a queued reply; a fresh admission never inherits one.
-        let may_reply = context.answer_list_polls.get()
-            && world.ready()
-            && !world.lifecycle.blocks_motion()
-            && session.termination().is_none();
-        list_replies
-            .tick(list_now(), may_reply, session, log)
-            .map_err(|error| abort_commands(commands.iter(), error, log))?;
         let exit = apply_commands(
             &commands,
             &mut features,
@@ -795,16 +771,6 @@ fn run_connected_owner(
             eq_network_game::spell_tables::Stage::Zone { session_id },
             packet.opcode,
             &packet.body,
-            log,
-        )? {
-            continue;
-        }
-        if list_replies.observe(
-            server,
-            may_reply,
-            packet.opcode,
-            &packet.body,
-            list_now(),
             log,
         )? {
             continue;
@@ -896,6 +862,18 @@ fn run_connected_owner(
         // What the handshake keeps to itself is not read again.
         let messages = if admission.kept() {
             Received::ordinary(Vec::new())
+        } else if server.rules().item_lists.value
+            && packet.opcode == eq_network_game::item_list::OPCODE
+        {
+            let Some(poll) = eq_network_game::item_list::decode(&packet.body) else {
+                log.leave(GapKind::Unreadable {
+                    part: "item list".into(),
+                    error: "unrecognized list message".into(),
+                })?;
+                unheard.tell(server.wire(), packet.opcode, &packet.body, log)?;
+                continue;
+            };
+            Received::ordinary(vec![Message::ItemList(poll)])
         } else {
             read_world_received(
                 server.wire(),

@@ -27,7 +27,6 @@ fn fixture() -> (World, Features) {
         ],
         choices: Vec::new(),
         server: eq_network_game::server_rules::Server::EqEmu,
-        answers_list_polls: false,
         dialect: eq_network_game::GameDialect::Titanium,
         server_filters_at_once: false,
         gameplay_departures: false,

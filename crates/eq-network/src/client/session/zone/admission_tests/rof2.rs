@@ -32,6 +32,7 @@ impl Script {
             filters: Vec::new(),
             guild_removals: Vec::new(),
             closed: false,
+            list_packets: Vec::new(),
             refuse_list_reply: false,
             idle_until: Some(Instant::now() + idle),
         };

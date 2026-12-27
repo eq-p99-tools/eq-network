@@ -5,11 +5,10 @@ use crate::client::{
     ServerProtocol,
 };
 use eq_network_game::guild::GuildAnswer;
-use eq_network_game::settings::SettingCommand;
 use eq_network_game::zoning::ZoningCommand;
 use eq_network_game::{
     chat::OutboundChat,
-    list_poll,
+    item_list,
     movement::{MovementMode, MovementRequest, StepCommand, POSITION_OPCODE},
     world::WorldEvent,
     zoning::{DEPART_OPCODE, HANDOFF_OPCODE, MOVE_OPCODE},
@@ -25,6 +24,7 @@ use std::{
 
 mod aa_readiness_tests;
 mod dropped_packet_tests;
+mod item_list_tests;
 mod logout_close_tests;
 mod meditation_tests;
 mod racial_hide_tests;
@@ -45,6 +45,7 @@ struct Script {
     /// Canonical remove requests, captured without a server or guild mutation.
     guild_removals: Vec<Vec<u8>>,
     closed: bool,
+    list_packets: Vec<Vec<u8>>,
     refuse_list_reply: bool,
     /// Once drained, the script stays idle until then before it stops.
     idle_until: Option<Instant>,
@@ -72,6 +73,7 @@ impl Script {
             filters: Vec::new(),
             guild_removals: Vec::new(),
             closed: false,
+            list_packets: Vec::new(),
             refuse_list_reply: false,
             idle_until: None,
         };
@@ -121,8 +123,8 @@ impl Transport for Script {
         if opcode == eq_network_game::guild::REMOVE_OPCODE {
             self.guild_removals.push(body.to_vec());
         }
-        if opcode == list_poll::OPCODE {
-            assert_eq!(body, [3, 0, 0, 0, 0]);
+        if opcode == item_list::OPCODE {
+            self.list_packets.push(body.to_vec());
             ensure!(!self.refuse_list_reply, "scripted list reply send failure");
         }
         Ok(())
@@ -183,7 +185,6 @@ fn context<'a>(
         duration: None,
         commands,
         sysinfo_reported_at: Cell::new(0),
-        answer_list_polls: Cell::new(false),
         player_trade: std::rc::Rc::default(),
         server_filters: std::cell::RefCell::default(),
         riding: std::sync::Arc::default(),
@@ -193,6 +194,7 @@ fn context<'a>(
         world_ruleset: std::cell::Cell::new(None),
         spell_scribe_selector: std::cell::Cell::new(None),
         meditation: std::rc::Rc::default(),
+        answer_list_polls: std::rc::Rc::new(Cell::new(config.answer_list_polls)),
     }
 }
 
@@ -215,7 +217,6 @@ fn run_script(
         &mut None,
         Vec::new(),
         log,
-        Instant::now,
     )
 }
 
@@ -384,7 +385,7 @@ fn a_host_crossing_binds_roster_names_before_the_immediate_approval() {
 }
 
 #[test]
-fn a_failed_due_list_reply_refuses_every_move_drained_by_the_zone_loop() {
+fn a_failed_manual_list_request_refuses_every_move_drained_by_the_zone_loop() {
     let mut config = config();
     config.protocol = ServerProtocol::Project1999;
     let identity = ClientIdentity::new("example-host", "example-user");
@@ -394,9 +395,7 @@ fn a_failed_due_list_reply_refuses_every_move_drained_by_the_zone_loop() {
     let context = context(&config, &identity, &credentials, &stop, Some(&commands));
     let mut script = Script::titanium(1.0);
     script.refuse_list_reply = true;
-    script.packet(list_poll::OPCODE, vec![2]);
-    let clock = Cell::new(Instant::now());
-    let mut admitted = None;
+    script.stop_when_drained = Some(stop.clone());
     let mut requested = Vec::new();
     let mut refused = Vec::new();
     let mut handler = |event| {
@@ -404,13 +403,10 @@ fn a_failed_due_list_reply_refuses_every_move_drained_by_the_zone_loop() {
             ClientEvent::World(WorldEvent::Entered {
                 session_id, player, ..
             }) => {
-                admitted = Some((session_id, player.position));
-                sender.send(ClientCommand::Setting(
-                    Stamp::now(session_id).on(SettingCommand::ListPolls { enabled: true }),
+                sender.send(ClientCommand::ItemList(
+                    Stamp::now(session_id).on(item_list::ItemListCommand::Status),
                 ))?;
-            }
-            ClientEvent::Diagnostic(line) if line == "Received a /list presence poll." => {
-                let (session_id, position) = admitted.expect("poll after admission");
+                let position = player.position;
                 let created = Instant::now();
                 for (session_id, created) in [
                     (session_id, created),
@@ -431,7 +427,6 @@ fn a_failed_due_list_reply_refuses_every_move_drained_by_the_zone_loop() {
                         ))),
                     ))?;
                 }
-                clock.set(clock.get() + Duration::from_secs(61));
             }
             ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
                 session_id,
@@ -446,9 +441,6 @@ fn a_failed_due_list_reply_refuses_every_move_drained_by_the_zone_loop() {
             })) => {
                 panic!("no command can reach the movement owner");
             }
-            ClientEvent::Diagnostic(line) if line.starts_with("Sent a /list presence reply") => {
-                panic!("the refused transport send cannot be reported as sent");
-            }
             _ => (),
         }
         Ok(())
@@ -460,20 +452,19 @@ fn a_failed_due_list_reply_refuses_every_move_drained_by_the_zone_loop() {
         &mut None,
         Vec::new(),
         &mut Events::new(&config, &mut handler),
-        || clock.get(),
     );
     assert_eq!(
         result.err().unwrap().to_string(),
         "scripted list reply send failure"
     );
-    assert_eq!(script.sent.last(), Some(&list_poll::OPCODE));
+    assert_eq!(script.sent.last(), Some(&item_list::OPCODE));
     assert_eq!(requested.len(), 2);
     assert_eq!(refused, requested);
     assert!(commands.try_recv().is_err());
 }
 
 #[test]
-fn a_zone_transfer_keeps_the_list_choice_without_sending_the_old_reply() {
+fn a_zone_transfer_starts_the_item_list_check_again_without_a_reply() {
     let mut config = config();
     config.protocol = ServerProtocol::Project1999;
     let identity = ClientIdentity::new("example-host", "example-user");
@@ -481,11 +472,9 @@ fn a_zone_transfer_keeps_the_list_choice_without_sending_the_old_reply() {
     let stop = CancellationToken::default();
     let (_sender, commands) = mpsc::channel();
     let mut context = context(&config, &identity, &credentials, &stop, Some(&commands));
-    context.answer_list_polls.set(true);
     let mut first = Script::titanium(1.0);
-    first.packet(list_poll::OPCODE, vec![2]);
+    first.packet(item_list::OPCODE, vec![2]);
     let address = first.transfer();
-    let clock = Cell::new(Instant::now());
     let mut admissions = Vec::new();
     let mut polls = 0;
     let mut handler = |event| {
@@ -493,11 +482,12 @@ fn a_zone_transfer_keeps_the_list_choice_without_sending_the_old_reply() {
             ClientEvent::World(WorldEvent::Entered { session_id, .. }) => {
                 admissions.push(session_id);
             }
-            ClientEvent::Diagnostic(line) if line == "Received a /list presence poll." => {
+            ClientEvent::World(WorldEvent::ItemList(Admitted {
+                session_id,
+                event: item_list::ItemListEvent::Check { number: None, .. },
+            })) => {
+                assert_eq!(Some(&session_id), admissions.last());
                 polls += 1;
-                if polls == 2 {
-                    clock.set(clock.get() + Duration::from_secs(61));
-                }
             }
             _ => (),
         }
@@ -512,16 +502,14 @@ fn a_zone_transfer_keeps_the_list_choice_without_sending_the_old_reply() {
         &mut None,
         Vec::new(),
         &mut log,
-        || clock.get(),
     )
     .unwrap();
     assert!(matches!(&exit, ZoneExit::Direct(next) if *next == address));
-    assert!(!first.sent.contains(&list_poll::OPCODE));
+    assert!(!first.sent.contains(&item_list::OPCODE));
     context.on_zone_exit(&exit);
-    clock.set(clock.get() + Duration::from_secs(61));
 
     let mut second = Script::titanium(1.0);
-    second.packet(list_poll::OPCODE, vec![2]);
+    second.packet(item_list::OPCODE, vec![2]);
     second.stop_when_drained = Some(stop.clone());
     let exit = run_connected(
         &context,
@@ -530,20 +518,12 @@ fn a_zone_transfer_keeps_the_list_choice_without_sending_the_old_reply() {
         &mut None,
         Vec::new(),
         &mut log,
-        || clock.get(),
     )
     .unwrap();
     assert!(matches!(exit, ZoneExit::Stopped));
     assert_eq!(polls, 2);
     assert!(matches!(admissions.as_slice(), [old, new] if old != new));
-    assert_eq!(
-        second
-            .sent
-            .iter()
-            .filter(|&&code| code == list_poll::OPCODE)
-            .count(),
-        1
-    );
+    assert!(!second.sent.contains(&item_list::OPCODE));
 }
 
 #[test]

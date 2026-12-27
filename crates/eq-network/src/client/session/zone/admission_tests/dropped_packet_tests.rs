@@ -168,3 +168,20 @@ fn what_the_zone_ordinarily_says_leaves_no_gap() {
         );
     }
 }
+
+#[test]
+fn item_list_invalid_and_pre_admission_messages_are_recorded_as_gaps() {
+    let op = eq_network_game::item_list::OPCODE;
+    for packet in [vec![], vec![1, 7, 0, 0], vec![3, 0, 0, 0, 0]] {
+        let recorded = gaps(ServerProtocol::Project1999, &[], &[(op, packet)]);
+        assert_eq!(kinds(&recorded, op).len(), 1, "{recorded:?}");
+    }
+    let premature = gaps(ServerProtocol::Project1999, &[(op, vec![2])], &[]);
+    assert_eq!(kinds(&premature, op).len(), 1, "{premature:?}");
+    let offered = gaps(
+        ServerProtocol::Project1999,
+        &[],
+        &[(op, vec![1, 7, 0, 0, 0, 255]), (op, vec![2])],
+    );
+    assert!(kinds(&offered, op).is_empty(), "{offered:?}");
+}

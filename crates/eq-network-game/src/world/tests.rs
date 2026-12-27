@@ -49,6 +49,7 @@ fn every_capability_is_listed_once_in_order() {
         Capability::Meals => 42,
         Capability::WorldContainers => 43,
         Capability::AnsweringListPolls => 44,
+        Capability::ItemLists => 104,
         Capability::CancellingBuffs => 45,
         Capability::GameplayDepartures => 46,
         Capability::RangedCombat => 47,

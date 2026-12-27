@@ -20,5 +20,5 @@
     while another server is chosen: it would be played under the wrong rules.
   - Two more rules: `spell_deletion`, and `hungry_at` for the food or drink level at which the
     session eats or drinks by itself. No server's answer changes.
-  - P99's `list_polls` and `gem_press` are marked assumed: nothing recorded shows them decided or
+  - P99's `gem_press` is marked assumed. Nothing recorded shows it decided or
     checked there.

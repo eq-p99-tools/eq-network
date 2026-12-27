@@ -179,6 +179,8 @@ pub enum GameCommand {
     Motion(crate::stamp::Stamped<crate::movement::MotionCommand>),
     /// What the player asks of this feature, under one stamp.
     Setting(crate::stamp::Stamped<crate::settings::SettingCommand>),
+    /// An item list request or a response from the player.
+    ItemList(crate::stamp::Stamped<crate::item_list::ItemListCommand>),
     /// What the player asks of this feature, under one stamp.
     Skill(crate::stamp::Stamped<crate::abilities::SkillCommand>),
     /// What the player asks of this feature, under one stamp.
@@ -246,6 +248,7 @@ impl GameCommand {
             Self::SelectServer { .. } => "SelectServer",
             Self::SelectCharacter { .. } => "SelectCharacter",
             Self::ChooseServerFilters { .. } => "ChooseServerFilters",
+            Self::ItemList(_) => "ItemList",
             Self::Setting(stamped) => stamped.command.name(),
             Self::DeleteCharacter(_) => "DeleteCharacter",
             Self::CreateCharacter { .. } => "CreateCharacter",
@@ -389,6 +392,10 @@ impl GameCommand {
                 ..
             })
             | Self::Poison(Stamped {
+                stamp: Stamp { session_id, .. },
+                ..
+            })
+            | Self::ItemList(Stamped {
                 stamp: Stamp { session_id, .. },
                 ..
             })
@@ -663,6 +670,7 @@ impl GameCommand {
                 command: SettingCommand::ListPolls { .. },
                 ..
             }) => Capability::AnsweringListPolls,
+            Self::ItemList(_) => Capability::ItemLists,
             Self::Setting(Stamped {
                 command: SettingCommand::ServerFilters { .. },
                 ..
@@ -964,6 +972,7 @@ impl GameCommand {
             | Self::DeleteCharacter(_)
             | Self::CreateCharacter { .. }
             | Self::SendChat(_)
+            | Self::ItemList(_)
             | Self::Setting(_)
             | Self::Hazard(Stamped {
                 command: HazardCommand::Environmental { .. },
@@ -1223,6 +1232,7 @@ pub fn encode(
             command: ChatCommand::Channel { .. },
             ..
         })
+        | GameCommand::ItemList(_)
         | GameCommand::Setting(_)
         | GameCommand::Spellbook(_)
         | GameCommand::Leave(_)

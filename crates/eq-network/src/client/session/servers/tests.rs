@@ -763,12 +763,20 @@ fn p99_and_eqemu_provide_every_feature_one_each() {
     // Both Titanium policies retain the verified own-player stun timer,
     // and both read the AA facts the air counter needs (6.491).
     for (protocol, count) in [
-        (ServerProtocol::Project1999, 50),
+        (ServerProtocol::Project1999, 51),
         (ServerProtocol::EqEmu, 56),
     ] {
         let server = server_type(protocol);
         let setup = Setup::new("Tester", AutoEat::default());
-        assert_eq!(server.features(&setup).len(), count, "{protocol:?}");
+        let features = server.features(&setup);
+        assert_eq!(features.len(), count, "{protocol:?}");
+        assert_eq!(
+            features
+                .iter()
+                .filter(|p| p.feature.capabilities().contains(&Capability::ItemLists))
+                .count(),
+            usize::from(server.rules().item_lists.value)
+        );
     }
     for capability in [
         Capability::Sacrifice,
@@ -1011,11 +1019,20 @@ fn only_p99_has_been_watched_taking_the_machines_weekly_account() {
 }
 
 #[test]
-fn only_p99_offers_the_opt_in_list_presence_reply() {
+fn only_p99_offers_item_lists() {
     assert!(
         server_type(ServerProtocol::Project1999)
             .rules()
             .list_polls
+            .value
+    );
+    assert!(
+        offers(server_type(ServerProtocol::Project1999)).contains(&Capability::AnsweringListPolls)
+    );
+    assert!(
+        server_type(ServerProtocol::Project1999)
+            .rules()
+            .item_lists
             .value
     );
     for protocol in [
@@ -1023,9 +1040,11 @@ fn only_p99_offers_the_opt_in_list_presence_reply() {
         ServerProtocol::Quarm,
         ServerProtocol::Takp,
     ] {
+        assert!(!offers(server_type(protocol)).contains(&Capability::AnsweringListPolls));
+        assert!(!server_type(protocol).rules().list_polls.value);
         assert!(
-            !server_type(protocol).rules().list_polls.value,
-            "{protocol:?} offers a P99-only list reply"
+            !server_type(protocol).rules().item_lists.value,
+            "{protocol:?} offers Project 1999 item lists"
         );
     }
 }

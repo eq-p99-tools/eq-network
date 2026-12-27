@@ -23,6 +23,7 @@ pub(super) const RULES: ServerRules = ServerRules {
     saved_heading_turn: unused(512.0, PLACEHOLDER),
     system_info: unused(false, PLACEHOLDER),
     list_polls: unused(false, PLACEHOLDER),
+    item_lists: unused(false, PLACEHOLDER),
     spell_tables: unused(ProviderPolicy::Installed, PLACEHOLDER),
     spell_deletion: unused(false, PLACEHOLDER),
     report_meditation: unused(false, PLACEHOLDER),

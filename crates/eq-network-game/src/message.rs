@@ -25,6 +25,8 @@ const PROFILE_OPCODE: u16 = 0x75df;
 /// What a zone packet says.
 #[derive(Debug)]
 pub enum Message {
+    /// A Project 1999 item list notification for this admission.
+    ItemList(crate::item_list::Poll),
     /// An unworded Titanium reply still releases one pending beg or pick.
     UnwordedAskReply,
     /// The `EQMac` zone's string 5029 in place of a who answer: no player

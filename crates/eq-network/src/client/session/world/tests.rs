@@ -139,7 +139,6 @@ fn the_world_owes_its_machine_account_once_a_week_and_only_to_p99() {
         duration: None,
         commands: None,
         sysinfo_reported_at: std::cell::Cell::new(0),
-        answer_list_polls: std::cell::Cell::new(false),
         player_trade: std::rc::Rc::default(),
         server_filters: std::cell::RefCell::default(),
         riding: std::sync::Arc::default(),
@@ -149,6 +148,7 @@ fn the_world_owes_its_machine_account_once_a_week_and_only_to_p99() {
         world_ruleset: std::cell::Cell::new(None),
         spell_scribe_selector: std::cell::Cell::new(None),
         meditation: std::rc::Rc::default(),
+        answer_list_polls: std::rc::Rc::default(),
     };
     let mut received = Vec::new();
     let mut handler = |event| {
@@ -848,7 +848,6 @@ mod phases {
                 duration: None,
                 commands: None,
                 sysinfo_reported_at: std::cell::Cell::new(0),
-                answer_list_polls: std::cell::Cell::new(false),
                 player_trade: std::rc::Rc::default(),
                 server_filters: std::cell::RefCell::default(),
                 riding: std::sync::Arc::default(),
@@ -858,6 +857,7 @@ mod phases {
                 world_ruleset: std::cell::Cell::new(None),
                 spell_scribe_selector: std::cell::Cell::new(None),
                 meditation: std::rc::Rc::default(),
+                answer_list_polls: std::rc::Rc::default(),
             };
             let assets = checked_files();
             let mut diagnostics = Vec::new();

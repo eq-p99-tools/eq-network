@@ -84,6 +84,8 @@ pub(super) struct Setup<'a> {
     pub(super) character: &'a str,
     /// What the session may eat and drink on its own.
     pub(super) auto_eat: eq_network_game::food::AutoEat,
+    /// The character's choice for item list confirmation.
+    pub(super) answer_list_polls: std::rc::Rc<std::cell::Cell<bool>>,
     /// The last meditation report from this character's zone sessions.
     pub(super) meditation: std::rc::Rc<std::cell::Cell<bool>>,
     /// The character's chat server link, where the zone session has one.
@@ -102,6 +104,7 @@ impl<'a> Setup<'a> {
             character,
             auto_eat,
             meditation: std::rc::Rc::default(),
+            answer_list_polls: std::rc::Rc::default(),
             chat: None,
             chat_pace: super::chat_pace::SharedPace::default(),
             guild_roster: super::guilds::RosterTransfer::default(),
@@ -222,6 +225,18 @@ pub(super) trait ServerType: Sync {
     /// Explicit cancellation, separate from casting and disabled by default.
     fn buff_cancellation(&self, _setup: &Setup<'_>) -> Provided {
         None
+    }
+
+    /// Only a server with item lists supplies this admission-local feature.
+    fn item_lists(&self, setup: &Setup<'_>) -> Provided {
+        if self.rules().item_lists.value {
+            let preference = (self.rules().list_polls.value
+                && self.rules().gameplay_departures.value)
+                .then(|| std::rc::Rc::clone(&setup.answer_list_polls));
+            offer(Box::new(super::item_list::ItemLists::new(preference)))
+        } else {
+            None
+        }
     }
 
     /// Memorizing, scribing and forgetting spells.
@@ -551,6 +566,7 @@ pub(super) trait ServerType: Sync {
             self.control(setup),
             self.casting(setup),
             self.buff_cancellation(setup),
+            self.item_lists(setup),
             self.spellbook(setup),
             self.trader_browsing(setup),
             self.inventory(setup),

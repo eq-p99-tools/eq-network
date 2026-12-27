@@ -51,7 +51,7 @@ use eq_network_game::{guild::GuildCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 
 /// How many kinds of command there are.
-const KINDS: usize = 184;
+const KINDS: usize = 188;
 
 /// The kinds the login and world servers take, before any zone session.
 const BEFORE_ZONES: [usize; 5] = [0, 1, 70, 75, 113];
@@ -560,7 +560,13 @@ fn kind(command: &ClientCommand) -> usize {
         ClientCommand::Setting(Stamped {
             command: SettingCommand::ListPolls { .. },
             ..
-        }) => 76,
+        }) => 187,
+        ClientCommand::ItemList(Stamped { command, .. }) => match command {
+            eq_network_game::item_list::ItemListCommand::Status => 76,
+            eq_network_game::item_list::ItemListCommand::Join { .. } => 184,
+            eq_network_game::item_list::ItemListCommand::Answer { .. } => 185,
+            eq_network_game::item_list::ItemListCommand::Confirm { .. } => 186,
+        },
         ClientCommand::Motion(Stamped {
             command: MotionCommand::Options { .. },
             ..
@@ -1623,8 +1629,27 @@ pub(super) fn zone_commands() -> Vec<ClientCommand> {
                 text: "/list".into(),
             }),
         ),
+        ClientCommand::ItemList(
+            Stamp::now(session_id).on(eq_network_game::item_list::ItemListCommand::Status),
+        ),
         ClientCommand::Setting(
             Stamp::now(session_id).on(SettingCommand::ListPolls { enabled: false }),
+        ),
+        ClientCommand::ItemList(Stamp::now(session_id).on(
+            eq_network_game::item_list::ItemListCommand::Join {
+                prompt_id: 1,
+                accept: true,
+            },
+        )),
+        ClientCommand::ItemList(Stamp::now(session_id).on(
+            eq_network_game::item_list::ItemListCommand::Answer {
+                prompt_id: 2,
+                number: 4321,
+            },
+        )),
+        ClientCommand::ItemList(
+            Stamp::now(session_id)
+                .on(eq_network_game::item_list::ItemListCommand::Confirm { prompt_id: 2 }),
         ),
         ClientCommand::Setting(Stamp::now(session_id).on(SettingCommand::ServerFilters {
             filters: eq_network_game::filters::ServerFilters::default(),
@@ -2295,11 +2320,6 @@ fn owned_before_the_gates(command: &ClientCommand, servers: &[Features]) -> bool
         return false;
     };
     match command {
-        // Session control.
-        SettingCommand::ListPolls { .. } => {
-            assert!(servers.iter().any(|features| features.answers_list_polls));
-            true
-        }
         // The session keeps the filters itself on every server type.
         SettingCommand::ServerFilters { .. } => {
             assert!(servers.iter().all(|features| {
@@ -2309,7 +2329,8 @@ fn owned_before_the_gates(command: &ClientCommand, servers: &[Features]) -> bool
             }));
             true
         }
-        SettingCommand::ShowHelm { .. }
+        SettingCommand::ListPolls { .. }
+        | SettingCommand::ShowHelm { .. }
         | SettingCommand::TellArmor { .. }
         | SettingCommand::LookForGroup { .. } => false,
     }
@@ -2736,7 +2757,6 @@ fn a_bleed_out_report_is_the_players_death_to_every_feature_and_the_host() {
         ],
         choices: Vec::new(),
         server: eq_network_game::server_rules::Server::EqEmu,
-        answers_list_polls: false,
         dialect: eq_network_game::GameDialect::Titanium,
         server_filters_at_once: false,
         gameplay_departures: false,
@@ -2794,7 +2814,6 @@ fn a_forget_waits_only_on_a_pending_cast_request_as_the_programs_right_click() {
         provided: vec![Box::new(Casting::default())],
         choices: Vec::new(),
         server: eq_network_game::server_rules::Server::EqEmu,
-        answers_list_polls: false,
         dialect: eq_network_game::GameDialect::Titanium,
         server_filters_at_once: false,
         gameplay_departures: false,
@@ -2885,7 +2904,6 @@ fn an_unconfirmed_cast_precedes_the_same_spell_retry_and_its_begin() {
         provided: vec![Box::new(Casting::default())],
         choices: Vec::new(),
         server: eq_network_game::server_rules::Server::EqEmu,
-        answers_list_polls: false,
         dialect: eq_network_game::GameDialect::Titanium,
         server_filters_at_once: false,
         gameplay_departures: false,
@@ -2970,7 +2988,6 @@ fn a_late_begin_keeps_its_request_and_gem_through_the_zone_stream() {
         provided: vec![Box::new(Casting::default())],
         choices: Vec::new(),
         server: eq_network_game::server_rules::Server::EqEmu,
-        answers_list_polls: false,
         dialect: eq_network_game::GameDialect::Titanium,
         server_filters_at_once: false,
         gameplay_departures: false,
@@ -3119,7 +3136,6 @@ fn news_that_never_settles_ends_the_session() {
         provided: vec![Box::new(Echo)],
         choices: Vec::new(),
         server: eq_network_game::server_rules::Server::EqEmu,
-        answers_list_polls: false,
         dialect: eq_network_game::GameDialect::Titanium,
         server_filters_at_once: false,
         gameplay_departures: false,
@@ -3302,7 +3318,6 @@ fn a_command_no_feature_takes_is_refused_as_unavailable() {
         provided: Vec::new(),
         choices: Vec::new(),
         server: eq_network_game::server_rules::Server::EqEmu,
-        answers_list_polls: false,
         dialect: eq_network_game::GameDialect::Titanium,
         server_filters_at_once: false,
         gameplay_departures: false,
@@ -3559,6 +3574,8 @@ fn a_titanium_zone_reports_everything_its_features_offer() {
     }
     assert!(p99.contains(&Capability::AnsweringListPolls));
     assert!(!eqemu.contains(&Capability::AnsweringListPolls));
+    assert!(p99.contains(&Capability::ItemLists));
+    assert!(!eqemu.contains(&Capability::ItemLists));
     assert!(eqemu.contains(&Capability::Swimming));
     assert!(p99.contains(&Capability::Swimming));
 }
@@ -3994,7 +4011,6 @@ fn movement_counter_snapshot_is_not_a_gameplay_notice_or_after_command() {
         ],
         choices: vec![],
         server: eq_network_game::server_rules::Server::EqEmu,
-        answers_list_polls: false,
         dialect: eq_network_game::GameDialect::Titanium,
         server_filters_at_once: false,
         gameplay_departures: false,

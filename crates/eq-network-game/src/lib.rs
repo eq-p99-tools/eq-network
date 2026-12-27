@@ -92,11 +92,11 @@ pub mod hazards;
 pub mod inspection;
 /// Read-only inventory packets, slots, instances, and state.
 pub mod inventory;
+pub mod item_list;
 /// Read-only item inspection requests and definitions.
 pub mod items;
 /// Titanium Paladin and Shadow Knight class abilities.
 pub mod knights;
-pub mod list_poll;
 /// How `/who` lists a player: guild and rank, anonymity and flags, and guild
 /// names.
 pub mod listing;

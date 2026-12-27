@@ -144,7 +144,7 @@ pub(super) enum Reader {
     /// Server-policy spell tables delivered outside profile admission gates.
     SpellTables,
     /// P99 list population notices and presence polls.
-    ListPolls,
+    ItemLists,
     /// The zone's admission of the player.
     Admission,
     /// The generation's decoders, whose messages every zone feature hears
