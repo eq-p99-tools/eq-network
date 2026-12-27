@@ -42,7 +42,10 @@ only and leaves the received color and faction available separately. The
 server swaps.
 
 Hosts can round-trip `abilities::Ability` and `combat::ConColor` through Serde,
-including an unknown color carried by `ConColor::Other`.
+including an unknown color carried by `ConColor::Other`. To check an inclusive
+difficulty limit, call `color.at_most(limit)`. Colors increase from gray through
+green, light blue, blue, white and yellow to red. The check returns `false`
+when either color is `Other`, even if the two codes match.
 
 For a ground distance in EQ units, use `abilities::melee_reach(own, target)`.
 It uses the same body sizes and target race adjustments as `EQEmu`'s
