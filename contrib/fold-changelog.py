@@ -62,7 +62,8 @@ def main() -> int:
     ).stdout
     if changes:
         sys.exit("Commit changelog and fragment changes before folding (nothing was changed)")
-    text = CHANGELOG.read_text(encoding="utf-8")
+    original = CHANGELOG.read_bytes()
+    text = original.decode("utf-8").replace("\r\n", "\n")
     heading = HEADING.search(text)
     if heading is None:
         sys.exit("CHANGELOG.md has no Unreleased heading")
@@ -78,10 +79,14 @@ def main() -> int:
     if rest.startswith("#"):
         joined += "\n"  # keep a blank line before the next heading
     folded = text[:insert_at] + "\n\n" + joined + rest
-    subprocess.run(
-        ["git", "--literal-pathspecs", "rm", "-q", "--", *paths], cwd=ROOT, check=True
-    )
     CHANGELOG.write_text(folded, encoding="utf-8")
+    try:
+        subprocess.run(
+            ["git", "--literal-pathspecs", "rm", "-q", "--", *paths], cwd=ROOT, check=True
+        )
+    except (OSError, subprocess.CalledProcessError):
+        CHANGELOG.write_bytes(original)
+        raise
     subprocess.run(["git", "add", "--", str(CHANGELOG)], cwd=ROOT, check=True)
     print(f"Folded {len(found)} fragment(s) into CHANGELOG.md.")
     return 0

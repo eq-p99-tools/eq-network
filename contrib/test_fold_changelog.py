@@ -58,6 +58,16 @@ class Fold(unittest.TestCase):
         self.assertEqual(self.git("show", ":CHANGELOG.md").splitlines(),
                          [b"## Unreleased", b"", b"- Revised.", b"", b"## Older"])
 
+    def test_failed_removal_restores_the_exact_log_bytes(self):
+        original = self.log.read_bytes()
+        # Simulate a second writer taking the index after the preflight.
+        (self.root / ".git" / "index.lock").touch()
+        result = self.fold()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"index.lock", result.stderr)
+        self.assertEqual(self.log.read_bytes(), original)
+        self.assertTrue(self.note.exists())
+
     def test_dirty_log_is_never_staged_or_rewritten(self):
         self.log.write_bytes(b"## Unreleased\n\nLocal edit\n")
         self.assert_refused()
