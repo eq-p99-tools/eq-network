@@ -104,7 +104,8 @@ pub trait AssetSource: Send + Sync {
     /// Refuses unsafe names or inability to start the measurement worker.
     fn measure(&self, names: &[String], stop: &CancellationToken) -> Result<AssetJob>;
 
-    /// Invalidates the operands of a refused challenge, never unrelated files.
+    /// Invalidates files named in a warning. A refusal or a warning with no
+    /// known names invalidates every operand of that challenge.
     ///
     /// # Errors
     /// Returns an error if persistent invalidation could not be saved.

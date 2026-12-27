@@ -1184,6 +1184,23 @@ mod phases {
 
     #[test]
     fn a_refused_validation_ends_the_attempt_in_any_phase() {
+        for before in [
+            &[][..],
+            &[(0x52a4, MANIFEST)],
+            &[(0x52a4, MANIFEST), (0x1251, &[0][..])],
+        ] {
+            let mut messages = before.to_vec();
+            messages.push((0x1251, &[1]));
+            let ended = run(false, &messages);
+            assert_eq!(
+                ended.outcome,
+                Err("world client validation returned 01".into())
+            );
+        }
+    }
+
+    #[test]
+    fn an_empty_or_negative_answer_ends_even_a_late_attempt() {
         let list = list();
         let steps = [
             (0x3c25, &[0; 8][..]),

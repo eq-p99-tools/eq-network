@@ -93,25 +93,30 @@ fn names(entries: &[&ManifestEntry]) -> Vec<String> {
     entries.iter().map(|entry| entry.name.clone()).collect()
 }
 
-/// Reads the world's answer to the file checksums. Returns the files it warns
-/// about when it takes the client; none on a plain acceptance.
-///
-/// A first byte of 0 is acceptance. That it stays so with files named after it
-/// is inferred: only `[0]` has been recorded. So a named file the manifest
-/// marks as required still counts as a refusal.
+#[derive(Debug, Eq, PartialEq)]
+pub(super) enum Acceptance {
+    Plain,
+    Warning(Vec<String>),
+}
+
+/// The world decides whether to let the player in, even for a required file.
+/// Only the plain acceptance has been observed. Our policy for other replies
+/// is to show warnings even when the world names no file we recognize.
 ///
 /// # Errors
-/// The world's refusal, with the files it names.
-pub(super) fn accepted(manifest: &[ManifestEntry], result: &[u8]) -> Result<Vec<String>> {
+/// A refusal names the files the world blamed. An empty reply also fails.
+pub(super) fn accepted(manifest: &[ManifestEntry], result: &[u8]) -> Result<Acceptance> {
     let listed = named(manifest, result);
+    match result.first() {
+        Some(0) if listed.is_empty() => return Ok(Acceptance::Plain),
+        Some(0 | 2..) => return Ok(Acceptance::Warning(names(&listed))),
+        Some(1) | None => {}
+    }
     let required: Vec<_> = listed
         .iter()
         .copied()
         .filter(|entry| entry.is_required())
         .collect();
-    if result.first() == Some(&0) && required.is_empty() {
-        return Ok(names(&listed));
-    }
     let blamed = if required.is_empty() {
         listed
     } else {
@@ -138,13 +143,16 @@ mod tests {
         )
         .unwrap();
         let read = |result: &[u8]| accepted(&manifest, result).map_err(|error| error.to_string());
-        assert_eq!(read(&[0]), Ok(vec![]));
+        assert_eq!(read(&[0]), Ok(Acceptance::Plain));
         assert_eq!(
             read(&[0, 3, 0, 1, 1]),
-            Ok(vec!["plain.s3d".into(), "marked.s3d".into()])
+            Ok(Acceptance::Warning(vec![
+                "plain.s3d".into(),
+                "marked.s3d".into()
+            ]))
         );
         // An unknown number and half a number name nothing.
-        assert_eq!(read(&[0, 9, 9, 1]), Ok(vec![]));
+        assert_eq!(read(&[0, 9, 9, 1]), Ok(Acceptance::Plain));
         assert_eq!(
             read(&[1]),
             Err("world client validation returned 01".into())
@@ -158,7 +166,10 @@ mod tests {
         assert!(error.ends_with("the server's: required.s3d"), "{error}");
         assert_eq!(
             read(&[0, 1, 1, 2, 0]),
-            Ok(vec!["marked.s3d".into(), "required.s3d".into()])
+            Ok(Acceptance::Warning(vec![
+                "marked.s3d".into(),
+                "required.s3d".into()
+            ]))
         );
     }
     use crate::{assets::AssetJob, client::ClientConfig};
