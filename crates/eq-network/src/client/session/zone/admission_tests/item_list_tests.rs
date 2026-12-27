@@ -78,7 +78,7 @@ impl Admission {
 
     fn check(&mut self) -> (u64, Option<u32>) {
         let response = self.offer(Poll::Presence);
-        assert!(response.sent.is_empty());
+        assert_eq!(response.sent, []);
         let Event::Check { prompt_id, number } = single(&response, 7) else {
             panic!("missing check")
         };
@@ -87,7 +87,7 @@ impl Admission {
 
     fn population(&mut self) -> u64 {
         let response = self.offer(Poll::Population { players: 9 });
-        assert!(response.sent.is_empty());
+        assert_eq!(response.sent, []);
         let Event::Population {
             prompt_id,
             players: 9,
@@ -113,7 +113,7 @@ fn single(result: &testing::Outcome<()>, id: u64) -> &Event {
     first
 }
 fn refused(result: &testing::Outcome<()>, id: u64, prompt: Option<u64>) {
-    assert!(result.sent.is_empty());
+    assert_eq!(result.sent, []);
     assert!(
         matches!(single(result,id),Event::Refused{prompt_id,reason} if *prompt_id==prompt && !reason.is_empty())
     );
@@ -157,12 +157,12 @@ fn status_is_distinct_from_the_players_decision_on_the_latest_offer() {
             accept: false,
         },
     );
-    assert!(no.sent.is_empty());
+    assert_eq!(no.sent, []);
     assert_eq!(single(&no, 7), &Event::Resolved { prompt_id });
     refused(&zone.act(7, join(prompt_id)), 7, Some(prompt_id));
     let finished = zone.act(7, Command::Confirm { prompt_id: check });
     assert_eq!(single(&finished, 7), &Event::Resolved { prompt_id: check });
-    assert!(finished.sent.is_empty());
+    assert_eq!(finished.sent, []);
 }
 
 #[test]
@@ -172,10 +172,10 @@ fn a_repeat_retires_the_check_until_callback_or_replacement() {
     assert_eq!(number, None);
     let repeat = zone.offer(Poll::Presence);
     packet(&repeat, [3, 0, 0, 0, 0]);
-    assert!(repeat.events.is_empty());
+    assert_eq!(repeat.events.len(), 0);
     let confirm = |prompt_id| Command::Confirm { prompt_id };
     let late = zone.act(7, confirm(first));
-    assert!(late.sent.is_empty());
+    assert_eq!(late.sent, []);
     assert_eq!(single(&late, 7), &Event::Removed { prompt_id: first });
     refused(&zone.act(7, confirm(first)), 7, Some(first));
     let old = zone.check().0;
@@ -206,7 +206,7 @@ fn numeric(zone: &mut Admission) -> (u64, u32) {
             return (prompt_id, n);
         }
         let reply = zone.act(7, Command::Confirm { prompt_id });
-        assert!(reply.sent.is_empty());
+        assert_eq!(reply.sent, []);
         assert_eq!(single(&reply, 7), &Event::Resolved { prompt_id });
     }
     panic!("numeric check never offered")
@@ -228,7 +228,7 @@ fn the_typed_number_stays_local_and_the_dialog_still_needs_confirmation() {
         );
         assert!(wrong.sent.is_empty() && wrong.events.is_empty());
         let again = zone.act(7, confirm);
-        assert!(again.sent.is_empty());
+        assert_eq!(again.sent, []);
         assert_eq!(
             single(&again, 7),
             &Event::Check {
@@ -244,7 +244,7 @@ fn the_typed_number_stays_local_and_the_dialog_still_needs_confirmation() {
             packet(&zone.offer(Poll::Presence), [3, 0, 0, 0, 0]);
         }
         let done = zone.act(7, confirm);
-        assert!(done.sent.is_empty());
+        assert_eq!(done.sent, []);
         assert_eq!(
             single(&done, 7),
             &if repeat {

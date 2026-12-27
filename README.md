@@ -124,7 +124,7 @@ each.
 | `Raiding` | Raids | Yes | Yes | – | – |
 | `RaidGroupLeaders` | Taking a raid group leader's mark from a member; no server handles it | – | – | – | – |
 | `Listing` | AFK, anonymous and roleplaying | Yes | Yes | Yes | Yes |
-| `AnsweringListPolls` | Answering P99 list presence polls; off by default | Yes | – | – | – |
+| `ItemLists` | Requesting item list status, joining and answering checks by hand | Yes | – | – | – |
 | `Rolling` | `/random` (source-derived on TAKP and Quarm, not yet checked live) | Yes | Yes | Yes | Yes |
 | `Emoting` | `/emote` (source-derived on TAKP and Quarm, not yet checked live; animations Titanium only) | Yes | Yes | Yes | Yes |
 | `Yelling` | `/yell`, a call for help to players nearby (source-derived on TAKP and Quarm, not yet checked live) | Yes | Yes | Yes | Yes |
@@ -163,11 +163,6 @@ Some capabilities depend on the session, not only on the server type:
 
 - `GameplayDepartures`: every server type lists them today while they are
   under test. Each starts off.
-- `AnsweringListPolls`: off by default (`ClientConfig::answer_list_polls`). A
-  runtime choice follows the character across zones, and returning to
-  character selection restores the startup option. Replies wait 3 to 60
-  seconds and never join a list; whether the deployed server accepts them is
-  still unverified.
 - `ChatChannels`: listed only when the world offered a chat server at login.
 - `Talking`: all chat a host asks for is paced, at most 10 lines in any 5 s
   and 12 shout, auction, out-of-character, tell, channel messages and chat

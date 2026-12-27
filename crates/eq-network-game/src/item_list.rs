@@ -104,6 +104,7 @@ pub fn repeat() -> EncodedCommand {
         body: vec![3, 0, 0, 0, 0],
     }
 }
+
 /// Application opcode for Project 1999 item lists.
 pub const OPCODE: u16 = 0x1253;
 
@@ -115,15 +116,15 @@ pub enum Poll {
         /// Number of players reported on the list.
         players: u32,
     },
-    /// A request to handle a presence check; no server captcha is carried.
+    /// A presence check. The session chooses whether to show a number.
     Presence,
 }
 
-/// Reads the fields the native receiver consumes.
+/// Reads the population or presence check from an item list message.
 ///
 /// Mode 1 needs a four-byte little-endian population after its mode byte;
-/// mode 2 consumes only its mode byte. Trailing bytes are ignored, matching
-/// that receiver. Unknown modes and truncated populations return `None`.
+/// mode 2 consumes only its mode byte. Trailing bytes are ignored.
+/// Unknown modes and truncated populations return `None`.
 #[must_use]
 pub fn decode(body: &[u8]) -> Option<Poll> {
     let (&kind, rest) = body.split_first()?;
