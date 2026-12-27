@@ -341,20 +341,22 @@ fn a_jump_in_place_records_every_frame_of_its_rise_and_fall() {
         }))
         .with_counter(TITANIUM_UPDATE_COUNTER)
         .with_history(true);
-    let heights = [2.0, 3.6, 4.6, 5.0, 4.6, 3.6, 2.0, 0.0];
+    // The first position arrives 100 ms after take-off.
+    let mut heights = [3.6, 4.6, 5.0, 4.6, 3.6, 2.0, 0.0].into_iter();
     let take_off = 1000;
     let (_, mut reports) = run(&mut motion, start, 0..take_off, |_, _| None);
     motion.jumped();
     let (_, airborne_reports) = run(&mut motion, start, take_off..4000, |step, now| {
-        let index = usize::try_from((step - take_off) / 100).ok()?;
-        let z = *heights
-            .get(index)
-            .filter(|_| step % 100 == 0 && step > take_off)?;
+        if step == take_off || !(step - take_off).is_multiple_of(100) {
+            return None;
+        }
+        let z = heights.next()?;
         let mut request = request(now, 0.0);
         request.command.mode = MovementMode::Fall;
         request.command.position.z = z;
         Some(request)
     });
+    assert_eq!(heights.len(), 0);
     reports.extend(airborne_reports);
     let airborne: Vec<Record> = reports
         .into_iter()
