@@ -475,10 +475,8 @@ fn pickup(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use eq_network_game::{
-        inventory::{InventoryItem, InventoryUpdate},
-        objects::GroundObject,
-    };
+    use crate::client::session::feature::testing::item;
+    use eq_network_game::{inventory::InventoryUpdate, objects::GroundObject};
 
     fn table() -> Objects {
         let mut world = World::new(5);
@@ -494,40 +492,10 @@ mod tests {
         std::mem::take(&mut world.objects.table)
     }
 
-    fn item(slot: InventorySlot) -> InventoryItem {
-        InventoryItem {
-            activation: eq_network_game::inventory::ItemActivation::default(),
-            scroll_spell: None,
-            book: None,
-            rules: eq_network_game::inventory::ItemPlacement::default(),
-            slot,
-            stack_count: None,
-            charges: 0,
-            bag_slots: 0,
-            augments: Default::default(),
-            details: eq_network_game::items::ItemDetails {
-                base_held_model: None,
-                equipment: None,
-                bonuses: None,
-                id: 42,
-                name: "Synthetic item".into(),
-                lore: String::new(),
-                weight_tenths: 0,
-                slots: 0,
-                classes: 0,
-                races: 0,
-                flags: vec![],
-                stats: vec![],
-                price: None,
-                icon: None,
-            },
-        }
-    }
-
     fn loaded(cursor: bool) -> Inventory {
         let mut inventory = Inventory::default();
         let items = if cursor {
-            vec![item(CURSOR)]
+            vec![item(CURSOR.0)]
         } else {
             Vec::new()
         };
@@ -566,7 +534,7 @@ mod tests {
     fn a_predicted_empty_cursor_does_not_hold_pickups_back() {
         let objects = table();
         let mut inventory = loaded(false);
-        inventory.apply(InventoryUpdate::Prediction(vec![item(InventorySlot(23))]));
+        inventory.apply(InventoryUpdate::Prediction(vec![item(23)]));
         assert_eq!(
             pickup(
                 &objects,

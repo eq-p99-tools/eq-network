@@ -241,6 +241,7 @@ pub(super) fn contradicts(inventory: &Inventory, update: &InventoryUpdate) -> bo
 #[cfg(test)]
 mod tests {
     use super::super::*;
+    use crate::client::session::feature::testing::item;
     use eq_network_game::food::FoodCommand;
     use eq_network_game::money::CoinCommand;
     use eq_network_game::{
@@ -249,11 +250,6 @@ mod tests {
         money::{Coin, CoinPlace, CoinTransfer},
     };
     use eq_network_game::{merchant::MerchantCommand, stamp::Stamp};
-
-    /// The item 42 at `slot`.
-    fn item(slot: i32) -> InventoryItem {
-        super::super::super::feature::testing::item(slot)
-    }
 
     /// An inventory that shows a move just sent, and the moves in flight.
     fn moved(
