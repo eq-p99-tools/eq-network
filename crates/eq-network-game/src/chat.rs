@@ -549,7 +549,7 @@ fn titanium_special(
     include_raw: bool,
 ) -> Result<ChatEvent> {
     ensure!(body.len() >= 24, "truncated SpecialMesg");
-    let sender = cstr(rest(body, 11)?);
+    let sender = until_nul(rest(body, 11)?);
     let offset = 11 + sender.len() + 1 + 12;
     ensure!(offset < body.len(), "truncated SpecialMesg text");
     let mut event = ChatEvent::new(opcode, body, ChannelName::System, include_raw)
@@ -615,12 +615,8 @@ fn nonzero_spawn(spawn_id: u16) -> Option<u32> {
     (spawn_id != 0).then_some(u32::from(spawn_id))
 }
 
-fn cstr(bytes: &[u8]) -> &[u8] {
-    until_nul(bytes)
-}
-
 fn text(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(cstr(bytes)).into_owned()
+    String::from_utf8_lossy(until_nul(bytes)).into_owned()
 }
 
 fn nonempty_text(bytes: &[u8]) -> Option<String> {
@@ -882,7 +878,7 @@ impl ChatEvent {
 /// `start`/`end` retain wire byte offsets, including both 0x12 delimiters.
 /// `text_start`/`text_end` address the decoded label after lossy UTF-8 conversion.
 fn message_for(layout: Reading, bytes: &[u8], include_raw: bool) -> Message {
-    let bytes = cstr(bytes);
+    let bytes = until_nul(bytes);
     let mut links = Vec::new();
     let mut readable = String::new();
     let mut plain_start = 0;

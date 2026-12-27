@@ -9,7 +9,7 @@
 //! `ClientList::SendWhoAll` (`world/clientlist.cpp`), which writes the
 //! answer field by field.
 use crate::command::EncodedCommand;
-use crate::read::{between, rest, word};
+use crate::read::{between, rest, until_nul, word};
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
 
@@ -157,7 +157,7 @@ fn string(number: u32) -> Option<u32> {
     (number != 0 && number != ANY).then_some(number)
 }
 
-/// Reads the answer's fields in order.
+/// Reads the answer's fields in order. Its errors name no field's value.
 struct Reader<'a>(&'a [u8]);
 
 impl Reader<'_> {
@@ -222,10 +222,6 @@ impl Reader<'_> {
 pub fn decode(body: &[u8]) -> Result<WhoList> {
     ensure!(body.len() >= HEADING_LENGTH, "who answer too short");
     let rule = between(body, 8, 35)?;
-    let end = rule
-        .iter()
-        .position(|byte| *byte == 0)
-        .unwrap_or(rule.len());
     let count = word(body, 60)?;
     let mut reader = Reader(rest(body, HEADING_LENGTH)?);
     let mut players = Vec::new();
@@ -236,7 +232,7 @@ pub fn decode(body: &[u8]) -> Result<WhoList> {
     }
     Ok(WhoList {
         heading: word(body, 4)?,
-        rule: String::from_utf8_lossy(between(rule, 0, end)?).into_owned(),
+        rule: String::from_utf8_lossy(until_nul(rule)).into_owned(),
         closing: word(body, 40)?,
         count,
         players,

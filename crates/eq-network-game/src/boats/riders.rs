@@ -12,7 +12,7 @@
 //! - At arrival the received profile names the vehicle; the program looks
 //!   it up among the spawns, and sends 0x3710 with the name when it is not
 //!   there (0x4aba14, 0x4a8afa).
-use crate::read::{between, rest};
+use crate::read::{between, rest, until_nul};
 use crate::{command::EncodedCommand, movement::CarrierSample, world::Position};
 use anyhow::{ensure, Result};
 use serde::Serialize;
@@ -249,10 +249,6 @@ where
         })
         .min_by_key(|(length, _)| *length)
         .map(|(_, id)| id)
-}
-
-fn until_nul(bytes: &[u8]) -> &[u8] {
-    crate::read::until_nul(bytes)
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
 //! Typed, credential-free world state decoded from Titanium zone packets.
 
+pub(crate) use crate::read::until_nul;
 use crate::read::{between, byte, half, rest, signed_word, word, words};
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
@@ -2364,9 +2365,6 @@ fn p99_compact_position(body: &[u8]) -> Result<WorldEvent> {
 #[allow(clippy::cast_possible_wrap, clippy::cast_precision_loss)]
 pub(crate) fn signed_position(value: u32) -> f32 {
     (((value & 0x7ffff) << 13) as i32 >> 13) as f32 / 8.0
-}
-pub(crate) fn until_nul(bytes: &[u8]) -> &[u8] {
-    crate::read::until_nul(bytes)
 }
 /// A spawn record's speed field, or zero for one that is not a finite,
 /// non-negative number, so a bad speed costs the spawn only its speed.

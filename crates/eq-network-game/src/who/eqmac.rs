@@ -11,9 +11,9 @@
 //!   text. The zone (`zone/worldserver.cpp`, `ServerOP_WhoAllReply`) passes
 //!   it on whole, except an answer of the heading alone, for which it sends
 //!   string [`NO_RESULTS`] instead.
-use super::{WhoFilter, WhoList, WhoPlayer, MAX_TEXT};
+use super::{Reader, WhoFilter, WhoList, WhoPlayer, MAX_TEXT};
 use crate::command::EncodedCommand;
-use crate::read::{between, half, rest, word};
+use crate::read::{between, half, rest, until_nul, word};
 use anyhow::{ensure, Context, Result};
 
 /// `OP_WhoAllRequest` (the Mac program's 0x40f4).
@@ -97,9 +97,6 @@ fn string(number: u16) -> Option<u32> {
     (number != 0 && number != u16::MAX).then_some(u32::from(number))
 }
 
-/// Reads the answer's fields in order. Its errors name no field's value.
-struct Reader<'a>(&'a [u8]);
-
 impl Reader<'_> {
     fn short(&mut self) -> Result<u16> {
         let (bytes, rest) = self
@@ -110,30 +107,10 @@ impl Reader<'_> {
         Ok(u16::from_le_bytes(*bytes))
     }
 
-    fn word(&mut self) -> Result<u32> {
-        let (bytes, rest) = self
-            .0
-            .split_first_chunk::<4>()
-            .context("who answer ends inside a number")?;
-        self.0 = rest;
-        Ok(u32::from_le_bytes(*bytes))
-    }
-
-    fn text(&mut self) -> Result<String> {
-        let end = self
-            .0
-            .iter()
-            .position(|byte| *byte == 0)
-            .context("who answer ends inside a name")?;
-        let text = String::from_utf8_lossy(between(self.0, 0, end)?).into_owned();
-        self.0 = rest(self.0, end + 1)?;
-        Ok(text)
-    }
-
     /// One player's record: format, account string, name, rank, guild,
     /// status, an unknown word, the flag (12314 LFG), zone string, zone,
     /// class, level, race, account and the ending word (211).
-    fn player(&mut self) -> Result<WhoPlayer> {
+    fn eqmac_player(&mut self) -> Result<WhoPlayer> {
         let line = self.short()?;
         let pid = self.short()?;
         let name = self.text()?;
@@ -145,7 +122,7 @@ impl Reader<'_> {
         self.short()?;
         let tag = string(self.short()?);
         let zone_line = self.short()?;
-        let zone = self.word()?;
+        let zone = self.number()?;
         let class = u32::from(self.short()?);
         let level = u32::from(self.short()?);
         let race = u32::from(self.short()?);
@@ -179,20 +156,16 @@ impl Reader<'_> {
 pub fn decode(body: &[u8]) -> Result<WhoList> {
     ensure!(body.len() >= HEADING_LENGTH, "who answer too short");
     let rule = between(body, 6, 33)?;
-    let end = rule
-        .iter()
-        .position(|byte| *byte == 0)
-        .unwrap_or(rule.len());
     let count = word(body, 48)?;
     let listed = half(body, 56)?;
     let mut reader = Reader(rest(body, HEADING_LENGTH)?);
     let mut players = Vec::new();
     while players.len() < usize::from(listed) && reader.0.iter().any(|byte| *byte != 0) {
-        players.push(reader.player()?);
+        players.push(reader.eqmac_player()?);
     }
     Ok(WhoList {
         heading: wide(half(body, 4)?),
-        rule: String::from_utf8_lossy(between(rule, 0, end)?).into_owned(),
+        rule: String::from_utf8_lossy(until_nul(rule)).into_owned(),
         closing: wide(half(body, 36)?),
         count,
         players,

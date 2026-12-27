@@ -4,7 +4,7 @@
 //! `mac.cpp`, `common/eq_packet_structs.h`, and `common/packet_functions.cpp`.
 //! Decoders retain only presentation fields, never the full character profile.
 
-use crate::read::{between, byte, half, rest, signed_half, signed_word, word, words};
+use crate::read::{between, byte, half, rest, signed_half, signed_word, until_nul, word, words};
 use crate::{
     command::EncodedCommand,
     spells::SpellUpdate,
@@ -558,7 +558,7 @@ fn decoded_group(data: &[u8]) -> Result<Option<crate::group::GroupUpdate>> {
         data.len() == PROFILE_SIZE,
         "unexpected EQMac profile layout"
     );
-    let player = String::from_utf8_lossy(cstr(between(data, 6, 70)?));
+    let player = String::from_utf8_lossy(until_nul(between(data, 6, 70)?));
     Ok(crate::group::profile_members(
         between(data, PROFILE_GROUP.start, PROFILE_GROUP.end)?,
         &player,
@@ -587,11 +587,11 @@ fn decoded_profile(data: &[u8], character: &str) -> Result<PlayerState> {
         "unexpected EQMac profile layout"
     );
     ensure!(
-        cstr(between(data, 6, 70)?).eq_ignore_ascii_case(character.as_bytes()),
+        until_nul(between(data, 6, 70)?).eq_ignore_ascii_case(character.as_bytes()),
         "profile character mismatch"
     );
     Ok(PlayerState {
-        name: String::from_utf8_lossy(cstr(between(data, 6, 70)?)).into_owned(),
+        name: String::from_utf8_lossy(until_nul(between(data, 6, 70)?)).into_owned(),
         titanium_environment: None,
         titanium_profile_type: None,
         titanium_profile_expansions: None,
@@ -738,7 +738,7 @@ pub struct OwnSpawn {
 pub fn own_spawn(body: &[u8], character: &str) -> Result<OwnSpawn> {
     ensure!(body.len() == 356, "unexpected EQMac own-spawn layout");
     ensure!(
-        cstr(between(body, 5, 69)?).eq_ignore_ascii_case(character.as_bytes()),
+        until_nul(between(body, 5, 69)?).eq_ignore_ascii_case(character.as_bytes()),
         "own-spawn character mismatch"
     );
     Ok(OwnSpawn {
@@ -801,7 +801,7 @@ fn spawn_record(record: &[u8; SPAWN_SIZE]) -> Result<SpawnState> {
     Ok(SpawnState {
         class: Some(server_class(record[87])),
         spawn_id,
-        name: String::from_utf8_lossy(cstr(&record[127..191])).into_owned(),
+        name: String::from_utf8_lossy(until_nul(&record[127..191])).into_owned(),
         kind: match record[86] {
             0 | 10 => SpawnKind::Player,
             1 => SpawnKind::Npc,
@@ -1138,9 +1138,6 @@ fn valid_id(value: u32) -> Result<u16> {
     let id = u16::try_from(value).context("EQMac spawn ID out of range")?;
     ensure!(id != 0, "zero EQMac spawn ID");
     Ok(id)
-}
-fn cstr(bytes: &[u8]) -> &[u8] {
-    crate::read::until_nul(bytes)
 }
 fn float(bytes: &[u8], at: usize) -> Result<f32> {
     let value = crate::read::float(bytes, at)?;

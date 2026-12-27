@@ -83,7 +83,7 @@ use super::{
 };
 use crate::{assets::AssetSource, transport::Application};
 use anyhow::{bail, ensure, Context, Result};
-use eq_network_game::zoning;
+use eq_network_game::{read::until_nul as cstr, zoning};
 use servers::Shield;
 use std::{
     sync::mpsc::Receiver,
@@ -359,9 +359,6 @@ fn put_string(destination: &mut [u8], value: &str) -> Result<()> {
     );
     destination[..value.len()].copy_from_slice(value.as_bytes());
     Ok(())
-}
-fn cstr(bytes: &[u8]) -> &[u8] {
-    &bytes[..bytes.iter().position(|&v| v == 0).unwrap_or(bytes.len())]
 }
 fn le32(bytes: &[u8]) -> u32 {
     u32::from_le_bytes(bytes.try_into().unwrap())
