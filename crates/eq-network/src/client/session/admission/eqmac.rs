@@ -216,10 +216,10 @@ impl Admission for EqMacAdmission {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::client::session::feature::testing::RecordingTransport;
     use crate::client::{session::Events, ClientConfig};
     use eq_network_game::{stamp::Admitted, zoning::ZoningAnswer};
     use eq_network_game::{stamp::Stamp, zoning::ZoningCommand};
-    use eq_network_transport::Transport;
     use std::time::Instant;
 
     /// The codec crate's synthetic, encrypted profile for "Example".
@@ -231,35 +231,12 @@ mod tests {
     /// The same synthetic profile, with unrepresentable current zone 70000 and bind 4.
     const PROFILE_ZONE_UNKNOWN: &str = "f72425a992f31887d3977ec9661b7d83908d407bae54ac5bcba0032b4ac0a8c079852dfd5240c5dca93139f3ca5b19666288bfeff8f0e41933556e60b7563aa605d2003a4aeb5df71bdf4fa55668a072a9db041022d540945b3df48ac984564f5e6f03a7ea0908";
 
-    /// A connection that remembers what the client sent.
-    #[derive(Default)]
-    struct Recorded(Vec<(u16, Vec<u8>)>);
-
-    impl Transport for Recorded {
-        fn send(&mut self, opcode: u16, body: &[u8]) -> Result<()> {
-            self.0.push((opcode, body.to_vec()));
-            Ok(())
-        }
-
-        fn receive(&mut self) -> Result<Option<Application>> {
-            Ok(None)
-        }
-
-        fn close(&mut self) -> Result<()> {
-            Ok(())
-        }
-
-        fn last_received_seconds(&self) -> u64 {
-            0
-        }
-    }
-
     /// Decode a synthetic profile through the handshake for feature tests.
     fn admitted_profile(profile: &str) -> World {
         let config = ClientConfig::new("ACCOUNT", "PASSWORD", "Test Server", "Example");
         let mut handler = |_| Ok(());
         let mut log = Events::new(&config, &mut handler);
-        let mut wire = Recorded::default();
+        let mut wire = RecordingTransport::default();
         let mut world = World::new(5);
         let mut shield = None;
         let mut checksums = [];
@@ -358,7 +335,7 @@ mod tests {
         let config = ClientConfig::new("ACCOUNT", "PASSWORD", "Test Server", "Example");
         let mut handler = |_| Ok(());
         let mut log = Events::new(&config, &mut handler);
-        let mut wire = Recorded::default();
+        let mut wire = RecordingTransport::default();
         let mut world = World::new(5);
         let mut shield = None;
         let mut checksums = [];
@@ -437,7 +414,7 @@ mod tests {
         // Once complete, the handshake takes nothing more.
         assert!(read(&mut admission, &mut world, ZONE_AVATAR_READY, &[]).is_none());
         drop(read);
-        let sent: Vec<u16> = wire.0.iter().map(|(opcode, _)| *opcode).collect();
+        let sent: Vec<u16> = wire.packets.iter().map(|(opcode, _)| *opcode).collect();
         assert_eq!(
             sent,
             [
@@ -451,7 +428,7 @@ mod tests {
                 ZONE_CLIENT_UPDATE,
             ]
         );
-        assert_eq!(wire.0[6].1, quarm::dll_version_message(false));
+        assert_eq!(wire.packets[6].1, quarm::dll_version_message(false));
     }
 
     #[test]
@@ -459,7 +436,7 @@ mod tests {
         let config = ClientConfig::new("ACCOUNT", "PASSWORD", "Test Server", "Example");
         let mut handler = |_| Ok(());
         let mut log = Events::new(&config, &mut handler);
-        let mut wire = Recorded::default();
+        let mut wire = RecordingTransport::default();
         let mut world = World::new(5);
         let mut shield = None;
         let mut checksums = [];

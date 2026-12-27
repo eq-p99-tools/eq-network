@@ -1,25 +1,7 @@
 use super::super::{login::Credentials, CharacterSession, ZoneExit};
 use super::*;
+use crate::client::session::feature::testing::RecordingTransport;
 use crate::client::{CancellationToken, ClientConfig, ClientEvent, ClientIdentity, ServerProtocol};
-use eq_network_transport::{Application, Transport};
-
-#[derive(Default)]
-struct Sent(Vec<(u16, Vec<u8>)>);
-impl Transport for Sent {
-    fn send(&mut self, opcode: u16, body: &[u8]) -> Result<()> {
-        self.0.push((opcode, body.to_vec()));
-        Ok(())
-    }
-    fn receive(&mut self) -> Result<Option<Application>> {
-        Ok(None)
-    }
-    fn close(&mut self) -> Result<()> {
-        Ok(())
-    }
-    fn last_received_seconds(&self) -> u64 {
-        0
-    }
-}
 
 fn p99() -> &'static dyn ServerType {
     super::super::servers::server_type(ServerProtocol::Project1999)
@@ -85,7 +67,7 @@ fn send_due(
     context: &CharacterSession<'_>,
     replies: &mut Replies,
     now: Instant,
-    sent: &mut Sent,
+    sent: &mut RecordingTransport,
     log: &mut Events<'_>,
 ) {
     replies
@@ -112,7 +94,7 @@ fn camped_character_does_not_enable_replies_for_the_next_character() {
             assert_eq!(context.config.character, "");
             "Second".clone_into(&mut context.config.character);
             let mut replies = Replies::default();
-            let mut sent = Sent::default();
+            let mut sent = RecordingTransport::default();
             if host_sent_off {
                 set_choice(&context, &mut replies, 2, 2, false, &mut log);
             }
@@ -120,7 +102,7 @@ fn camped_character_does_not_enable_replies_for_the_next_character() {
             presence_poll(&context, &mut replies, early, &mut log);
             send_due(&context, &mut replies, early + wait, &mut sent, &mut log);
             assert!(
-                sent.0.is_empty(),
+                sent.packets.is_empty(),
                 "the first character's choice cannot answer for the second"
             );
 
@@ -128,15 +110,21 @@ fn camped_character_does_not_enable_replies_for_the_next_character() {
             set_choice(&context, &mut replies, 1, 2, true, &mut log);
             presence_poll(&context, &mut replies, stale, &mut log);
             send_due(&context, &mut replies, stale + wait, &mut sent, &mut log);
-            assert!(sent.0.is_empty(), "the old admission cannot enable replies");
+            assert!(
+                sent.packets.is_empty(),
+                "the old admission cannot enable replies"
+            );
 
             let fresh = stale + wait;
             set_choice(&context, &mut replies, 2, 2, true, &mut log);
             send_due(&context, &mut replies, fresh, &mut sent, &mut log);
-            assert!(sent.0.is_empty(), "enabling cannot answer a prior poll");
+            assert!(
+                sent.packets.is_empty(),
+                "enabling cannot answer a prior poll"
+            );
             presence_poll(&context, &mut replies, fresh, &mut log);
             send_due(&context, &mut replies, fresh + wait, &mut sent, &mut log);
-            assert_eq!(sent.0, [(0x1253, vec![3, 0, 0, 0, 0])]);
+            assert_eq!(sent.packets, [(0x1253, vec![3, 0, 0, 0, 0])]);
         });
     }
 }
@@ -159,12 +147,12 @@ fn same_character_transfers_keep_choice_without_the_old_zone_timer() {
             context.on_zone_exit(&exit);
             assert_eq!(context.config.character, "Tester");
             let mut replies = Replies::default();
-            let mut sent = Sent::default();
+            let mut sent = RecordingTransport::default();
             send_due(&context, &mut replies, now + wait, &mut sent, &mut log);
-            assert_eq!(sent.0, Vec::<(u16, Vec<u8>)>::new());
+            assert_eq!(sent.packets, Vec::<(u16, Vec<u8>)>::new());
             presence_poll(&context, &mut replies, now + wait, &mut log);
             send_due(&context, &mut replies, now + wait * 2, &mut sent, &mut log);
-            assert_eq!(sent.0, [(0x1253, vec![3, 0, 0, 0, 0])]);
+            assert_eq!(sent.packets, [(0x1253, vec![3, 0, 0, 0, 0])]);
         });
     }
 }
@@ -178,11 +166,11 @@ fn new_characters_start_with_the_explicit_library_opt_in() {
         let mut log = Events::new(&config, &mut handler);
         let now = Instant::now();
         let wait = Duration::from_secs(61);
-        let mut sent = Sent::default();
+        let mut sent = RecordingTransport::default();
         let mut first = Replies::default();
         presence_poll(&context, &mut first, now, &mut log);
         send_due(&context, &mut first, now + wait, &mut sent, &mut log);
-        assert_eq!(sent.0, [(0x1253, vec![3, 0, 0, 0, 0])]);
+        assert_eq!(sent.packets, [(0x1253, vec![3, 0, 0, 0, 0])]);
         set_choice(&context, &mut first, 1, 1, false, &mut log);
         assert!(!context.answer_list_polls.get());
 
@@ -192,7 +180,7 @@ fn new_characters_start_with_the_explicit_library_opt_in() {
         presence_poll(&context, &mut second, now + wait, &mut log);
         send_due(&context, &mut second, now + wait * 2, &mut sent, &mut log);
         assert_eq!(
-            sent.0,
+            sent.packets,
             [(0x1253, vec![3, 0, 0, 0, 0]), (0x1253, vec![3, 0, 0, 0, 0])]
         );
     });
@@ -211,7 +199,7 @@ fn only_opted_in_presence_polls_owe_one_delayed_reply() {
     let p99 = super::super::servers::server_type(ServerProtocol::Project1999);
     let mut replies = Replies::default();
     let now = Instant::now();
-    let mut sent = Sent::default();
+    let mut sent = RecordingTransport::default();
     replies
         .observe(p99, false, 0x1253, &[2], now, &mut log)
         .unwrap();
@@ -234,12 +222,12 @@ fn only_opted_in_presence_polls_owe_one_delayed_reply() {
             &mut log,
         )
         .unwrap();
-    assert_eq!(sent.0, []);
+    assert_eq!(sent.packets, []);
     replies.tick(due, true, &mut sent, &mut log).unwrap();
     replies
         .tick(due + Duration::from_secs(600), true, &mut sent, &mut log)
         .unwrap();
-    assert_eq!(sent.0, [(0x1253, vec![3, 0, 0, 0, 0])]);
+    assert_eq!(sent.packets, [(0x1253, vec![3, 0, 0, 0, 0])]);
     assert!(events
         .iter()
         .all(|event| matches!(event, ClientEvent::Diagnostic(_))));
@@ -255,7 +243,7 @@ fn replacement_disable_and_lifecycle_changes_cancel_old_answers() {
     let mut replies = Replies::default();
     let enabled = Cell::new(true);
     let now = Instant::now();
-    let mut sent = Sent::default();
+    let mut sent = RecordingTransport::default();
     for body in [&[1, 0, 0, 0, 0][..], &[1], &[255]] {
         replies
             .observe(p99, true, 0x1253, &[2], now, &mut log)
@@ -305,7 +293,7 @@ fn replacement_disable_and_lifecycle_changes_cancel_old_answers() {
         .tick(now + Duration::from_secs(600), false, &mut sent, &mut log)
         .unwrap();
     assert!(replies.due.is_none());
-    assert_eq!(sent.0, []);
+    assert_eq!(sent.packets, []);
     assert!(!replies
         .observe(eqemu, true, 0x1253, &[2], now, &mut log)
         .unwrap());

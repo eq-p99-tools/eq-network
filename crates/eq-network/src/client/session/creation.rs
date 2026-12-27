@@ -222,33 +222,11 @@ fn told(name: String, outcome: CreationOutcome, log: &mut Events<'_>) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::client::session::feature::testing::RecordingTransport;
     use crate::client::ClientConfig;
     use eq_network_game::creation::{
         APPROVE_NAME_OPCODE, CREATE_OPCODE, EQMAC_APPROVE_NAME_OPCODE, EQMAC_CREATE_OPCODE,
     };
-
-    /// A connection that keeps what the client sent.
-    #[derive(Default)]
-    struct Kept(Vec<(u16, Vec<u8>)>);
-
-    impl Transport for Kept {
-        fn send(&mut self, opcode: u16, body: &[u8]) -> Result<()> {
-            self.0.push((opcode, body.to_vec()));
-            Ok(())
-        }
-
-        fn receive(&mut self) -> Result<Option<crate::transport::Application>> {
-            Ok(None)
-        }
-
-        fn close(&mut self) -> Result<()> {
-            Ok(())
-        }
-
-        fn last_received_seconds(&self) -> u64 {
-            0
-        }
-    }
 
     /// A human cleric of Rodcet Nife starting in North Qeynos.
     fn cleric() -> NewCharacter {
@@ -277,7 +255,7 @@ mod tests {
             Ok(())
         };
         let mut log = Events::new(&config, &mut handler);
-        let mut kept = Kept::default();
+        let mut kept = RecordingTransport::default();
         let attempt = Creating::start(Some(&EqMac), cleric(), &mut kept, &mut log)
             .unwrap()
             .expect("the name goes to the world");
@@ -301,7 +279,11 @@ mod tests {
             )
             .unwrap();
         drop(log);
-        let sent: Vec<(u16, usize)> = kept.0.iter().map(|(op, body)| (*op, body.len())).collect();
+        let sent: Vec<(u16, usize)> = kept
+            .packets
+            .iter()
+            .map(|(op, body)| (*op, body.len()))
+            .collect();
         assert_eq!(
             sent,
             [(EQMAC_APPROVE_NAME_OPCODE, 76), (EQMAC_CREATE_OPCODE, 8452)]
@@ -321,7 +303,7 @@ mod tests {
             Ok(())
         };
         let mut log = Events::new(&config, &mut handler);
-        let mut kept = Kept::default();
+        let mut kept = RecordingTransport::default();
         let mut attempt = Creating::start(Some(&EqMac), cleric(), &mut kept, &mut log)
             .unwrap()
             .unwrap();
@@ -341,12 +323,12 @@ mod tests {
             Ok(())
         };
         let mut log = Events::new(&config, &mut handler);
-        let mut kept = Kept::default();
+        let mut kept = RecordingTransport::default();
         // A server type that creates no characters sends nothing.
         assert!(Creating::start(None, cleric(), &mut kept, &mut log)
             .unwrap()
             .is_none());
-        assert_eq!(kept.0.len(), 0, "{:?}", kept.0);
+        assert_eq!(kept.packets.len(), 0, "{:?}", kept.packets);
         // On both generations, a refused name ends the attempt, and so does
         // a refused creation, which the world reports on the same opcode
         // after the name was approved: TAKP's world sent 1, then 0.
@@ -370,7 +352,7 @@ mod tests {
                 .is_none());
         }
         drop(log);
-        let sent: Vec<u16> = kept.0.iter().map(|(opcode, _)| *opcode).collect();
+        let sent: Vec<u16> = kept.packets.iter().map(|(opcode, _)| *opcode).collect();
         assert_eq!(
             sent,
             [

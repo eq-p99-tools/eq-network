@@ -81,25 +81,8 @@ pub(in crate::client::session) fn answer(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::client::session::feature::testing::RecordingTransport;
     use crate::client::ClientConfig;
-
-    #[derive(Default)]
-    struct Sent(Vec<(u16, Vec<u8>)>);
-    impl Transport for Sent {
-        fn send(&mut self, opcode: u16, body: &[u8]) -> Result<()> {
-            self.0.push((opcode, body.into()));
-            Ok(())
-        }
-        fn receive(&mut self) -> Result<Option<crate::transport::Application>> {
-            Ok(None)
-        }
-        fn close(&mut self) -> Result<()> {
-            Ok(())
-        }
-        fn last_received_seconds(&self) -> u64 {
-            0
-        }
-    }
 
     #[test]
     fn late_and_unsolicited_answers_cannot_complete_another_request() {
@@ -110,7 +93,7 @@ mod tests {
             Ok(())
         };
         let mut log = Events::new(&config, &mut handler);
-        let mut wire = Sent::default();
+        let mut wire = RecordingTransport::default();
         let mut suggestions = Suggestions::default();
         suggestions
             .request((7, 10, 1, 0), &mut wire, &mut log)
@@ -125,8 +108,8 @@ mod tests {
         suggestions
             .request((8, 12, 1, 0), &mut wire, &mut log)
             .unwrap();
-        assert_eq!(wire.0.len(), 1);
-        let mut reply = wire.0[0].1.clone();
+        assert_eq!(wire.packets.len(), 1);
+        let mut reply = wire.packets[0].1.clone();
         reply[8..16].copy_from_slice(b"Testhero");
         suggestions.receive(&reply, &mut log).unwrap();
         suggestions.receive(&reply, &mut log).unwrap();
@@ -155,9 +138,9 @@ mod tests {
                 (8, 13, Some("Testhero".into()))
             ]
         );
-        assert_eq!(wire.0.len(), 2);
+        assert_eq!(wire.packets.len(), 2);
         assert!(wire
-            .0
+            .packets
             .iter()
             .all(|(opcode, body)| *opcode == names::OPCODE && body.len() == 72));
     }

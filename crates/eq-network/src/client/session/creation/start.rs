@@ -28,24 +28,7 @@ impl StartChoice {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[derive(Default)]
-    struct Sent(Vec<(u16, Vec<u8>)>);
-    impl Transport for Sent {
-        fn send(&mut self, opcode: u16, body: &[u8]) -> Result<()> {
-            self.0.push((opcode, body.into()));
-            Ok(())
-        }
-        fn receive(&mut self) -> Result<Option<crate::transport::Application>> {
-            Ok(None)
-        }
-        fn close(&mut self) -> Result<()> {
-            Ok(())
-        }
-        fn last_received_seconds(&self) -> u64 {
-            0
-        }
-    }
+    use crate::client::session::feature::testing::RecordingTransport;
 
     #[test]
     fn tutorial_choice_belongs_only_to_the_created_character_and_first_entry() {
@@ -57,13 +40,13 @@ mod tests {
             (false, false, "Testhero", 0),
         ] {
             let mut start = StartChoice::default();
-            let mut wire = Sent::default();
+            let mut wire = RecordingTransport::default();
             start.created(offered, ("Testhero".into(), tutorial));
             start.enter(selected, &mut wire).unwrap();
             start.enter(selected, &mut wire).unwrap();
-            assert_eq!(wire.0.len(), packets);
+            assert_eq!(wire.packets.len(), packets);
             assert!(wire
-                .0
+                .packets
                 .iter()
                 .all(|(op, body)| *op == 0x5072 && body == &[0; 2056]));
         }

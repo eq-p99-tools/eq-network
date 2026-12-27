@@ -279,33 +279,10 @@ impl Admission for Rof2Admission {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::client::session::feature::testing::RecordingTransport;
     use crate::client::{ClientConfig, Events};
     use crate::world::PlayerState;
     use eq_network_game::rof2_player::samples::{profile_body, spawn_body, Sample};
-    use eq_network_transport::Transport;
-
-    /// A connection that remembers what the client sent, bodies and all.
-    #[derive(Default)]
-    struct Wire(Vec<(u16, Vec<u8>)>);
-
-    impl Transport for Wire {
-        fn send(&mut self, opcode: u16, body: &[u8]) -> Result<()> {
-            self.0.push((opcode, body.to_vec()));
-            Ok(())
-        }
-
-        fn receive(&mut self) -> Result<Option<Application>> {
-            Ok(None)
-        }
-
-        fn close(&mut self) -> Result<()> {
-            Ok(())
-        }
-
-        fn last_received_seconds(&self) -> u64 {
-            0
-        }
-    }
 
     /// Packets by number and body.
     type Packets = Vec<(u16, Vec<u8>)>;
@@ -330,7 +307,7 @@ mod tests {
         let config = ClientConfig::new("ACCOUNT", "PASSWORD", "Test Server", "Tester");
         let mut handler = |_| Ok(());
         let mut log = Events::new(&config, &mut handler);
-        let mut wire = Wire::default();
+        let mut wire = RecordingTransport::default();
         let mut world = World::new(5);
         let mut shield = None;
         let mut checksums = [];
@@ -380,7 +357,7 @@ mod tests {
             kept.push(admission.kept());
         }
         drop(read);
-        (player, wire.0, kept)
+        (player, wire.packets, kept)
     }
 
     /// [`run_on`] with nothing after the entry.

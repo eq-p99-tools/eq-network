@@ -1032,6 +1032,31 @@ pub(super) mod testing {
         .unwrap()
     }
 
+    /// Records each transport send in order and receives no packets.
+    #[derive(Default)]
+    pub(in crate::client::session) struct RecordingTransport {
+        pub(in crate::client::session) packets: Vec<(u16, Vec<u8>)>,
+    }
+
+    impl eq_network_transport::Transport for RecordingTransport {
+        fn send(&mut self, opcode: u16, body: &[u8]) -> Result<()> {
+            self.packets.push((opcode, body.to_vec()));
+            Ok(())
+        }
+
+        fn receive(&mut self) -> Result<Option<eq_network_transport::Application>> {
+            Ok(None)
+        }
+
+        fn close(&mut self) -> Result<()> {
+            Ok(())
+        }
+
+        fn last_received_seconds(&self) -> u64 {
+            0
+        }
+    }
+
     /// A sink that keeps what features send, reliably or not.
     #[derive(Default)]
     struct Recorder {

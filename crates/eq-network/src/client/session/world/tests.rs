@@ -1,5 +1,6 @@
 use super::*;
 use crate::chat;
+use crate::client::session::feature::testing::RecordingTransport;
 use crate::client::ClientConfig;
 use crate::p99::{self, WorldCodec};
 
@@ -99,30 +100,6 @@ fn unknown_asset_warning_reaches_the_host_without_aborting_the_response() {
 fn the_world_owes_its_machine_account_once_a_week_and_only_to_p99() {
     use crate::client::{CancellationToken, ServerProtocol};
     use eq_network_game::sysinfo::{Machine, SysInfo, OPCODE, RECORD_BYTES};
-    use eq_network_transport::{Application, Transport};
-
-    /// A connection that remembers what the client sent, body and all.
-    #[derive(Default)]
-    struct Sent(Vec<(u16, Vec<u8>)>);
-
-    impl Transport for Sent {
-        fn send(&mut self, opcode: u16, body: &[u8]) -> Result<()> {
-            self.0.push((opcode, body.to_vec()));
-            Ok(())
-        }
-
-        fn receive(&mut self) -> Result<Option<Application>> {
-            Ok(None)
-        }
-
-        fn close(&mut self) -> Result<()> {
-            Ok(())
-        }
-
-        fn last_received_seconds(&self) -> u64 {
-            0
-        }
-    }
 
     /// A machine never reported from, measured as a test machine.
     #[derive(Debug)]
@@ -180,7 +157,7 @@ fn the_world_owes_its_machine_account_once_a_week_and_only_to_p99() {
     };
     let mut log = Events::new(&config, &mut handler);
     let p99 = servers::server_type(ServerProtocol::Project1999);
-    let mut wire = Sent::default();
+    let mut wire = RecordingTransport::default();
 
     // The official weekly report, owed: it goes out on the world
     // connection as the 344-byte record the capture shows, once.
@@ -201,9 +178,9 @@ fn the_world_owes_its_machine_account_once_a_week_and_only_to_p99() {
     .unwrap();
     report_the_machine(&mut wire, p99, &context_for(&quiet), &mut log).unwrap();
 
-    assert_eq!(wire.0.len(), 1, "one report, then the week's silence");
-    assert_eq!(wire.0[0].0, OPCODE);
-    assert_eq!(wire.0[0].1.len(), RECORD_BYTES);
+    assert_eq!(wire.packets.len(), 1, "one report, then the week's silence");
+    assert_eq!(wire.packets[0].0, OPCODE);
+    assert_eq!(wire.packets[0].1.len(), RECORD_BYTES);
     assert_eq!(received.len(), 1);
     assert!(matches!(
         received[0],
@@ -330,29 +307,6 @@ fn requested_measurements_preserve_full_crc1_and_manifest_response_bytes() {
     );
     std::fs::remove_dir_all(directory).unwrap();
 }
-/// A connection that keeps what the client sent.
-#[derive(Default)]
-struct Kept(Vec<(u16, Vec<u8>)>);
-
-impl eq_network_transport::Transport for Kept {
-    fn send(&mut self, opcode: u16, body: &[u8]) -> Result<()> {
-        self.0.push((opcode, body.to_vec()));
-        Ok(())
-    }
-
-    fn receive(&mut self) -> Result<Option<crate::transport::Application>> {
-        Ok(None)
-    }
-
-    fn close(&mut self) -> Result<()> {
-        Ok(())
-    }
-
-    fn last_received_seconds(&self) -> u64 {
-        0
-    }
-}
-
 #[test]
 fn the_world_login_carries_the_account_and_key_and_starts_p99s_protection() {
     let credentials = Credentials {
@@ -363,7 +317,7 @@ fn the_world_login_carries_the_account_and_key_and_starts_p99s_protection() {
         (crate::client::ServerProtocol::Project1999, false),
         (crate::client::ServerProtocol::EqEmu, true),
     ] {
-        let mut kept = Kept::default();
+        let mut kept = RecordingTransport::default();
         let shield = open_world(
             &mut kept,
             servers::server_type(protocol),
@@ -376,7 +330,7 @@ fn the_world_login_carries_the_account_and_key_and_starts_p99s_protection() {
             shield.is_some(),
             protocol == crate::client::ServerProtocol::Project1999
         );
-        let (opcode, body) = &kept.0[0];
+        let (opcode, body) = &kept.packets[0];
         assert_eq!(*opcode, 0x4dd0);
         assert_eq!(body.len(), 464);
         assert_eq!(&body[..5], b"12345");
@@ -732,9 +686,9 @@ fn entering_names_the_character_in_its_72_byte_field() {
     let config = ClientConfig::new("ACCOUNT", "PASSWORD", "Test Server", "Tester");
     let mut handler = |_| Ok(());
     let mut log = Events::new(&config, &mut handler);
-    let mut kept = Kept::default();
+    let mut kept = RecordingTransport::default();
     enter_character(&mut kept, "Tester", &mut log).unwrap();
-    let (opcode, body) = &kept.0[0];
+    let (opcode, body) = &kept.packets[0];
     assert_eq!(*opcode, 0x7cba);
     assert_eq!(body.len(), 72);
     assert_eq!(cstr(&body[..64]), b"Tester");
