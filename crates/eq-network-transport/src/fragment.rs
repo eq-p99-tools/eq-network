@@ -69,9 +69,8 @@ impl FragmentAssembler {
             // An old retransmission cannot replace the current header.
             return None;
         };
-        self.fragments
-            .entry(seq)
-            .or_insert_with(|| payload.to_vec());
+        // A retransmission replaces a short copy without counting it twice.
+        self.fragments.insert(seq, payload.to_vec());
 
         let total_len = self.total_len? as usize;
         if self.contiguous_len() >= total_len {
@@ -224,6 +223,18 @@ mod tests {
         assert_eq!(assembler.add(u16::MAX, &parts[0]), None);
         assert_eq!(assembler.add(3, &parts[3]), None);
         assert_eq!(assembler.add(2, &parts[2]), Some(bytes));
+    }
+
+    #[test]
+    fn retransmissions_can_complete_short_copies() {
+        let parts = build_fragments(&payload(), 10, 16).unwrap();
+        let mut assembler = FragmentAssembler::default();
+        assert_eq!(assembler.add(10, &parts[0][..8]), None);
+        assert_eq!(assembler.add(10, &parts[0]), None);
+        assert_eq!(assembler.add(11, &parts[1][..6]), None);
+        assert_eq!(assembler.add(11, &parts[1]), None);
+        assert_eq!(assembler.add(12, &parts[2]), None);
+        assert_eq!(assembler.add(13, &parts[3]), Some(payload()));
     }
 
     #[test]

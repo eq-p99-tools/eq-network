@@ -15,6 +15,16 @@ Application opcodes and packet bodies belong in the login and game crates.
 | [`eq-network-login`](https://crates.io/crates/eq-network-login) | Login, server-list, and world-selection codecs built on the transport crate. |
 | [`eq-network-game`](https://crates.io/crates/eq-network-game) | World and zone codecs used by the high-level client. |
 
+## Reassembling a single application
+
+Use `FragmentAssembler::starting_at(first_seq)` if a continuation can arrive
+before the header. Supply the expected first reliable sequence from the
+transport, and pass only fragments of that application. The default assembler
+expects the header first. Both accept reordered continuations within the
+forward half of the sequence space. Completion and `reset` clear the expected
+sequence. Read the application opcode from the assembled bytes since the
+first arrival can be a continuation.
+
 ## Testing over a bad connection
 
 `src/bad_link.rs` simulates delay, jitter, loss, duplicates, reordering and
