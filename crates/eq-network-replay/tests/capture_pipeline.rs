@@ -249,9 +249,9 @@ fn a_cut_clip_loses_names_words_and_addresses() {
     );
     assert_eq!(report.texts, 1);
     let text = clip.to_text();
-    assert!(!text.contains(&hex_of("Examplar")));
-    assert!(!text.contains(&hex_of("192.168")));
-    assert!(!text.contains(&hex_of("tonight")));
+    assert!(!text.contains(&hex::encode("Examplar")));
+    assert!(!text.contains(&hex::encode("192.168")));
+    assert!(!text.contains(&hex::encode("tonight")));
     assert_eq!(
         clip.packets
             .iter()
@@ -277,8 +277,4 @@ fn a_cut_clip_loses_names_words_and_addresses() {
         text,
         "BLESS=1 rewrites the kept clip"
     );
-}
-
-fn hex_of(text: &str) -> String {
-    hex::encode(text)
 }
