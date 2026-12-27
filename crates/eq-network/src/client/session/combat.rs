@@ -197,13 +197,10 @@ impl Feature for Combat {
         if let Message::Event(event) = message {
             if world.owns_death(event) {
                 *world.attacking.write(&OWNER) = false;
+                if let Some(shots) = &mut self.shots {
+                    shots.reset();
+                }
             }
-        }
-        let (Some(shots), Message::Event(event)) = (&mut self.shots, message) else {
-            return Ok(());
-        };
-        if world.owns_death(event) {
-            shots.reset();
         }
         Ok(())
     }
