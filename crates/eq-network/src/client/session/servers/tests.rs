@@ -763,12 +763,20 @@ fn p99_and_eqemu_provide_every_feature_one_each() {
     // Both Titanium policies retain the verified own-player stun timer,
     // and both read the AA facts the air counter needs (6.491).
     for (protocol, count) in [
-        (ServerProtocol::Project1999, 50),
+        (ServerProtocol::Project1999, 51),
         (ServerProtocol::EqEmu, 56),
     ] {
         let server = server_type(protocol);
         let setup = Setup::new("Tester", AutoEat::default());
-        assert_eq!(server.features(&setup).len(), count, "{protocol:?}");
+        let features = server.features(&setup);
+        assert_eq!(features.len(), count, "{protocol:?}");
+        assert_eq!(
+            features
+                .iter()
+                .filter(|p| p.feature.capabilities().contains(&Capability::ItemLists))
+                .count(),
+            usize::from(server.rules().item_lists.value)
+        );
     }
     for capability in [
         Capability::Sacrifice,
