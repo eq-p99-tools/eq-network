@@ -1735,6 +1735,22 @@ impl Feature for Motion {
 }
 
 #[cfg(test)]
+fn refused(events: &[ClientEvent]) -> bool {
+    events.iter().any(|event| {
+        matches!(
+            event,
+            ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
+                event: MotionAnswer::Sent {
+                    refused: Some(_),
+                    ..
+                },
+                ..
+            }))
+        )
+    })
+}
+
+#[cfg(test)]
 #[path = "motion_stun_tests.rs"]
 mod stun_tests;
 

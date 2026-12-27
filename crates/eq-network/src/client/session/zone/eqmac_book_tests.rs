@@ -53,17 +53,6 @@ fn delete() -> ClientCommand {
     )
 }
 
-fn command(
-    protocol: ServerProtocol,
-    features: &mut Features,
-    world: &mut World,
-    command: &ClientCommand,
-) -> testing::Outcome<Result<bool>> {
-    testing::run_on(servers::server_type(protocol).wire(), |out| {
-        features.handle(command, world, out)
-    })
-}
-
 /// The server's echo, and the book statuses it produced.
 fn echo(
     protocol: ServerProtocol,

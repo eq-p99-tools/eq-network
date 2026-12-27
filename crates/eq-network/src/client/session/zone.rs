@@ -1459,6 +1459,18 @@ fn admit(
 mod pacing;
 
 #[cfg(test)]
+fn command(
+    protocol: crate::client::ServerProtocol,
+    features: &mut Features,
+    world: &mut World,
+    command: &ClientCommand,
+) -> super::feature::testing::Outcome<Result<bool>> {
+    super::feature::testing::run_on(servers::server_type(protocol).wire(), |out| {
+        features.handle(command, world, out)
+    })
+}
+
+#[cfg(test)]
 mod tests;
 
 #[cfg(test)]

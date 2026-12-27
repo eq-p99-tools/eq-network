@@ -103,21 +103,6 @@ fn abandoned(events: &[ClientEvent]) -> Option<CampEnd> {
     })
 }
 
-fn refused(events: &[ClientEvent]) -> bool {
-    events.iter().any(|event| {
-        matches!(
-            event,
-            ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
-                event: MotionAnswer::Sent {
-                    refused: Some(_),
-                    ..
-                },
-                ..
-            }))
-        )
-    })
-}
-
 fn moved(to: Position) -> MovementRequest {
     MovementRequest::new(MovementMode::Forward, to).unasked()
 }

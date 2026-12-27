@@ -109,17 +109,6 @@ fn hear(
     outcome
 }
 
-fn command(
-    protocol: ServerProtocol,
-    features: &mut Features,
-    world: &mut World,
-    command: &ClientCommand,
-) -> testing::Outcome<Result<bool>> {
-    testing::run_on(servers::server_type(protocol).wire(), |out| {
-        features.handle(command, world, out)
-    })
-}
-
 fn open_forge() -> ClientCommand {
     ClientCommand::Container(
         Stamp {

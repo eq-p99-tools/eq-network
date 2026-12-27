@@ -123,21 +123,6 @@ fn ticks_to(motion: &mut Motion, world: &mut World, expected: f32) {
     );
 }
 
-fn refused(events: &[ClientEvent]) -> bool {
-    events.iter().any(|event| {
-        matches!(
-            event,
-            ClientEvent::World(WorldEvent::MotionAnswer(Admitted {
-                event: MotionAnswer::Sent {
-                    refused: Some(_),
-                    ..
-                },
-                ..
-            }))
-        )
-    })
-}
-
 /// The speeds the events grant, and whether any withdraws movement.
 fn grants(events: &[ClientEvent]) -> (Vec<f32>, bool) {
     let mut speeds = Vec::new();

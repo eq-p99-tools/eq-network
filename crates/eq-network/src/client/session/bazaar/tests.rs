@@ -21,6 +21,17 @@ fn search() -> ClientCommand {
     }))
 }
 
+fn gaps(outcome: &testing::Outcome<Result<()>>) -> Vec<&crate::client::Gap> {
+    outcome
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            ClientEvent::Gap(gap) => Some(&**gap),
+            _ => None,
+        })
+        .collect()
+}
+
 fn refused(outcome: &testing::Outcome<Result<()>>) -> Option<String> {
     if !outcome.sent.is_empty() {
         return None;
@@ -271,7 +282,7 @@ fn zoning_or_a_new_admission_forgets_the_search_in_flight() {
 mod eqmac {
     use super::super::super::{feature::testing, ClientEvent};
     use super::super::*;
-    use super::{done, in_bazaar, refused, search};
+    use super::{done, gaps, in_bazaar, refused, search};
     use eq_network_game::bazaar::{BazaarCriteria, BazaarListing};
     use eq_network_game::stamp::Stamp;
 
@@ -288,17 +299,6 @@ mod eqmac {
                 listings: Some(1),
             },
         ])))
-    }
-
-    fn gaps(outcome: &testing::Outcome<Result<()>>) -> Vec<&crate::client::gaps::Gap> {
-        outcome
-            .events
-            .iter()
-            .filter_map(|event| match event {
-                ClientEvent::Gap(gap) => Some(&**gap),
-                _ => None,
-            })
-            .collect()
     }
 
     #[test]
@@ -418,11 +418,8 @@ mod eqmac {
 mod browsing {
     use super::super::super::{actions, feature::testing, ClientEvent};
     use super::super::*;
-    use eq_network_game::{
-        bazaar::{BazaarAnswer, BazaarListing},
-        merchant::MerchantItem,
-        stamp::{Admitted, Stamp},
-    };
+    use super::{gaps, refused};
+    use eq_network_game::{bazaar::BazaarListing, merchant::MerchantItem, stamp::Stamp};
 
     const TRADER: u16 = 40;
 
@@ -459,19 +456,6 @@ mod browsing {
         ClientCommand::Bazaar(Stamp::now(5).on(BazaarCommand::Browse { trader: TRADER }))
     }
 
-    fn refused(outcome: &testing::Outcome<Result<()>>) -> Option<String> {
-        if !outcome.sent.is_empty() {
-            return None;
-        }
-        outcome.events.iter().find_map(|event| match event {
-            ClientEvent::World(WorldEvent::BazaarAnswer(Admitted {
-                session_id: 5,
-                event: BazaarAnswer::Refused { reason },
-            })) => Some(reason.clone()),
-            _ => None,
-        })
-    }
-
     fn ended(outcome: &testing::Outcome<Result<()>>) -> bool {
         outcome.events.iter().any(|event| {
             matches!(
@@ -481,17 +465,6 @@ mod browsing {
                 }))
             )
         })
-    }
-
-    fn gaps(outcome: &testing::Outcome<Result<()>>) -> Vec<&crate::client::Gap> {
-        outcome
-            .events
-            .iter()
-            .filter_map(|event| match event {
-                ClientEvent::Gap(gap) => Some(&**gap),
-                _ => None,
-            })
-            .collect()
     }
 
     fn view(serial: Option<u32>, price: u32) -> Message {

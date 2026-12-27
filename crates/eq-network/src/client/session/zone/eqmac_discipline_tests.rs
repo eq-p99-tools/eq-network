@@ -30,17 +30,6 @@ fn setup(protocol: ServerProtocol, class: u32) -> (Features, World) {
     (features, world)
 }
 
-fn command(
-    protocol: ServerProtocol,
-    features: &mut Features,
-    world: &mut World,
-    command: &ClientCommand,
-) -> testing::Outcome<Result<bool>> {
-    testing::run_on(servers::server_type(protocol).wire(), |out| {
-        features.handle(command, world, out)
-    })
-}
-
 fn discipline(spell_id: u32) -> ClientCommand {
     ClientCommand::Casting(
         Stamp {
