@@ -25,6 +25,7 @@ use std::{
 
 mod aa_readiness_tests;
 mod dropped_packet_tests;
+mod item_list_tests;
 mod logout_close_tests;
 mod meditation_tests;
 mod racial_hide_tests;
