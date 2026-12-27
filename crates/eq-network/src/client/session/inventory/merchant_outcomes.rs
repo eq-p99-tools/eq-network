@@ -112,6 +112,90 @@ fn sold(slot: i32, quantity: u32, price: u32) -> MerchantUpdate {
 }
 
 #[test]
+fn observed_trade_rechecks_both_inventories_and_the_price_before_sending() {
+    use eq_network_game::merchant::{ObservedTrade, Selection};
+    for selection in [
+        Selection::Buy {
+            slot: 3,
+            unit_copper: 25,
+        },
+        Selection::Sell {
+            slot: InventorySlot(22),
+            base_copper: 20,
+        },
+    ] {
+        let (mut belongings, mut world) = admitted();
+        shopping_at(&mut belongings, &mut world);
+        let mut held = item(22);
+        held.details.price = Some(20);
+        world.inventory.0.apply(InventoryUpdate::Set(vec![held]));
+        let current = ObservedTrade {
+            merchant_id: 9,
+            own_id: 7,
+            worker_revision: world.inventory.revision(),
+            purse_copper: 1000,
+            item_id: 42,
+            quantity: 1,
+            rate_bits: 1.0_f32.to_bits(),
+            selection,
+        };
+        let order =
+            |request| ClientCommand::Merchant(Stamp::now(5).on(MerchantCommand::Observed(request)));
+        let wrong_price = match selection {
+            Selection::Buy { slot, .. } => Selection::Buy {
+                slot,
+                unit_copper: 24,
+            },
+            Selection::Sell { slot, .. } => Selection::Sell {
+                slot,
+                base_copper: 21,
+            },
+        };
+        for stale in [
+            ObservedTrade {
+                item_id: 43,
+                ..current
+            },
+            ObservedTrade {
+                purse_copper: 999,
+                ..current
+            },
+            ObservedTrade {
+                worker_revision: 1,
+                ..current
+            },
+            ObservedTrade {
+                rate_bits: 2.0_f32.to_bits(),
+                ..current
+            },
+            ObservedTrade {
+                selection: wrong_price,
+                ..current
+            },
+            ObservedTrade {
+                quantity: 0,
+                ..current
+            },
+        ] {
+            let output = testing::run(|out| belongings.handle(&order(stale), &mut world, out));
+            output.result.unwrap();
+            assert_eq!(output.sent, []);
+            assert!(matches!(
+                news(&output.events)[..],
+                [WorldEvent::MerchantAnswer(Admitted {
+                    session_id: 5,
+                    event: MerchantAnswer::Refused { .. }
+                })]
+            ));
+        }
+        sent(&mut belongings, &mut world, &order(current));
+        let duplicate = testing::run(|out| belongings.handle(&order(current), &mut world, out));
+        duplicate.result.unwrap();
+        assert_eq!(duplicate.sent, []);
+    }
+}
+
+#[test]
 fn a_timeout_holds_the_purse_back_without_changing_items_or_resending() {
     for command in [buy(3), sell(22)] {
         let (mut belongings, mut world) = admitted();

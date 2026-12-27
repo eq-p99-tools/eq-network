@@ -987,6 +987,81 @@ impl Belongings {
         change(InventoryUpdate::GroundDropLanded(instances), world, out)
     }
 
+    fn meal(
+        &mut self,
+        request: &Stamped<FoodCommand>,
+        world: &mut World,
+        out: &mut Out<'_, '_>,
+    ) -> Handled {
+        let slot = match request.command {
+            FoodCommand::Consume { slot } => slot,
+            FoodCommand::AutoEat { auto_eat } => {
+                self.meals.choose(auto_eat);
+                return Ok(());
+            }
+            FoodCommand::ConsumeObserved {
+                slot,
+                item_id,
+                worker_revision,
+            } => {
+                if !slot.is_pack()
+                    || worker_revision == 0
+                    || item_id == 0
+                    || world.inventory.revision() != worker_revision
+                    || !world.inventory.moves_settled()
+                    || world.inventory.bandage_stock_pending()
+                    || world.inventory.queued().next().is_some()
+                    || world.inventory.items().contains_key(&InventorySlot::CURSOR)
+                    || !world.coins.cursor.is_empty()
+                    || !world
+                        .inventory
+                        .usable(slot)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|item| {
+                            item.details.id == item_id && item.activation.effect.is_none()
+                        })
+                {
+                    return Err(Refused::because("Select the current meal again.").into());
+                }
+                slot
+            }
+        };
+        if let Some((reason, string_id)) = self.meals.by_hand(slot, self.rules, world, out)? {
+            out.log
+                .send(ClientEvent::World(WorldEvent::FoodAnswer(Admitted {
+                    session_id: request.stamp.session_id,
+                    event: FoodAnswer::Refused {
+                        reason: reason.into(),
+                        string_id,
+                    },
+                })))?;
+        }
+        Ok(())
+    }
+
+    fn observed_trade(
+        &mut self,
+        stamp: Stamp,
+        request: eq_network_game::merchant::ObservedTrade,
+        world: &World,
+        out: &mut Out<'_, '_>,
+    ) -> Result<()> {
+        let selected = self
+            .merchant
+            .observed(request, &world.inventory, world.coins.purse);
+        if let Some(order) = selected.filter(|_| {
+            self.quotes == Quotes::WithRate
+                && world.coins.cursor.is_empty()
+                && !self.trades.active()
+                && !self.trades.unsettled()
+        }) {
+            self.trade(&ClientCommand::Merchant(stamp.on(order)), world, out)
+        } else {
+            merchant_refused(world, "Select the current goods and price again", out)
+        }
+    }
+
     /// Buys or sells; the merchant's echo settles the trade. A purchase the
     /// purse may not cover is refused before it goes out, as is selling a
     /// NO DROP item, which both servers ignore without a word.
@@ -1643,13 +1718,6 @@ impl Feature for Belongings {
                 command: MerchantCommand::Shop { .. },
                 ..
             }) => Ok(self.shop(command, world, out)?),
-            ClientCommand::Food(Stamped {
-                command: FoodCommand::AutoEat { auto_eat, .. },
-                ..
-            }) => {
-                self.meals.choose(*auto_eat);
-                Ok(())
-            }
             ClientCommand::Poison(Stamped {
                 command: PoisonCommand::Wait { total_ms, .. },
                 ..
@@ -1657,23 +1725,7 @@ impl Feature for Belongings {
                 self.poisons.told(*total_ms);
                 Ok(())
             }
-            ClientCommand::Food(Stamped {
-                stamp: Stamp { session_id, .. },
-                command: FoodCommand::Consume { slot, .. },
-            }) => match self.meals.by_hand(*slot, self.rules, world, out)? {
-                Some((reason, string_id)) => {
-                    Ok(out
-                        .log
-                        .send(ClientEvent::World(WorldEvent::FoodAnswer(Admitted {
-                            session_id: *session_id,
-                            event: FoodAnswer::Refused {
-                                reason: reason.into(),
-                                string_id,
-                            },
-                        })))?)
-                }
-                None => Ok(()),
-            },
+            ClientCommand::Food(request) => self.meal(request, world, out),
             ClientCommand::Poison(Stamped {
                 stamp: Stamp { session_id, .. },
                 command: PoisonCommand::Apply { slot, .. },
@@ -1691,6 +1743,10 @@ impl Feature for Belongings {
                 }
                 None => Ok(()),
             },
+            ClientCommand::Merchant(Stamped {
+                stamp,
+                command: MerchantCommand::Observed(request),
+            }) => Ok(self.observed_trade(*stamp, *request, world, out)?),
             _ => Ok(self.trade(command, world, out)?),
         }
     }

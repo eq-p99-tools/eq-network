@@ -3534,6 +3534,41 @@ fn manual_meal_submissions(events: &[ClientEvent]) -> Vec<(u64, serde_json::Valu
 }
 
 #[test]
+fn observed_meal_checks_worker_revision_identity_and_replay_before_deduction() {
+    let (mut belongings, mut world) = fed(4000, 4000);
+    let slot = InventorySlot(22);
+    let observed = |item_id, worker_revision| {
+        ClientCommand::Food(Stamp::now(5).on(FoodCommand::ConsumeObserved {
+            slot,
+            item_id,
+            worker_revision,
+        }))
+    };
+    let stale = observed(42, world.inventory.revision());
+    let mut replacement = item(22);
+    replacement.rules.item_type = 14;
+    replacement.stack_count = Some(2);
+    world
+        .inventory
+        .0
+        .apply(InventoryUpdate::Set(vec![replacement]));
+    let revision = world.inventory.revision();
+    for command in [stale, observed(43, revision)] {
+        let outcome = testing::run(|out| belongings.handle(&command, &mut world, out));
+        assert_eq!(outcome.sent, []);
+        assert_eq!(world.inventory.revision(), revision);
+    }
+    let current = observed(42, revision);
+    let outcome = testing::run(|out| belongings.handle(&current, &mut world, out));
+    outcome.result.unwrap();
+    assert_eq!(outcome.sent.len(), 1);
+    assert_eq!(world.inventory.items()[&slot].stack_count, Some(1));
+    let replay = testing::run(|out| belongings.handle(&current, &mut world, out));
+    assert_eq!(replay.sent, []);
+    assert_eq!(world.inventory.items()[&slot].stack_count, Some(1));
+}
+
+#[test]
 fn manual_meal_submission_captures_the_sent_item_before_deduction() {
     use eq_network_game::food::{consume, Meal};
     for (slot, meal, kind, label) in [

@@ -148,7 +148,7 @@ impl Outstanding {
                     }),
                 )
             }
-            MerchantCommand::Shop { .. } => return None,
+            MerchantCommand::Shop { .. } | MerchantCommand::Observed(_) => return None,
         };
         Some(Self {
             merchant_id,
@@ -461,6 +461,75 @@ impl Window {
 }
 
 impl OpenMerchant {
+    /// Support only a known current offer. The observed values authorize a
+    /// local submission, never a transaction at a guaranteed server price.
+    pub(super) fn observed(
+        &self,
+        request: eq_network_game::merchant::ObservedTrade,
+        inventory: &Inventory,
+        purse: Option<Coins>,
+    ) -> Option<MerchantCommand> {
+        use eq_network_game::merchant::Selection;
+        let window = self.0.as_ref()?;
+        if request.merchant_id != window.merchant_id
+            || !window.rate.is_finite()
+            || window.rate <= 0.0
+            || window.rate.to_bits() != request.rate_bits
+            || request.purse_copper != purse?.total_copper()
+            || request.worker_revision == 0
+            || request.worker_revision != inventory.revision()
+            || !inventory.moves_settled()
+            || inventory.bandage_stock_pending()
+            || inventory.queued().next().is_some()
+            || inventory.items().contains_key(&InventorySlot::CURSOR)
+            || request.item_id == 0
+            || request.quantity == 0
+        {
+            return None;
+        }
+        let merchant_id = request.merchant_id;
+        let own_id = request.own_id;
+        let quantity = request.quantity;
+        match request.selection {
+            Selection::Buy { slot, unit_copper } => {
+                let row = self.listed(slot)?;
+                if row.item_id != request.item_id
+                    || row.most_per_unit != u64::from(unit_copper)
+                    || unit_copper == 0
+                    || unit_copper.checked_mul(quantity).is_none()
+                    || !self.titanium_quantity_known(slot, quantity)
+                    || row.charged && quantity != 1
+                {
+                    return None;
+                }
+                Some(MerchantCommand::Buy {
+                    merchant_id,
+                    own_id,
+                    slot,
+                    quantity,
+                })
+            }
+            Selection::Sell { slot, base_copper } => {
+                let item = inventory.usable(slot).ok()??;
+                if !slot.is_carried()
+                    || item.details.id != request.item_id
+                    || item.rules.no_drop
+                    || base_copper == 0
+                    || item.details.price != Some(base_copper)
+                    || base_copper.checked_mul(quantity).is_none()
+                {
+                    return None;
+                }
+                Some(MerchantCommand::Sell {
+                    merchant_id,
+                    own_id,
+                    slot: slot.0,
+                    quantity,
+                })
+            }
+        }
+    }
+
     /// Follows the merchant's news before anyone hears it: the window
     /// opening at its rate, each item listed, a place gone, the window
     /// closing. A list quoted before the rate gets each price as the server

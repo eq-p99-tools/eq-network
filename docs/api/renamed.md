@@ -28,7 +28,7 @@ A flat command was named for its group and its command, as `GuildInvite` for
 | `Social(Stamped<socials::SocialCommand>)` | `Random`, `Emote`, `SocialEmote`, `Assist`, `YellForHelp`, `Animate`, `ToggleStance` |
 | `Task(Stamped<tasks::TaskCommand>)` | `Accept`, `DeclineAll`, `Cancel`, `AskHistory`, `ListTimers` |
 | `Report(Stamped<reports::ReportCommand>)` | `Petition`, `Bug`, `Feedback` |
-| `Merchant(Stamped<merchant::MerchantCommand>)` | `Shop`, `Buy`, `Sell` |
+| `Merchant(Stamped<merchant::MerchantCommand>)` | `Shop`, `Buy`, `Sell`, `Observed` |
 | `Trade(Stamped<exchange::TradeCommand>)` | `SetPolicy`, `Offer`, `Accept`, `Cancel` |
 | `Coins(Stamped<money::CoinCommand>)` | `Move`, `Destroy`, `Change`, `Split`, `SetAutoSplit` |
 | `Bazaar(Stamped<bazaar::BazaarCommand>)` | `Search`, `Welcome`, `Browse`, `EndBrowse` |
@@ -46,7 +46,7 @@ A flat command was named for its group and its command, as `GuildInvite` for
 | `Posture(Stamped<command::PostureCommand>)` | `Set`, `Jump`, `FeignLanded` |
 | `Zoning(Stamped<zoning::ZoningCommand>)` | `Arrival`, `CrossLine`, `FinishLocalPad` |
 | `Leave(Stamped<zoning::LeaveCommand>)` | `Camp`, `AtOnce` |
-| `Food(Stamped<food::FoodCommand>)` | `Consume`, `AutoEat` |
+| `Food(Stamped<food::FoodCommand>)` | `Consume`, `ConsumeObserved`, `AutoEat` |
 | `Door(Stamped<doors::DoorCommand>)` | `Click`, `Radii` |
 | `Motion(Stamped<movement::MotionCommand>)` | `Configure`, `Options`, `SpeedInputs`, `PacketSnapshot`, `ClimbReach` |
 | `Chat(Stamped<chat::ChatCommand>)` | `Channel`, `InAdmission` |

@@ -351,10 +351,28 @@ outside that listing and repeat requests for a place already submitted. Close
 waits for the server's completion; death, zoning, corpse removal and reconnect
 discard access state. No timeout or receipt echo fabricates item delivery.
 
+## Rechecking a manual meal or merchant selection at submission
+
+Use `FoodCommand::ConsumeObserved` to bind a manual meal to a positive
+item ID, a top-level pack slot and the worker revision. This refuses
+unsettled moves, a nonempty item cursor and items with a click effect.
+It still uses ordinary meal validation and manual submission feedback.
+
+`MerchantCommand::Observed` requires the current player and merchant,
+a settled inventory at the named worker revision, the current purse in
+copper and the exact bits of the window rate. The command accepts only
+prices quoted with the rate. A purchase also names the listed item and
+unit price. A sale names a carried item and its base price. Check that a
+sale offer is available before asking for confirmation. A base price
+is not a payout. The merchant chooses the actual price. The command
+does not set a wire price limit. Reobserve after any change or refusal.
+Use the ordinary trade, inventory and coin updates for evidence of a
+transfer. Neither a timeout nor a local submission authorizes a retry.
+
 ## Meal command availability
 
-`Capability::Meals` is separate from `Inventory`: it gates `FoodCommand::Consume`
-and `FoodCommand::AutoEat`. The inventory feature offers it exactly when its existing
+`Capability::Meals` is separate from `Inventory`: it gates `FoodCommand::Consume`,
+`FoodCommand::ConsumeObserved` and `FoodCommand::AutoEat`. The inventory feature offers it exactly when its existing
 `Allowances::meals` is enabled. Hosts retain the local automatic-food preference
 but post it only for an admission offering meals. Protocol and server-specific
 allowance policies remain with the existing inventory owner.

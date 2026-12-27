@@ -244,7 +244,7 @@ fn touches_cursor_or_station(command: &ClientCommand) -> bool {
             ..
         }) => touches(InventorySlot(*slot)),
         ClientCommand::Food(Stamped {
-            command: FoodCommand::Consume { slot, .. },
+            command: FoodCommand::Consume { slot, .. } | FoodCommand::ConsumeObserved { slot, .. },
             ..
         })
         | ClientCommand::Poison(Stamped {
@@ -272,7 +272,7 @@ fn touches_cursor_or_station(command: &ClientCommand) -> bool {
             ..
         })
         | ClientCommand::Merchant(Stamped {
-            command: MerchantCommand::Buy { .. },
+            command: MerchantCommand::Buy { .. } | MerchantCommand::Observed(_),
             ..
         })
         | ClientCommand::Trade(Stamped {
@@ -334,8 +334,8 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         ClientCommand::Item(Stamped { command: ItemCommand::PickUp { .. }, .. }) => &[Inventory, GroundPickup],
         ClientCommand::Inventory(Stamped { command: InventoryCommand::Drop(_), .. }) => &[CastingCourtesy, Inventory, GroundPickup],
         ClientCommand::Inventory(Stamped { command: InventoryCommand::Move(_), .. })
-        | ClientCommand::Merchant(Stamped { command: MerchantCommand::Buy { .. } | MerchantCommand::Sell { .. }, .. })
-        | ClientCommand::Food(Stamped { command: FoodCommand::Consume { .. }, .. })
+        | ClientCommand::Merchant(Stamped { command: MerchantCommand::Buy { .. } | MerchantCommand::Sell { .. } | MerchantCommand::Observed(_), .. })
+        | ClientCommand::Food(Stamped { command: FoodCommand::Consume { .. } | FoodCommand::ConsumeObserved { .. }, .. })
         // A poison put on is taken from the inventory by the server's record.
         | ClientCommand::Poison(Stamped { command: PoisonCommand::Apply { .. }, .. })
         => &[Inventory, PendingAsk],
@@ -582,10 +582,10 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         ClientCommand::Inventory(Stamped { stamp: Stamp { session_id, .. }, command: InventoryCommand::Destroy(request) }) => WorldEvent::InventoryAnswer(Admitted { session_id: *session_id, event: InventoryAnswer::Action { revision: request.revision, sequence: None, update: None, error } }),
         ClientCommand::Inventory(Stamped { stamp: Stamp { session_id, .. }, command: InventoryCommand::Drop(request) }) => WorldEvent::InventoryAnswer(Admitted { session_id: *session_id, event: InventoryAnswer::Action { revision: request.revision, sequence: None, update: None, error } }),
         ClientCommand::Inventory(Stamped { stamp: Stamp { session_id, .. }, command: InventoryCommand::Move(request) }) => WorldEvent::InventoryAnswer(Admitted { session_id: *session_id, event: InventoryAnswer::Action { revision: request.revision, sequence: request.sequence, update: None, error } }),
-        ClientCommand::Merchant(Stamped { stamp: Stamp { session_id, .. }, command: MerchantCommand::Buy { .. } | MerchantCommand::Sell { .. } })
+        ClientCommand::Merchant(Stamped { stamp: Stamp { session_id, .. }, command: MerchantCommand::Buy { .. } | MerchantCommand::Sell { .. } | MerchantCommand::Observed(_) })
         | ClientCommand::Trade(Stamped { stamp: Stamp { session_id, .. }, command: TradeCommand::Offer { .. } | TradeCommand::Accept })
         | ClientCommand::Coins(Stamped { stamp: Stamp { session_id, .. }, .. })
-        | ClientCommand::Food(Stamped { stamp: Stamp { session_id, .. }, command: FoodCommand::Consume { .. } })
+        | ClientCommand::Food(Stamped { stamp: Stamp { session_id, .. }, command: FoodCommand::Consume { .. } | FoodCommand::ConsumeObserved { .. } })
         | ClientCommand::Poison(Stamped { stamp: Stamp { session_id, .. }, command: PoisonCommand::Apply { .. } })
         | ClientCommand::Chat(Stamped { stamp: Stamp { session_id, .. }, command: ChatCommand::Channel { .. } })
         | ClientCommand::Skill(Stamped { stamp: Stamp { session_id, .. }, command: SkillCommand::Use { .. } | SkillCommand::Train { .. } })
@@ -681,7 +681,10 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             })
         }
         ClientCommand::Merchant(Stamped {
-            command: MerchantCommand::Buy { .. } | MerchantCommand::Sell { .. },
+            command:
+                MerchantCommand::Buy { .. }
+                | MerchantCommand::Sell { .. }
+                | MerchantCommand::Observed(_),
             ..
         }) => WorldEvent::MerchantAnswer(Admitted {
             session_id,
@@ -709,7 +712,7 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             },
         }),
         ClientCommand::Food(Stamped {
-            command: FoodCommand::Consume { .. },
+            command: FoodCommand::Consume { .. } | FoodCommand::ConsumeObserved { .. },
             ..
         }) => WorldEvent::FoodAnswer(Admitted {
             session_id,

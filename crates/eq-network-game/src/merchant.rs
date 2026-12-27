@@ -340,11 +340,56 @@ fn merchant_header(body: &[u8]) -> Result<(u32, u32, u32)> {
     Ok((slot, price, quantity))
 }
 
+/// The selected goods and their observed price inputs. A server may
+/// charge a different price. This is a local recheck, never a wire limit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Selection {
+    /// An item on the merchant's list.
+    Buy {
+        /// The listed place.
+        slot: u32,
+        /// The unit price in copper on a list quoted with the rate.
+        unit_copper: u32,
+    },
+    /// A carried item, offered to the merchant.
+    Sell {
+        /// Exact inventory slot.
+        slot: crate::inventory::InventorySlot,
+        /// Base price of the held item, in copper.
+        base_copper: u32,
+    },
+}
+
+/// A trade the host chose in a specific inventory and price context.
+/// The session resolves this to one ordinary purchase or sale only when
+/// each fact is still current. No local fact changes the server's price.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ObservedTrade {
+    /// Merchant whose window is open.
+    pub merchant_id: u16,
+    /// Admitted player.
+    pub own_id: u16,
+    /// Full inventory revision before enqueue.
+    pub worker_revision: u64,
+    /// Current known purse, in copper.
+    pub purse_copper: u64,
+    /// Bits of the positive finite window rate, from `f32::to_bits`.
+    pub rate_bits: u32,
+    /// Positive item definition identifier.
+    pub item_id: u32,
+    /// Number of units selected.
+    pub quantity: u32,
+    /// Slot and quote to recheck.
+    pub selection: Selection,
+}
+
 /// What the player asks of a merchant. Each arrives under one
 /// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
 /// envelope, and each grows stale with age.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MerchantCommand {
+    /// Recheck the exact selection at the worker before trading.
+    Observed(ObservedTrade),
     /// Open or close a merchant window.
     Shop {
         /// Merchant entity.
@@ -387,6 +432,7 @@ impl MerchantCommand {
             Self::Shop { .. } => "Shop",
             Self::Buy { .. } => "Buy",
             Self::Sell { .. } => "Sell",
+            Self::Observed(_) => "ObservedTrade",
         }
     }
 }

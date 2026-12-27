@@ -51,7 +51,7 @@ use eq_network_game::{guild::GuildCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 
 /// How many kinds of command there are.
-const KINDS: usize = 188;
+const KINDS: usize = 190;
 
 /// The kinds the login and world servers take, before any zone session.
 const BEFORE_ZONES: [usize; 5] = [0, 1, 70, 75, 113];
@@ -330,6 +330,14 @@ fn kind(command: &ClientCommand) -> usize {
             command: LootCommand::End { .. },
             ..
         }) => 20,
+        ClientCommand::Merchant(Stamped {
+            command: MerchantCommand::Observed(_),
+            ..
+        }) => 188,
+        ClientCommand::Food(Stamped {
+            command: FoodCommand::ConsumeObserved { .. },
+            ..
+        }) => 189,
         ClientCommand::Merchant(Stamped {
             command: MerchantCommand::Shop { .. },
             ..
@@ -2022,6 +2030,26 @@ pub(super) fn zone_commands() -> Vec<ClientCommand> {
         })),
         ClientCommand::Guild(Stamp::now(session_id).on(GuildCommand::MakePeace {
             name: "Leader".into(),
+        })),
+        ClientCommand::Merchant(stamp.on(MerchantCommand::Observed(
+            eq_network_game::merchant::ObservedTrade {
+                merchant_id: 9,
+                own_id: 7,
+                worker_revision: 1,
+                purse_copper: 1000,
+                item_id: 42,
+                quantity: 1,
+                rate_bits: 1.0_f32.to_bits(),
+                selection: eq_network_game::merchant::Selection::Buy {
+                    slot: 3,
+                    unit_copper: 25,
+                },
+            },
+        ))),
+        ClientCommand::Food(stamp.on(FoodCommand::ConsumeObserved {
+            slot: eq_network_game::inventory::InventorySlot(22),
+            item_id: 42,
+            worker_revision: 1,
         })),
         ClientCommand::Guild(Stamp::now(session_id).on(GuildCommand::Disband)),
         ClientCommand::Inspect(Stamp::now(session_id).on(InspectCommand::SetNote { note: None })),

@@ -250,6 +250,16 @@ pub enum FoodCommand {
         /// The item's slot.
         slot: crate::inventory::InventorySlot,
     },
+    /// A manual meal chosen from an exact observed pack slot. Also subject
+    /// to the ordinary manual meal and admission checks.
+    ConsumeObserved {
+        /// One of the eight top-level pack slots.
+        slot: crate::inventory::InventorySlot,
+        /// The positive item identifier seen there.
+        item_id: u32,
+        /// The worker revision in the same observation.
+        worker_revision: u64,
+    },
     /// What the session may eat and drink on its own from now on. Each zone
     /// session starts with the client's configured choice, so a host that
     /// lets the player change it says so again after each admission.
@@ -265,7 +275,7 @@ impl FoodCommand {
     #[must_use]
     pub const fn expires(&self) -> bool {
         match self {
-            Self::Consume { .. } => true,
+            Self::Consume { .. } | Self::ConsumeObserved { .. } => true,
             Self::AutoEat { .. } => false,
         }
     }
@@ -275,6 +285,7 @@ impl FoodCommand {
     pub const fn name(&self) -> &'static str {
         match self {
             Self::Consume { .. } => "Consume",
+            Self::ConsumeObserved { .. } => "ConsumeObserved",
             Self::AutoEat { .. } => "AutoEat",
         }
     }
