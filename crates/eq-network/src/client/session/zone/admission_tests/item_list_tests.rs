@@ -335,28 +335,57 @@ fn the_choice_is_off_by_default_and_confirms_only_the_live_plain_prompt() {
 }
 
 #[test]
-fn enabling_while_missed_or_after_typing_never_finishes_the_dialog() {
-    for missed in [true, false] {
+fn enabling_after_a_miss_does_not_confirm_the_check() {
+    let mut zone = Admission::new(ServerProtocol::Project1999);
+    let (prompt_id, number) = numeric(&mut zone);
+    packet(&zone.offer(Poll::Presence), [3, 0, 0, 0, 0]);
+    let enabled = choose(&mut zone, 7, true);
+    assert!(enabled.sent.is_empty() && enabled.events.is_empty());
+    let late = zone.act(7, Command::Answer { prompt_id, number });
+    assert!(late.sent.is_empty() && late.events.is_empty());
+    let done = zone.act(7, Command::Confirm { prompt_id });
+    assert_eq!(single(&done, 7), &Event::Removed { prompt_id });
+    assert_eq!(zone.offer(Poll::Presence).sent, []);
+}
+
+#[test]
+fn the_option_confirms_a_numbered_prompt_only_after_the_player_enters_the_right_number() {
+    for enable_first in [true, false] {
         let mut zone = Admission::new(ServerProtocol::Project1999);
         let (prompt_id, number) = numeric(&mut zone);
-        let enabled = choose(&mut zone, 7, true);
-        assert!(enabled.sent.is_empty() && enabled.events.is_empty());
-        if missed {
-            packet(&zone.offer(Poll::Presence), [3, 0, 0, 0, 0]);
-        } else {
-            zone.act(7, Command::Answer { prompt_id, number });
+        if enable_first {
+            let set = choose(&mut zone, 7, true);
+            assert!(set.sent.is_empty() && set.events.is_empty());
         }
-        choose(&mut zone, 7, false);
-        let enabled = choose(&mut zone, 7, true);
-        assert!(enabled.sent.is_empty() && enabled.events.is_empty());
-        let done = zone.act(7, Command::Confirm { prompt_id });
+        let wrong = zone.act(
+            7,
+            Command::Answer {
+                prompt_id,
+                number: 0,
+            },
+        );
+        assert!(wrong.sent.is_empty() && wrong.events.is_empty());
+        let still_open = zone.act(7, Command::Confirm { prompt_id });
         assert_eq!(
-            single(&done, 7),
-            &if missed {
-                Event::Removed { prompt_id }
-            } else {
-                Event::Resolved { prompt_id }
+            single(&still_open, 7),
+            &Event::Check {
+                prompt_id,
+                number: Some(number)
             }
+        );
+        let typed = zone.act(7, Command::Answer { prompt_id, number });
+        let response = if enable_first {
+            typed
+        } else {
+            assert!(typed.sent.is_empty() && typed.events.is_empty());
+            choose(&mut zone, 7, true)
+        };
+        assert_eq!(response.sent, []);
+        assert_eq!(single(&response, 7), &Event::Confirmed { prompt_id });
+        refused(
+            &zone.act(7, Command::Confirm { prompt_id }),
+            7,
+            Some(prompt_id),
         );
         assert_eq!(zone.offer(Poll::Presence).sent, []);
     }
