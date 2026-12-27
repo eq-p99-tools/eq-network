@@ -436,7 +436,6 @@ fn actual_zone_receive_delivers_replay_before_any_profile_or_entered_event() {
             duration: Some(Duration::from_secs(3)),
             commands: None,
             sysinfo_reported_at: std::cell::Cell::new(0),
-            answer_list_polls: std::cell::Cell::new(false),
             player_trade: std::rc::Rc::default(),
             server_filters: std::cell::RefCell::default(),
             riding: std::sync::Arc::default(),

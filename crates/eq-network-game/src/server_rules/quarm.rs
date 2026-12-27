@@ -36,7 +36,7 @@ pub(super) const RULES: ServerRules = ServerRules {
         "the EQMac admission does not scale the profile's heading",
     ),
     system_info: unused(false, "never seen from the EQMac program"),
-    list_polls: unused(false, "only P99 is known to send list notices"),
+    item_lists: unused(false, "only P99 is known to send list notices"),
     spell_tables: source(
         ProviderPolicy::Installed,
         "the server sends no spell definitions",

@@ -36,9 +36,9 @@ mod hit_roll;
 mod hit_stun_tests;
 mod inspect_answer;
 mod inventory;
+pub(super) mod item_list;
 mod journal;
 mod lifecycle;
-pub(super) mod list_poll;
 mod listing;
 pub(super) mod login;
 mod looting;
@@ -200,8 +200,6 @@ pub(in crate::client) struct CharacterSession<'a> {
     /// not report twice inside the week while the host is still saving the
     /// first report's time.
     pub(in crate::client) sysinfo_reported_at: std::cell::Cell<u64>,
-    /// Current character's opt-in; zone crossings retain it.
-    pub(in crate::client) answer_list_polls: std::cell::Cell<bool>,
     /// Only the last successfully sent report crosses a zone line.
     pub(in crate::client) meditation: std::rc::Rc<std::cell::Cell<bool>>,
     /// Current character's incoming trade policy, shared across zone visits.
@@ -254,7 +252,6 @@ impl<'a> CharacterSession<'a> {
             duration,
             commands,
             sysinfo_reported_at: std::cell::Cell::new(0),
-            answer_list_polls: std::cell::Cell::new(config.answer_list_polls),
             player_trade: std::rc::Rc::new(std::cell::Cell::new(player_trade)),
             server_filters: std::cell::RefCell::new(config.server_filters.clone()),
             riding: std::sync::Arc::default(),
@@ -282,7 +279,6 @@ impl<'a> CharacterSession<'a> {
             // Show the list and forget the departing character's runtime choice.
             self.meditation.set(false);
             self.config.character.clear();
-            self.answer_list_polls.set(self.config.answer_list_polls);
             self.player_trade
                 .set(eq_network_game::exchange::PlayerTrade::Everyone);
             self.server_filters

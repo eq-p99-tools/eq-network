@@ -39,9 +39,9 @@ pub(super) const RULES: ServerRules = ServerRules {
         "a recorded profile agrees with the position that followed only on this scale",
     ),
     system_info: watched(true, "the original client sends the report once a week"),
-    list_polls: assumed(
+    item_lists: program(
         true,
-        "only once the player turns it on; whether the server takes the reply is not checked",
+        "the player requests a list, chooses whether to join and answers presence checks",
     ),
     spell_tables: watched(
         ProviderPolicy::Project1999,

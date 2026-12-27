@@ -224,6 +224,14 @@ pub(super) trait ServerType: Sync {
         None
     }
 
+    /// Only a server with item lists supplies this admission-local feature.
+    fn item_lists(&self) -> Provided {
+        if self.rules().item_lists.value {
+            offer(Box::<super::item_list::ItemLists>::default())
+        } else {
+            None
+        }
+    }
     /// Memorizing, scribing and forgetting spells.
     fn spellbook(&self, _setup: &Setup<'_>) -> Provided {
         None
@@ -551,6 +559,7 @@ pub(super) trait ServerType: Sync {
             self.control(setup),
             self.casting(setup),
             self.buff_cancellation(setup),
+            self.item_lists(),
             self.spellbook(setup),
             self.trader_browsing(setup),
             self.inventory(setup),

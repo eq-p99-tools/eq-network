@@ -213,9 +213,7 @@ impl Feature for Gear {
         match *command {
             SettingCommand::ShowHelm { show } => self.show_helm(show, world, out)?,
             SettingCommand::TellArmor { on } => self.tells_armor = on,
-            SettingCommand::ServerFilters { .. }
-            | SettingCommand::ListPolls { .. }
-            | SettingCommand::LookForGroup { .. } => (),
+            SettingCommand::ServerFilters { .. } | SettingCommand::LookForGroup { .. } => (),
         }
         Ok(())
     }

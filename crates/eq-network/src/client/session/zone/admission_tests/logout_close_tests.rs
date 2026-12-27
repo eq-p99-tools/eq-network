@@ -103,7 +103,6 @@ impl LastVisit {
             &mut None,
             Vec::new(),
             &mut Events::new(&config, &mut handler),
-            Instant::now,
         )
         .unwrap();
         assert_eq!(camped, u32::from(camps), "{protocol:?}");

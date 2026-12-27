@@ -285,14 +285,6 @@ pub struct ClientConfig {
     /// What the session eats and drinks on its own for a hungry or thirsty
     /// player; by default nothing with modifiers.
     pub auto_eat: eq_network_game::food::AutoEat,
-    /// Startup preference for automatic replies to server-driven P99 list
-    /// presence polls. Disabled by default. Returning to character selection
-    /// restores this preference. [`eq_network_game::settings::SettingCommand::ListPolls`] changes
-    /// it for the current character across zones and cancels an owed reply
-    /// on disable. Replies wait 3..=60 seconds as application policy; that
-    /// delay is not native timing or evidence of server acceptance. Joining
-    /// a list remains a separate player action.
-    pub answer_list_polls: bool,
     /// The server filters the character starts with: sent at every zone-in
     /// until [`eq_network_game::settings::SettingCommand::ServerFilters`] changes them for the
     /// current character. Returning to character selection restores these.
@@ -361,7 +353,6 @@ impl ClientConfig {
             reconnect_delay: Duration::from_secs(30),
             local_only: false,
             auto_eat: eq_network_game::food::AutoEat::default(),
-            answer_list_polls: false,
             server_filters: eq_network_game::filters::ServerFilters::default(),
             sysinfo: None,
             sight_catalog: None,

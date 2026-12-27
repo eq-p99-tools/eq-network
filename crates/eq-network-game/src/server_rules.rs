@@ -289,10 +289,8 @@ server_rules! {
     /// after entering the world. It is identity traffic, so it goes only
     /// where the original client was watched sending it.
     system_info: bool,
-    /// Whether a list notice may be answered
-    ///
-    /// The reply is the player's own option as well.
-    list_polls: bool,
+    /// Whether the player can use item lists
+    item_lists: bool,
     /// Where spell definitions come from
     spell_tables: ProviderPolicy,
     /// Whether a spell can be deleted from the spellbook

@@ -1,6 +1,5 @@
 //! The choices a player makes for their character that the server keeps or
-//! the session answers by: the chat filters, automatic list presence
-//! replies, the helm and armor shown and looking for a group.
+//! the session answers by: the chat filters, the helm and armor shown and looking for a group.
 
 /// What the player chooses for their character on the server. Each arrives
 /// under one [`Stamp`](crate::stamp::Stamp) in a
@@ -16,13 +15,6 @@ pub enum SettingCommand {
     ServerFilters {
         /// The character's filters.
         filters: crate::filters::ServerFilters,
-    },
-    /// Enable or disable automatic P99 list presence replies for this
-    /// character until returning to character selection. Disabling cancels
-    /// an owed reply, including while dead or transferring zones.
-    ListPolls {
-        /// Whether future presence polls may be answered automatically.
-        enabled: bool,
     },
     /// Show or hide the player's helm to others: the Titanium client's
     /// option, sent on every change of it.
@@ -54,7 +46,6 @@ impl SettingCommand {
     pub const fn name(&self) -> &'static str {
         match self {
             Self::ServerFilters { .. } => "SetServerFilters",
-            Self::ListPolls { .. } => "AnswerListPolls",
             Self::ShowHelm { .. } => "ShowHelm",
             Self::TellArmor { .. } => "TellArmor",
             Self::LookForGroup { .. } => "LookForGroup",

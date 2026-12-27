@@ -1011,11 +1011,11 @@ fn only_p99_has_been_watched_taking_the_machines_weekly_account() {
 }
 
 #[test]
-fn only_p99_offers_the_opt_in_list_presence_reply() {
+fn only_p99_offers_item_lists() {
     assert!(
         server_type(ServerProtocol::Project1999)
             .rules()
-            .list_polls
+            .item_lists
             .value
     );
     for protocol in [
@@ -1024,8 +1024,8 @@ fn only_p99_offers_the_opt_in_list_presence_reply() {
         ServerProtocol::Takp,
     ] {
         assert!(
-            !server_type(protocol).rules().list_polls.value,
-            "{protocol:?} offers a P99-only list reply"
+            !server_type(protocol).rules().item_lists.value,
+            "{protocol:?} offers Project 1999 item lists"
         );
     }
 }

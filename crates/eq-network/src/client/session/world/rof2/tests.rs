@@ -37,7 +37,6 @@ fn run(socket: &UdpSocket, character: &str, flags: (bool, bool)) -> mpsc::Receiv
             duration: None,
             commands: None,
             sysinfo_reported_at: std::cell::Cell::new(0),
-            answer_list_polls: std::cell::Cell::new(false),
             player_trade: std::rc::Rc::default(),
             server_filters: std::cell::RefCell::default(),
             riding: std::sync::Arc::default(),
