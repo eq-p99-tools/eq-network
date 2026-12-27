@@ -206,7 +206,6 @@ pub(in crate::client) fn titanium(opcode: u16) -> Option<ServerMessage> {
         0x3906 => sent("OP_AdventureFinish", EQEMU, planned(LaterSystems)),
         0x397d => sent_private("OP_TaskHistoryReply", EQEMU, Partly(&[Zone], TASK_HISTORY)),
         0x3990 => sent("OP_BeginCast", EQEMU, Read(&[Zone])),
-        // P99's compact position update.
         0x3a2b => sent("P99's compact position", P99, Read(&[Zone])),
         0x3af4 => sent("OP_RespondAA", EQEMU, Read(&[Zone])),
         0x3ba8 => sent_private("OP_CancelTask", EQEMU, Read(&[Zone])),
