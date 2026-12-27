@@ -26,12 +26,16 @@ use std::{
 mod aa_readiness_tests;
 mod dropped_packet_tests;
 mod logout_close_tests;
+mod meditation_tests;
 mod racial_hide_tests;
 
 struct Script {
     incoming: VecDeque<Application>,
     stop_when_drained: Option<CancellationToken>,
     sent: Vec<u16>,
+    /// Meditation reports and whether entry had already reached the host.
+    meditating: Vec<(bool, Vec<u8>)>,
+    entered: std::rc::Rc<Cell<bool>>,
     /// Outgoing AA requests, distinct from incoming timer facts on this opcode.
     aa_actions: Vec<Vec<u8>>,
     /// Outgoing AA count immediately before each exact ownership list is read.
@@ -61,6 +65,8 @@ impl Script {
             incoming: VecDeque::new(),
             stop_when_drained: None,
             sent: Vec::new(),
+            meditating: Vec::new(),
+            entered: std::rc::Rc::default(),
             aa_actions: Vec::new(),
             aa_actions_at_selections: Vec::new(),
             filters: Vec::new(),
@@ -103,6 +109,9 @@ impl Transport for Script {
     fn send(&mut self, opcode: u16, body: &[u8]) -> Result<()> {
         assert!(!self.closed);
         self.sent.push(opcode);
+        if opcode == 0x1254 {
+            self.meditating.push((self.entered.get(), body.to_vec()));
+        }
         if opcode == eq_network_game::alternate_advancement::ACTION_OPCODE {
             self.aa_actions.push(body.to_vec());
         }

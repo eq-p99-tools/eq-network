@@ -894,12 +894,14 @@ pub enum Capability {
     /// the client generation does (Titanium). The player's own look follows
     /// every such change too ([`WorldEvent::WearChange`]).
     TellingGear,
+    /// Reporting meditation from the open spellbook.
+    Meditation,
 }
 
 impl Capability {
     /// Every capability, in order: what a session offers when its server and
     /// client generation support everything.
-    pub const ALL: [Self; 103] = [
+    pub const ALL: [Self; 104] = [
         Self::Casting,
         Self::Spellbook,
         Self::Inventory,
@@ -1003,6 +1005,7 @@ impl Capability {
         Self::ServerReports,
         Self::SpellScribeUtility,
         Self::TellingGear,
+        Self::Meditation,
     ];
 }
 
@@ -1173,7 +1176,7 @@ pub enum WorldEvent {
     /// The player's own casting, songs and memorization as the session follows
     /// them, each for one admission.
     CastAnswer(crate::stamp::Admitted<crate::spells::CastAnswer>),
-    /// Local spellbook option installation or refusal, scoped to its request's admission.
+    /// Local spellbook options and meditation reports for one admission.
     SpellbookAnswer(crate::stamp::Admitted<crate::spells::SpellbookAnswer>),
     /// Server-driven spell and casting state.
     Spell(crate::spells::SpellUpdate),

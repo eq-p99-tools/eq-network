@@ -513,6 +513,10 @@ impl GameCommand {
                     | SpellbookCommand::Close,
                 ..
             }) => Capability::Spellbook,
+            Self::Spellbook(Stamped {
+                command: SpellbookCommand::Meditate { .. },
+                ..
+            }) => Capability::Meditation,
             // Explicit departures from the official client's behaviour are
             // offered only where the server type permits them.
             Self::Motion(Stamped {

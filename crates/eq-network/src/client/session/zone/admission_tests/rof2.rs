@@ -25,6 +25,8 @@ impl Script {
             incoming: VecDeque::new(),
             stop_when_drained: Some(stop.clone()),
             sent: Vec::new(),
+            meditating: Vec::new(),
+            entered: std::rc::Rc::default(),
             aa_actions: Vec::new(),
             aa_actions_at_selections: Vec::new(),
             filters: Vec::new(),

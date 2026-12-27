@@ -420,7 +420,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Food(Stamped { command: FoodCommand::AutoEat { .. }, .. })
         | ClientCommand::Poison(Stamped { command: PoisonCommand::Wait { .. }, .. })
         | ClientCommand::ChooseServerFilters { .. }
-        | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::SetOptions { .. } | SpellbookCommand::Poll | SpellbookCommand::Close, .. })
+        | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::SetOptions { .. } | SpellbookCommand::Meditate { .. } | SpellbookCommand::Poll | SpellbookCommand::Close, .. })
         | ClientCommand::Boat(_)
         | ClientCommand::Step(_) => &[],
     }
@@ -538,6 +538,10 @@ pub(super) fn refuse_naming(
 fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
     let error = Some(reason.to_owned());
     Some(match command {
+        ClientCommand::Spellbook(Stamped { stamp, command: SpellbookCommand::Meditate { request_id, enabled } }) => WorldEvent::SpellbookAnswer(Admitted {
+            session_id: stamp.session_id,
+            event: eq_network_game::spells::SpellbookAnswer::MeditationRefused { request_id: *request_id, enabled: *enabled, reason: reason.into() },
+        }),
         ClientCommand::Spellbook(Stamped { stamp, command: SpellbookCommand::SetOptions { request_id, .. } }) => WorldEvent::SpellbookAnswer(Admitted {
             session_id: stamp.session_id,
             event: eq_network_game::spells::SpellbookAnswer::OptionsRefused { request_id: *request_id, reason: reason.into() },

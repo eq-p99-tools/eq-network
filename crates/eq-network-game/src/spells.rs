@@ -657,6 +657,14 @@ pub enum SpellbookCommand {
     /// The host closed the spellbook. Titanium drops an unsent memorization
     /// started before the close's stamp, without sending a packet.
     Close,
+    /// Report whether the player is meditating with the book open. Only
+    /// Project 1999 offers this. Send false when the player stops.
+    Meditate {
+        /// Identity chosen by the host for this request in this admission.
+        request_id: u64,
+        /// True while the player sits with the button pressed.
+        enabled: bool,
+    },
     /// Change the automatic sitting and local preparation delay for memorization.
     SetOptions {
         /// Increasing identity within this admission, echoed in the local answer.
@@ -680,6 +688,7 @@ impl SpellbookCommand {
             | Self::Forget { .. }
             | Self::Memorize { .. }
             | Self::Poll => true,
+            Self::Meditate { enabled, .. } => *enabled,
             Self::Close | Self::SetOptions { .. } => false,
         }
     }
@@ -694,6 +703,7 @@ impl SpellbookCommand {
             Self::Forget { .. } => "ForgetSpell",
             Self::Memorize { .. } => "MemorizeSpell",
             Self::Poll => "PollSpellbook",
+            Self::Meditate { .. } => "Meditate",
             Self::Close => "CloseSpellbook",
             Self::SetOptions { .. } => "SetBookOptions",
         }
@@ -728,10 +738,26 @@ impl SpellbookAction {
     }
 }
 
-/// Local option results, carried in an admission-scoped world event.
-/// These acknowledge session policy, never server permission or a book edit.
+/// Local spellbook results for one admission. These acknowledge no server
+/// permission, book edit or change in mana.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub enum SpellbookAnswer {
+    /// The session sent a change in meditation.
+    MeditationReported {
+        /// The host's request or None when the session stopped meditation.
+        request_id: Option<u64>,
+        /// The state sent to the server.
+        enabled: bool,
+    },
+    /// The session could not take this request.
+    MeditationRefused {
+        /// Identity of the refused request.
+        request_id: u64,
+        /// The state requested by the host.
+        enabled: bool,
+        /// Why it could not be reported.
+        reason: String,
+    },
     /// The session installed the correlated choice.
     OptionsApplied {
         /// Identity of the option request.

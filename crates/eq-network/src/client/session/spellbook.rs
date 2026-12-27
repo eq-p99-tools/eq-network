@@ -713,6 +713,9 @@ impl Feature for Spellbook {
             {
                 Ok(())
             }
+            SpellbookCommand::Meditate { .. } => {
+                Err(Refused::because("Meditation is unavailable").into())
+            }
             SpellbookCommand::Poll => Ok(self.poll(stamp.created, world, out)?),
             SpellbookCommand::Close => Ok(self.close(stamp.created, out)?),
             SpellbookCommand::SetOptions {

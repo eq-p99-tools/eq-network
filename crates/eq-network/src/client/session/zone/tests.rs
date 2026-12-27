@@ -51,7 +51,7 @@ use eq_network_game::{guild::GuildCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 
 /// How many kinds of command there are.
-const KINDS: usize = 183;
+const KINDS: usize = 184;
 
 /// The kinds the login and world servers take, before any zone session.
 const BEFORE_ZONES: [usize; 5] = [0, 1, 70, 75, 113];
@@ -565,6 +565,10 @@ fn kind(command: &ClientCommand) -> usize {
             command: MotionCommand::Options { .. },
             ..
         }) => 77,
+        ClientCommand::Spellbook(Stamped {
+            command: SpellbookCommand::Meditate { .. },
+            ..
+        }) => 183,
         ClientCommand::Spellbook(Stamped {
             command: SpellbookCommand::SetOptions { .. },
             ..
@@ -1635,6 +1639,10 @@ pub(super) fn zone_commands() -> Vec<ClientCommand> {
                 options: eq_network_game::movement::MovementOptions::default(),
             }),
         ),
+        ClientCommand::Spellbook(stamp.on(SpellbookCommand::Meditate {
+            request_id: 1,
+            enabled: true,
+        })),
         ClientCommand::Spellbook(Stamp::now(session_id).on(SpellbookCommand::SetOptions {
             request_id: 1,
             memorize_without_sitting: false,
