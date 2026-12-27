@@ -51,7 +51,7 @@ use eq_network_game::{guild::GuildCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 
 /// How many kinds of command there are.
-const KINDS: usize = 187;
+const KINDS: usize = 188;
 
 /// The kinds the login and world servers take, before any zone session.
 const BEFORE_ZONES: [usize; 5] = [0, 1, 70, 75, 113];
@@ -557,6 +557,10 @@ fn kind(command: &ClientCommand) -> usize {
             command: PoisonCommand::Wait { .. },
             ..
         }) => 147,
+        ClientCommand::Setting(Stamped {
+            command: SettingCommand::ListPolls { .. },
+            ..
+        }) => 187,
         ClientCommand::ItemList(Stamped { command, .. }) => match command {
             eq_network_game::item_list::ItemListCommand::Status => 76,
             eq_network_game::item_list::ItemListCommand::Join { .. } => 184,
@@ -1628,6 +1632,9 @@ pub(super) fn zone_commands() -> Vec<ClientCommand> {
         ClientCommand::ItemList(
             Stamp::now(session_id).on(eq_network_game::item_list::ItemListCommand::Status),
         ),
+        ClientCommand::Setting(
+            Stamp::now(session_id).on(SettingCommand::ListPolls { enabled: false }),
+        ),
         ClientCommand::ItemList(Stamp::now(session_id).on(
             eq_network_game::item_list::ItemListCommand::Join {
                 prompt_id: 1,
@@ -2322,7 +2329,8 @@ fn owned_before_the_gates(command: &ClientCommand, servers: &[Features]) -> bool
             }));
             true
         }
-        SettingCommand::ShowHelm { .. }
+        SettingCommand::ListPolls { .. }
+        | SettingCommand::ShowHelm { .. }
         | SettingCommand::TellArmor { .. }
         | SettingCommand::LookForGroup { .. } => false,
     }

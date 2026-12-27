@@ -16,6 +16,12 @@ pub enum SettingCommand {
         /// The character's filters.
         filters: crate::filters::ServerFilters,
     },
+    /// Change the character's choice for plain item list checks.
+    /// Numbered checks and offers to join always need the player.
+    ListPolls {
+        /// Confirm plain checks immediately.
+        enabled: bool,
+    },
     /// Show or hide the player's helm to others: the Titanium client's
     /// option, sent on every change of it.
     ShowHelm {
@@ -45,6 +51,7 @@ impl SettingCommand {
     #[must_use]
     pub const fn name(&self) -> &'static str {
         match self {
+            Self::ListPolls { .. } => "AnswerListPolls",
             Self::ServerFilters { .. } => "SetServerFilters",
             Self::ShowHelm { .. } => "ShowHelm",
             Self::TellArmor { .. } => "TellArmor",

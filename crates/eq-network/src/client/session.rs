@@ -200,6 +200,8 @@ pub(in crate::client) struct CharacterSession<'a> {
     /// not report twice inside the week while the host is still saving the
     /// first report's time.
     pub(in crate::client) sysinfo_reported_at: std::cell::Cell<u64>,
+    /// Confirming plain item list checks is a choice for this character.
+    pub(in crate::client) answer_list_polls: std::rc::Rc<std::cell::Cell<bool>>,
     /// Only the last successfully sent report crosses a zone line.
     pub(in crate::client) meditation: std::rc::Rc<std::cell::Cell<bool>>,
     /// Current character's incoming trade policy, shared across zone visits.
@@ -260,6 +262,7 @@ impl<'a> CharacterSession<'a> {
             chat_pace: chat_pace::SharedPace::default(),
             world_ruleset: std::cell::Cell::new(None),
             spell_scribe_selector: std::cell::Cell::new(None),
+            answer_list_polls: std::rc::Rc::new(std::cell::Cell::new(config.answer_list_polls)),
             meditation: std::rc::Rc::default(),
         }
     }
@@ -277,6 +280,7 @@ impl<'a> CharacterSession<'a> {
     fn on_zone_exit(&mut self, exit: &ZoneExit) {
         if matches!(exit, ZoneExit::CharacterSelect) {
             // Show the list and forget the departing character's runtime choice.
+            self.answer_list_polls.set(self.config.answer_list_polls);
             self.meditation.set(false);
             self.config.character.clear();
             self.player_trade

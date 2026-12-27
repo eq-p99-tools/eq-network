@@ -654,6 +654,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Door(Stamped { command: DoorCommand::Radii { .. }, .. })
         | ClientCommand::Food(Stamped { command: FoodCommand::AutoEat { .. }, .. })
         | ClientCommand::Poison(Stamped { command: PoisonCommand::Wait { .. }, .. })
+        | ClientCommand::Setting(Stamped{command:SettingCommand::ListPolls{..},..})
         | ClientCommand::Spellbook(Stamped { command: SpellbookCommand::Poll | SpellbookCommand::Close, .. })
         | ClientCommand::Container(Stamped { command: ContainerCommand::Close { .. }, .. }) => return None,
     })

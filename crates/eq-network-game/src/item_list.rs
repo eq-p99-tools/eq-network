@@ -59,6 +59,12 @@ pub enum ItemListEvent {
         /// If present, ask the player to type this number before confirming.
         number: Option<u32>,
     },
+    /// A plain check was confirmed by the player's explicit preference.
+    /// Supersedes any earlier check in this admission, never a join offer.
+    Confirmed {
+        /// The plain check the host may now dismiss.
+        prompt_id: u64,
+    },
     /// Dismiss the corresponding offer or check.
     Resolved {
         /// The dialog the player finished.

@@ -22,6 +22,7 @@ pub(super) const RULES: ServerRules = ServerRules {
     character_preview: unused(false, PLACEHOLDER),
     saved_heading_turn: unused(512.0, PLACEHOLDER),
     system_info: unused(false, PLACEHOLDER),
+    list_polls: unused(false, "only Project 1999 offers item list checks"),
     item_lists: unused(false, PLACEHOLDER),
     spell_tables: unused(ProviderPolicy::Installed, PLACEHOLDER),
     spell_deletion: unused(false, PLACEHOLDER),

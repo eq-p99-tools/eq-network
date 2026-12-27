@@ -713,8 +713,8 @@ pub enum Capability {
     /// Opening, closing and combining in a world container, independently
     /// of carried manual combines ([`Capability::Tradeskills`]).
     WorldContainers,
-    /// Project 1999 item list status requests and manual responses.
-    ItemLists,
+    /// Optional confirmation of plain Project 1999 item list checks.
+    AnsweringListPolls,
     /// Explicit cancellation of an ordinary beneficial buff.
     CancellingBuffs,
     /// Opt-in gameplay departures from the official client (movement and
@@ -896,12 +896,14 @@ pub enum Capability {
     TellingGear,
     /// Reporting meditation from the open spellbook.
     Meditation,
+    /// Project 1999 item list status requests and manual responses.
+    ItemLists,
 }
 
 impl Capability {
     /// Every capability, in order: what a session offers when its server and
     /// client generation support everything.
-    pub const ALL: [Self; 104] = [
+    pub const ALL: [Self; 105] = [
         Self::Casting,
         Self::Spellbook,
         Self::Inventory,
@@ -946,7 +948,7 @@ impl Capability {
         Self::Posture,
         Self::Meals,
         Self::WorldContainers,
-        Self::ItemLists,
+        Self::AnsweringListPolls,
         Self::CancellingBuffs,
         Self::GameplayDepartures,
         Self::RangedCombat,
@@ -1006,6 +1008,7 @@ impl Capability {
         Self::SpellScribeUtility,
         Self::TellingGear,
         Self::Meditation,
+        Self::ItemLists,
     ];
 }
 

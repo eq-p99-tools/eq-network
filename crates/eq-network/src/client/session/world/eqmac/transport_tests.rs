@@ -253,6 +253,7 @@ fn selection_creation_and_handoff(protocol: ServerProtocol, camp_return: bool) {
             world_ruleset: std::cell::Cell::new(None),
             spell_scribe_selector: std::cell::Cell::new(None),
             meditation: std::rc::Rc::default(),
+            answer_list_polls: std::rc::Rc::default(),
         };
         let mut handler = |event| {
             events.send(event).unwrap();
@@ -377,6 +378,7 @@ fn deletion_world(
             world_ruleset: std::cell::Cell::new(None),
             spell_scribe_selector: std::cell::Cell::new(None),
             meditation: std::rc::Rc::default(),
+            answer_list_polls: std::rc::Rc::default(),
         };
         let mut handler = |event| {
             events.send(event).unwrap();

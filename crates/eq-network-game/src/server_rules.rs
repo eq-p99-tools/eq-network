@@ -289,6 +289,8 @@ server_rules! {
     /// after entering the world. It is identity traffic, so it goes only
     /// where the original client was watched sending it.
     system_info: bool,
+    /// Whether the player can opt in to immediate confirmation of plain checks
+    list_polls:bool,
     /// Whether the player can use item lists
     item_lists: bool,
     /// Where spell definitions come from

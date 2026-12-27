@@ -84,6 +84,8 @@ pub(super) struct Setup<'a> {
     pub(super) character: &'a str,
     /// What the session may eat and drink on its own.
     pub(super) auto_eat: eq_network_game::food::AutoEat,
+    /// The character's choice for plain item list checks.
+    pub(super) answer_list_polls: std::rc::Rc<std::cell::Cell<bool>>,
     /// The last meditation report from this character's zone sessions.
     pub(super) meditation: std::rc::Rc<std::cell::Cell<bool>>,
     /// The character's chat server link, where the zone session has one.
@@ -102,6 +104,7 @@ impl<'a> Setup<'a> {
             character,
             auto_eat,
             meditation: std::rc::Rc::default(),
+            answer_list_polls: std::rc::Rc::default(),
             chat: None,
             chat_pace: super::chat_pace::SharedPace::default(),
             guild_roster: super::guilds::RosterTransfer::default(),

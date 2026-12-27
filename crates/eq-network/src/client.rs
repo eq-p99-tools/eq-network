@@ -285,6 +285,10 @@ pub struct ClientConfig {
     /// What the session eats and drinks on its own for a hungry or thirsty
     /// player; by default nothing with modifiers.
     pub auto_eat: eq_network_game::food::AutoEat,
+    /// Confirm plain item list checks locally on Project 1999. Off by
+    /// default. This departure never answers numbered checks or joins a list.
+    /// The character's runtime choice lasts until character selection.
+    pub answer_list_polls: bool,
     /// The server filters the character starts with: sent at every zone-in
     /// until [`eq_network_game::settings::SettingCommand::ServerFilters`] changes them for the
     /// current character. Returning to character selection restores these.
@@ -353,6 +357,7 @@ impl ClientConfig {
             reconnect_delay: Duration::from_secs(30),
             local_only: false,
             auto_eat: eq_network_game::food::AutoEat::default(),
+            answer_list_polls: false,
             server_filters: eq_network_game::filters::ServerFilters::default(),
             sysinfo: None,
             sight_catalog: None,

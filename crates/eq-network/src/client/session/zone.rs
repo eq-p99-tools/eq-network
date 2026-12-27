@@ -586,6 +586,7 @@ fn run_connected_owner(
     // a link was opened from it (the server's own signal).
     setup.chat = Some(std::sync::Arc::clone(&context.chat)).filter(|link| link.opened());
     setup.chat_pace = std::sync::Arc::clone(&context.chat_pace);
+    setup.answer_list_polls = std::rc::Rc::clone(&context.answer_list_polls);
     setup.meditation = std::rc::Rc::clone(&context.meditation);
     setup.guild_roster = context.guild_roster.clone();
     *world.riding.write(&OWNER) = std::sync::Arc::clone(&context.riding);

@@ -194,6 +194,7 @@ fn context<'a>(
         world_ruleset: std::cell::Cell::new(None),
         spell_scribe_selector: std::cell::Cell::new(None),
         meditation: std::rc::Rc::default(),
+        answer_list_polls: std::rc::Rc::new(Cell::new(config.answer_list_polls)),
     }
 }
 

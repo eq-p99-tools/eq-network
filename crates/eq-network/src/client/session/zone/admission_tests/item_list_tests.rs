@@ -277,3 +277,179 @@ fn other_servers_and_the_wrong_admission_refuse_item_list_requests() {
     zone.world = World::new(7);
     refused(&zone.act(7, Command::Status), 7, None);
 }
+
+fn setting(id: u64, enabled: bool) -> ClientCommand {
+    let stamp = Stamp {
+        session_id: id,
+        created: Instant::now().checked_sub(Duration::from_secs(60)).unwrap(),
+    };
+    ClientCommand::Setting(
+        stamp.on(eq_network_game::settings::SettingCommand::ListPolls { enabled }),
+    )
+}
+
+fn choose(zone: &mut Admission, id: u64, enabled: bool) -> testing::Outcome<()> {
+    testing::run(|out| {
+        apply_commands_now(
+            &[setting(id, enabled)],
+            &mut zone.features,
+            &mut zone.world,
+            out,
+            true,
+        )
+        .unwrap();
+    })
+}
+
+#[test]
+fn the_choice_is_off_by_default_and_confirms_only_the_live_plain_prompt() {
+    assert!(!config().answer_list_polls);
+    let mut zone = Admission::new(ServerProtocol::Project1999);
+    let offer = zone.population();
+    let (prompt_id, number) = zone.check();
+    assert_eq!(number, None);
+    let old = choose(&mut zone, 6, true);
+    assert_eq!(old.sent, []);
+    let enabled = choose(&mut zone, 7, true);
+    assert_eq!(enabled.sent, []);
+    assert_eq!(single(&enabled, 7), &Event::Confirmed { prompt_id });
+    let duplicate = choose(&mut zone, 7, true);
+    assert!(duplicate.sent.is_empty() && duplicate.events.is_empty());
+    refused(
+        &zone.act(7, Command::Confirm { prompt_id }),
+        7,
+        Some(prompt_id),
+    );
+    packet(
+        &zone.act(
+            7,
+            Command::Join {
+                prompt_id: offer,
+                accept: true,
+            },
+        ),
+        [1, 1, 0, 0, 0],
+    );
+    choose(&mut zone, 7, false);
+    assert_ne!(zone.check().0, prompt_id);
+}
+
+#[test]
+fn enabling_while_missed_or_after_typing_never_finishes_the_dialog() {
+    for missed in [true, false] {
+        let mut zone = Admission::new(ServerProtocol::Project1999);
+        let (prompt_id, number) = numeric(&mut zone);
+        let enabled = choose(&mut zone, 7, true);
+        assert!(enabled.sent.is_empty() && enabled.events.is_empty());
+        if missed {
+            packet(&zone.offer(Poll::Presence), [3, 0, 0, 0, 0]);
+        } else {
+            zone.act(7, Command::Answer { prompt_id, number });
+        }
+        choose(&mut zone, 7, false);
+        let enabled = choose(&mut zone, 7, true);
+        assert!(enabled.sent.is_empty() && enabled.events.is_empty());
+        let done = zone.act(7, Command::Confirm { prompt_id });
+        assert_eq!(
+            single(&done, 7),
+            &if missed {
+                Event::Removed { prompt_id }
+            } else {
+                Event::Resolved { prompt_id }
+            }
+        );
+        assert_eq!(zone.offer(Poll::Presence).sent, []);
+    }
+}
+
+#[test]
+fn the_choice_can_change_during_death_but_only_for_this_admission() {
+    let mut setup = servers::Setup::new("Tester", eq_network_game::food::AutoEat::default());
+    let choice = std::rc::Rc::new(Cell::new(false));
+    setup.answer_list_polls = std::rc::Rc::clone(&choice);
+    let mut zone = Admission::new(ServerProtocol::Project1999);
+    zone.features = Features::from_setup(servers::server_type(ServerProtocol::Project1999), &setup);
+    let death = WorldEvent::Death(eq_network_game::zoning::Death {
+        spawn_id: 7,
+        killer_id: 0,
+        corpse_id: 9,
+        bind_zone_id: 2,
+        killing_blow: None,
+        corpse_name: None,
+    });
+    testing::run(|out| {
+        zone.features
+            .observe(&Message::Event(death), &mut zone.world, out)
+            .unwrap()
+    });
+    assert!(zone.world.lifecycle.is_dead());
+    choose(&mut zone, 6, true);
+    assert!(!choice.get());
+    choose(&mut zone, 7, true);
+    assert!(choice.get());
+    refused(&zone.act(7, Command::Status), 7, None);
+    choose(&mut zone, 7, false);
+    assert!(!choice.get());
+}
+
+#[test]
+fn a_transfer_keeps_only_the_characters_choice_and_starts_with_a_plain_check() {
+    let mut config = config();
+    config.protocol = ServerProtocol::Project1999;
+    let identity = ClientIdentity::new("example-host", "example-user");
+    let credentials = credentials();
+    let stop = CancellationToken::default();
+    let (sender, commands) = mpsc::channel();
+    let mut visit = CharacterSession::new(
+        &config,
+        &identity,
+        &credentials,
+        &stop,
+        None,
+        Some(&commands),
+    );
+    let mut admissions = Vec::new();
+    let mut confirmed = Vec::new();
+    let mut handler = |event| {
+        match event {
+            ClientEvent::World(WorldEvent::Entered { session_id, .. }) => {
+                if admissions.is_empty() {
+                    sender.send(setting(session_id, true))?;
+                }
+                admissions.push(session_id);
+            }
+            ClientEvent::World(WorldEvent::ItemList(Admitted {
+                session_id,
+                event: Event::Confirmed { .. },
+            })) => confirmed.push(session_id),
+            ClientEvent::World(WorldEvent::ItemList(_)) => panic!("expected a plain confirmation"),
+            _ => {}
+        }
+        Ok(())
+    };
+    let mut log = Events::new(&config, &mut handler);
+    let mut first = Script::titanium(1.0);
+    first.packet(0x1253, vec![2]);
+    first.transfer();
+    let exit = run_script(&visit, &mut first, &mut log).unwrap();
+    assert!(matches!(exit, ZoneExit::Direct(_)));
+    assert_eq!(first.list_packets.len(), 0);
+    visit.on_zone_exit(&exit);
+    let mut second = Script::titanium(1.0);
+    second.packet(0x1253, vec![2]);
+    second.stop_when_drained = Some(stop.clone());
+    run_script(&visit, &mut second, &mut log).unwrap();
+    assert_eq!(second.list_packets.len(), 0);
+    drop(log);
+    assert_eq!(admissions.len(), 2);
+    assert_eq!(admissions, confirmed);
+    assert!(visit.answer_list_polls.get());
+    visit.on_zone_exit(&ZoneExit::CharacterSelect);
+    assert!(!visit.answer_list_polls.get());
+    config.answer_list_polls = true;
+    let mut fresh = CharacterSession::new(&config, &identity, &credentials, &stop, None, None);
+    assert!(fresh.answer_list_polls.get());
+    fresh.answer_list_polls.set(false);
+    fresh.on_zone_exit(&ZoneExit::CharacterSelect);
+    assert!(fresh.answer_list_polls.get());
+}

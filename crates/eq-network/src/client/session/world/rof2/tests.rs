@@ -46,6 +46,7 @@ fn run(socket: &UdpSocket, character: &str, flags: (bool, bool)) -> mpsc::Receiv
             world_ruleset: std::cell::Cell::new(None),
             spell_scribe_selector: std::cell::Cell::new(None),
             meditation: std::rc::Rc::default(),
+            answer_list_polls: std::rc::Rc::default(),
         };
         let mut diagnostics = Vec::new();
         let mut handler = |event| {

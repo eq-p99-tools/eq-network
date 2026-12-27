@@ -666,6 +666,10 @@ impl GameCommand {
                 command: ChatCommand::Channel { .. },
                 ..
             }) => Capability::ChatChannels,
+            Self::Setting(Stamped {
+                command: SettingCommand::ListPolls { .. },
+                ..
+            }) => Capability::AnsweringListPolls,
             Self::ItemList(_) => Capability::ItemLists,
             Self::Setting(Stamped {
                 command: SettingCommand::ServerFilters { .. },

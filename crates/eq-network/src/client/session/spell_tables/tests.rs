@@ -445,6 +445,7 @@ fn actual_zone_receive_delivers_replay_before_any_profile_or_entered_event() {
             world_ruleset: std::cell::Cell::new(None),
             spell_scribe_selector: std::cell::Cell::new(None),
             meditation: std::rc::Rc::default(),
+            answer_list_polls: std::rc::Rc::default(),
         };
         let mut received = Vec::new();
         let mut handler = |event| {
