@@ -1,5 +1,6 @@
 mod accepting;
 mod anonymous;
+mod reviewed;
 use super::super::feature::testing;
 use super::*;
 use eq_network_game::world::Position;

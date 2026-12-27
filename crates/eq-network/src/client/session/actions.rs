@@ -276,7 +276,11 @@ fn touches_cursor_or_station(command: &ClientCommand) -> bool {
             ..
         })
         | ClientCommand::Trade(Stamped {
-            command: TradeCommand::Accept,
+            command:
+                TradeCommand::Accept
+                | TradeCommand::Review { .. }
+                | TradeCommand::AcceptReviewed { .. }
+                | TradeCommand::OfferObserved(_),
             ..
         })
         | ClientCommand::Container(Stamped {
@@ -340,7 +344,7 @@ pub(super) fn needs(command: &ClientCommand) -> &'static [Resource] {
         | ClientCommand::Poison(Stamped { command: PoisonCommand::Apply { .. }, .. })
         => &[Inventory, PendingAsk],
         ClientCommand::Inventory(Stamped { command: InventoryCommand::Destroy(_), .. })
-        | ClientCommand::Trade(Stamped { command: TradeCommand::Accept, .. })
+        | ClientCommand::Trade(Stamped { command: TradeCommand::Accept | TradeCommand::Review{..} | TradeCommand::AcceptReviewed{..} | TradeCommand::OfferObserved(_), .. })
         // A bandolier save keeps what is worn, cast or no cast (0x4bec4e).
         | ClientCommand::Bandolier(Stamped { command: BandolierCommand::Save { .. }, .. })
         // A combine takes the container's contents and puts what was made
@@ -583,7 +587,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         ClientCommand::Inventory(Stamped { stamp: Stamp { session_id, .. }, command: InventoryCommand::Drop(request) }) => WorldEvent::InventoryAnswer(Admitted { session_id: *session_id, event: InventoryAnswer::Action { revision: request.revision, sequence: None, update: None, error } }),
         ClientCommand::Inventory(Stamped { stamp: Stamp { session_id, .. }, command: InventoryCommand::Move(request) }) => WorldEvent::InventoryAnswer(Admitted { session_id: *session_id, event: InventoryAnswer::Action { revision: request.revision, sequence: request.sequence, update: None, error } }),
         ClientCommand::Merchant(Stamped { stamp: Stamp { session_id, .. }, command: MerchantCommand::Buy { .. } | MerchantCommand::Sell { .. } | MerchantCommand::Observed(_) })
-        | ClientCommand::Trade(Stamped { stamp: Stamp { session_id, .. }, command: TradeCommand::Offer { .. } | TradeCommand::Accept })
+        | ClientCommand::Trade(Stamped { stamp: Stamp { session_id, .. }, command: TradeCommand::Offer { .. } | TradeCommand::Accept | TradeCommand::Review{..} | TradeCommand::AcceptReviewed{..} | TradeCommand::OfferObserved(_) })
         | ClientCommand::Coins(Stamped { stamp: Stamp { session_id, .. }, .. })
         | ClientCommand::Food(Stamped { stamp: Stamp { session_id, .. }, command: FoodCommand::Consume { .. } | FoodCommand::ConsumeObserved { .. } })
         | ClientCommand::Poison(Stamped { stamp: Stamp { session_id, .. }, command: PoisonCommand::Apply { .. } })
@@ -691,7 +695,15 @@ fn reasoned(command: &ClientCommand, session_id: u64, reason: String) -> Option<
             event: MerchantAnswer::Refused { reason },
         }),
         ClientCommand::Trade(Stamped {
-            command: TradeCommand::Offer { .. } | TradeCommand::Accept,
+            command: TradeCommand::Review { .. } | TradeCommand::AcceptReviewed { .. },
+            ..
+        }) => WorldEvent::TradeAnswer(Admitted {
+            session_id,
+            event: TradeAnswer::ReviewRefused { reason },
+        }),
+        ClientCommand::Trade(Stamped {
+            command:
+                TradeCommand::Offer { .. } | TradeCommand::Accept | TradeCommand::OfferObserved(_),
             ..
         }) => WorldEvent::TradeAnswer(Admitted {
             session_id,

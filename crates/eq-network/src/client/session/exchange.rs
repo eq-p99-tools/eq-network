@@ -4,6 +4,7 @@
 //! unless a trade is already under way. The trade slots are the inventory's;
 //! this feature says whether a window is open and how many of them it has,
 //! and only it changes that.
+mod review;
 use super::{
     feature::{Feature, Handled, Out, World},
     inventory::close_exchange,
@@ -93,6 +94,7 @@ impl From<Exchange> for Exchanging {
 /// its closing.
 #[derive(Default)]
 pub(super) struct Exchanges {
+    reviews: review::Reviews,
     /// Titanium's active-window cancel handler uses the sender only for
     /// its message, not to decide whether the exchange ends (0x454123).
     cancel_from_any_sender: bool,
@@ -114,6 +116,7 @@ impl Exchanges {
     pub(super) fn titanium() -> Self {
         Self {
             cancel_from_any_sender: true,
+            ..Self::default()
         }
     }
 
@@ -346,6 +349,61 @@ impl Feature for Exchanges {
         world: &mut World,
         out: &mut Out<'_, '_>,
     ) -> Handled {
+        if let ClientCommand::Trade(Stamped { stamp, command }) = command {
+            let session_id = stamp.session_id;
+            match command {
+                TradeCommand::OfferObserved(offer) => {
+                    self.reviews.forget();
+                    if session_id != world.session_id()
+                        || world.exchange.is_some()
+                        || !review::can_offer(world, offer)
+                    {
+                        return Ok(refused(
+                            session_id,
+                            "Select the current partner and cursor again",
+                            out,
+                        )?);
+                    }
+                    return Self::offer(offer.with_id, session_id, world, out, out.now);
+                }
+                TradeCommand::Review { with_id } => {
+                    let terms = (session_id == world.session_id())
+                        .then(|| self.reviews.read(world, *with_id, out.now))
+                        .flatten();
+                    let event = match terms {
+                        Some(terms) => TradeAnswer::Reviewed(Box::new(terms)),
+                        None => TradeAnswer::ReviewRefused {
+                            reason: "Trade terms unavailable".into(),
+                        },
+                    };
+                    out.log
+                        .send(ClientEvent::World(WorldEvent::TradeAnswer(Admitted {
+                            session_id,
+                            event,
+                        })))?;
+                    return Ok(());
+                }
+                TradeCommand::AcceptReviewed { with_id, review_id } => {
+                    if session_id != world.session_id()
+                        || !self.reviews.take(world, *with_id, *review_id, out.now)
+                    {
+                        out.log
+                            .send(ClientEvent::World(WorldEvent::TradeAnswer(Admitted {
+                                session_id,
+                                event: TradeAnswer::ReviewRefused {
+                                    reason: "Review the current trade again".into(),
+                                },
+                            })))?;
+                        return Ok(());
+                    }
+                    return Ok(Self::accept(session_id, world, out)?);
+                }
+                TradeCommand::SetPolicy { .. } => (),
+                TradeCommand::Offer { .. } | TradeCommand::Accept | TradeCommand::Cancel => {
+                    self.reviews.forget();
+                }
+            }
+        }
         match *command {
             ClientCommand::Trade(Stamped {
                 stamp: Stamp { session_id, .. },
@@ -462,6 +520,7 @@ impl Feature for Exchanges {
         let Message::Event(event) = message else {
             return Ok(());
         };
+        self.reviews.hear(event, world);
         match event {
             WorldEvent::Exchange(ExchangeUpdate::Opened { with }) => {
                 if let Some(exchange) = world.exchange.write(&OWNER).0.as_mut().filter(|exchange| {

@@ -51,7 +51,7 @@ use eq_network_game::{guild::GuildCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 
 /// How many kinds of command there are.
-const KINDS: usize = 190;
+const KINDS: usize = 193;
 
 /// The kinds the login and world servers take, before any zone session.
 const BEFORE_ZONES: [usize; 5] = [0, 1, 70, 75, 113];
@@ -387,6 +387,18 @@ fn kind(command: &ClientCommand) -> usize {
             command: StepCommand::Turn { .. },
             ..
         }) => 180,
+        ClientCommand::Trade(Stamped {
+            command: TradeCommand::Review { .. },
+            ..
+        }) => 190,
+        ClientCommand::Trade(Stamped {
+            command: TradeCommand::AcceptReviewed { .. },
+            ..
+        }) => 191,
+        ClientCommand::Trade(Stamped {
+            command: TradeCommand::OfferObserved(_),
+            ..
+        }) => 192,
         ClientCommand::Trade(Stamped {
             command: TradeCommand::Offer { .. },
             ..
@@ -1490,6 +1502,21 @@ pub(super) fn zone_commands() -> Vec<ClientCommand> {
             }
             .on(TradeCommand::Accept),
         ),
+        ClientCommand::Trade(stamp.on(TradeCommand::Review { with_id: 9 })),
+        ClientCommand::Trade(stamp.on(TradeCommand::AcceptReviewed {
+            with_id: 9,
+            review_id: 1,
+        })),
+        ClientCommand::Trade(stamp.on(TradeCommand::OfferObserved(
+            eq_network_game::exchange::ObservedOffer {
+                with_id: 9,
+                partner: eq_network_game::exchange::Partner::Npc,
+                name: "Example".into(),
+                worker_revision: 1,
+                cursor: None,
+                coins: eq_network_game::world::Coins::from_copper(5),
+            },
+        ))),
         ClientCommand::Trade(Stamp::now(session_id).on(TradeCommand::Cancel)),
         ClientCommand::Coins(
             Stamp {

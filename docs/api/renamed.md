@@ -29,7 +29,7 @@ A flat command was named for its group and its command, as `GuildInvite` for
 | `Task(Stamped<tasks::TaskCommand>)` | `Accept`, `DeclineAll`, `Cancel`, `AskHistory`, `ListTimers` |
 | `Report(Stamped<reports::ReportCommand>)` | `Petition`, `Bug`, `Feedback` |
 | `Merchant(Stamped<merchant::MerchantCommand>)` | `Shop`, `Buy`, `Sell`, `Observed` |
-| `Trade(Stamped<exchange::TradeCommand>)` | `SetPolicy`, `Offer`, `Accept`, `Cancel` |
+| `Trade(Stamped<exchange::TradeCommand>)` | `SetPolicy`, `Offer`, `OfferObserved`, `Review`, `AcceptReviewed`, `Accept`, `Cancel` |
 | `Coins(Stamped<money::CoinCommand>)` | `Move`, `Destroy`, `Change`, `Split`, `SetAutoSplit` |
 | `Bazaar(Stamped<bazaar::BazaarCommand>)` | `Search`, `Welcome`, `Browse`, `EndBrowse` |
 | `Duel(Stamped<confirmations::DuelCommand>)` | `Answer`, `Challenge`, `Decline` |

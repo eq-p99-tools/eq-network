@@ -377,12 +377,102 @@ pub fn in_reach(position: Position, spawn: &SpawnState) -> bool {
     distance.is_finite() && distance <= REACH
 }
 
+/// An item in a reviewed exchange. The array position is the trade slot.
+/// Containers and augmented or unreadable items cannot be reviewed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct TradeItem {
+    /// Positive item definition ID.
+    pub item_id: u32,
+    /// Number of units when stacked.
+    pub stack_count: Option<u32>,
+    /// Instance charges, including the unlimited-charge sentinel.
+    pub charges: i32,
+}
+
+impl TradeItem {
+    /// An exact supported item for a reviewed exchange.
+    #[must_use]
+    pub fn read(item: &InventoryItem) -> Option<Self> {
+        if item.is_unreadable()
+            || item.bag_slots != 0
+            || item.augmented()
+            || item.details.id == 0
+            || item.stack_count == Some(0)
+        {
+            return None;
+        }
+        Some(Self {
+            item_id: item.details.id,
+            stack_count: item.stack_count,
+            charges: item.charges,
+        })
+    }
+}
+
+/// The original held item or coins and intended partner. This only asks
+/// for an exchange. No item or coin transfer is accepted by an offer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ObservedOffer {
+    /// Partner's spawn ID.
+    pub with_id: u16,
+    /// Expected partner type.
+    pub partner: Partner,
+    /// Exact received spawn name.
+    pub name: String,
+    /// Settled worker inventory revision.
+    pub worker_revision: u64,
+    /// Cursor item, if offering an item.
+    pub cursor: Option<TradeItem>,
+    /// Exact cursor coins, if offering coins instead.
+    pub coins: crate::world::Coins,
+}
+
+/// One worker reading of both sides of the current window. The host
+/// must show this exact review and get confirmation before accepting.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct TradeReview {
+    /// Single-use ID in this process, valid only in this admission.
+    pub review_id: u64,
+    /// Other character's spawn ID.
+    pub with_id: u16,
+    /// Type of window and partner.
+    pub partner: Partner,
+    /// Capacity on each side. The NPC gives nothing through this window.
+    pub slots: u8,
+    /// The inventory revision at review.
+    pub worker_revision: u64,
+    /// Items the character is giving, by zero-based trade place.
+    pub mine: [Option<TradeItem>; 8],
+    /// Items on offer from the other character.
+    pub theirs: [Option<TradeItem>; 8],
+    /// Coins offered by this character.
+    pub given: crate::world::Coins,
+    /// Coins offered by the other character.
+    pub offered: crate::world::Coins,
+    /// Whether the other character has clicked Trade.
+    pub partner_accepted: bool,
+}
+
 /// What the player asks of a give or a trade. Each arrives under one
 /// [`Stamp`](crate::stamp::Stamp) in a [`Stamped`](crate::stamp::Stamped)
 /// envelope. An offer and an acceptance grow stale with age; the trade
 /// setting and a cancel never do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TradeCommand {
+    /// Offer an observed cursor to the same visible partner.
+    OfferObserved(ObservedOffer),
+    /// Read the current give or trade window locally. Sends no packet.
+    Review {
+        /// Identity of the partner whose open window is to be reviewed.
+        with_id: u16,
+    },
+    /// One Give or Trade click, only after explicit confirmation of this review.
+    AcceptReviewed {
+        /// Partner named by the review.
+        with_id: u16,
+        /// Single-use identifier supplied in the local trade review.
+        review_id: u64,
+    },
     /// Keep the incoming trade setting for this character until they camp.
     SetPolicy {
         /// The new incoming player trade policy.
@@ -405,7 +495,11 @@ impl TradeCommand {
     #[must_use]
     pub const fn expires(&self) -> bool {
         match self {
-            Self::Offer { .. } | Self::Accept => true,
+            Self::Offer { .. }
+            | Self::Accept
+            | Self::OfferObserved(_)
+            | Self::Review { .. }
+            | Self::AcceptReviewed { .. } => true,
             Self::SetPolicy { .. } | Self::Cancel => false,
         }
     }
@@ -417,6 +511,9 @@ impl TradeCommand {
             Self::SetPolicy { .. } => "SetPlayerTrade",
             Self::Offer { .. } => "OfferTrade",
             Self::Accept => "AcceptTrade",
+            Self::Review { .. } => "ReviewTrade",
+            Self::AcceptReviewed { .. } => "AcceptReviewedTrade",
+            Self::OfferObserved(_) => "OfferObservedTrade",
             Self::Cancel => "CancelTrade",
         }
     }
@@ -426,6 +523,13 @@ impl TradeCommand {
 /// [`Admitted`](crate::stamp::Admitted) envelope.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub enum TradeAnswer {
+    /// Current local terms. These remain subject to server changes.
+    Reviewed(Box<TradeReview>),
+    /// An unavailable or stale review never closes a live window.
+    ReviewRefused {
+        /// Why a local review or reviewed acceptance was refused.
+        reason: String,
+    },
     /// A request to trade that was not sent, or that went unanswered.
     Refused {
         /// Why no window opened.

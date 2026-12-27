@@ -351,6 +351,29 @@ outside that listing and repeat requests for a place already submitted. Close
 waits for the server's completion; death, zoning, corpse removal and reconnect
 discard access state. No timeout or receipt echo fabricates item delivery.
 
+## Reviewing an exchange before acceptance
+
+`TradeCommand::OfferObserved` checks the exact visible partner, settled
+inventory revision and cursor item or coins before it asks to trade.
+The opening answer is asynchronous. Recheck what the cursor holds
+before moving anything into the open window.
+
+In an open window, send `TradeCommand::Review` for the named partner.
+This local request sends no packet. Show the full `TradeAnswer::Reviewed`
+to the player, including both sides, charges, quantities and coins in
+each denomination. Unsupported items, including containers, unreadable
+and augmented items, preclude a review. After explicit confirmation of
+those terms, submit the same partner and review ID in
+`TradeCommand::AcceptReviewed`. It expires after 15 seconds and can
+authorize at most one click. A new review replaces the previous one.
+Changing either side, the inventory, the partner or the admission
+invalidates the review.
+
+`TradeAnswer::ReviewRefused` leaves the current window alone. Neither
+a review nor an acceptance establishes a transfer. A later server
+update can race an acceptance on the wire. Await ordinary exchange
+and inventory messages and never retry an uncertain acceptance.
+
 ## Rechecking a manual meal or merchant selection at submission
 
 Use `FoodCommand::ConsumeObserved` to bind a manual meal to a positive
