@@ -124,7 +124,7 @@ each.
 | `Raiding` | Raids | Yes | Yes | – | – |
 | `RaidGroupLeaders` | Taking a raid group leader's mark from a member; no server handles it | – | – | – | – |
 | `Listing` | AFK, anonymous and roleplaying | Yes | Yes | Yes | Yes |
-| `AnsweringListPolls` | Optional immediate confirmation of plain item list checks | Yes | – | – | – |
+| `AnsweringListPolls` | Optional confirmation of item list checks after any required input | Yes | – | – | – |
 | `Rolling` | `/random` (source-derived on TAKP and Quarm, not yet checked live) | Yes | Yes | Yes | Yes |
 | `Emoting` | `/emote` (source-derived on TAKP and Quarm, not yet checked live; animations Titanium only) | Yes | Yes | Yes | Yes |
 | `Yelling` | `/yell`, a call for help to players nearby (source-derived on TAKP and Quarm, not yet checked live) | Yes | Yes | Yes | Yes |
@@ -165,7 +165,7 @@ Some capabilities depend on the session, not only on the server type:
 - `GameplayDepartures`: every server type lists them today while they are
   under test. Each starts off.
 - `AnsweringListPolls`: off by default. A player who enables this departure
-  gets an immediate local confirmation of plain checks. Only the player
+  confirms plain checks locally and numbered checks after a match. Only the player
   can answer numbered checks or choose to join. See [Project 1999 item lists](docs/api/people.md#project-1999-item-lists).
 - `ChatChannels`: listed only when the world offered a chat server at login.
 - `Talking`: all chat a host asks for is paced, at most 10 lines in any 5 s

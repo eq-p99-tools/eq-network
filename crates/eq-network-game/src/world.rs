@@ -713,7 +713,7 @@ pub enum Capability {
     /// Opening, closing and combining in a world container, independently
     /// of carried manual combines ([`Capability::Tradeskills`]).
     WorldContainers,
-    /// Optional confirmation of plain Project 1999 item list checks.
+    /// Optional confirmation of Project 1999 item list checks after any required input.
     AnsweringListPolls,
     /// Explicit cancellation of an ordinary beneficial buff.
     CancellingBuffs,

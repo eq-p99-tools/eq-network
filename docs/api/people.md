@@ -335,7 +335,7 @@ Discard both dialogs when the admission ends.
 - Show a `Check` immediately. If it includes a number, ask the player to
   type `/list afk <number>`. Submit the number they actually typed as
   `Answer`. The session compares it locally and sends nothing. Keep
-  the dialog open even after a correct answer.
+  the dialog open until the session closes it.
 - On the player's acknowledgment, submit `Confirm`. If a number is
   still needed, the same `Check` returns. Never fill in the answer or
   send a dialog response on a timer.
@@ -351,7 +351,7 @@ stays open. If the player acknowledges it before a new check replaces it,
 `Removed` asks the host to close it and show the local removal notice. The
 server's decision is unknown.
 
-### Optional plain check confirmation
+### Optional confirmation
 
 `Capability::AnsweringListPolls` offers a departure from the original
 client. `ClientConfig::answer_list_polls` starts false.
@@ -361,14 +361,13 @@ selection and a fresh login restore the configured value. Neither this
 setting nor a dialog response expires by age. Both require the current
 admission and a response must still name the current dialog.
 
-When enabled, the session immediately confirms plain checks locally,
-including a plain check already open. Show one line for `Confirmed`
-and no prompt. It supersedes every check with an equal or smaller ID
-in this admission. It sends nothing and has no delay. Numbered checks
-still require both steps from the player, even if the setting changes
-after they type the number. This choice never accepts an offer or
-dismisses a missed check. Turning it off leaves future plain checks
-to the player.
+When enabled, the session confirms a plain check immediately and a numbered
+check only after the player enters the correct number. This also applies
+when the option is turned on with a check open. Never supply a number on
+the player's behalf. Show one line for `Confirmed` and dismiss any check
+with an equal or smaller ID in this admission. The confirmation stays local.
+This choice never accepts an offer or dismisses a missed check. Turning it
+off leaves future confirmations to the player.
 
 ## Incoming player trade and automatic corpse consent
 

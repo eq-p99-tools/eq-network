@@ -1,5 +1,5 @@
 //! Project 1999 item lists. Each admission gets fresh prompts and odds.
-//! Only an originally plain check can use the player's confirmation option.
+//! A numbered check always waits for the player's own answer.
 use super::{
     feature::{Feature, Handled, Out, Refused, World},
     ClientCommand, ClientEvent,
@@ -66,9 +66,9 @@ impl ItemLists {
         }
     }
 
-    // A number entered by the player still needs their own button press.
+    // A numbered prompt is eligible only after the player has typed a match.
     // Both paths use confirm so they advance the same odds exactly once.
-    fn confirm_plain(&mut self, world: &World, out: &mut Out<'_, '_>) -> Result<bool> {
+    fn confirm_if_ready(&mut self, world: &World, out: &mut Out<'_, '_>) -> Result<bool> {
         if !self
             .preference
             .as_ref()
@@ -78,7 +78,7 @@ impl ItemLists {
         }
         let Some(Check {
             id,
-            pending: Pending::Plain,
+            pending: Pending::Plain | Pending::Answered,
         }) = self.check.as_ref()
         else {
             return Ok(false);
@@ -125,7 +125,7 @@ impl ItemLists {
             id: prompt_id,
             pending: number.map_or(Pending::Plain, Pending::Number),
         });
-        if self.confirm_plain(world, out)? {
+        if self.confirm_if_ready(world, out)? {
             return Ok(());
         }
         tell(Event::Check { prompt_id, number }, world, out)
@@ -196,10 +196,10 @@ impl Feature for ItemLists {
             let choice = self
                 .preference
                 .as_ref()
-                .ok_or_else(|| Refused::because("Plain list confirmation is unavailable"))?;
+                .ok_or_else(|| Refused::because("List confirmation is unavailable"))?;
             choice.set(enabled);
             if enabled {
-                self.confirm_plain(world, out)?;
+                self.confirm_if_ready(world, out)?;
             }
             return Ok(());
         }
@@ -219,7 +219,10 @@ impl Feature for ItemLists {
                 self.offer = None;
                 tell(Event::Resolved { prompt_id }, world, out)?;
             }
-            Command::Answer { prompt_id, number } => self.answer(prompt_id, number)?,
+            Command::Answer { prompt_id, number } => {
+                self.answer(prompt_id, number)?;
+                self.confirm_if_ready(world, out)?;
+            }
             Command::Confirm { prompt_id } => tell(self.confirm(prompt_id)?, world, out)?,
         }
         Ok(())

@@ -84,7 +84,7 @@ pub(super) struct Setup<'a> {
     pub(super) character: &'a str,
     /// What the session may eat and drink on its own.
     pub(super) auto_eat: eq_network_game::food::AutoEat,
-    /// The character's choice for plain item list checks.
+    /// The character's choice for item list confirmation.
     pub(super) answer_list_polls: std::rc::Rc<std::cell::Cell<bool>>,
     /// The last meditation report from this character's zone sessions.
     pub(super) meditation: std::rc::Rc<std::cell::Cell<bool>>,

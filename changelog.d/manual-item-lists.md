@@ -1,6 +1,7 @@
 - Request item list status, choose whether to join and answer presence checks
   on Project 1999. The session keeps typed numbers local. Answer List
-  Presence Polls now confirms only plain checks, immediately and locally.
+  Presence Polls confirms plain checks immediately and numbered checks
+  after the player types the correct number.
   The option stays off by default.
   - **Breaking:** handle the new `ItemList` variants of `GameCommand`,
     `Message` and `WorldEvent`. Use `Capability::ItemLists` for the dialogs

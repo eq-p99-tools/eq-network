@@ -200,7 +200,7 @@ pub(in crate::client) struct CharacterSession<'a> {
     /// not report twice inside the week while the host is still saving the
     /// first report's time.
     pub(in crate::client) sysinfo_reported_at: std::cell::Cell<u64>,
-    /// Confirming plain item list checks is a choice for this character.
+    /// Confirming item list checks is a choice for this character.
     pub(in crate::client) answer_list_polls: std::rc::Rc<std::cell::Cell<bool>>,
     /// Only the last successfully sent report crosses a zone line.
     pub(in crate::client) meditation: std::rc::Rc<std::cell::Cell<bool>>,

@@ -41,7 +41,7 @@ pub(super) const RULES: ServerRules = ServerRules {
     system_info: watched(true, "the original client sends the report once a week"),
     list_polls: decided(
         true,
-        "the player may choose immediate confirmation of plain checks",
+        "the player may choose confirmation of list checks after any required input",
     ),
     item_lists: program(
         true,

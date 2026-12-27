@@ -14,7 +14,7 @@ the code and fails when the two differ.
 | `character_preview` | Whether the character list carries each character's look | yes | yes | yes | yes |
 | `saved_heading_turn` | A full turn in a saved profile's headings | `256.0` | `512.0` | `512.0` | `512.0` |
 | `system_info` | Whether the client reports the player's machine | yes | no | no | no |
-| `list_polls` | Whether the player can opt in to immediate confirmation of plain checks | yes | no | no | no |
+| `list_polls` | Whether the player can opt in to confirmation of list checks after any required input | yes | no | no | no |
 | `item_lists` | Whether the player can use item lists | yes | no | no | no |
 | `spell_tables` | Where spell definitions come from | `Project1999` | `Installed` | `Installed` | `Installed` |
 | `spell_deletion` | Whether a spell can be deleted from the spellbook | no | yes | yes | yes |
@@ -85,7 +85,7 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `character_preview` | watched there | recorded lists agree with the profiles and spawns that followed, worn looks and tints too |
 | `saved_heading_turn` | watched there | a recorded profile agrees with the position that followed only on this scale |
 | `system_info` | watched there | the original client sends the report once a week |
-| `list_polls` | owner's decision | the player may choose immediate confirmation of plain checks |
+| `list_polls` | owner's decision | the player may choose confirmation of list checks after any required input |
 | `item_lists` | client program | the player requests a list, chooses whether to join and answers presence checks |
 | `spell_tables` | watched there | recorded registrations and replays; the order of a replay's two numbers is inferred |
 | `spell_deletion` | watched there | the official client could move a spell there but not delete one, 2026-10-03 |
