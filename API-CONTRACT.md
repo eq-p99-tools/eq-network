@@ -184,7 +184,7 @@ that never does:
 | --- | --- |
 | Every command | `Boat`, `Combat`, `Container`, `Inventory`, `Leave`, `Merchant`, `Pet`, `Posture`, `Report`, `Step`, `Vitals`, `Zoning` |
 | Those the group's `expires` names | `Answer`, `Buff`, `Casting`, `Chat`, `Coins`, `Door`, `Duel`, `Food`, `Inspect`, `Item`, `Looting`, `Motion`, `Poison`, `Skill`, `Social`, `Spellbook`, `Target`, `Task`, `Trade` |
-| No command | `Advancement`, `Bandolier`, `Bazaar`, `Consent`, `Corpse`, `Group`, `Guild`, `Listing`, `Name`, `Purchase`, `Raid`, `Setting`, `Who` |
+| No command | `Advancement`, `Bandolier`, `Bazaar`, `Consent`, `Corpse`, `Group`, `Guild`, `ItemList`, `Listing`, `Name`, `Purchase`, `Raid`, `Setting`, `Who` |
 
 `Hazard` is its own case: `Environmental` never grows stale, and `Liquid` is as
 old as its `observation.sampled_at`. Each `expires` names every command of its
