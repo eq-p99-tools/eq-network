@@ -11,6 +11,7 @@
 - [Local Titanium environmental AA observations](#local-titanium-environmental-aa-observations)
 - [Titanium observer sight](#titanium-observer-sight)
 - [Titanium event saves](#titanium-event-saves)
+- [File warnings at world login](#file-warnings-at-world-login)
 - [Weekly machine report](#weekly-machine-report)
 - [Server filters](#server-filters)
 - [Server message gaps](#server-message-gaps)
@@ -423,6 +424,17 @@ saves' server types and gates above. The catalog's default (`None`) keeps
 this off, and the `EQMac` and RoF2 generations get no catalog here. The
 server's `OP_LogServer` words, which the program reads for the zone term,
 are taken as 0 (stock `EQEmu`'s) until they reach the zone session.
+
+## File warnings at world login
+
+On a Titanium world connection, `ClientEvent::FilesOutdated` means the world
+warned about the installation. Show the player the names in `files`, or a
+general warning if that list is empty. The next login rereads the named
+files. With no recognized names it rereads all files checked in that attempt.
+
+A warning lets login continue even when it names a required file. A late
+warning leaves character selection alone. A refusal or an empty reply still
+ends the attempt.
 
 ## Waiting at character selection
 

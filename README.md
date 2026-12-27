@@ -264,10 +264,10 @@ file is read.
   The error names the files the server blamed, where it named any. No automatic reconnect or
   resubmission is added. Credential and world-play refusals do not touch the
   cache.
-- **Warning:** a world that takes the client can still name files that don't
-  match its own. The login goes on, `FilesOutdated` lists them for the host to
-  show, and the next login rereads them. A named file the manifest marks as
-  required is a refusal.
+- **Warning:** login continues even when the world names a required file.
+  `FilesOutdated` lists the files for the host to show and the next login
+  rereads them. If the warning names no known file, the host shows a general
+  warning and the next login rereads every file the world asked to check.
 - **Unsaved invalidation:** if the invalidation cannot be saved, the provider
   deletes the cache file (best effort), keeps the diagnostic and reads every
   requested file for the rest of its life.

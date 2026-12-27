@@ -863,11 +863,11 @@ pub enum ClientEvent {
     /// Numeric progress while answering a real server file-integrity request.
     /// None clears the temporary presentation; it never indicates acceptance.
     FilesChecking(Option<crate::assets::AssetProgress>),
-    /// The world took the client but named installed files that aren't the
-    /// ones it expects. The login goes on; the host tells the player, since
-    /// the server may refuse them later.
+    /// The world warned about installed files. Tell the player and let login
+    /// continue. A later refusal still ends the attempt.
     FilesOutdated {
-        /// The files' names, in the order the world named them.
+        /// Recognized file names in the order the world named them. Show a
+        /// general warning when this list is empty.
         files: Vec<String>,
     },
     /// Credential-safe operational diagnostic.

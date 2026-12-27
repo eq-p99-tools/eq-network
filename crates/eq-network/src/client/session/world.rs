@@ -823,32 +823,42 @@ fn titanium_owned(
             WorldOpcode::ValidationResult
                 if phase == Phase::Answered || packet.body.first() != Some(&0) =>
             {
+                use files::Acceptance::{Plain, Warning};
+
                 let read = files::accepted(&checked, &packet.body);
-                // What doesn't match is read afresh at the next login.
-                let doubted = match &read {
-                    Ok(warned) => warned.clone(),
-                    Err(_) => std::mem::take(&mut validation_operands),
+                // A warning with no known name calls every measurement into doubt,
+                // just as a refusal does. Keep the list for any later reply.
+                let doubted: &[String] = match &read {
+                    Ok(Plain) => &[],
+                    Ok(Warning(files)) if !files.is_empty() => files,
+                    Ok(Warning(_)) | Err(_) => &validation_operands,
                 };
-                if !doubted.is_empty() && assets.refused(&doubted).is_err() {
+                if !doubted.is_empty() && assets.refused(doubted).is_err() {
                     log.diagnostic(
                         "Unable to persist refused client-file cache invalidation".into(),
                     )?;
                 }
-                let files = read?;
-                phase = select_character(&mut session, log)?;
-                log.diagnostic("World accepted native V62 client validation".into())?;
-                // Only `[0]` has been recorded, so anything longer is told whole.
-                if packet.body.len() > 1 {
-                    log.diagnostic(format!(
-                        "The world's acceptance was {}",
-                        hex::encode(&packet.body)
-                    ))?;
+                let answer = read?;
+                // An early or late warning cannot request another character list.
+                if phase == Phase::Answered {
+                    phase = select_character(&mut session, log)?;
+                    log.diagnostic("World accepted native V62 client validation".into())?;
+                    if packet.body.len() > 1 {
+                        log.diagnostic(format!(
+                            "The world's acceptance was {}",
+                            hex::encode(&packet.body)
+                        ))?;
+                    }
                 }
-                if !files.is_empty() {
-                    log.diagnostic(format!(
-                        "The world says these game files don't match its own: {}",
-                        files.join(", ")
-                    ))?;
+                if let Warning(files) = answer {
+                    log.diagnostic(if files.is_empty() {
+                        "The world says some game files don't match its own".into()
+                    } else {
+                        format!(
+                            "The world says these game files don't match its own: {}",
+                            files.join(", ")
+                        )
+                    })?;
                     log.send(ClientEvent::FilesOutdated { files })?;
                 }
             }

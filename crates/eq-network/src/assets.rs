@@ -205,9 +205,9 @@ fn valid_asset_name(name: &str) -> bool {
 pub struct ManifestEntry {
     /// Server-provided identifier echoed in the response.
     pub id: u16,
-    /// The server's flags as sent. Bit 1 asks for the file's checksum, and
-    /// bit 8 marks a file without which the server lets nobody play. Other
-    /// bits are kept and change nothing here.
+    /// The server's flags as sent. Bit 1 asks for the file's checksum.
+    /// Bit 8 marks a required file for reporting a refusal. Other bits are
+    /// kept and change nothing here.
     pub flags: u8,
     /// Validated filename without path components.
     pub name: String,
@@ -219,7 +219,7 @@ impl ManifestEntry {
         self.flags & 1 == 0
     }
 
-    /// A mismatch in this file keeps the player out.
+    /// Give this file priority when explaining a refusal.
     pub(crate) const fn is_required(&self) -> bool {
         self.flags & 8 != 0
     }
