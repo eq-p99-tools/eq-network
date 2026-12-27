@@ -51,6 +51,7 @@ pub(super) const RULES: ServerRules = ServerRules {
         false,
         "the official client could move a spell there but not delete one, 2026-10-03",
     ),
+    report_meditation: decided(true, "report the player's Meditate choice on Project 1999"),
     gameplay_departures: decided(true, "offered on every server while they are being tested"),
     event_saves: assumed(
         EQEMU.event_saves.value,

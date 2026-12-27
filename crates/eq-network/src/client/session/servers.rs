@@ -84,6 +84,8 @@ pub(super) struct Setup<'a> {
     pub(super) character: &'a str,
     /// What the session may eat and drink on its own.
     pub(super) auto_eat: eq_network_game::food::AutoEat,
+    /// The last meditation report from this character's zone sessions.
+    pub(super) meditation: std::rc::Rc<std::cell::Cell<bool>>,
     /// The character's chat server link, where the zone session has one.
     pub(super) chat: Option<std::sync::Arc<super::chat_link::ChatLink>>,
     /// The character's one pace for all chat, kept across zones
@@ -99,6 +101,7 @@ impl<'a> Setup<'a> {
         Self {
             character,
             auto_eat,
+            meditation: std::rc::Rc::default(),
             chat: None,
             chat_pace: super::chat_pace::SharedPace::default(),
             guild_roster: super::guilds::RosterTransfer::default(),
@@ -707,8 +710,15 @@ mod shared {
         Ticks, Tradeskills, Training, Transfers, Translocate, Who,
     };
 
-    pub(super) fn spellbook(edits: Edits) -> Box<dyn Feature> {
-        Box::new(Spellbook::new(edits))
+    pub(super) fn spellbook(rules: &ServerRules, setup: &Setup<'_>) -> Box<dyn Feature> {
+        let mut book = Spellbook::new(Edits {
+            deleting: rules.spell_deletion.value,
+            moving: true,
+        });
+        if rules.report_meditation.value {
+            book.report_meditation(std::rc::Rc::clone(&setup.meditation));
+        }
+        Box::new(book)
     }
 
     /// The inventory, whose items the player moves under the server type's
@@ -1073,11 +1083,8 @@ impl ServerType for Project1999 {
     /// Moving the book's spells works on P99 as on `EQEmu` (checked with the
     /// official client, 2026-10-03); deleting one does not there, so it
     /// stays off.
-    fn spellbook(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::spellbook(Edits {
-            deleting: self.rules().spell_deletion.value,
-            moving: true,
-        }))
+    fn spellbook(&self, setup: &Setup<'_>) -> Provided {
+        offer(shared::spellbook(self.rules(), setup))
     }
 
     /// Splitting and a banker's change send what the Titanium program sends
@@ -1299,11 +1306,8 @@ impl ServerType for EqEmu {
         ))
     }
 
-    fn spellbook(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::spellbook(Edits {
-            deleting: self.rules().spell_deletion.value,
-            moving: true,
-        }))
+    fn spellbook(&self, setup: &Setup<'_>) -> Provided {
+        offer(shared::spellbook(self.rules(), setup))
     }
 
     fn inventory(&self, setup: &Setup<'_>) -> Provided {
@@ -1783,11 +1787,8 @@ impl ServerType for Quarm {
     /// (6.604 E4): each waits for the echo, and a deletion changes the book
     /// only on success 1. The server leaves the live profile holding a
     /// deleted spell until the next load (a gap fact).
-    fn spellbook(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::spellbook(Edits {
-            deleting: self.rules().spell_deletion.value,
-            moving: true,
-        }))
+    fn spellbook(&self, setup: &Setup<'_>) -> Provided {
+        offer(shared::spellbook(self.rules(), setup))
     }
 
     /// Source-backed `EQMac` abilities, with Frenzy and unfinished exchanges excluded.
@@ -2022,11 +2023,8 @@ impl ServerType for Takp {
     /// only on success 1, which TAKP sends only for a slot that held a
     /// spell. The server leaves the live profile holding a deleted spell
     /// until the next load (a gap fact).
-    fn spellbook(&self, _setup: &Setup<'_>) -> Provided {
-        offer(shared::spellbook(Edits {
-            deleting: self.rules().spell_deletion.value,
-            moving: true,
-        }))
+    fn spellbook(&self, setup: &Setup<'_>) -> Provided {
+        offer(shared::spellbook(self.rules(), setup))
     }
 
     fn character(&self, _setup: &Setup<'_>) -> Provided {

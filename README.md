@@ -84,6 +84,7 @@ each.
 | `Casting` | Casting memorized spells | Yes | Yes | Yes | Yes |
 | `StoppingCasts` | `/stopcast`, ending your own cast without moving | Yes | Yes | – | – |
 | `Spellbook` | Memorizing, scribing and forgetting spells | Yes | Yes | Yes | Yes |
+| `Meditation` | Reporting the Meditate button in the spellbook | Yes | – | – | – |
 | `MovingSpells` | Moving a spell within the spellbook (source-derived on TAKP and Quarm, not yet checked live) | Yes | Yes | Yes | Yes |
 | `DeletingSpells` | Deleting a spell from the spellbook (source-derived on TAKP and Quarm, not yet checked live) | – | Yes | Yes | Yes |
 | `CancellingBuffs` | Cancelling a beneficial buff (source-derived on TAKP and Quarm, not yet checked live) | Yes | Yes | Yes | Yes |

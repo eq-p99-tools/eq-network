@@ -169,6 +169,7 @@ fn the_zone_loop_refuses_queued_work_and_drains_the_final_logout() {
         chat_pace: std::sync::Arc::default(),
         world_ruleset: std::cell::Cell::new(None),
         spell_scribe_selector: std::cell::Cell::new(None),
+        meditation: std::rc::Rc::default(),
     };
     let mut seen = Vec::new();
     let mut handler = |event| {

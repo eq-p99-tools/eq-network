@@ -8,6 +8,7 @@
 //! time runs out.
 mod consumption;
 mod edits;
+mod meditation;
 
 use super::{
     actions::Resource,
@@ -172,6 +173,7 @@ pub(super) struct Spellbook {
     /// What the server type lets the player do to the book's entries, as
     /// checked on that kind of server.
     edits: Edits,
+    meditation: Option<meditation::Meditation>,
     options_at: Option<(Stamp, u64, SpellbookOptions)>,
     /// The book as the server last described it.
     book: Option<SpellBook>,
@@ -202,12 +204,17 @@ impl Spellbook {
     pub(super) fn new(edits: Edits) -> Self {
         Self {
             edits,
+            meditation: None,
             options_at: None,
             book: None,
             pending: None,
             answers: Waiting::new(WaitedRequest::SpellbookEdit),
             consumption: ScribeConsumption::default(),
         }
+    }
+
+    pub(super) fn report_meditation(&mut self, last: std::rc::Rc<std::cell::Cell<bool>>) {
+        self.meditation = Some(meditation::Meditation::new(last));
     }
 
     /// Install one ordered, admission-scoped choice before acknowledging it.
@@ -550,6 +557,9 @@ impl Feature for Spellbook {
     fn capabilities(&self) -> Vec<crate::world::Capability> {
         use crate::world::Capability;
         let mut offered = vec![Capability::Spellbook];
+        if self.meditation.is_some() {
+            offered.push(Capability::Meditation);
+        }
         if self.edits.deleting {
             offered.push(Capability::DeletingSpells);
         }
@@ -575,7 +585,10 @@ impl Feature for Spellbook {
         Ok(())
     }
 
-    fn admitted(&mut self, _world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
+    fn admitted(&mut self, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
+        if let Some(meditation) = &mut self.meditation {
+            meditation.stop(world, out)?;
+        }
         match &self.book {
             Some(book) => out
                 .log
@@ -666,6 +679,10 @@ impl Feature for Spellbook {
                 ..
             }) => true,
             ClientCommand::Spellbook(Stamped {
+                command: SpellbookCommand::Meditate { .. },
+                ..
+            }) => self.meditation.is_some(),
+            ClientCommand::Spellbook(Stamped {
                 command: SpellbookCommand::Delete { .. },
                 ..
             }) => self.edits.deleting,
@@ -713,11 +730,21 @@ impl Feature for Spellbook {
             {
                 Ok(())
             }
-            SpellbookCommand::Meditate { .. } => {
-                Err(Refused::because("Meditation is unavailable").into())
-            }
+            SpellbookCommand::Meditate {
+                request_id,
+                enabled,
+            } => self
+                .meditation
+                .as_mut()
+                .ok_or_else(|| Refused::because("Meditation is unavailable"))?
+                .button(*stamp, request_id, enabled, world, out),
             SpellbookCommand::Poll => Ok(self.poll(stamp.created, world, out)?),
-            SpellbookCommand::Close => Ok(self.close(stamp.created, out)?),
+            SpellbookCommand::Close => {
+                if let Some(meditation) = &mut self.meditation {
+                    meditation.close(stamp.created, world, out)?;
+                }
+                Ok(self.close(stamp.created, out)?)
+            }
             SpellbookCommand::SetOptions {
                 request_id,
                 memorize_without_sitting,
@@ -766,6 +793,9 @@ impl Feature for Spellbook {
     /// Reports an unanswered edit, cancels unsent work on death or zoning,
     /// and submits an eligible prepared request.
     fn tick(&mut self, now: Instant, world: &mut World, out: &mut Out<'_, '_>) -> Result<()> {
+        if let Some(meditation) = &mut self.meditation {
+            meditation.tick(world, out)?;
+        }
         // Silence ends this local wait. A scribe's cursor custody ends with
         // it (inferred, recording checklist 6.462): the stream is ordered
         // and reliable, so this much silence on a live link means the server

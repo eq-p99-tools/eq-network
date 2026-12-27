@@ -17,6 +17,7 @@ the code and fails when the two differ.
 | `list_polls` | Whether a list notice may be answered | yes | no | no | no |
 | `spell_tables` | Where spell definitions come from | `Project1999` | `Installed` | `Installed` | `Installed` |
 | `spell_deletion` | Whether a spell can be deleted from the spellbook | no | yes | yes | yes |
+| `report_meditation` | Whether the spellbook reports changes in meditation | yes | no | no | no |
 | `gameplay_departures` | Whether options the original client lacks are offered | yes | yes | yes | yes |
 | `event_saves` | Whether the client asks for a save after certain events | yes | yes | no | no |
 | `peer_close` | What a close without a reason means | `CampDone` | `Failure` | `Failure` | `Failure` |
@@ -86,6 +87,7 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `list_polls` | assumed | only once the player turns it on; whether the server takes the reply is not checked |
 | `spell_tables` | watched there | recorded registrations and replays; the order of a replay's two numbers is inferred |
 | `spell_deletion` | watched there | the official client could move a spell there but not delete one, 2026-10-03 |
+| `report_meditation` | owner's decision | report the player's Meditate choice on Project 1999 |
 | `gameplay_departures` | owner's decision | offered on every server while they are being tested |
 | `event_saves` | assumed | as on EQEmu; the Titanium program sends them |
 | `peer_close` | watched there | a finished camp ends in a close with no reason |
@@ -145,6 +147,7 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `list_polls` | not used | only P99 is known to send list notices |
 | `spell_tables` | server source | a stock server sends no spell definitions |
 | `spell_deletion` | server source | Client::Handle_OP_DeleteSpell |
+| `report_meditation` | owner's decision | offer the meditation report only on Project 1999 |
 | `gameplay_departures` | owner's decision | offered on every server while they are being tested |
 | `event_saves` | server source | zone/client_packet.cpp saves on any OP_Save |
 | `peer_close` | server source | the server answers a logout, and that reply ends the camp |
@@ -204,6 +207,7 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `list_polls` | not used | only P99 is known to send list notices |
 | `spell_tables` | server source | the server sends no spell definitions |
 | `spell_deletion` | server source | Client::Handle_OP_DeleteSpell |
+| `report_meditation` | owner's decision | offer the meditation report only on Project 1999 |
 | `gameplay_departures` | owner's decision | offered on every server while they are being tested |
 | `event_saves` | not used | whether the EQMac program saves on events is not read |
 | `peer_close` | server source | the server answers a logout, and that reply ends the camp |
@@ -263,6 +267,7 @@ or guessed and not checked on this one. "Not used" marks one nothing asks for th
 | `list_polls` | not used | only P99 is known to send list notices |
 | `spell_tables` | server source | the server sends no spell definitions |
 | `spell_deletion` | server source | Client::Handle_OP_DeleteSpell |
+| `report_meditation` | owner's decision | offer the meditation report only on Project 1999 |
 | `gameplay_departures` | owner's decision | offered on every server while they are being tested |
 | `event_saves` | not used | whether the EQMac program saves on events is not read |
 | `peer_close` | server source | the server answers a logout, and that reply ends the camp |

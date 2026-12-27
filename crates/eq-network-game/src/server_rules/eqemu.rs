@@ -39,6 +39,7 @@ pub(super) const RULES: ServerRules = ServerRules {
     list_polls: unused(false, "only P99 is known to send list notices"),
     spell_tables: source(ProviderPolicy::Installed, "a stock server sends no spell definitions"),
     spell_deletion: source(true, "Client::Handle_OP_DeleteSpell"),
+    report_meditation: decided(false, "offer the meditation report only on Project 1999"),
     gameplay_departures: decided(true, "offered on every server while they are being tested"),
     event_saves: source(true, "zone/client_packet.cpp saves on any OP_Save"),
     peer_close: source(PeerClose::Failure, "the server answers a logout, and that reply ends the camp"),

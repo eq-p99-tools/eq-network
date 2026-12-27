@@ -171,6 +171,7 @@ fn the_world_owes_its_machine_account_once_a_week_and_only_to_p99() {
         chat_pace: std::sync::Arc::default(),
         world_ruleset: std::cell::Cell::new(None),
         spell_scribe_selector: std::cell::Cell::new(None),
+        meditation: std::rc::Rc::default(),
     };
     let mut received = Vec::new();
     let mut handler = |event| {
@@ -902,6 +903,7 @@ mod phases {
                 chat_pace: std::sync::Arc::default(),
                 world_ruleset: std::cell::Cell::new(None),
                 spell_scribe_selector: std::cell::Cell::new(None),
+                meditation: std::rc::Rc::default(),
             };
             let assets = checked_files();
             let mut diagnostics = Vec::new();

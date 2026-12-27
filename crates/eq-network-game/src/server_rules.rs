@@ -297,6 +297,8 @@ server_rules! {
     spell_tables: ProviderPolicy,
     /// Whether a spell can be deleted from the spellbook
     spell_deletion: bool,
+    /// Whether the spellbook reports changes in meditation
+    report_meditation: bool,
     /// Whether options the original client lacks are offered
     ///
     /// Movement, memorization and casting faster or more permissive than the

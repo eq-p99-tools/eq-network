@@ -25,6 +25,7 @@ pub(super) const RULES: ServerRules = ServerRules {
     list_polls: unused(false, PLACEHOLDER),
     spell_tables: unused(ProviderPolicy::Installed, PLACEHOLDER),
     spell_deletion: unused(false, PLACEHOLDER),
+    report_meditation: unused(false, PLACEHOLDER),
     gameplay_departures: unused(false, PLACEHOLDER),
     event_saves: unused(false, PLACEHOLDER),
     peer_close: unused(PeerClose::Failure, PLACEHOLDER),

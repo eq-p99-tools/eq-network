@@ -80,6 +80,12 @@ pub(crate) fn titanium_cast(slot: u8, spell_id: u32, target: u16) -> EncodedComm
     }
 }
 
+/// Report a change to the player's Meditate button on Project 1999.
+#[must_use]
+pub fn titanium_meditation(enabled: bool) -> EncodedCommand {
+    packet(0x1254, &[u8::from(enabled)])
+}
+
 /// Titanium's empty `OP_ManaChange` request to stop singing.
 #[must_use]
 pub fn titanium_stop_song() -> EncodedCommand {
@@ -655,7 +661,8 @@ pub enum SpellbookCommand {
     /// This emits no packet until the shared preparation reaches zero.
     Poll,
     /// The host closed the spellbook. Titanium drops an unsent memorization
-    /// started before the close's stamp, without sending a packet.
+    /// started before the close's stamp. On Project 1999 the session also
+    /// reports a stop if the player was meditating.
     Close,
     /// Report whether the player is meditating with the book open. Only
     /// Project 1999 offers this. Send false when the player stops.

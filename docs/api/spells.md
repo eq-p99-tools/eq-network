@@ -3,6 +3,7 @@
 [API contract](../../API-CONTRACT.md)
 
 - [Casting, spellbook edits and Bard song stop](#casting-spellbook-edits-and-bard-song-stop)
+- [Reporting meditation](#reporting-meditation)
 - [Local casting action policy](#local-casting-action-policy)
 - [A Bard's song under the Titanium program's rules](#a-bards-song-under-the-titanium-programs-rules)
 - [An item's song and the host's spell data](#an-items-song-and-the-hosts-spell-data)
@@ -152,6 +153,26 @@ the session as if it came at that moment. This takes a second at most, and an
 end that names another stopped spell settles it at once.
 A missed note right after stopping the same song is thus heard that much later,
 and casting is held until then.
+
+## Reporting meditation
+
+Only Project 1999 offers `Capability::Meditation`. With the spellbook open
+and the player seated, send `SpellbookCommand::Meditate { request_id, enabled }`
+under the current admission. Give each request its own ID. Send false on
+release. The session never sits the player for this command. It rejects
+stale starts, but a stop can wait in the queue. An older request cannot
+undo a newer one. Equal timestamps follow queue order.
+
+A change sent to the server yields `SpellbookAnswer::MeditationReported`
+with the request ID. Repeating a state sends nothing and gives no second
+report. A refusal yields `MeditationRefused` with the ID and reason. These
+are local results. The session makes no prediction about mana recovery.
+
+Closing the book, leaving the seat or dying stops meditation. The session
+sends nothing during a zone change. If the last report was on, it sends
+one stop on admission to the next zone. These automatic stops carry no
+request ID. A new character or a new connection after link loss starts
+off without sending a stop.
 
 ## Local casting action policy
 

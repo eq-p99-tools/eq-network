@@ -192,6 +192,7 @@ fn context<'a>(
         chat_pace: std::sync::Arc::default(),
         world_ruleset: std::cell::Cell::new(None),
         spell_scribe_selector: std::cell::Cell::new(None),
+        meditation: std::rc::Rc::default(),
     }
 }
 

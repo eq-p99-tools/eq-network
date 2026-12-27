@@ -120,6 +120,7 @@ fn dll_version_precedes_zone_ready_and_answers_requests() {
                 chat_pace: std::sync::Arc::default(),
                 world_ruleset: std::cell::Cell::new(None),
                 spell_scribe_selector: std::cell::Cell::new(None),
+                meditation: std::rc::Rc::default(),
             };
             run(
                 &context,

@@ -202,6 +202,8 @@ pub(in crate::client) struct CharacterSession<'a> {
     pub(in crate::client) sysinfo_reported_at: std::cell::Cell<u64>,
     /// Current character's opt-in; zone crossings retain it.
     pub(in crate::client) answer_list_polls: std::cell::Cell<bool>,
+    /// Only the last successfully sent report crosses a zone line.
+    pub(in crate::client) meditation: std::rc::Rc<std::cell::Cell<bool>>,
     /// Current character's incoming trade policy, shared across zone visits.
     pub(in crate::client) player_trade:
         std::rc::Rc<std::cell::Cell<eq_network_game::exchange::PlayerTrade>>,
@@ -261,6 +263,7 @@ impl<'a> CharacterSession<'a> {
             chat_pace: chat_pace::SharedPace::default(),
             world_ruleset: std::cell::Cell::new(None),
             spell_scribe_selector: std::cell::Cell::new(None),
+            meditation: std::rc::Rc::default(),
         }
     }
 
@@ -277,6 +280,7 @@ impl<'a> CharacterSession<'a> {
     fn on_zone_exit(&mut self, exit: &ZoneExit) {
         if matches!(exit, ZoneExit::CharacterSelect) {
             // Show the list and forget the departing character's runtime choice.
+            self.meditation.set(false);
             self.config.character.clear();
             self.answer_list_polls.set(self.config.answer_list_polls);
             self.player_trade
