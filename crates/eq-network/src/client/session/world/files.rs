@@ -154,10 +154,12 @@ mod tests {
             read(&[1, 1, 1]),
             Err("world client validation returned 010101: these game files don't match the server's: marked.s3d".into())
         );
-        for refused in [[0, 1, 1, 2, 0], [1, 1, 1, 2, 0]] {
-            let error = read(&refused).unwrap_err();
-            assert!(error.ends_with("the server's: required.s3d"), "{error}");
-        }
+        let error = read(&[1, 1, 1, 2, 0]).unwrap_err();
+        assert!(error.ends_with("the server's: required.s3d"), "{error}");
+        assert_eq!(
+            read(&[0, 1, 1, 2, 0]),
+            Ok(vec!["marked.s3d".into(), "required.s3d".into()])
+        );
     }
     use crate::{assets::AssetJob, client::ClientConfig};
     use std::sync::{mpsc::Sender, Mutex};

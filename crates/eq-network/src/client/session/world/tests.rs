@@ -786,12 +786,49 @@ mod phases {
 
     const MANIFEST: &[u8] = b"\x11\x00\x01example.s3d\0";
 
+    /// Use the same synthetic measurements and record exactly which files
+    /// the next login must read again.
+    struct CheckedFiles {
+        measurements: Assets,
+        doubted: std::sync::Mutex<Vec<Vec<String>>>,
+    }
+
+    impl AssetSource for CheckedFiles {
+        fn measure(
+            &self,
+            names: &[String],
+            stop: &CancellationToken,
+        ) -> Result<crate::assets::AssetJob> {
+            self.measurements.measure(names, stop)
+        }
+
+        fn refused(&self, names: &[String]) -> Result<()> {
+            self.doubted.lock().unwrap().push(names.to_vec());
+            Ok(())
+        }
+    }
+
+    fn checked_files() -> CheckedFiles {
+        let assets: Assets = serde_json::from_str(
+            r#"{"client":"test","files":{
+                    "spells_us.txt":{"crc32":1234,"size":5678},
+                    "example.s3d":{"crc32":4321,"size":8765}}}"#,
+        )
+        .unwrap();
+        CheckedFiles {
+            measurements: assets,
+            doubted: std::sync::Mutex::default(),
+        }
+    }
+
     /// What the stage ended with, the diagnostics it gave, the messages it
     /// could not read and every message the client sent, in order.
     struct Ended {
         outcome: Result<Option<(String, u16)>, String>,
         diagnostics: Vec<String>,
         unreadable: Vec<u16>,
+        warnings: Vec<Vec<String>>,
+        doubted: Vec<Vec<String>>,
         sent: Vec<u16>,
     }
 
@@ -866,17 +903,14 @@ mod phases {
                 world_ruleset: std::cell::Cell::new(None),
                 spell_scribe_selector: std::cell::Cell::new(None),
             };
-            let assets: Assets = serde_json::from_str(
-                r#"{"client":"test","files":{
-                    "spells_us.txt":{"crc32":1234,"size":5678},
-                    "example.s3d":{"crc32":4321,"size":8765}}}"#,
-            )
-            .unwrap();
+            let assets = checked_files();
             let mut diagnostics = Vec::new();
             let mut unreadable = Vec::new();
+            let mut warnings = Vec::new();
             let mut handler = |event| {
                 match event {
                     ClientEvent::Diagnostic(message) => diagnostics.push(message),
+                    ClientEvent::FilesOutdated { files } => warnings.push(files),
                     ClientEvent::Gap(gap) if matches!(gap.kind, GapKind::Unreadable { .. }) => {
                         unreadable.push(gap.opcode);
                     }
@@ -889,7 +923,15 @@ mod phases {
                 .map(|zone| zone.map(|zone| (zone.host, zone.port)))
                 .map_err(|error| error.to_string());
             drop(log);
-            done.send((outcome, diagnostics, unreadable)).unwrap();
+            done.send(Ended {
+                outcome,
+                diagnostics,
+                unreadable,
+                warnings,
+                doubted: assets.doubted.into_inner().unwrap(),
+                sent: Vec::new(),
+            })
+            .unwrap();
         });
         let (address, _) = peer::negotiate(&socket);
         for (sequence, (opcode, body)) in (0..).zip(messages) {
@@ -898,7 +940,7 @@ mod phases {
                 .unwrap();
         }
         let mut packets = BTreeMap::new();
-        let ended = loop {
+        let mut ended = loop {
             let (packet, _) = peer::receive(&socket);
             match packet[1] {
                 9 | 13 => {
@@ -916,12 +958,8 @@ mod phases {
                 _ => (),
             }
         };
-        Ended {
-            outcome: ended.0,
-            diagnostics: ended.1,
-            unreadable: ended.2,
-            sent: opcodes(&packets),
-        }
+        ended.sent = opcodes(&packets);
+        ended
     }
 
     fn acknowledgement(sequence: u16) -> Vec<u8> {
@@ -1066,20 +1104,123 @@ mod phases {
         );
     }
 
+    fn through_file_answer(body: &[u8]) -> Ended {
+        let ended = run(
+            false,
+            &[
+                (0x52a4, b"\x11\x00\x09example.s3d\0"),
+                (0x1251, body),
+                (0x4513, &list()),
+                (0x61b6, &handoff()),
+            ],
+        );
+        assert_eq!(ended.outcome, Ok(Some(("127.0.0.1".into(), 7000))));
+        assert_eq!(
+            ended.sent[1..],
+            [0x5072, 0x1251, 0x7752, 0x5e99, 0x7cba, 0x509d]
+        );
+        ended
+    }
+
+    #[test]
+    fn the_world_can_accept_even_when_it_names_a_required_file() {
+        let plain = through_file_answer(&[0]);
+        assert!(plain.warnings.is_empty());
+        assert!(plain.doubted.is_empty());
+        let named = through_file_answer(&[0, 0x11, 0]);
+        assert_eq!(named.warnings, [["example.s3d"]]);
+        assert_eq!(named.doubted, named.warnings);
+    }
+
+    #[test]
+    fn a_warning_names_only_the_files_to_read_again() {
+        for status in [2, 255] {
+            let ended = through_file_answer(&[status, 0x11, 0]);
+            assert_eq!(ended.warnings, [["example.s3d"]]);
+            assert_eq!(ended.doubted, ended.warnings);
+        }
+    }
+
+    #[test]
+    fn a_warning_without_a_known_file_doubts_every_operand() {
+        for status in [2, 255] {
+            for answer in [&[status][..], &[status, 0xff, 0xff]] {
+                let ended = through_file_answer(answer);
+                assert_eq!(ended.warnings, [Vec::<String>::new()]);
+                assert_eq!(ended.doubted, [["example.s3d", "spells_us.txt"]]);
+                assert!(ended
+                    .diagnostics
+                    .iter()
+                    .any(|line| line == "The world says some game files don't match its own"));
+            }
+        }
+    }
+
+    #[test]
+    fn warnings_only_advance_the_world_when_an_answer_is_due() {
+        let ended = run(
+            false,
+            &[
+                (0x1251, &[2]),
+                (0x52a4, MANIFEST),
+                (0x1251, &[0]),
+                (0x1251, &[255, 0x11, 0]),
+                (0x4513, &list()),
+                (0x1251, &[2]),
+                (0x61b6, &handoff()),
+            ],
+        );
+        assert_eq!(ended.outcome, Ok(Some(("127.0.0.1".into(), 7000))));
+        assert_eq!(
+            ended.sent[1..],
+            [0x5072, 0x1251, 0x7752, 0x5e99, 0x7cba, 0x509d]
+        );
+        assert_eq!(ended.warnings, [vec![], vec!["example.s3d"], vec![]]);
+        assert_eq!(
+            ended.doubted,
+            [vec!["example.s3d"], vec!["example.s3d", "spells_us.txt"]]
+        );
+    }
+
     #[test]
     fn a_refused_validation_ends_the_attempt_in_any_phase() {
-        for before in [
-            &[][..],
-            &[(0x52a4, MANIFEST)],
-            &[(0x52a4, MANIFEST), (0x1251, &[0][..])],
-        ] {
-            let mut messages = before.to_vec();
-            messages.push((0x1251, &[1]));
-            let ended = run(false, &messages);
-            assert_eq!(
-                ended.outcome,
-                Err("world client validation returned 01".into())
-            );
+        let list = list();
+        let steps = [
+            (0x3c25, &[0; 8][..]),
+            (0x52a4, MANIFEST),
+            (0x1251, &[0]),
+            (0x4513, &list),
+        ];
+        for phase in 0..=steps.len() {
+            for refusal in [&[1][..], &[]] {
+                let mut messages = steps[..phase].to_vec();
+                messages.push((0x1251, refusal));
+                let ended = run(false, &messages);
+                assert_eq!(
+                    ended.outcome,
+                    Err(format!(
+                        "world client validation returned {}",
+                        hex::encode(refusal)
+                    ))
+                );
+                assert!(ended.warnings.is_empty());
+                if phase >= 2 {
+                    assert_eq!(ended.doubted, [["example.s3d", "spells_us.txt"]]);
+                } else {
+                    assert!(ended.doubted.is_empty());
+                }
+            }
         }
+    }
+
+    #[test]
+    fn a_refusal_after_an_unnamed_warning_still_doubts_all_the_files() {
+        let ended = run(false, &[(0x52a4, MANIFEST), (0x1251, &[2]), (0x1251, &[1])]);
+        assert_eq!(
+            ended.outcome,
+            Err("world client validation returned 01".into())
+        );
+        assert_eq!(ended.warnings, [Vec::<String>::new()]);
+        assert_eq!(ended.doubted, [["example.s3d", "spells_us.txt"]; 2]);
     }
 }
