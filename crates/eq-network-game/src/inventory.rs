@@ -981,6 +981,7 @@ impl Inventory {
             InventoryUpdate::Remove(slot) => *slot == CURSOR,
             _ => false,
         };
+        let dropped = matches!(update, InventoryUpdate::GroundDropProjected(_));
         let received_cursor = self.observe_drop_cursor(&update);
         self.change(update);
         // Advance the local cursor view normally. Drop shadow mass retains
@@ -998,6 +999,12 @@ impl Inventory {
             self.rebase_arriving_items(&next);
             self.items
                 .extend(next.into_iter().map(|item| (item.slot, item)));
+            // Titanium 0x497ba9 clears the visible slot. Its next update
+            // (0x499650) puts one waiting item there. Only that received
+            // group supplies the identity for a new drop.
+            if dropped && !self.stale {
+                self.record_drop_cursor();
+            }
         }
         // A correction under way concerns other slots, or ends with this
         // record; a drop waits for it either way.
