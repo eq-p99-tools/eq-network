@@ -1470,6 +1470,48 @@ fn p99_ground_drop_requires_a_verified_instance_and_known_coins() {
 }
 
 #[test]
+fn dropping_with_a_queue_sends_one_drop_and_only_promotes_the_next_item() {
+    use eq_network_game::inventory::{titanium_ground_drop, InventoryDrop};
+
+    for protocol in [ServerProtocol::EqEmu, ServerProtocol::Project1999] {
+        let first = droppable(17, 15);
+        let next = droppable(18, 25);
+        let last = droppable(19, 35);
+        let (mut features, mut world) = setup_on(protocol, vec![first.clone()], true);
+        for item in [&next, &last] {
+            observe(
+                protocol,
+                &mut features,
+                &mut world,
+                InventoryUpdate::Cursor(vec![item.clone()]),
+            );
+        }
+        let drop = ClientCommand::Inventory(Stamp::now(world.session_id()).on(
+            InventoryCommand::Drop(Box::new(InventoryDrop {
+                own_id: 7,
+                revision: world.inventory.revision(),
+                item: first,
+            })),
+        ));
+        let output = submit(protocol, &mut features, &mut world, &drop);
+        assert!(output.result.unwrap());
+        assert_eq!(output.sent, [titanium_ground_drop()]);
+        assert_eq!(output.unreliable, []);
+        assert_eq!(
+            world.inventory.items().get(&InventorySlot::CURSOR),
+            Some(&next)
+        );
+        assert!(world.inventory.queued().eq([std::slice::from_ref(&last)]));
+        let repeated = submit(protocol, &mut features, &mut world, &drop);
+        assert!(repeated.result.unwrap() && repeated.sent.is_empty());
+        assert_eq!(
+            world.inventory.items().get(&InventorySlot::CURSOR),
+            Some(&next)
+        );
+    }
+}
+
+#[test]
 fn a_full_bag_drops_once_and_one_that_holds_a_no_drop_item_never_goes_out() {
     use eq_network_game::inventory::{titanium_ground_drop, InventoryDrop};
 

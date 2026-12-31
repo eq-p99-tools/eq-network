@@ -344,7 +344,7 @@ impl Inventory {
     /// everything it holds.
     ///
     /// # Errors
-    /// Refuses stale, predicted, queued or ambiguous inventory, and items
+    /// Refuses stale, predicted or ambiguous inventory, and items
     /// lacking positively identified, droppable Titanium instance data.
     pub fn plan_ground_drop(&self, request: &InventoryDrop) -> Result<NonZeroU32> {
         let serial = self.check_ground_drop_input(request)?;
@@ -362,7 +362,7 @@ impl Inventory {
     ///
     /// # Errors
     /// Refuses stale/predicted state, changed identity/revision, unknown instance
-    /// eligibility of the item or of anything it holds, quantities, queue or
+    /// eligibility of the item or of anything it holds, quantities or
     /// carried weight. `EQEmu` deletes a whole container that holds one
     /// no-drop item (`Client::DropItem`), so unknown contents are refused.
     pub fn check_ground_drop_input(&self, request: &InventoryDrop) -> Result<NonZeroU32> {
@@ -384,10 +384,8 @@ impl Inventory {
                 && InventoryItem::same_slot_contents(Some(item), Some(&request.item)),
             "The cursor item changed; select it again"
         );
-        ensure!(
-            self.queued().next().is_none(),
-            "Another item waits behind the cursor item"
-        );
+        // Titanium 0x4a93aa checks the visible item and its contents.
+        // The items waiting behind it belong to separate cursor groups.
         ensure!(
             item.bag_slots > 0 || self.cursor_contents().next().is_none(),
             "The cursor item cannot hold what is recorded in it"
@@ -547,6 +545,58 @@ mod tests {
             .is_err());
         inventory.apply(InventoryUpdate::Set(vec![replacement]));
         assert!(inventory.plan_ground_drop(&drop).is_err());
+    }
+
+    #[test]
+    fn a_drop_promotes_one_waiting_item_and_requires_a_fresh_selection() {
+        let first = decoded("17", "255", "0");
+        let second = decoded("18", "255", "0");
+        let third = decoded("19", "255", "0");
+        let mut inventory = holding(vec![first.clone()]);
+        for item in [&second, &third] {
+            inventory.apply(InventoryUpdate::Cursor(vec![item.clone()]));
+        }
+        for (front, next, left) in [(first, &second, 1), (second.clone(), &third, 0)] {
+            let drop = request(&inventory, front);
+            inventory.plan_ground_drop(&drop).unwrap();
+            let projection = InventoryUpdate::GroundDropProjected((&drop).into());
+            inventory.apply(projection.clone());
+            inventory.apply(projection);
+            assert_eq!(inventory.items().get(&InventorySlot::CURSOR), Some(next));
+            assert_eq!(inventory.queued().count(), left);
+            assert!(inventory.plan_ground_drop(&drop).is_err());
+        }
+        assert_eq!(
+            inventory
+                .plan_ground_drop(&request(&inventory, third))
+                .unwrap()
+                .get(),
+            19
+        );
+    }
+
+    #[test]
+    fn a_waiting_no_drop_item_is_protected_when_it_reaches_the_cursor() {
+        let front = decoded("17", "255", "0");
+        let protected = decoded("18", "0", "0");
+        let mut inventory = holding(vec![front.clone()]);
+        inventory.apply(InventoryUpdate::Cursor(vec![protected.clone()]));
+        for serial in ["19", "20"] {
+            inventory.apply(InventoryUpdate::Cursor(vec![decoded(serial, "255", "0")]));
+        }
+        let drop = request(&inventory, front);
+        assert_eq!(inventory.cursor_no_drop(), None);
+        inventory.plan_ground_drop(&drop).unwrap();
+        inventory.apply(InventoryUpdate::GroundDropProjected((&drop).into()));
+        assert_eq!(
+            inventory.items().get(&InventorySlot::CURSOR),
+            Some(&protected)
+        );
+        assert_eq!(inventory.cursor_no_drop(), Some(NoDrop::Item));
+        assert!(inventory
+            .plan_ground_drop(&request(&inventory, protected))
+            .is_err());
+        assert_eq!(inventory.queued().count(), 2);
     }
 
     #[test]

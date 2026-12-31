@@ -250,7 +250,15 @@ exact received cursor item in `InventoryDrop` under the current admission's
 stamp. Submission requires current
 carried item and coin evidence sufficient to bound the load.
 `Inventory::plan_ground_drop` requires a positively identified droppable
-instance and an unqueued cursor. A container goes empty or full, as in the
+instance on the visible cursor. Other items waiting behind it do not
+prevent a drop. Titanium checks the visible group (`eqgame.exe` 0x4a93aa)
+and advances the next waiting group when the cursor clears (0x499650).
+Each drop needs a new selection at the current revision. A waiting no-drop
+item remains protected when it reaches the front. The next item appearing
+does not confirm server acceptance. P99 behavior with queued items still
+needs an attended check.
+
+A container goes empty or full, as in the
 original program (`eqgame.exe` 0x4b1ee3), and everything in it, past its size
 too, must be positively droppable: EQEmu
 [deletes a container](https://github.com/EQEmu/EQEmu/blob/4aceae18b94ffaafc08e2b17bc41cd72c77f795d/zone/inventory.cpp#L684-L717)
