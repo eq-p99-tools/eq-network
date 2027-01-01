@@ -653,3 +653,102 @@ fn a_turn_goes_through_the_feature_entry_and_a_rider_has_none() {
         output.events
     );
 }
+
+#[test]
+fn rest_facts_retry_only_a_matching_unfinished_stop() {
+    let start = Instant::now();
+    let mut world = world(start, &Titanium);
+    let mut motion = Motion::new(true, true, None);
+    motion.belongings = Some((
+        world.inventory.revision(),
+        world.coins.purse,
+        world.coins.cursor,
+    ));
+    let first = request(start, 100, 0.4);
+    let at = first.command.position;
+    let output = testing::run(|out| {
+        Motion::step_at(first.as_ref(), first.stamp.created, &mut world, out)?;
+        world
+            .body
+            .heartbeat(start + Duration::from_millis(300), out)
+    });
+    output.result.unwrap();
+    assert_eq!(world.body.stop_pending(), Some(true));
+    for (ms, position, expected) in [
+        (100, at, None),
+        (310, Position { heading: 2., ..at }, None),
+        (370, Position { x: 0.41, ..at }, None),
+        (430, at, Some(false)),
+        (490, at, Some(false)),
+        (850, at, Some(true)),
+    ] {
+        let stamp = request(start, ms, 0.).stamp;
+        let command = ClientCommand::Motion(stamp.on(MotionCommand::AtRest { position }));
+        let output = testing::run(|out| {
+            // A queued observation that has grown stale must not pay the stop.
+            out.now = if expected == Some(false) {
+                stamp.created + Duration::from_millis(300)
+            } else {
+                stamp.created
+            };
+            motion.carry_out(&command, &mut world, out)
+        });
+        output.result.unwrap();
+        assert_eq!(
+            received(&output.events),
+            expected
+                .map(|ok| (stamp.created, at, ok))
+                .into_iter()
+                .collect::<Vec<_>>(),
+            "at {ms}: {:?}",
+            output.events
+        );
+        if position != at {
+            assert_eq!(output.events.len(), usize::from(ms == 310));
+        }
+        assert_eq!(world.body.position(), Some(at));
+        if expected != Some(true) {
+            assert_eq!(world.body.stop_pending(), Some(true));
+        }
+    }
+    testing::run(|out| {
+        world
+            .body
+            .heartbeat(start + Duration::from_millis(1100), out)
+    })
+    .result
+    .unwrap();
+    assert_eq!(world.body.stop_pending(), Some(false));
+}
+
+#[test]
+fn rest_facts_for_a_minute_leave_only_the_usual_heartbeats() {
+    let start = Instant::now();
+    let (mut idle, mut control) = (world(start, &Titanium), world(start, &Titanium));
+    let mut motion = Motion::new(true, true, None);
+    motion.belongings = Some((
+        idle.inventory.revision(),
+        idle.coins.purse,
+        idle.coins.cursor,
+    ));
+    let mut total = 0;
+    for step in 1..=1200 {
+        let stamp = request(start, step * 50, 0.).stamp;
+        let output = testing::run(|out| {
+            out.now = stamp.created;
+            let command = ClientCommand::Motion(stamp.on(MotionCommand::AtRest {
+                position: Position::default(),
+            }));
+            motion.carry_out(&command, &mut idle, out).unwrap();
+            idle.body.heartbeat(stamp.created, out)
+        });
+        output.result.unwrap();
+        let usual = testing::run(|out| control.body.heartbeat(stamp.created, out));
+        usual.result.unwrap();
+        total += usual.unreliable.len();
+        assert!(output.events.is_empty() && output.sent.is_empty());
+        assert_eq!(output.unreliable.len(), usual.unreliable.len());
+    }
+    assert!(total > 0);
+    assert_eq!(idle.body.motion_mut().unwrap().sampled(), start);
+}
