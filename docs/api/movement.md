@@ -101,6 +101,13 @@ API and requires downstream validation; it is not a compatible 0.1.x patch.
 
 ## Movement proposal results
 
+A grounded host at rest posts `MotionCommand::AtRest { position }` with
+its current heading and a fresh stamp, at least `MIN_SAMPLE_INTERVAL`
+apart. No receipt is required. Only a matching, newer fact for a pending
+stop goes through the usual unasked move checks and update gate. A refusal
+leaves the next fact free to retry. A mismatch logs the two positions once
+per outstanding sample and never moves the player. Idle heartbeats are unchanged.
+
 `movement::MotionAnswer::Sent` reports the worker's current accepted position and
 the local outcome of the proposal. A locally accepted sample can be submitted
 immediately, held for pacing, or left unchanged by the update gate. The event

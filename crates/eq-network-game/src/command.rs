@@ -629,6 +629,7 @@ impl GameCommand {
                 command:
                     MotionCommand::Configure { .. }
                     | MotionCommand::SpeedInputs { .. }
+                    | MotionCommand::AtRest { .. }
                     | MotionCommand::ClimbReach { .. }
                     | MotionCommand::PacketSnapshot { .. },
                 ..
