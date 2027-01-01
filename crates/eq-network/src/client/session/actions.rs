@@ -654,7 +654,7 @@ fn refusal(command: &ClientCommand, reason: &str) -> Option<WorldEvent> {
         | ClientCommand::Casting(Stamped { command: CastCommand::StopSong | CastCommand::Stop, .. })
         | ClientCommand::Who(_)
         | ClientCommand::Skill(Stamped { command: SkillCommand::Track { .. }, .. })
-        | ClientCommand::Motion(Stamped { command: MotionCommand::Configure { .. } | MotionCommand::SpeedInputs { .. } | MotionCommand::ClimbReach { .. } | MotionCommand::PacketSnapshot { .. }, .. })
+        | ClientCommand::Motion(Stamped { command: MotionCommand::Configure { .. } | MotionCommand::SpeedInputs { .. } | MotionCommand::AtRest { .. } | MotionCommand::ClimbReach { .. } | MotionCommand::PacketSnapshot { .. }, .. })
         | ClientCommand::Door(Stamped { command: DoorCommand::Radii { .. }, .. })
         | ClientCommand::Food(Stamped { command: FoodCommand::AutoEat { .. }, .. })
         | ClientCommand::Poison(Stamped { command: PoisonCommand::Wait { .. }, .. })

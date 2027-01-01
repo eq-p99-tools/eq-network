@@ -51,7 +51,7 @@ use eq_network_game::{guild::GuildCommand, stamp::Stamp, stamp::Stamped};
 use eq_network_game::{spells::CastAnswer, stamp::Admitted};
 
 /// How many kinds of command there are.
-const KINDS: usize = 193;
+const KINDS: usize = 194;
 
 /// The kinds the login and world servers take, before any zone session.
 const BEFORE_ZONES: [usize; 5] = [0, 1, 70, 75, 113];
@@ -763,6 +763,10 @@ fn kind(command: &ClientCommand) -> usize {
             command: MotionCommand::ClimbReach { .. },
             ..
         }) => 74,
+        ClientCommand::Motion(Stamped {
+            command: MotionCommand::AtRest { .. },
+            ..
+        }) => 193,
         ClientCommand::Motion(Stamped {
             command: MotionCommand::PacketSnapshot { .. },
             ..
@@ -1826,6 +1830,7 @@ pub(super) fn zone_commands() -> Vec<ClientCommand> {
         ClientCommand::Listing(Stamp::now(session_id).on(ListingCommand::ToggleRoleplay)),
         ClientCommand::Setting(Stamp::now(session_id).on(SettingCommand::ShowHelm { show: true })),
         ClientCommand::Setting(Stamp::now(session_id).on(SettingCommand::TellArmor { on: true })),
+        ClientCommand::Motion(Stamp::now(session_id).on(MotionCommand::AtRest { position })),
         ClientCommand::Motion(
             Stamp::now(session_id).on(MotionCommand::ClimbReach { per_step: 3.15 }),
         ),

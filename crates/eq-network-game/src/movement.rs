@@ -1704,6 +1704,12 @@ pub enum MotionCommand {
         /// Complete inputs or explicit withdrawal, never guessed zeroes.
         state: SpeedInputState,
     },
+    /// The host observes a stationary, grounded body. Only the current
+    /// owner may turn this into a trailing stop at its exact position.
+    AtRest {
+        /// Observed point and heading, never a request to change either.
+        position: Position,
+    },
     /// Read the worker's submitted-position counter without changing motion.
     PacketSnapshot {
         /// Host-chosen correlation identity, not an admission or report stamp.
@@ -1728,7 +1734,7 @@ impl MotionCommand {
     #[must_use]
     pub const fn expires(&self) -> bool {
         match self {
-            Self::Configure { .. } | Self::Options { .. } => true,
+            Self::Configure { .. } | Self::Options { .. } | Self::AtRest { .. } => true,
             Self::SpeedInputs { .. } | Self::PacketSnapshot { .. } | Self::ClimbReach { .. } => {
                 false
             }
@@ -1743,6 +1749,7 @@ impl MotionCommand {
             Self::Options { .. } => "SetMovementOptions",
             Self::SpeedInputs { .. } => "SpeedInputs",
             Self::PacketSnapshot { .. } => "MovementPacketSnapshot",
+            Self::AtRest { .. } => "AtRest",
             Self::ClimbReach { .. } => "ClimbReach",
         }
     }
