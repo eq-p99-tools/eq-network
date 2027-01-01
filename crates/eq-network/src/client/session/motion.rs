@@ -489,6 +489,8 @@ const KEPT_GRANT_NOTICE: Duration = Duration::from_secs(1);
     reason = "Independent server permissions and observed sneak state"
 )]
 pub(super) struct Motion {
+    /// Suppress duplicate diagnostics while the same owner is out of sync.
+    rest_mismatch: Option<(u64, Instant)>,
     /// Whether the server lets the player fall.
     falls: bool,
     /// Whether the player may also jump: the generation's notice of a jump
@@ -552,6 +554,7 @@ impl Motion {
     pub(super) const fn new(falls: bool, jumps: bool, spell_landing: Option<u8>) -> Self {
         Self {
             falls,
+            rest_mismatch: None,
             jumps: falls && jumps,
             swimming: false,
             spell_landing,
@@ -1026,6 +1029,51 @@ impl Motion {
         Self::step_at(request, out.now, world, out)
     }
 
+    /// An observation cannot correct a position, turn the player or start
+    /// movement. Recheck ownership on each fact, including after a refusal.
+    fn at_rest(
+        &mut self,
+        stamp: Stamp,
+        position: Position,
+        world: &mut World,
+        out: &mut Out<'_, '_>,
+    ) -> Result<()> {
+        if stamp.session_id != world.session_id() || world.body.carrier_support().is_some() {
+            return Ok(());
+        }
+        let Some(owner) = world
+            .body
+            .motion
+            .as_ref()
+            .filter(|owner| owner.stop_pending())
+        else {
+            self.rest_mismatch = None;
+            return Ok(());
+        };
+        if stamp.created <= owner.sampled() {
+            return Ok(());
+        }
+        if position != owner.position() {
+            let case = (stamp.session_id, owner.sampled());
+            if self.rest_mismatch != Some(case) {
+                self.rest_mismatch = Some(case);
+                out.log.diagnostic(format!(
+                    "Rest position mismatch: host={position:?} worker={:?}",
+                    owner.position()
+                ))?;
+            }
+            return Ok(());
+        }
+        self.rest_mismatch = None;
+        let request =
+            MovementRequest::new(eq_network_game::movement::MovementMode::Forward, position)
+                .unasked();
+        if owner.is_trailing_stop(stamp.on(&request)) {
+            Self::step(stamp.on(&request), world, out)?;
+        }
+        Ok(())
+    }
+
     /// Faces the player `heading` at the point the session holds: the
     /// still ground frame the session makes for itself, so that no point of
     /// the host's can differ from it. It asks nothing of the legs, so it
@@ -1278,6 +1326,9 @@ impl Motion {
             MotionCommand::Configure { .. } => Self::calibrate(command, world, out),
             MotionCommand::SpeedInputs { .. } => self.inputs(command, world, out),
             MotionCommand::ClimbReach { .. } => Self::climb(command, world, out),
+            MotionCommand::AtRest { position } => {
+                self.at_rest(stamped.stamp, *position, world, out)
+            }
             MotionCommand::Options {
                 request_id,
                 options,
