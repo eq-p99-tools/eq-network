@@ -24,9 +24,9 @@ pub const MAX_TEXT: usize = 63;
 /// The request's length (`Who_All_Struct`).
 const REQUEST_LENGTH: usize = 152;
 /// A request number that asks about anyone.
-const ANY: u32 = 0xffff_ffff;
+pub(crate) const ANY: u32 = 0xffff_ffff;
 /// The answer's heading, before the players.
-const HEADING_LENGTH: usize = 64;
+pub(crate) const HEADING_LENGTH: usize = 64;
 
 /// Which players a `/who all` asks about; the default asks about everyone.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
@@ -158,7 +158,7 @@ fn string(number: u32) -> Option<u32> {
 }
 
 /// Reads the answer's fields in order. Its errors name no field's value.
-struct Reader<'a>(&'a [u8]);
+pub(crate) struct Reader<'a>(pub(crate) &'a [u8]);
 
 impl Reader<'_> {
     fn number(&mut self) -> Result<u32> {
@@ -181,8 +181,13 @@ impl Reader<'_> {
         Ok(text)
     }
 
-    fn player(&mut self) -> Result<WhoPlayer> {
+    /// One player. `RoF2` writes a word after the line's string number that
+    /// the other generations do not (`widened`).
+    pub(crate) fn player(&mut self, widened: bool) -> Result<WhoPlayer> {
         let line = self.number()?;
+        if widened {
+            self.number()?;
+        }
         let pid = self.number()?;
         let name = self.text()?;
         let rank = string(self.number()?);
@@ -228,7 +233,7 @@ pub fn decode(body: &[u8]) -> Result<WhoList> {
     while players.len() < usize::try_from(count).unwrap_or(usize::MAX)
         && reader.0.iter().any(|byte| *byte != 0)
     {
-        players.push(reader.player()?);
+        players.push(reader.player(false)?);
     }
     Ok(WhoList {
         heading: word(body, 4)?,

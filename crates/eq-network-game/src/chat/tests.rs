@@ -129,7 +129,12 @@ fn a_chosen_tongue_goes_in_the_language_and_skill_fields_of_both_layouts() {
             encode_outbound_for(dialect, &say, "Example").unwrap()
         );
     }
+    // RoF2's is written in the feature build (`chat::rof2_tests`) and refused
+    // without it.
+    #[cfg(not(feature = "rof2"))]
     assert!(encode_outbound_in(GameDialect::Rof2, &say, "Example", elvish).is_err());
+    #[cfg(feature = "rof2")]
+    assert!(encode_outbound_in(GameDialect::Rof2, &say, "Example", elvish).is_ok());
 }
 
 #[test]

@@ -194,6 +194,7 @@ struct Profile {
     attributes: [u32; 7],
     skills: Vec<u32>,
     disciplines: Vec<u32>,
+    book: Vec<u32>,
     gems: Vec<u32>,
     refresh: Vec<u32>,
     endurance: u32,
@@ -266,7 +267,7 @@ fn profile(body: &[u8]) -> Result<Profile> {
     read.count(counts::TIMESTAMPS2, "second timestamp")?;
     read.skip(100 * 4)?;
     read.count(counts::SPELLBOOK, "spellbook")?;
-    read.skip(720 * 4)?;
+    let book = read.words(720)?;
     read.count(counts::GEMS, "gem")?;
     let gems = read.words(16)?;
     read.count(counts::REFRESH, "gem refresh")?;
@@ -360,6 +361,7 @@ fn profile(body: &[u8]) -> Result<Profile> {
         attributes,
         skills,
         disciplines,
+        book,
         gems,
         refresh,
         endurance,
@@ -443,6 +445,9 @@ struct Record {
     stand: u8,
     last_name: String,
     pet_owner: u32,
+    /// The guild's number and the player's rank in it, `RoF2`'s own numbers.
+    guild: u32,
+    guild_rank: u32,
     /// The packed position's five words.
     position: [u32; 5],
     title: String,
@@ -521,8 +526,7 @@ fn record(body: &[u8]) -> Result<Record> {
     let walk_speed = read.float()?;
     let run_speed = read.float()?;
     let race = read.word()?;
-    // Holding, deity, guild and rank.
-    read.skip(1 + 4 + 8)?;
+    let (guild, guild_rank) = guild_and_rank(&mut read)?;
     let class = read.byte()?;
     // PvP.
     read.skip(1)?;
@@ -581,10 +585,31 @@ fn record(body: &[u8]) -> Result<Record> {
         stand,
         last_name,
         pet_owner,
+        guild,
+        guild_rank,
         position,
         title,
         suffix,
     })
+}
+
+/// How the spawn lists a player: their guild and rank in it, which an NPC's
+/// record leaves as all ones and 0. The rest of the `/who` listing is not in
+/// the record.
+fn listing(guild: u32, rank: u32) -> crate::listing::Listing {
+    let guild = crate::listing::guild(guild);
+    crate::listing::Listing {
+        guild,
+        guild_rank: guild.map(|_| crate::rof2_guild::rank(rank)),
+        ..crate::listing::Listing::default()
+    }
+}
+
+/// The holding byte and the deity, which are not read, then the guild's
+/// number and the player's rank in it.
+fn guild_and_rank(read: &mut Cursor<'_>) -> Result<(u32, u32)> {
+    read.skip(1 + 4)?;
+    Ok((read.word()?, read.word()?))
 }
 
 /// A title or suffix the record flags: present, ended in its field and
@@ -778,8 +803,9 @@ pub fn despawn(body: &[u8]) -> Result<crate::world::WorldEvent> {
 /// inferred for `RoF2`, 6.510), any other `Unknown` and walked as the
 /// encoder writes a non-player. A nonzero invisibility value is taken as
 /// invisible, and a pet owner of 0 as no owner (both inferred, 6.510).
-/// Appearance and `/who` listing stay at their defaults, the velocity and
-/// forward input at zero: none of their fields is read (6.510).
+/// The guild and rank come from the record; appearance and the rest of the
+/// `/who` listing stay at their defaults, the velocity and forward input at
+/// zero: none of their fields is read (6.510).
 ///
 /// # Errors
 /// Refuses a record whose bits contradict each other (one of 0x80 and
@@ -829,7 +855,7 @@ pub fn spawn(body: &[u8]) -> Result<SpawnState> {
         invisible: record.invisibility != 0,
         appearance: crate::appearance::Appearance::default(),
         level: record.level,
-        listing: crate::listing::Listing::default(),
+        listing: listing(record.guild, record.guild_rank),
         pet_owner: u16::try_from(record.pet_owner)
             .ok()
             .filter(|owner| *owner != 0),
@@ -863,6 +889,8 @@ struct Spawn {
     title: String,
     last_name: String,
     suffix: String,
+    guild: u32,
+    guild_rank: u32,
 }
 
 /// The own spawn: a player's record, walked as every record is
@@ -887,15 +915,29 @@ fn own_spawn(body: &[u8]) -> Result<Spawn> {
         title: record.title,
         last_name: record.last_name,
         suffix: record.suffix,
+        guild: record.guild,
+        guild_rank: record.guild_rank,
     })
+}
+
+/// The spell book `RoF2`'s profile holds: 720 slots, each the spell's number
+/// or empty.
+///
+/// # Errors
+/// Refuses what [`player`] refuses of the profile.
+pub fn spell_book(profile_body: &[u8]) -> Result<crate::spells::SpellBook> {
+    Ok(crate::spells::SpellBook::from_words(
+        &profile(profile_body)?.book,
+    ))
 }
 
 /// The player from `RoF2`'s profile and own spawn. `revolution` is the
 /// profile's heading scale (see [`profile_heading`]).
 ///
 /// Gems 9 to 12 are not read, because the player holds eight (6.502).
-/// Appearance and `/who` listing stay at their defaults, because their
-/// fields are not read (6.502).
+/// The guild and rank come from the spawn; appearance and the rest of the
+/// `/who` listing stay at their defaults, because their fields are not
+/// read (6.502).
 ///
 /// # Errors
 /// Refuses what either reader refuses, a non-finite position, size or
@@ -972,7 +1014,7 @@ pub fn player(profile_body: &[u8], spawn_body: &[u8], revolution: f32) -> Result
         hp_percent: (spawn.hp <= 100).then_some(spawn.hp),
         posture: Some(PostureState::from(u32::from(spawn.stand))),
         appearance: crate::appearance::Appearance::default(),
-        listing: crate::listing::Listing::default(),
+        listing: listing(spawn.guild, spawn.guild_rank),
         name_parts: crate::names::NameParts {
             title: spawn.title,
             last_name: spawn.last_name,

@@ -597,6 +597,8 @@ pub(super) fn close_exchange(
 pub(super) struct Allowances {
     /// Moving items. An observer still keeps authoritative inventory state.
     pub(super) items: bool,
+    /// Applying a poison from the pack to a weapon.
+    pub(super) poisoning: bool,
     /// The provider supports the ordinary Titanium cursor drop.
     pub(super) ground_drop: bool,
     /// Moving coins between the purse, the cursor, the bank and a trade.
@@ -618,6 +620,7 @@ impl Allowances {
     /// Common item moves, coin moves, merchants and meals.
     pub(super) const STANDARD: Self = Self {
         items: true,
+        poisoning: true,
         ground_drop: false,
         coins: true,
         merchants: true,
@@ -1518,6 +1521,8 @@ impl Feature for Belongings {
         let mut offered = Vec::new();
         if self.allows.items {
             offered.push(Capability::Inventory);
+        }
+        if self.allows.poisoning {
             offered.push(Capability::ApplyingPoison);
         }
         if self.allows.ground_drop {
@@ -1634,8 +1639,8 @@ impl Feature for Belongings {
             ClientCommand::Inventory(Stamped {
                 command: InventoryCommand::Move(_),
                 ..
-            })
-            | ClientCommand::Poison(_) => self.allows.items,
+            }) => self.allows.items,
+            ClientCommand::Poison(_) => self.allows.poisoning,
             ClientCommand::Inventory(Stamped {
                 command: InventoryCommand::Destroy(_),
                 ..

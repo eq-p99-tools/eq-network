@@ -393,6 +393,10 @@ pub fn encode_outbound_in(
     sender: &str,
     tongue: Tongue,
 ) -> Result<Vec<u8>> {
+    match protocol {
+        GameDialect::Rof2 => return rof2::outbound(message, sender, tongue),
+        GameDialect::Titanium | GameDialect::EqMac => {}
+    }
     let layout = Layout::of(protocol)?;
     let message_text = message.message();
     ensure!(!message_text.is_empty(), "chat message must not be empty");

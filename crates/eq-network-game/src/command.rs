@@ -21,6 +21,10 @@ use crate::money::CoinCommand;
 use crate::movement::MotionCommand;
 use crate::names::NameCommand;
 use crate::reports::ReportCommand;
+#[cfg(not(feature = "rof2"))]
+use crate::rof2_off::requests as rof2;
+#[cfg(feature = "rof2")]
+use crate::rof2_requests as rof2;
 use crate::settings::SettingCommand;
 use crate::socials::SocialCommand;
 use crate::spells::CastCommand;
@@ -1028,7 +1032,7 @@ fn encode_cast(
     match dialect {
         GameDialect::Titanium => Ok(crate::spells::titanium_cast(gem, spell_id, target_id)),
         GameDialect::EqMac => crate::spells::eqmac_cast(gem, spell_id, target_id),
-        GameDialect::Rof2 => anyhow::bail!("not built for RoF2 yet"),
+        GameDialect::Rof2 => rof2::cast(gem, spell_id, target_id),
     }
 }
 
@@ -1300,7 +1304,8 @@ fn encode_chat(
         opcode: match dialect {
             GameDialect::Titanium => 0x1004,
             GameDialect::EqMac => 0x0741,
-            GameDialect::Rof2 => anyhow::bail!("not built for RoF2 yet"),
+            // `OP_ChannelMessage` (`utils/patches/patch_RoF2.conf`; inferred).
+            GameDialect::Rof2 => 0x2b2d,
         },
         body: chat::encode_outbound_in(dialect, message, character, tongue)?,
     })
@@ -1323,7 +1328,7 @@ fn encode_target(dialect: GameDialect, spawn_id: Option<u16>) -> Result<EncodedC
             opcode: 0x6241,
             body: target.to_le_bytes().to_vec(),
         },
-        GameDialect::Rof2 => anyhow::bail!("not built for RoF2 yet"),
+        GameDialect::Rof2 => rof2::target(spawn_id)?,
     })
 }
 
@@ -1373,13 +1378,102 @@ pub(crate) fn titanium_stance(spawn_id: u16, appearance: u32) -> Result<EncodedC
     })
 }
 
+/// `RoF2`'s corpse requests, in its layouts; its merchant requests are not
+/// built.
+#[cfg(feature = "rof2")]
+fn encode_rof2_trade(command: &GameCommand) -> Result<EncodedCommand> {
+    use crate::rof2_loot as loot;
+    use crate::rof2_merchant as shop;
+    let (opcode, body) = match command {
+        GameCommand::Looting(Stamped {
+            command: LootCommand::Open { corpse_id, .. },
+            ..
+        }) => (loot::REQUEST_OPCODE, loot::request(*corpse_id)?.to_vec()),
+        GameCommand::Looting(Stamped {
+            command:
+                LootCommand::Take {
+                    corpse_id,
+                    own_id,
+                    place,
+                    auto,
+                    ..
+                },
+            ..
+        }) => (
+            loot::ITEM_OPCODE,
+            loot::item_request(*corpse_id, *own_id, *place, *auto)?.to_vec(),
+        ),
+        GameCommand::Looting(Stamped {
+            command: LootCommand::End { corpse_id, .. },
+            ..
+        }) => (loot::END_OPCODE, loot::end(*corpse_id)?.to_vec()),
+        GameCommand::Merchant(Stamped {
+            command:
+                MerchantCommand::Shop {
+                    merchant_id,
+                    own_id,
+                    open,
+                    ..
+                },
+            ..
+        }) if *open => (
+            shop::REQUEST_OPCODE,
+            shop::request(*merchant_id, *own_id, true)?.to_vec(),
+        ),
+        GameCommand::Merchant(Stamped {
+            command:
+                MerchantCommand::Shop {
+                    merchant_id,
+                    own_id,
+                    ..
+                },
+            ..
+        }) => (shop::END_OPCODE, shop::end(*merchant_id, *own_id)?.to_vec()),
+        GameCommand::Merchant(Stamped {
+            command:
+                MerchantCommand::Buy {
+                    merchant_id,
+                    own_id,
+                    slot,
+                    quantity,
+                    ..
+                },
+            ..
+        }) => (
+            shop::BUY_OPCODE,
+            shop::buy(*merchant_id, *own_id, *slot, *quantity)?.to_vec(),
+        ),
+        GameCommand::Merchant(Stamped {
+            command:
+                MerchantCommand::Sell {
+                    merchant_id,
+                    slot,
+                    quantity,
+                    ..
+                },
+            ..
+        }) => (
+            shop::SELL_OPCODE,
+            shop::sell(*merchant_id, *slot, *quantity)?.to_vec(),
+        ),
+        _ => anyhow::bail!("not built for RoF2 yet"),
+    };
+    Ok(EncodedCommand { opcode, body })
+}
+
+/// Without the feature, the wire keeps its refusal.
+#[cfg(not(feature = "rof2"))]
+fn encode_rof2_trade(_command: &GameCommand) -> Result<EncodedCommand> {
+    anyhow::bail!("not built for RoF2 yet")
+}
+
 /// Corpse and merchant requests in Titanium's layouts, and merchant
 /// requests in `EQMac`'s.
 fn encode_trade(dialect: GameDialect, command: &GameCommand) -> Result<EncodedCommand> {
     match dialect {
         GameDialect::Titanium => {}
         GameDialect::EqMac => return encode_eqmac_trade(command),
-        GameDialect::Rof2 => anyhow::bail!("not built for RoF2 yet"),
+        GameDialect::Rof2 => return encode_rof2_trade(command),
     }
     let (opcode, body) = match command {
         GameCommand::Looting(Stamped {
@@ -1489,7 +1583,7 @@ fn encode_combat(dialect: GameDialect, command: &GameCommand) -> Result<EncodedC
                 opcode: combat::EQMAC_CONSIDER_OPCODE,
                 body: combat::eqmac_consider_request(*own_id, *target_id)?.to_vec(),
             },
-            GameDialect::Rof2 => anyhow::bail!("not built for RoF2 yet"),
+            GameDialect::Rof2 => rof2::consider(*own_id, *target_id)?,
         }),
         (
             dialect,
@@ -1497,13 +1591,16 @@ fn encode_combat(dialect: GameDialect, command: &GameCommand) -> Result<EncodedC
                 command: CombatCommand::AutoAttack { enabled, .. },
                 ..
             }),
-        ) => Ok(EncodedCommand {
-            opcode: match dialect {
-                GameDialect::Titanium => combat::AUTO_ATTACK_OPCODE,
-                GameDialect::EqMac => combat::EQMAC_AUTO_ATTACK_OPCODE,
-                GameDialect::Rof2 => anyhow::bail!("not built for RoF2 yet"),
+        ) => Ok(match dialect {
+            GameDialect::Titanium => EncodedCommand {
+                opcode: combat::AUTO_ATTACK_OPCODE,
+                body: combat::auto_attack(*enabled).to_vec(),
             },
-            body: combat::auto_attack(*enabled).to_vec(),
+            GameDialect::EqMac => EncodedCommand {
+                opcode: combat::EQMAC_AUTO_ATTACK_OPCODE,
+                body: combat::auto_attack(*enabled).to_vec(),
+            },
+            GameDialect::Rof2 => rof2::auto_attack(*enabled)?,
         }),
         _ => anyhow::bail!("not a combat action"),
     }

@@ -536,8 +536,8 @@ fn a_fresh_click_on_a_door_in_reach_sends_the_click_and_reports_it() {
 
 /// A Titanium click names the item on the session's own cursor, a
 /// stack or charged item by its ID alone, and -1 with nothing there or
-/// the inventory not loaded; it never moves the item (6.537). `RoF2` keeps
-/// today's -1 until its click is read.
+/// the inventory not loaded; it never moves the item (6.537). `RoF2` names the
+/// cursor item the same way, from its own item packets (inferred).
 #[test]
 fn a_titanium_click_names_the_cursor_item_from_the_sessions_inventory() {
     use eq_network_game::inventory::{Inventory, InventoryUpdate};
@@ -627,7 +627,10 @@ fn a_titanium_click_names_the_cursor_item_from_the_sessions_inventory() {
             .unwrap(),
         Some(Request::ClickDoor {
             door_id: 1,
-            held: None
+            held: Some(HeldItem {
+                id: 0x0B1E_55ED,
+                skill: 0
+            })
         })
     );
 }

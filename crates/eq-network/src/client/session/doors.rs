@@ -337,9 +337,8 @@ impl Doors {
         let held = match self.dialect {
             // The cursor item from the session's own inventory, never from
             // the host; none until the inventory is loaded (6.537).
-            GameDialect::Titanium => cursor_item(world),
-            // Its click is not read; today's value until it is.
-            GameDialect::Rof2 => None,
+            // `RoF2` reads the same cursor item, from its own item packets.
+            GameDialect::Titanium | GameDialect::Rof2 => cursor_item(world),
             // The cursor is clear, checked above.
             GameDialect::EqMac => None,
         };

@@ -82,28 +82,103 @@ has an answer. What has been written for RoF2 beyond those answers is behind the
   still answers for RoF2 and never needs a `cfg`.
 - `contrib/check.ps1` lints and tests both builds, so neither can rot. eq-client and its releases
   use the default one.
-- A configuration for `EqEmuRof2` is refused in both builds. Without the feature the refusal names
-  it. To start work on RoF2, build with `--features rof2` and follow the list below.
+- A configuration for `EqEmuRof2` is refused without the feature, and the refusal names it. With
+  the feature it is accepted, and a session reaches the zone. To work on RoF2, build with
+  `--features rof2` and follow the list below.
 
 With the feature on, the state is:
 
-- `ClientConfig` validation refuses `EqEmuRof2`, so no session starts and nothing is sent. The
-  variant has no `FromStr` name, so no setting can choose it.
-- The `Rof2` wire keeps every refusing default. `EqEmuRof2` offers no features and copies no
-  `EqEmu` rule.
-- Every packet layout refuses it ("not built for RoF2 yet"). Program rules without a read are
+- `ClientConfig` validation accepts `EqEmuRof2`, and its `FromStr` names are `eqemu_rof2` and
+  `rof2`. Server filters pass for it only when none is set, since it has no filter packet. A
+  session logs in, chooses a character, follows the handoff and enters the zone, which a live
+  run on a RoF2 `EQEmu` world showed (`tests/live_rof2.rs`, ignored; it reads the server and
+  login from `EQ_LIVE_*`). The only thing that run changed was the login info's length. The
+  zone's other messages the session does not read yet are counted as gaps.
+- The `Rof2` wire keeps the refusing defaults for what is not built. `EqEmuRof2` offers seventeen
+  features: the spawn table, moving, targeting, combat, looting, casting, the spell book, inventory (with its merchants), talking, camping,
+  doors, who, pets, groups, raids, guilds and posture. It copies no `EqEmu` rule except the stock combat rules, the move rule (its `RoF2` patch only
+  renumbers the slots) and the two looting rules (the server's own), shared until a `RoF2`
+  server is read.
+- Sent so far (`rof2_requests.rs`, `chat/rof2.rs`): camp, logout, sit and stand, say, shout,
+  tell and the other chat channels, the player's own position on `OP_ClientUpdate`, a target
+  (`OP_TargetMouse`), a consider (`OP_Consider`, exactly 20 bytes) and auto-attack
+  (`OP_AutoAttack`) and a memorized gem's cast (`OP_CastSpell`, 44 bytes), a corpse's open and close (`OP_LootRequest`, `OP_EndLootRequest`, the
+  corpse's entity) and an item taken from it (`OP_LootItem`, 20 bytes, the first place being the
+  server's slot 23), and a merchant's window, purchase, sale and close (`rof2_merchant`:
+  `OP_ShopRequest` 24 bytes, `OP_ShopPlayerBuy` 32, `OP_ShopPlayerSell` 20 with the item's place as a
+  typeless slot, `OP_ShopEnd` 8) and a coin move (`OP_MoveCoin`, 20 bytes, Titanium's body under `RoF2`'s opcode, since its patch leaves the struct untranslated), all inferred from
+  `EQEmu`'s source. A door click goes out on `OP_ClickDoor` (0x3a8f, the same 16 bytes as
+  Titanium's, inferred) and carries the cursor item; it was not tried live. `/who all` goes out on `OP_WhoAllRequest` (156 bytes, 64 more than
+  Titanium's, with a closing scope word) and its answer (`OP_WhoAllResponse`, `rof2_who`) reads
+  through Titanium's player reader with the one extra word `RoF2` writes after each line's
+  string number; a live run on a `RoF2` `EQEmu` world answered with the one player online,
+  read as the test character's own class, level and race. Songs, disciplines, item clicks and class abilities are not built. The
+  speeds come from `titanium_speeds`, inferred for `RoF2` like the update counter. A live
+  run on a `RoF2` `EQEmu` world showed the camp timer, the posture and the chat echoed back,
+  and a walk the server saved as the character's position. A target was sent and accepted
+  there; the reply to a consider was not identified among the messages the session does not
+  read yet, and auto-attack and casting were not tried (the test character is a warrior
+  with no spells).
+- Inventory (`rof2_inventory.rs`, inferred from `EQEmu`'s `SerializeItem` and the `RoF2` slot
+  structs): `OP_CharInventory` and the item packets for the character, the cursor and a world
+  container are read, and a move goes out on `OP_MoveItem` (28 bytes). `InventorySlot` stays the one
+  public type: `from_rof2` and `to_rof2` translate to and from the `RoF2` numbers (cursor 33, ammo
+  22, bag contents behind each bag), as `from_eqmac` does for `EQMac`. A place the vocabulary has
+  no address for (the power source, general slots 9 and 10, the sixth augment socket) is counted in
+  the gap log, not guessed. A live run on a `RoF2` `EQEmu` world loaded the test character's seven
+  items with no gap; a move was not tried live. A merchant's stock is read from item packets of kind 0x64 (list slot, price and
+  units left in the header; the server's -1 for an unlimited supply is read as no count), and its window,
+  purchase, sale and removal answers from `rof2_merchant`; none was tried live. Destroying coins from the cursor is not offered, because that way of sending it
+  is evidenced only for Titanium. Poison and trading are not built.
+- Groups: an invitation (`OP_GroupInvite`), joining (`OP_GroupFollow`) and leaving (`OP_GroupDisband`) go out as 148-byte
+  name records from `rof2_group`; the invitation, the roster (`OP_GroupUpdateB`, where the first record is the player's
+  own), a join, a departure and the player's own disband are read. Declining is not sent, because the patch gives
+  `OP_GroupCancelInvite` no number (0 in `patch_RoF2.conf`). All inferred from `EQEmu`'s source; none was tried live
+  (the rule `group_requests` is answered as stock `EQEmu`).
+- Pets: an order goes out on `OP_PetCommands` as the 8-byte `PetCommand_Struct`, numbered as the server numbers it
+  (`PetCommand` in `common/emu_constants.h`; the patch copies the struct through, so these are not Titanium's numbers).
+  Sit and stand use the explicit `SitDown` and `StandUp` numbers, not the toggle. The pet's buffs were already read. Inferred
+  from `EQEmu`'s source; no order was tried on a live pet (`rofcheck` has none). The rule `pet_orders` is answered as stock
+  `EQEmu` (every order).
+- Raids: `OP_RaidInvite` (0x55ac) carries every command and `OP_RaidUpdate` (0x3973) every update. `RoF2`'s
+  `RaidGeneral_Struct` is Titanium's with one extra word after the player's name (`unknown68`), so the leader's name, the
+  parameter and the member, message and note bytes lie four bytes later. `rof2_raid` widens a command built in Titanium's
+  layout and narrows an update before the shared reader takes it; the action numbers are the server's own
+  (`common/raid.h`). Invite, accept, leave, remove, lock, move, make leader, the message of the day and a member's note are
+  sent, and the invitation, creation, joins, removals, disband, lock, leader, message and note are read. The loot rules,
+  early looters, delegation, Find PC, the leadership banks and the refusal of a second invitation have no `RoF2` layout in
+  the patch and are neither sent nor read (a refusal is a `Request::RaidRefuse` that only Titanium encodes). All inferred
+  from `EQEmu`'s source; none was tried on a live raid.
+- Requests in Titanium's body: `rof2_same_body.rs` holds a table of Titanium's opcode and `RoF2`'s number for each message the `RoF2` patch has no
+  `DECODE` for (jump, safe fall, assist, surname, the title list, yelling for help, the appearance changes, looking for a group, tracking, `/random`,
+  corpse drag, drop and summon, consent and its denial, depart, rewind, the trade request, answer, accept and cancel, and the abilities). The request is built by Titanium's encoder and sent under
+  `RoF2`'s opcode. A message the patch decodes (animation, emote, reading a book, a poison, a consumed item) or leaves unnumbered stays refused until
+  its `RoF2` layout is read. Inferred from `EQEmu`'s source; none of it was tried on a live `RoF2` character.
+- Spell book: the 720-slot book is read from the profile (the encoder writes the book as an array of spell numbers, an
+  empty slot as `0xffffffff`; inferred from `EQEmu`'s source) and handed over once at the entry. Memorizing, forgetting, scribing and moving
+  a spell send Titanium's `MemorizeSpell_Struct` and `SwapSpell_Struct` bodies under `RoF2`'s opcodes (0x217c, 0x0efa), since the `RoF2`
+  patch has no encoder or decoder for them. Deleting a spell is not offered, because its server rule is not answered. Not tried on a live character.
+- Guilds: the guild's own messages keep Titanium's layouts apart from three differences, all inferred from `EQEmu`'s source.
+  A member-list record has three more words (one before the total, two after the zone), so a record is 12 bytes longer,
+  and the list starts with the guild's number, which the encoder leaves unset. The ranks are numbered 1 leader, 3 officer,
+  5 member (`common/guilds.h`) where Titanium has 2, 1 and 0, so `rof2_guild` maps them in both directions and reads a
+  player's guild and rank from the spawn's two words. The requests that the patch gives no decoder keep the sizes the
+  handlers demand: an invitation and its answer are 136 bytes (the answer's word is the rank, or 9 and over to decline),
+  a removal 140, a demotion 132 (its word is the rank to set), a public note 388, the message of the day 648. War and peace
+  are not sent: `EQEmu` only logs them and the patch gives them no layout. None was tried on a live guild.
+- Every other packet layout refuses it ("not built for RoF2 yet"). Program rules without a read are
   `None`, or Titanium's value on an arm of its own commented `inferred for RoF2 (6.489)`.
   Recording checklist item 6.489 is the list of those reads: grep the token. A read replaces one
   arm. Where a function carries `#[expect(clippy::match_same_arms)]` for its RoF2 arms, the
   expectation fails once no arm matches Titanium's any more, so it leaves with the last one.
 
-Built since, from `EQEmu`'s public source and labelled inferred for `RoF2` (6.497), and still
-unreachable because validation refuses the generation:
+Built since, from `EQEmu`'s public source and labelled inferred for `RoF2` (6.497), and now
+reached by a session in the feature build:
 
 - The login stage: Titanium's exchange read through `RoF2`'s login server opcodes
   (`LoginOpcodes::ROF2`), skipping the expansion list newer clients may be sent. It is tested
   over a socket inside the crate.
-- The character list (`characters::decode` for `Rof2`) and the 488-byte world login info
+- The character list (`characters::decode` for `Rof2`) and the 464-byte world login info (length watched on a `RoF2` `EQEmu` world)
   (`world_login::rof2`). The session keeps only names from a `RoF2` list (`without_look`), since
   the layout is not checked against the client.
 - The world stage against stock `EQEmu` (`world::rof2`, 6.499): the login info, the list, the

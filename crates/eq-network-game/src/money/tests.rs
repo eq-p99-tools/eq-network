@@ -349,3 +349,23 @@ fn the_profile_says_what_is_on_the_cursor_and_in_the_bank() {
     assert!(!cursor.is_empty() && Coins::default().is_empty());
     assert!(titanium_elsewhere(&profile[1..]).is_err());
 }
+
+#[test]
+fn rof2s_coin_moves_are_the_same_five_words_in_its_own_opcode() {
+    let transfer = CoinTransfer {
+        from: CoinPlace::Purse,
+        to: CoinPlace::Bank,
+        coin: Coin::Gold,
+        into: Coin::Platinum,
+        amount: 11,
+    };
+    let rof2 = transfer.encode_rof2().unwrap();
+    assert_eq!(rof2.opcode, 0x0bcf);
+    assert_eq!(rof2.body, transfer.encode().unwrap().body);
+    assert!(CoinTransfer {
+        amount: 0,
+        ..transfer
+    }
+    .encode_rof2()
+    .is_err());
+}

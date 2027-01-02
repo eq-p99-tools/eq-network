@@ -382,6 +382,13 @@ pub enum Request {
     RaidInvite(String),
     /// Join the raid of the one who invited the player, by their name.
     RaidAccept(String),
+    /// Refuse an invitation to a raid that the player cannot take now.
+    RaidRefuse {
+        /// Who invited.
+        inviter: String,
+        /// Why the player cannot take it.
+        reason: raid::InvitationRefusal,
+    },
     /// Leave the player's raid.
     RaidLeave,
     /// Lock the player's raid (true) or unlock it.
@@ -912,6 +919,9 @@ pub fn titanium(request: &Request, sender: Sender<'_>) -> Result<EncodedCommand>
         Request::GuildDelete { guild_id } => guild::titanium_delete(*guild_id, sender.name)?,
         Request::RaidInvite(name) => raid::invite(name, sender.name)?,
         Request::RaidAccept(inviter) => raid::accept(inviter, sender.name)?,
+        Request::RaidRefuse { inviter, reason } => {
+            raid::refuse_invitation(inviter, sender.name, *reason)?
+        }
         Request::RaidLeave => raid::remove(sender.name, sender.name)?,
         Request::RaidLock(locked) => raid::lock(sender.name, *locked)?,
         Request::RaidMove { member, group } => raid::move_member(sender.name, member, *group)?,

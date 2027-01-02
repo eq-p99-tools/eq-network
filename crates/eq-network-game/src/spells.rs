@@ -177,6 +177,18 @@ impl Default for SpellBook {
 }
 
 impl SpellBook {
+    /// A book of the slots a generation's profile holds, a spell's number in
+    /// each or `None` where it holds none.
+    #[cfg(feature = "rof2")]
+    pub(crate) fn from_words(words: &[u32]) -> Self {
+        Self {
+            slots: words
+                .iter()
+                .map(|id| (!matches!(*id, 0 | 0xffff | u32::MAX)).then_some(*id))
+                .collect(),
+        }
+    }
+
     /// Encodes a swap only if both slots still match the user's selection.
     /// Empty destination slots are allowed; the source must contain a spell.
     ///

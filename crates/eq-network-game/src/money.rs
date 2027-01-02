@@ -19,6 +19,10 @@ pub const MOVE_OPCODE: u16 = 0x7657;
 /// `EQMac`'s `OP_MoveCoin` (TAKP `utils/patches/patch_Mac.conf` lists
 /// 0x412d, its bytes swapped).
 pub const EQMAC_MOVE_OPCODE: u16 = 0x2d41;
+/// `RoF2`'s `OP_MoveCoin` (`utils/patches/patch_RoF2.conf`). Its patch
+/// leaves `MoveCoin_Struct` untranslated, so the body is Titanium's
+/// (inferred from `EQEmu`'s source).
+pub const ROF2_MOVE_OPCODE: u16 = 0x0bcf;
 
 /// A kind of coin.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
@@ -151,6 +155,18 @@ impl CoinTransfer {
     pub fn encode_eqmac(&self) -> Result<EncodedCommand> {
         Ok(EncodedCommand {
             opcode: EQMAC_MOVE_OPCODE,
+            body: self.body()?,
+        })
+    }
+
+    /// `RoF2`'s packet for the move: the same five signed words under its
+    /// own opcode.
+    ///
+    /// # Errors
+    /// Rejects what [`CoinTransfer::encode`] does.
+    pub fn encode_rof2(&self) -> Result<EncodedCommand> {
+        Ok(EncodedCommand {
+            opcode: ROF2_MOVE_OPCODE,
             body: self.body()?,
         })
     }

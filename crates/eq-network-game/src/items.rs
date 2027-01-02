@@ -411,7 +411,7 @@ pub(crate) fn definition(fields: &[&str]) -> Result<ItemDetails> {
 }
 
 /// Reads a positive classic IT model number without making it an item requirement.
-fn base_held_model(value: &str) -> Option<NonZeroU16> {
+pub(crate) fn base_held_model(value: &str) -> Option<NonZeroU16> {
     let (prefix, number) = value.split_at_checked(2)?;
     if !prefix.eq_ignore_ascii_case("IT") || !number.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;

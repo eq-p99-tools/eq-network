@@ -1836,6 +1836,7 @@ impl ServerType for Quarm {
             Quotes::of(self.dialect()),
             Allowances {
                 items: true,
+                poisoning: true,
                 ground_drop: false,
                 coins: true,
                 merchants: true,
@@ -2326,6 +2327,142 @@ impl ServerType for EqEmuRof2 {
 
     fn wire(&self) -> &'static dyn Wire {
         &Rof2
+    }
+
+    /// Camping sends `OP_Camp`, then `OP_Logout` once the timer ends; the
+    /// zone connection closes without a reply that is read (inferred from
+    /// `EQEmu`'s source), so the session ends on the close or its own wait.
+    fn camp(&self, _setup: &Setup<'_>) -> Provided {
+        offer(shared::camp())
+    }
+
+    /// The player's own walking, running and turning go out on
+    /// `OP_ClientUpdate`. Falls, jumps and swimming are left off: their
+    /// `RoF2` rules are unread, and the wire refuses a jump.
+    fn motion(&self, _setup: &Setup<'_>) -> Provided {
+        offer(shared::motion(false, false, None))
+    }
+
+    /// The zone's spawns, kept from the `RoF2` spawn records the session reads.
+    fn entities(&self, _setup: &Setup<'_>) -> Provided {
+        offer(shared::entities(self.dialect()))
+    }
+
+    /// A target goes out on `OP_TargetMouse`.
+    fn targeting(&self, _setup: &Setup<'_>) -> Provided {
+        offer(shared::targeting())
+    }
+
+    /// Consider and auto-attack go out on `OP_Consider` and `OP_AutoAttack`.
+    /// Stock `EQEmu`'s server rules stand until a `RoF2` server is read.
+    fn combat(&self, _setup: &Setup<'_>) -> Provided {
+        offer(shared::combat(self.rules()))
+    }
+
+    /// A door's table is read and a click goes out on `OP_ClickDoor`; the
+    /// cursor item is read from the `RoF2` item packets, as on Titanium.
+    fn doors(&self, _setup: &Setup<'_>) -> Provided {
+        offer(shared::doors(self.dialect()))
+    }
+
+    /// `/who all` goes out on `OP_WhoAllRequest` and the world's answer is
+    /// read in `RoF2`'s widened records.
+    fn who(&self, _setup: &Setup<'_>) -> Provided {
+        offer(shared::who())
+    }
+
+    /// A memorized gem's cast goes out on `OP_CastSpell`; the server's own
+    /// answers (the begin, the interrupt, the mana and the spell bar) are read
+    /// by the `RoF2` casting reader. Songs, disciplines and class abilities
+    /// are not offered until their `RoF2` packets are built.
+    fn casting(&self, _setup: &Setup<'_>) -> Provided {
+        offer(Box::<Casting>::default())
+    }
+
+    /// Saying, telling and the channels go out on `OP_ChannelMessage`.
+    fn talk(&self, setup: &Setup<'_>) -> Provided {
+        offer(shared::talk(setup))
+    }
+
+    /// Sitting, standing and ducking send the posture's spawn appearance;
+    /// the posture rules are the generation's own rows.
+    fn posture(&self, _setup: &Setup<'_>) -> Provided {
+        offer(Box::new(Stances))
+    }
+
+    /// Orders to the player's pet go out on `OP_PetCommands` with the
+    /// server's own numbers, and the pet's buffs are read (inferred from
+    /// `EQEmu`'s source; no order was tried on a live pet).
+    fn pets(&self, _setup: &Setup<'_>) -> Provided {
+        offer(shared::pets(self.rules()))
+    }
+
+    /// An invitation, joining and leaving go out on `OP_GroupInvite`,
+    /// `OP_GroupFollow` and `OP_GroupDisband`, and the invitations, roster
+    /// and departures are read (inferred from `EQEmu`'s source). Declining
+    /// is not sent: the `RoF2` patch gives `OP_GroupCancelInvite` no number.
+    fn groups(&self, _setup: &Setup<'_>) -> Provided {
+        offer(shared::groups(self.rules()))
+    }
+
+    /// An invitation, joining, leaving, locking, moving, the lead, removals,
+    /// the message of the day and a member's note go out on `OP_RaidInvite`,
+    /// and the invitations, roster, lock, leader and notes are read from
+    /// `OP_RaidUpdate` (inferred from `EQEmu`'s source). Declining an
+    /// invitation, the loot rules, early looters, delegation and Find PC are
+    /// not sent: the `RoF2` patch gives them no layout.
+    fn raids(&self, _setup: &Setup<'_>) -> Provided {
+        offer(shared::raids())
+    }
+
+    /// The guild requests `EQEmu`'s `zone/client_packet.cpp` handlers take,
+    /// and the roster, notes, ranks and invitations read from the guild's own
+    /// messages (inferred from `EQEmu`'s source). The server checks who may do
+    /// what. War and peace are not sent: `EQEmu` only logs them, and the
+    /// `RoF2` patch gives them no layout.
+    fn guilds(&self, setup: &Setup<'_>) -> Provided {
+        offer(Box::new(Guilds::new(setup.guild_roster.clone())))
+    }
+
+    /// The book is read from the player's profile (720 slots, inferred from
+    /// `EQEmu`'s `ENCODE(OP_PlayerProfile)`), and memorizing, forgetting,
+    /// scribing and moving spells send the Titanium bodies under `RoF2`'s
+    /// opcodes (`MemorizeSpell_Struct` and `SwapSpell_Struct` have no `RoF2`
+    /// patch; inferred). Deleting a spell stays off until the server's rule
+    /// is answered.
+    fn spellbook(&self, setup: &Setup<'_>) -> Provided {
+        offer(shared::spellbook(self.rules(), setup))
+    }
+
+    /// Opening a corpse, taking an item from it and closing it send the
+    /// `RoF2` loot requests, and its items are read from the item packets
+    /// (inferred), under `EQEmu`'s looting rules.
+    fn looting(&self, _setup: &Setup<'_>) -> Provided {
+        offer(shared::looting(self.rules()))
+    }
+
+    /// The items the player holds are read from the `RoF2` item packets, and
+    /// a move goes out on `OP_MoveItem` under `EQEmu`'s placement rules
+    /// (inferred). A merchant's window, stock, purchases and sales are read
+    /// and sent on `RoF2`'s own layouts, and coins move on `OP_MoveCoin`. Meals, splitting, poison and the
+    /// cursor's drop are not offered until their `RoF2` packets are built.
+    fn inventory(&self, setup: &Setup<'_>) -> Provided {
+        shared::inventory_under(
+            self.rules(),
+            Quotes::of(self.dialect()),
+            Allowances {
+                items: true,
+                poisoning: false,
+                ground_drop: false,
+                coins: true,
+                merchants: true,
+                meals: false,
+                splitting: false,
+                banker_change: false,
+                destroying_coins: false,
+            },
+            setup,
+        )
     }
 }
 

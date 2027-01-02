@@ -526,6 +526,19 @@ impl Wire for Rof2 {
         chat::parse_for(GameDialect::Rof2, opcode, body, include_raw)
     }
 
+    /// Titanium's rule, as the update counter is (inferred: the `RoF2`
+    /// program's own is unread). The server's run and walk speeds are
+    /// the `RoF2` profile's.
+    fn speeds(&self) -> Option<SpeedRule> {
+        Some(eq_network_game::movement::titanium_speeds)
+    }
+
+    /// The requests built for `RoF2` so far; the rest are refused by name.
+    #[cfg(feature = "rof2")]
+    fn encode(&self, request: &Request, sender: Sender<'_>) -> Result<EncodedCommand> {
+        eq_network_game::rof2_requests::encode(request, sender)
+    }
+
     #[cfg(feature = "rof2")]
     fn login(
         &self,
@@ -798,8 +811,11 @@ mod tests {
             "Server",
             "",
         );
-        // Its login is built (and tested in `login`), and refused before
-        // it starts: the configuration is.
+        // Its login is built (and tested in `login`); only the feature
+        // build accepts the configuration.
+        #[cfg(feature = "rof2")]
+        config.validate().unwrap();
+        #[cfg(not(feature = "rof2"))]
         assert_eq!(
             config.validate().unwrap_err().to_string(),
             eq_network_game::ROF2_REFUSAL
@@ -828,18 +844,23 @@ mod tests {
             "this client generation cannot hand off between zones yet"
         );
         drop(log);
+        // A chat line is built and a request `RoF2` has no number for is not.
         let say = Request::Command(eq_network_game::command::GameCommand::SendChat(
             OutboundChat::Say("Hail".into()),
         ));
-        for request in [Request::Camp, Request::Jump, say] {
-            let refused = Rof2.encode(&request, PLAYER).unwrap_err();
-            assert!(
-                refused
-                    .to_string()
-                    .starts_with("this client generation cannot send"),
-                "{refused}"
-            );
-        }
+        #[cfg(feature = "rof2")]
+        assert_eq!(Rof2.encode(&say, PLAYER).unwrap().opcode, 0x2b2d);
+        #[cfg(not(feature = "rof2"))]
+        assert!(Rof2.encode(&say, PLAYER).is_err());
+        #[cfg(feature = "rof2")]
+        assert_eq!(Rof2.encode(&Request::Jump, PLAYER).unwrap().opcode, 0x31f4);
+        let refused = Rof2.encode(&Request::MoveLog, PLAYER).unwrap_err();
+        assert!(
+            refused
+                .to_string()
+                .starts_with("this client generation cannot send"),
+            "{refused}"
+        );
         assert!(Rof2.messages(0x3cdc, &[], ItemRules::Takp).is_empty());
         // Its zone decoder (6.510) is there only with the build feature.
         #[cfg(feature = "rof2")]
@@ -849,11 +870,33 @@ mod tests {
         ));
         assert!(Rof2.chat(0x1004, &[0; 200], false).unwrap().is_none());
         assert!(Rof2.coverage(0x1004).is_none());
-        assert!(Rof2.speeds().is_none());
         assert!(Rof2.fall_speed(None).is_none());
         assert!(Rof2.jump_speed().is_none());
         assert!(Rof2.logout_close().is_none());
         assert_eq!(Rof2.dialect(), GameDialect::Rof2);
+    }
+
+    #[test]
+    fn rof2_moves_the_player_at_the_speeds_the_profile_gives() {
+        let state = |rate| eq_network_game::movement::SpeedState {
+            run: 0.7,
+            walk: 0.46,
+            level: 10,
+            hit_points: None,
+            rate,
+            weight: 0,
+            capacity: 100,
+            sneaking: false,
+            ducking: false,
+            zone_id: 2,
+            swimming_skill: None,
+        };
+        let rule = Rof2.speeds().expect("RoF2 has a speed rule");
+        let moving = rule(&state(0)).motion.expect("a free player moves");
+        assert!((moving.units_per_second - 29.866_667).abs() < 0.01);
+        // A rooted player is granted no speed.
+        let rooted = rule(&state(-10_000));
+        assert!(rooted.motion.is_none() && rooted.rooted);
     }
 
     #[test]

@@ -33,6 +33,58 @@ pub(super) const fn opcode(value: u16) -> CommunicationOpcode {
 /// The longest name the server's 64-byte fields hold, its terminator aside.
 const NAME_LIMIT: usize = 63;
 
+/// A `RoF2` client's channel message as the server's decoder reads it
+/// (`DECODE(OP_ChannelMessage)`, inferred from `EQEmu`'s source; the order
+/// was also the one a live `RoF2` world answered): the sender and the
+/// target, each ended by a NUL, a skipped word, the language, the channel, a
+/// skipped word and byte, the skill, and the text ended by a NUL. The
+/// server's fields hold 63 bytes of name; the text's limit is Titanium's,
+/// inferred. Item links are written another way on this wire and are not
+/// built, so a message carrying the link mark is refused rather than sent
+/// as text.
+///
+/// # Errors
+/// Refuses an empty or NUL-bearing text, text past the limit, a link, and
+/// a sender or recipient that is empty, holds a NUL or does not fit.
+pub(super) fn outbound(
+    message: &super::OutboundChat,
+    sender: &str,
+    tongue: super::Tongue,
+) -> Result<Vec<u8>> {
+    let text = message.message();
+    ensure!(!text.is_empty(), "chat message must not be empty");
+    ensure!(!text.contains('\0'), "chat message must not contain NUL");
+    ensure!(
+        !text.contains('\u{12}'),
+        "RoF2 item links are not built yet"
+    );
+    ensure!(
+        text.len() <= super::outbound_text_limit(crate::GameDialect::Rof2),
+        "chat message exceeds server field size"
+    );
+    let fits = |name: &str| !name.is_empty() && name.len() <= NAME_LIMIT && !name.contains('\0');
+    ensure!(fits(sender), "sender exceeds protocol field size");
+    let target = message.recipient().unwrap_or("");
+    ensure!(
+        message.recipient().is_none() || fits(target),
+        "tell recipient exceeds protocol field size"
+    );
+    let mut body = Vec::with_capacity(sender.len() + target.len() + text.len() + 27);
+    body.extend_from_slice(sender.as_bytes());
+    body.push(0);
+    body.extend_from_slice(target.as_bytes());
+    body.push(0);
+    body.extend_from_slice(&0u32.to_le_bytes());
+    body.extend_from_slice(&u32::from(tongue.language).to_le_bytes());
+    body.extend_from_slice(&u32::from(message.channel()).to_le_bytes());
+    body.extend_from_slice(&0u32.to_le_bytes());
+    body.push(0);
+    body.extend_from_slice(&tongue.skill.to_le_bytes());
+    body.extend_from_slice(text.as_bytes());
+    body.push(0);
+    Ok(body)
+}
+
 /// The bytes after a `RoF2` channel message's text: `ENCODE(OP_ChannelMessage)`
 /// writes three words, a 16-bit word and a byte, all zero.
 const CHANNEL_TAIL: usize = 15;

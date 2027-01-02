@@ -2047,3 +2047,72 @@ fn raid_find_pc_roster_changes_and_unknown_local_position_refuse_without_sending
     );
     assert_eq!(sent(&mut raids, &mut world, &find_command("Friend", 8)), []);
 }
+
+/// What a raided player's feature sends on hearing another invitation, in a
+/// generation's own wire.
+fn refusal_sent(
+    wire: &'static dyn super::super::wire::Wire,
+) -> Vec<eq_network_game::command::EncodedCommand> {
+    let mut raids = Raids::default();
+    let mut world = World::new(5);
+    led_raid(&mut raids, &mut world);
+    let mut message = Message::Event(WorldEvent::Raid(RaidUpdate::Invited {
+        inviter: "Leader".into(),
+    }));
+    raids.explain(&mut message, &world, Instant::now());
+    assert!(matches!(message, Message::Withheld));
+    let outcome = testing::run_on(wire, |out| raids.observe(&message, &mut world, out));
+    outcome.result.unwrap();
+    outcome.sent
+}
+
+#[test]
+fn a_raided_player_refuses_a_second_invitation_where_the_generation_has_the_words() {
+    assert_eq!(
+        refusal_sent(&super::super::wire::Titanium),
+        [
+            raid::refuse_invitation("Leader", "Tester", raid::InvitationRefusal::AlreadyRaided)
+                .unwrap()
+        ]
+    );
+}
+
+#[cfg(feature = "rof2")]
+#[test]
+fn a_rof2_player_sends_raid_commands_in_the_longer_record_and_refuses_nothing() {
+    use eq_network_game::rof2_raid::{widen, COMMAND_OPCODE};
+    // The patch gives the refusal no layout, so nothing is sent.
+    assert_eq!(refusal_sent(&super::super::wire::Rof2), []);
+    let mut raids = Raids::default();
+    let mut world = World::new(5);
+    hear(
+        &mut raids,
+        &mut world,
+        RaidUpdate::Invited {
+            inviter: "Leader".into(),
+        },
+    );
+    let accept = raid_command(RaidCommand::Accept);
+    let outcome = testing::run_on(&super::super::wire::Rof2, |out| {
+        raids.handle(&accept, &mut world, out)
+    });
+    outcome.result.unwrap();
+    assert_eq!(
+        outcome.sent,
+        [widen(raid::accept("Leader", "Tester").unwrap())]
+    );
+    assert_eq!(
+        (outcome.sent[0].opcode, outcome.sent[0].body.len()),
+        (COMMAND_OPCODE, 140)
+    );
+    // The loot rules are Titanium's: asked for, they are refused and unsent.
+    let mut raids = Raids::default();
+    led_raid(&mut raids, &mut world);
+    let loot = raid_command(RaidCommand::SetLootType {
+        choice: raid::LootType::Selected,
+    });
+    let outcome = testing::run_on(&super::super::wire::Rof2, |out| {
+        raids.handle(&loot, &mut world, out)
+    });
+    assert_eq!(outcome.sent, []);
+}

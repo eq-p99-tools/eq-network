@@ -929,11 +929,13 @@ impl Feature for Raids {
         let released = std::mem::take(&mut self.released);
         self.release(released, out)?;
         if let Some((inviter, reason)) = self.rejected_invitation.take() {
-            match eq_network_game::raid::refuse_invitation(&inviter, out.sender.name, reason) {
+            let refusal = Request::RaidRefuse { inviter, reason };
+            match out.encode(&refusal) {
                 Ok(packet) => out.send(&packet)?,
-                Err(error) => out
-                    .log
-                    .diagnostic(format!("Raid invitation refusal not submitted: {error}"))?,
+                Err(error) => out.log.diagnostic(format!(
+                    "Raid invitation refusal not submitted: {}",
+                    error.reason()
+                ))?,
             }
         }
         if let Message::Event(WorldEvent::Raid(update)) = message {

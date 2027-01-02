@@ -177,7 +177,6 @@ fn a_new_server_type_starts_with_every_feature_off() {
     let empty: &dyn ServerType = &Empty;
     let setup = Setup::new("Tester", AutoEat::default());
     assert!(empty.features(&setup).is_empty());
-    assert_eq!(empty.rules().inventory_moves.value, None);
     assert!(!empty.rules().considers_by_level.value);
     assert!(empty.protect(&[0; 464]).unwrap().is_none());
     assert!((empty.rules().saved_heading_turn.value - 512.0).abs() < f32::EPSILON);
@@ -188,12 +187,15 @@ fn a_new_server_type_starts_with_every_feature_off() {
 }
 
 #[test]
-fn the_rof2_placeholder_offers_nothing_on_the_refusing_wire() {
+fn the_rof2_placeholder_offers_only_what_is_built_on_its_wire() {
     let rof2 = server_type(ServerProtocol::EqEmuRof2);
     assert_eq!(rof2.dialect(), GameDialect::Rof2);
     let setup = Setup::new("Tester", AutoEat::default());
-    assert!(rof2.features(&setup).is_empty());
-    assert_eq!(rof2.rules().inventory_moves.value, None);
+    // Camping, moving, talking, posture, the spawn table, targeting, combat,
+    // looting, casting, doors, who, pets, groups, raids, guilds and the inventory's items are
+    // the features built for it so far.
+    assert_eq!(rof2.features(&setup).len(), 17);
+    assert!(rof2.rules().inventory_moves.value.is_some());
     assert_eq!(rof2.rules().chat_link_growth.value, None);
     assert!(!rof2.rules().considers_by_level.value);
     assert!(rof2.protect(&[0; 464]).unwrap().is_none());

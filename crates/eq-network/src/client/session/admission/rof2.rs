@@ -189,6 +189,12 @@ impl Admission for Rof2Admission {
                 // The first record is the player's own; every later one
                 // is another spawn's, which the zone decoder reads.
                 self.own = rof2_player::spawn_id(&packet.body);
+                // The zone session judges every command about the player
+                // against this id, and the body's motion is the player's.
+                if let Some(id) = self.own {
+                    world.body.own(id);
+                    *world.own_spawn.write(&super::OWNER) = Some(id);
+                }
                 self.spawn = Some(packet.body.clone());
                 self.kept = true;
                 Ok(None)

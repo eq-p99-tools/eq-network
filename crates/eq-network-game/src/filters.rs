@@ -20,7 +20,7 @@
 //! its default is the packet this library sent before, byte for byte.
 
 use crate::{command::EncodedCommand, GameDialect};
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -392,7 +392,15 @@ impl ServerFilters {
     /// Names the first kind whose mode the packet cannot carry, and refuses
     /// a generation that sends no filters yet.
     pub fn check(&self, dialect: GameDialect) -> Result<()> {
-        words(self, dialect).map(|_| ())
+        match dialect {
+            GameDialect::Titanium | GameDialect::EqMac => words(self, dialect).map(|_| ()),
+            // No filter packet is built for RoF2, and none is sent, so only
+            // filters at their defaults (nothing to say) are accepted.
+            GameDialect::Rof2 => {
+                ensure!(self.modes.is_empty(), "not built for RoF2 yet");
+                Ok(())
+            }
+        }
     }
 }
 
@@ -581,6 +589,24 @@ mod tests {
         assert!(sent_on_every_change(GameDialect::Titanium));
         assert!(!sent_on_every_change(GameDialect::EqMac));
         assert!(!sent_on_every_change(GameDialect::Rof2));
+    }
+
+    #[test]
+    fn rof2_has_no_filter_packet_so_only_default_filters_pass_its_check() {
+        // Nothing is sent for RoF2, so filters at their defaults say nothing
+        // and pass; a filter moved off its default has no packet to carry it.
+        assert!(ServerFilters::default().check(GameDialect::Rof2).is_ok());
+        let mut filters = ServerFilters::default();
+        filters.set(C::Ooc, Hide);
+        assert_eq!(
+            filters.check(GameDialect::Rof2).unwrap_err().to_string(),
+            "not built for RoF2 yet"
+        );
+        // Setting a kind back to its default leaves nothing to carry.
+        filters.set(C::Ooc, C::Ooc.default_mode());
+        assert!(filters.check(GameDialect::Rof2).is_ok());
+        // Encoding still refuses, so no packet is ever built for it.
+        assert!(encode(GameDialect::Rof2, &ServerFilters::default()).is_err());
     }
 
     #[test]

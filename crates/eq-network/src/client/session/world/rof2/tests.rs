@@ -96,7 +96,7 @@ fn logged_in(socket: &UdpSocket, zoning: bool) -> std::net::SocketAddr {
     let (address, _) = peer::negotiate(socket);
     let info = peer::next_starting(socket, &[0, 9, 0, 0, 0x09, 0x7a]);
     // Six header bytes, the body, two CRC bytes.
-    assert_eq!(info.len(), 6 + 488 + 2);
+    assert_eq!(info.len(), 6 + 464 + 2);
     assert_eq!(&info[6..23], b"12345\0EXAMPLEKEY\0");
     assert_eq!(info[6 + 188], u8::from(zoning));
     address

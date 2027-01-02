@@ -1,13 +1,16 @@
-//! Stock `EQEmu` played with the `RoF2` client: a placeholder nobody can log
-//! in to. Its answers are the refusing ones, not stock `EQEmu`'s, so that
-//! work on it starts by answering each.
+//! Stock `EQEmu` played with the `RoF2` client. Its answers are the refusing
+//! ones, not stock `EQEmu`'s, except for the rules a built `RoF2` feature
+//! reads, so that work on a feature starts by answering its rules.
 
 use super::{
-    unused, AfterYes, AnonymityChange, AssistAnswer, BandageStock, BuffCancel, CoinSplit,
+    assumed, unused, AfterYes, AnonymityChange, AssistAnswer, BandageStock, BuffCancel, CoinSplit,
     CombineClear, CorpseConsent, EmoteText, GemPress, GroupRequests, PeerClose, PetOrders,
     Questions, RollEnds, Server, ServerRules, SkillTraining, StationItems, Worlds,
 };
-use crate::{inventory::ItemRules, spell_tables::ProviderPolicy};
+use crate::{
+    inventory::{ItemRules, MoveRules},
+    spell_tables::ProviderPolicy,
+};
 use std::time::Duration;
 
 /// Why nothing here is answered.
@@ -38,11 +41,20 @@ pub(super) const RULES: ServerRules = ServerRules {
     considers_by_level: unused(false, PLACEHOLDER),
     chat_link_growth: unused(None, PLACEHOLDER),
     eqmac_item_records: unused(ItemRules::Takp, PLACEHOLDER),
-    inventory_moves: unused(None, PLACEHOLDER),
+    inventory_moves: assumed(
+        Some(MoveRules::EqEmu),
+        "as on EQEmu; its RoF2 patch only renumbers the slots (Client::SwapItem)",
+    ),
     hungry_at: unused(0, PLACEHOLDER),
     coin_split: unused(CoinSplit::Silent, PLACEHOLDER),
-    loot_empty_cursor: unused(false, PLACEHOLDER),
-    loot_item_pace: unused(None, PLACEHOLDER),
+    loot_empty_cursor: assumed(
+        true,
+        "as on EQEmu: the check is the server's, not the client's (Corpse::LootCorpseItem)",
+    ),
+    loot_item_pace: assumed(
+        Some(Duration::from_millis(10)),
+        "as on EQEmu: the pace is the server's (zone/corpse.cpp m_loot_cooldown_timer)",
+    ),
     ranged_rank: unused(None, PLACEHOLDER),
     knight_reuse: unused(None, PLACEHOLDER),
     disciplines_by_name: unused(false, PLACEHOLDER),
@@ -60,8 +72,14 @@ pub(super) const RULES: ServerRules = ServerRules {
     translocate_wait: unused(Duration::ZERO, PLACEHOLDER),
     sacrifice_wait: unused(None, PLACEHOLDER),
     anonymity_change: unused(AnonymityChange::AtOnce, PLACEHOLDER),
-    group_requests: unused(GroupRequests::Stock, PLACEHOLDER),
-    pet_orders: unused(PetOrders::Classic, PLACEHOLDER),
+    group_requests: assumed(
+        GroupRequests::Stock,
+        "as on EQEmu: the invitation, follow and disband go at any time (zone/client_packet.cpp Handle_OP_GroupInvite)",
+    ),
+    pet_orders: assumed(
+        PetOrders::Expanded,
+        "as on EQEmu: every order is taken (zone/client_packet.cpp Handle_OP_PetCommands)",
+    ),
     station_items: unused(StationItems::All, PLACEHOLDER),
     combine_clear: unused(CombineClear::AfterReset, PLACEHOLDER),
     bandage_stock: unused(BandageStock::Unwatched, PLACEHOLDER),

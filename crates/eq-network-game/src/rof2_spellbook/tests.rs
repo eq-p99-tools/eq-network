@@ -188,3 +188,33 @@ fn each_generations_book_has_its_size() {
         crate::spells::EQMAC_BOOK_SLOTS
     );
 }
+
+#[test]
+fn each_request_goes_out_as_titaniums_body_on_rof2s_opcode() {
+    use crate::spells::{titanium_forget, titanium_memorize, titanium_scribe, titanium_swap};
+    for (sent, titanium, opcode) in [
+        (
+            memorize(3, 1234),
+            titanium_memorize(3, 1234),
+            MEMORIZE_OPCODE,
+        ),
+        (forget(3, 1234), titanium_forget(3, 1234), MEMORIZE_OPCODE),
+        (
+            scribe(700, 1234),
+            titanium_scribe(700, 1234),
+            MEMORIZE_OPCODE,
+        ),
+        (swap(12, 719), titanium_swap(12, 719), SWAP_OPCODE),
+    ] {
+        assert_eq!(sent.opcode, opcode);
+        assert_eq!(sent.body, titanium.body);
+    }
+}
+
+#[test]
+fn each_mode_and_slot_is_written_where_the_server_reads_it() {
+    assert_eq!(memorize(3, 1234).body, words(&[3, 1234, 1, 0]));
+    assert_eq!(forget(3, 1234).body, words(&[3, 1234, 2, 0]));
+    assert_eq!(scribe(700, 1234).body, words(&[700, 1234, 0, 0]));
+    assert_eq!(swap(12, 719).body, words(&[12, 719]));
+}

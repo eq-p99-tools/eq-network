@@ -108,10 +108,11 @@ pub enum ServerProtocol {
     /// A stock TAKP (`EQMacEmu`) server speaking the Windows TAKP/EQMac
     /// protocol, without Quarm's own rules (for example a local test server).
     Takp,
-    /// A stock `EQEmu` server played with the `RoF2` client. A placeholder:
-    /// a configuration naming it is refused before anything is sent, its
-    /// generation's wire refuses every stage, and it offers no features. It
-    /// has no name to choose it by ([`FromStr`] refuses it).
+    /// A stock `EQEmu` server played with the `RoF2` client. Built only with
+    /// the `rof2` feature: a session logs in, enters a character's zone and
+    /// records what it sends. Its wire refuses every command and it offers no
+    /// features. Without the feature a configuration naming it is refused
+    /// before anything is sent, and [`FromStr`] refuses its name.
     EqEmuRof2,
 }
 
@@ -175,6 +176,8 @@ impl FromStr for ServerProtocol {
             "quarm" => Ok(Self::Quarm),
             "eqemu" => Ok(Self::EqEmu),
             "takp" => Ok(Self::Takp),
+            #[cfg(feature = "rof2")]
+            "eqemu_rof2" | "rof2" => Ok(Self::EqEmuRof2),
             _ => anyhow::bail!("unknown server protocol {value:?}"),
         }
     }
@@ -391,7 +394,11 @@ impl ClientConfig {
                 self.credentials.account().len() < 20 && self.credentials.password().len() < 20,
                 "EQMac login fields must fit in 19 bytes"
             ),
-            GameDialect::Rof2 => anyhow::bail!(eq_network_game::ROF2_REFUSAL),
+            // Built only with the `rof2` feature; the default build has no RoF2 login.
+            GameDialect::Rof2 => {
+                #[cfg(not(feature = "rof2"))]
+                anyhow::bail!(eq_network_game::ROF2_REFUSAL);
+            }
         }
         self.server_filters
             .check(GameDialect::from(self.protocol))

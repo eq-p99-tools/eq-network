@@ -13,8 +13,11 @@ use zeroize::Zeroizing;
 /// The opcode of `RoF2`'s login info (inferred, 6.497).
 pub const ROF2_OPCODE: u16 = 0x7a09;
 
-/// The length of `RoF2`'s login info (inferred, 6.497).
-pub const ROF2_LENGTH: usize = 488;
+/// The length of `RoF2`'s login info: `EQEmu`'s world reads the shared
+/// `LoginInfo_Struct` for it, which is 464 bytes. Watched on a `RoF2` `EQEmu`
+/// world: a 488-byte login info drew no answer, a 464-byte one drew the
+/// character list. The layout in `rof2_structs.h` is not what the world checks.
+pub const ROF2_LENGTH: usize = 464;
 
 /// Where `RoF2`'s login info says the client is between zones (inferred,
 /// 6.497).
@@ -62,7 +65,7 @@ mod tests {
     #[test]
     fn rof2s_login_info_puts_the_account_key_and_zoning_where_the_world_reads_them() {
         let info = rof2("12345", b"EXAMPLEKEY", true).unwrap();
-        assert_eq!(info.len(), 488);
+        assert_eq!(info.len(), 464);
         assert_eq!(&info[..17], b"12345\0EXAMPLEKEY\0");
         assert_eq!(info[188], 1);
         let nonzero: Vec<usize> = (0..info.len()).filter(|at| info[*at] != 0).collect();

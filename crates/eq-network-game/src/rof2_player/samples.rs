@@ -7,6 +7,41 @@ use super::{DESTRUCTIBLE, DESTRUCTIBLE_BITFIELDS, SUFFIX, TITLE, TREASURE};
 /// What fills every field the readers skip.
 pub const FILLER: u8 = 0x5a;
 
+/// The guild and rank a player's record carries (guild 9, an officer in
+/// `RoF2`'s numbers), and an NPC's, which the encoder fills with all ones
+/// and 0.
+pub const fn guild_words(npc: u8) -> (u32, u32) {
+    if npc == 0 {
+        (9, 3)
+    } else {
+        (u32::MAX, 0)
+    }
+}
+
+/// The listing a record with those words gives.
+/// What the sample profile's book holds in a slot: three spells and the rest
+/// empty, as the server writes an empty slot.
+pub fn book_word(slot: u32) -> u32 {
+    match slot {
+        0 => 200,
+        1 => 201,
+        719 => 9000,
+        _ => u32::MAX,
+    }
+}
+
+pub fn guild_listing(npc: u8) -> crate::listing::Listing {
+    if npc == 0 {
+        crate::listing::Listing {
+            guild: Some(9),
+            guild_rank: Some(crate::listing::GuildRank::Officer),
+            ..crate::listing::Listing::default()
+        }
+    } else {
+        crate::listing::Listing::default()
+    }
+}
+
 /// Builds a body field by field, remembering where each count went.
 #[derive(Default)]
 pub struct Body {
@@ -141,7 +176,10 @@ pub fn profile_body(sample: &Sample) -> Body {
     body.count(20).fill(20 * 4);
     body.count(20).fill(20 * 4);
     body.count(100).fill(100 * 4);
-    body.count(720).fill(720 * 4);
+    body.count(720);
+    for slot in 0..720 {
+        body.word(book_word(slot));
+    }
     body.count(16);
     for gem in sample.gems {
         body.word(gem);
@@ -281,7 +319,14 @@ pub fn spawn_body(sample: &Sample) -> Vec<u8> {
         .float(sample.speeds[0])
         .float(sample.speeds[1]);
     // Race, holding, deity, guild, rank, class, PvP.
-    body.fill(4).fill(1).fill(4).fill(4).fill(4).fill(1).fill(1);
+    let (guild, rank) = guild_words(sample.npc);
+    body.fill(4)
+        .fill(1)
+        .fill(4)
+        .word(guild)
+        .word(rank)
+        .fill(1)
+        .fill(1);
     body.byte(110).fill(2);
     body.text("Smith");
     // AA title, guild shown, temporary pet, pet owner, find bits, player
@@ -480,7 +525,8 @@ pub fn record_body(record: &Record) -> Vec<u8> {
         .float(record.speeds[1])
         .word(record.race);
     // Holding, deity, guild, rank.
-    body.fill(1).fill(4).fill(8);
+    let (guild, rank) = guild_words(record.npc);
+    body.fill(1).fill(4).word(guild).word(rank);
     body.byte(record.class).fill(1).byte(record.stand).fill(2);
     body.text(record.last_name);
     // AA title, guild shown, temporary pet.

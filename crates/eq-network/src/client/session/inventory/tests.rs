@@ -3703,3 +3703,63 @@ fn a_submitted_carried_move_releases_a_manual_bite_but_not_an_automatic_one() {
     manual.result.unwrap();
     assert_eq!(manual.sent, [consume(InventorySlot(25), Meal::Food, true)]);
 }
+
+/// A `RoF2` session opens the merchant's window, sells to it and closes it
+/// on `RoF2`'s own opcodes and layouts, and the echo ends the hold.
+#[cfg(feature = "rof2")]
+#[test]
+fn a_rof2_session_shops_on_its_own_wire() {
+    use super::super::wire::Rof2;
+    let (mut belongings, mut world) = admitted();
+    shopping_at(&mut belongings, &mut world);
+    world.spawns.insert(testing::spawn(9, SpawnKind::Npc));
+    let command = |command| {
+        ClientCommand::Merchant(
+            Stamp {
+                session_id: 5,
+                created: Instant::now(),
+            }
+            .on(command),
+        )
+    };
+    let shop = |open| {
+        command(MerchantCommand::Shop {
+            merchant_id: 9,
+            own_id: 7,
+            open,
+        })
+    };
+    let (open, close) = (shop(true), shop(false));
+    let outcome = testing::run_on(&Rof2, |out| belongings.shop(&open, &mut world, out));
+    outcome.result.unwrap();
+    assert_eq!(outcome.sent.len(), 1);
+    assert_eq!(
+        outcome.sent[0].opcode,
+        eq_network_game::rof2_merchant::REQUEST_OPCODE
+    );
+    assert_eq!(outcome.sent[0].body.len(), 24);
+    let sell = command(MerchantCommand::Sell {
+        merchant_id: 9,
+        own_id: 7,
+        slot: 22,
+        quantity: 1,
+    });
+    let outcome = testing::run_on(&Rof2, |out| belongings.handle(&sell, &mut world, out));
+    outcome.result.unwrap();
+    assert_eq!(outcome.sent.len(), 1);
+    assert_eq!(
+        outcome.sent[0].opcode,
+        eq_network_game::rof2_merchant::SELL_OPCODE
+    );
+    assert_eq!(outcome.sent[0].body.len(), 20);
+    assert_eq!(&outcome.sent[0].body[4..6], 23_i16.to_le_bytes());
+
+    let outcome = testing::run_on(&Rof2, |out| belongings.shop(&close, &mut world, out));
+    outcome.result.unwrap();
+    assert_eq!(outcome.sent.len(), 1);
+    assert_eq!(
+        outcome.sent[0].opcode,
+        eq_network_game::rof2_merchant::END_OPCODE
+    );
+    assert_eq!(outcome.sent[0].body, [9, 0, 0, 0, 7, 0, 0, 0]);
+}

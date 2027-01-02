@@ -584,15 +584,41 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<RaidUpdate>> {
         return Ok(None);
     }
     ensure!(body.len() >= 4, "truncated raid update");
+    // The Titanium client's own actions: the leadership banks and the loot
+    // rules. `EQEmu`'s `RoF2` patch has no layout for them.
+    let titanium_only = match word(body, 0)? {
+        15 => Some(RaidUpdate::Leadership { ranks: None }),
+        14 => Some(RaidUpdate::Leadership {
+            ranks: delegation::ranks(body),
+        }),
+        32 => Some(RaidUpdate::LootType {
+            value: word(body, PARAMETER)?,
+        }),
+        33 | 34 => Some(RaidUpdate::Looter {
+            name: name(body, LEADER)?,
+            allowed: word(body, 0)? == 33,
+        }),
+        _ => None,
+    };
+    if titanium_only.is_some() {
+        if matches!(word(body, 0)?, 32..=34) {
+            ensure!(body.len() >= GENERAL, "truncated raid update");
+        }
+        return Ok(titanium_only);
+    }
+    general_update(body)
+}
+
+/// The updates every generation sends in the general layout (action, two
+/// names, parameter, then the action's own fields), read in Titanium's
+/// offsets.
+pub(crate) fn general_update(body: &[u8]) -> Result<Option<RaidUpdate>> {
+    ensure!(body.len() >= 4, "truncated raid update");
     let general = || {
         ensure!(body.len() >= GENERAL, "truncated raid update");
         Ok(())
     };
     Ok(match word(body, 0)? {
-        15 => Some(RaidUpdate::Leadership { ranks: None }),
-        14 => Some(RaidUpdate::Leadership {
-            ranks: delegation::ranks(body),
-        }),
         INVITED => {
             general()?;
             Some(RaidUpdate::Invited {
@@ -627,19 +653,6 @@ pub fn decode(opcode: u16, body: &[u8]) -> Result<Option<RaidUpdate>> {
             Some(RaidUpdate::Note {
                 name: name(body, LEADER)?,
                 text: received_text(body, NOTE_TEXT)?,
-            })
-        }
-        32 => {
-            general()?;
-            Some(RaidUpdate::LootType {
-                value: word(body, PARAMETER)?,
-            })
-        }
-        33 | 34 => {
-            general()?;
-            Some(RaidUpdate::Looter {
-                name: name(body, LEADER)?,
-                allowed: word(body, 0)? == 33,
             })
         }
         REMOVE => {

@@ -182,22 +182,43 @@ fn configured_server_filters_must_fit_the_generations_packet() {
     assert!(config.validate().is_ok());
 }
 
+const ROF2_NAMES: [&str; 5] = [
+    "eqemu-rof2",
+    "eqemu_rof2",
+    "eq_emu_rof2",
+    "EqEmuRof2",
+    "rof2",
+];
+
+#[cfg(not(feature = "rof2"))]
 #[test]
-fn the_rof2_placeholder_has_no_name_to_choose_it_by() {
-    let rof2 = ServerProtocol::EqEmuRof2;
-    for name in [
-        "eqemu-rof2",
-        "eqemu_rof2",
-        "eq_emu_rof2",
-        "EqEmuRof2",
-        "rof2",
-    ] {
+fn without_the_feature_the_rof2_client_has_no_name_to_choose_it_by() {
+    for name in ROF2_NAMES {
         let refused = name.parse::<ServerProtocol>().unwrap_err();
         assert!(
             refused.to_string().starts_with("unknown server protocol"),
             "{name}: {refused}"
         );
     }
+}
+
+#[cfg(feature = "rof2")]
+#[test]
+fn with_the_feature_the_rof2_client_is_chosen_by_its_names() {
+    for name in ROF2_NAMES {
+        let chosen = name.parse::<ServerProtocol>();
+        // Only the two spellings a setting writes are names; the rest stay unknown.
+        let expected = matches!(name, "eqemu_rof2" | "rof2");
+        assert_eq!(chosen.is_ok(), expected, "{name}");
+        if expected {
+            assert_eq!(chosen.unwrap(), ServerProtocol::EqEmuRof2, "{name}");
+        }
+    }
+}
+
+#[test]
+fn the_rof2_protocol_keeps_its_serde_name_dialect_and_endpoint() {
+    let rof2 = ServerProtocol::EqEmuRof2;
     // Its serde name only round-trips what the crate itself writes.
     let written = serde_json::to_string(&rof2).unwrap();
     assert_eq!(written, r#""eq_emu_rof2""#);
@@ -211,22 +232,26 @@ fn the_rof2_placeholder_has_no_name_to_choose_it_by() {
     assert!(rof2.is_stock());
 }
 
-#[test]
-fn a_rof2_configuration_is_refused_before_anything_is_sent() {
+/// Builds a client for `protocol` aimed at a local socket, returning the
+/// socket so a test can see whether anything was sent.
+fn configured_against_a_local_socket(
+    protocol: ServerProtocol,
+) -> (std::net::UdpSocket, anyhow::Result<Client>) {
     let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     server
         .set_read_timeout(Some(Duration::from_millis(300)))
         .unwrap();
     let port = server.local_addr().unwrap().port();
-    let configured = |protocol| {
-        let mut config = ClientConfig::for_protocol(protocol, "ACCOUNT", "PASSWORD", "Server", "");
-        config.host = "127.0.0.1".into();
-        config.port = port;
-        Client::new(config, ClientIdentity::new("host", "user"))
-    };
-    assert!(configured(ServerProtocol::EqEmu).is_ok());
-    let refused = configured(ServerProtocol::EqEmuRof2).err().unwrap();
-    assert_eq!(refused.to_string(), eq_network_game::ROF2_REFUSAL);
+    let mut config = ClientConfig::for_protocol(protocol, "ACCOUNT", "PASSWORD", "Server", "");
+    config.host = "127.0.0.1".into();
+    config.port = port;
+    let client = Client::new(config, ClientIdentity::new("host", "user"));
+    (server, client)
+}
+
+#[test]
+fn a_rof2_configuration_sends_nothing_when_it_is_built() {
+    let (server, _client) = configured_against_a_local_socket(ServerProtocol::EqEmuRof2);
     let mut datagram = [0; 512];
     let received = server.recv_from(&mut datagram).unwrap_err();
     assert!(
@@ -236,6 +261,25 @@ fn a_rof2_configuration_is_refused_before_anything_is_sent() {
         ),
         "{received}"
     );
+}
+
+#[cfg(not(feature = "rof2"))]
+#[test]
+fn without_the_feature_a_rof2_configuration_is_refused() {
+    let (_server, ok) = configured_against_a_local_socket(ServerProtocol::EqEmu);
+    assert!(ok.is_ok());
+    let (_server, refused) = configured_against_a_local_socket(ServerProtocol::EqEmuRof2);
+    assert_eq!(
+        refused.err().unwrap().to_string(),
+        eq_network_game::ROF2_REFUSAL
+    );
+}
+
+#[cfg(feature = "rof2")]
+#[test]
+fn with_the_feature_a_rof2_configuration_is_accepted() {
+    let (_server, accepted) = configured_against_a_local_socket(ServerProtocol::EqEmuRof2);
+    assert!(accepted.is_ok(), "{:?}", accepted.err());
 }
 
 fn chat(channel: u32) -> ChatEvent {

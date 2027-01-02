@@ -150,9 +150,19 @@ pub mod rof2_buffs;
 #[cfg(feature = "rof2")]
 pub mod rof2_casting;
 #[cfg(feature = "rof2")]
+pub mod rof2_group;
+#[cfg(feature = "rof2")]
+pub mod rof2_guild;
+#[cfg(feature = "rof2")]
+pub mod rof2_inventory;
+#[cfg(feature = "rof2")]
 pub mod rof2_looks;
 #[cfg(feature = "rof2")]
+pub mod rof2_loot;
+#[cfg(feature = "rof2")]
 pub mod rof2_loot_titles;
+#[cfg(feature = "rof2")]
+pub mod rof2_merchant;
 #[cfg(feature = "rof2")]
 pub mod rof2_news;
 #[cfg(feature = "rof2")]
@@ -160,13 +170,23 @@ pub mod rof2_notices;
 #[cfg(not(feature = "rof2"))]
 mod rof2_off;
 #[cfg(feature = "rof2")]
+pub mod rof2_pets;
+#[cfg(feature = "rof2")]
 pub mod rof2_player;
 #[cfg(feature = "rof2")]
 pub mod rof2_pools;
 #[cfg(feature = "rof2")]
+pub mod rof2_raid;
+#[cfg(feature = "rof2")]
+pub mod rof2_requests;
+#[cfg(feature = "rof2")]
+pub mod rof2_same_body;
+#[cfg(feature = "rof2")]
 pub mod rof2_socials;
 #[cfg(feature = "rof2")]
 pub mod rof2_spellbook;
+#[cfg(feature = "rof2")]
+pub mod rof2_who;
 #[cfg(feature = "rof2")]
 pub mod rof2_world;
 /// A world's rules, and the expansions it lets the account play.
@@ -490,14 +510,12 @@ mod tests {
 
     #[test]
     fn the_rof2_placeholder_refuses_every_packet_it_would_send() {
-        use crate::chat::{self, OutboundChat};
+        use crate::chat;
         use crate::command::{self, GameCommand};
         let rof2 = GameDialect::Rof2;
         let refused = |result: anyhow::Result<()>| {
             assert_eq!(result.unwrap_err().to_string(), "not built for RoF2 yet");
         };
-        let say = OutboundChat::Say("Hail".into());
-        refused(chat::encode_outbound_for(rof2, &say, "Tester").map(drop));
         // Its chat is read (6.521), and the other generations' numbers say
         // nothing to it.
         let mut channel_message = vec![0; 148];
@@ -508,32 +526,49 @@ mod tests {
                 .is_none());
         }
         let now = std::time::Instant::now();
+        let combat = |command| {
+            GameCommand::Combat(
+                Stamp {
+                    session_id: 1,
+                    created: now,
+                }
+                .on(command),
+            )
+        };
+        // An item inspected from a link is not built for it, in either build.
+        refused(
+            command::encode(
+                rof2,
+                &GameCommand::Item(Stamp::now(1).on(crate::items::ItemCommand::InspectLink {
+                    link_body: "abc".into(),
+                })),
+                "Tester",
+            )
+            .map(drop),
+        );
+        // A target, a consider and auto-attack are built behind the feature;
+        // without it the build's own refusal answers.
         for request in [
-            GameCommand::SendChat(say),
             GameCommand::Target(Stamp::now(1).on(TargetCommand::Select {
                 request_id: 1,
                 spawn_id: Some(7),
                 expected_pet: None,
             })),
-            GameCommand::Combat(
-                Stamp {
-                    session_id: 1,
-                    created: now,
-                }
-                .on(CombatCommand::AutoAttack { enabled: true }),
-            ),
-            GameCommand::Combat(
-                Stamp {
-                    session_id: 1,
-                    created: now,
-                }
-                .on(CombatCommand::Consider {
-                    own_id: 7,
-                    target_id: 8,
-                }),
-            ),
+            combat(CombatCommand::AutoAttack { enabled: true }),
+            combat(CombatCommand::Consider {
+                own_id: 7,
+                target_id: 8,
+            }),
         ] {
-            refused(command::encode(rof2, &request, "Tester").map(drop));
+            let sent = command::encode(rof2, &request, "Tester");
+            if cfg!(feature = "rof2") {
+                assert!(sent.is_ok(), "{sent:?}");
+            } else {
+                assert_eq!(
+                    sent.unwrap_err().to_string(),
+                    "this build leaves out the RoF2 client; build eq-network with its `rof2` feature"
+                );
+            }
         }
     }
 

@@ -94,9 +94,9 @@ pub const EQMAC_REMOVE_OPCODE: u16 = 0x1941;
 /// The smallest member in the list: an empty name and note.
 const MEMBER_LEAST: usize = 42;
 /// A name's field.
-const NAME: usize = 64;
+pub(crate) const NAME: usize = 64;
 /// A public note's field.
-const NOTE: usize = 256;
+pub(crate) const NOTE: usize = 256;
 /// `OP_GuildMemberUpdate`'s record, and `OP_GuildMemberDetails`'.
 const UPDATE_LENGTH: usize = 76;
 const DETAILS_LENGTH: usize = 80;
@@ -105,10 +105,10 @@ const ADD_LENGTH: usize = 92;
 /// The record of both messages numbered 0x6966 after Titanium's encoders.
 const RANK_LENGTH: usize = 80;
 /// The invitation's record on both generations, and `EQMac`'s removal's.
-const COMMAND_LENGTH: usize = 136;
+pub(crate) const COMMAND_LENGTH: usize = 136;
 /// The banker word's bits: the low one for a banker, the next for an alt.
-const BANKER: u32 = 1;
-const ALT: u32 = 2;
+pub(crate) const BANKER: u32 = 1;
+pub(crate) const ALT: u32 = 2;
 
 /// News of the player's guild.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -329,34 +329,34 @@ pub(crate) fn titanium(opcode: u16, body: &[u8]) -> Result<Option<GuildUpdate>> 
 }
 
 /// Checks a record's length.
-fn sized(body: &[u8], length: usize, what: &str) -> Result<()> {
+pub(crate) fn sized(body: &[u8], length: usize, what: &str) -> Result<()> {
     ensure!(body.len() == length, "invalid guild {what} length");
     Ok(())
 }
 
 /// A text field's text, which a NUL ends within the field.
-fn field(bytes: &[u8], what: &str) -> Result<String> {
+pub(crate) fn field(bytes: &[u8], what: &str) -> Result<String> {
     ensure!(bytes.contains(&0), "guild {what} without its end");
     Ok(String::from_utf8_lossy(until_nul(bytes)).into_owned())
 }
 
 /// The name in the 64 bytes at `at`.
-fn name(body: &[u8], at: usize) -> Result<String> {
+pub(crate) fn name(body: &[u8], at: usize) -> Result<String> {
     field(between(body, at, at + NAME)?, "name")
 }
 
 /// The guild in a 16-bit field.
-fn short_guild(body: &[u8], at: usize) -> Result<u32, crate::read::Short> {
+pub(crate) fn short_guild(body: &[u8], at: usize) -> Result<u32, crate::read::Short> {
     half(body, at).map(u32::from)
 }
 
 /// A zone, None for 0: the member is offline.
-fn zone(zone_id: u16) -> Option<u16> {
+pub(crate) fn zone(zone_id: u16) -> Option<u16> {
     (zone_id != 0).then_some(zone_id)
 }
 
 /// A zone sent in 32 bits.
-fn wide_zone(body: &[u8], at: usize) -> Result<Option<u16>> {
+pub(crate) fn wide_zone(body: &[u8], at: usize) -> Result<Option<u16>> {
     Ok(zone(
         u16::try_from(word(body, at)?).context("guild member's zone out of range")?,
     ))
@@ -433,8 +433,49 @@ fn member_rank(body: &[u8]) -> Result<GuildUpdate> {
     })
 }
 
+/// The member list's records: Titanium's, or `RoF2`'s with three words more
+/// (one after the tribute switch, two after the zone).
+#[derive(Clone, Copy)]
+pub(crate) enum MemberLayout {
+    /// `EQMac` and Titanium.
+    Titanium,
+    /// `RoF2`, which also puts the guild's number after the list's first name.
+    #[cfg(feature = "rof2")]
+    Rof2,
+}
+
+impl MemberLayout {
+    /// The rank a record's number names: Titanium's 0, 1 and 2, or `RoF2`'s
+    /// 5, 3 and 1.
+    fn rank(self, wire: u32) -> GuildRank {
+        match self {
+            Self::Titanium => GuildRank::from_wire(wire),
+            #[cfg(feature = "rof2")]
+            Self::Rof2 => crate::rof2_guild::rank(wire),
+        }
+    }
+
+    /// Whether the records are `RoF2`'s.
+    const fn is_rof2(self) -> bool {
+        match self {
+            Self::Titanium => false,
+            #[cfg(feature = "rof2")]
+            Self::Rof2 => true,
+        }
+    }
+
+    /// The fewest bytes a member takes, its two strings empty.
+    const fn least(self) -> usize {
+        if self.is_rof2() {
+            MEMBER_LEAST + 12
+        } else {
+            MEMBER_LEAST
+        }
+    }
+}
+
 /// Reads the member list's fields in order; its numbers are big-endian.
-struct Fields<'a>(&'a [u8]);
+struct Fields<'a>(&'a [u8], MemberLayout);
 
 impl Fields<'_> {
     fn number(&mut self) -> Result<u32> {
@@ -471,9 +512,13 @@ impl Fields<'_> {
         let level = self.number()?;
         let flags = self.number()?;
         let class = self.number()?;
-        let rank = GuildRank::from_wire(self.number()?);
+        let rank = self.1.rank(self.number()?);
         let last_on = self.number()?;
         let on = self.number()? != 0;
+        if self.1.is_rof2() {
+            // A word `EQEmu`'s encoder leaves 0.
+            self.number()?;
+        }
         let total = self.number()?;
         let last = self.number()?;
         // A word EQEmu's encoder always sets to 1.
@@ -482,6 +527,11 @@ impl Fields<'_> {
         // The instance, which the encoder always sets to 0.
         self.short()?;
         let zone_id = self.short()?;
+        if self.1.is_rof2() {
+            // A word `EQEmu`'s encoder sets to 1, and one it leaves 0.
+            self.number()?;
+            self.number()?;
+        }
         Ok(GuildMember {
             name,
             level,
@@ -509,11 +559,24 @@ impl Fields<'_> {
 /// Rejects a list that ends inside a member, a name or note without its
 /// end, and bytes past the last member.
 fn titanium_members(body: &[u8]) -> Result<Vec<GuildMember>> {
-    let mut fields = Fields(body);
+    members(body, MemberLayout::Titanium)
+}
+
+/// Decodes a member list in either generation's records.
+///
+/// # Errors
+/// Rejects a list that ends inside a member, a name or note without its
+/// end, and bytes past the last member.
+pub(crate) fn members(body: &[u8], layout: MemberLayout) -> Result<Vec<GuildMember>> {
+    let mut fields = Fields(body, layout);
     fields.text()?;
+    if layout.is_rof2() {
+        // The guild's number, which the encoder leaves unset.
+        fields.number()?;
+    }
     let count = usize::try_from(fields.number()?)?;
     ensure!(
-        count <= fields.0.len() / MEMBER_LEAST,
+        count <= fields.0.len() / layout.least(),
         "guild member list shorter than its count"
     );
     let members = (0..count)
@@ -602,7 +665,7 @@ const MOTD: usize = 512;
     clippy::indexing_slicing,
     reason = "the length checks above keep each text inside the buffer this function sized"
 )]
-fn name_field(name: &str, size: usize) -> Result<Vec<u8>> {
+pub(crate) fn name_field(name: &str, size: usize) -> Result<Vec<u8>> {
     ensure!(
         !name.is_empty() && name.len() < size && !name.chars().any(char::is_control),
         "a name the guild request cannot carry"
@@ -625,7 +688,7 @@ fn guild_command(other: &str, player: &str, guild_id: u32, rank: u32) -> Result<
 }
 
 /// The rank a Titanium guild request names: member 0, officer 1, leader 2.
-const fn rank_wire(rank: GuildRank) -> u32 {
+pub(crate) const fn rank_wire(rank: GuildRank) -> u32 {
     match rank {
         GuildRank::Member => 0,
         GuildRank::Officer => 1,

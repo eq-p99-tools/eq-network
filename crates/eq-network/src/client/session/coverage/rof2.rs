@@ -44,7 +44,7 @@ const LOOT_ALL: &[Part] = &[Part(
 )];
 /// What the entry leaves unread of `RoF2`'s profile (6.502).
 const PROFILE: &[Part] = &[Part(
-    "gems 9 to 12, the spellbook, coins, buffs, alternate advancement, the 20 bandoliers and \
+    "gems 9 to 12, coins, buffs, alternate advancement, the 20 bandoliers and \
      5 potion belt slots (owed, as Titanium's 6.559), and the rest of the profile",
     Planned(Rof2),
 )];
@@ -63,6 +63,14 @@ const SPAWN: &[Part] = &[
 
 /// What the zone decoder leaves unread of a position update (6.514).
 const POSITION: &[Part] = &[Part("the delta heading and the vehicle id", Planned(Rof2))];
+
+/// What the zone decoder leaves unread of an item packet: the kinds that
+/// are neither the player's own places nor a corpse's loot, and an item's
+/// evolving data, books and the sixth augment socket.
+const ITEM_PACKET: &[Part] = &[Part(
+    "the other kinds of item packet, the sixth augment socket and a book's text",
+    Planned(Rof2),
+)];
 
 /// What the zone decoder leaves unread of a mana change (6.519).
 const MANA_CHANGE: &[Part] = &[Part(
@@ -113,6 +121,69 @@ const WEATHER: &[Part] = &[Part(
 /// What the session does with a message stock `EQEmu` sends the `RoF2`
 /// client; nothing for one no stage reads yet.
 pub(in crate::client) fn rof2(opcode: u16) -> Option<ServerMessage> {
+    items(opcode).or_else(|| rest(opcode))
+}
+
+/// The player's items.
+fn items(opcode: u16) -> Option<ServerMessage> {
+    Some(match opcode {
+        // The player's items, from the layout `EQEmu`'s `SerializeItem`
+        // writes. A place the one vocabulary has no address for is told in
+        // the gap log, not guessed.
+        0x32ee => sent("OP_MoveItem", ROF2, Read(&[Zone])),
+        0x18ad => sent("OP_DeleteItem", ROF2, Read(&[Zone])),
+        0x01b8 => sent("OP_DeleteCharge", ROF2, Read(&[Zone])),
+        0x5ca6 => sent("OP_CharInventory", ROF2, Read(&[Zone])),
+        0x368e => sent("OP_ItemPacket", ROF2, Partly(&[Zone], ITEM_PACKET)),
+        // A corpse's loot: the server's echo of the request and of an item
+        // request (the corpse's items come in the item packet above).
+        0x0adf => sent("OP_LootRequest", ROF2, Read(&[Zone])),
+        0x4dc9 => sent("OP_LootItem", ROF2, Read(&[Zone])),
+        // A merchant's window and what it sold or lost (its stock comes in
+        // the item packet above).
+        0x4fed => sent("OP_ShopRequest", ROF2, Read(&[Zone])),
+        0x0ddd => sent("OP_ShopPlayerBuy", ROF2, Read(&[Zone])),
+        0x791b => sent("OP_ShopPlayerSell", ROF2, Read(&[Zone])),
+        0x3196 => sent("OP_ShopEndConfirm", ROF2, Read(&[Zone])),
+        0x724f => sent("OP_ShopDelItem", ROF2, Read(&[Zone])),
+        // The group's invitations, roster and departures.
+        0x6110 => sent("OP_GroupInvite", ROF2, Read(&[Zone])),
+        0x3abb => sent("OP_GroupUpdate", ROF2, Read(&[Zone])),
+        0x6194 => sent("OP_GroupUpdateB", ROF2, Read(&[Zone])),
+        0x1ae5 => sent("OP_GroupDisbandYou", ROF2, Read(&[Zone])),
+        0x74da => sent("OP_GroupDisbandOther", ROF2, Read(&[Zone])),
+        // The raid's invitations, roster, lock, leader and notes.
+        0x3973 => sent("OP_RaidUpdate", ROF2, Read(&[Zone])),
+        // The guild's list, its roster and each change to it, and an
+        // invitation to join.
+        0x507a => sent("OP_GuildsList", ROF2, Read(&[Zone])),
+        0x12a6 => sent("OP_GuildMemberList", ROF2, Read(&[Zone])),
+        0x69b9 => sent("OP_GuildMemberUpdate", ROF2, Read(&[Zone])),
+        0x2925 => sent("OP_GuildMemberAdd", ROF2, Read(&[Zone])),
+        0x3141 => sent("OP_GuildMemberDelete", ROF2, Read(&[Zone])),
+        0x1bd3 => sent("OP_GuildMemberLevel", ROF2, Read(&[Zone])),
+        0x01f9 => sent("OP_GuildMemberPublicNote", ROF2, Read(&[Zone])),
+        0x3b26 => sent("OP_GuildMemberRename", ROF2, Read(&[Zone])),
+        0x0b9c => sent("OP_SetGuildRank", ROF2, Read(&[Zone])),
+        0x61db => sent("OP_GuildRenameGuild", ROF2, Read(&[Zone])),
+        0x6dab => sent("OP_GuildDeleteGuild", ROF2, Read(&[Zone])),
+        0x7099 => sent("OP_GuildInvite", ROF2, Read(&[Zone])),
+        _ => return None,
+    })
+}
+
+/// The player's profile: the entry reads what it needs and the zone hands the
+/// host the spell book.
+fn profile() -> ServerMessage {
+    sent(
+        "OP_PlayerProfile",
+        ROF2,
+        Partly(&[Admission, Zone], PROFILE),
+    )
+}
+
+/// Every other message stock `EQEmu` sends the `RoF2` client.
+fn rest(opcode: u16) -> Option<ServerMessage> {
     Some(match opcode {
         // The login server's, for SoD and later clients (6.497).
         0x0017 => sent("OP_ChatMessage", ROF2, Read(&[Login])),
@@ -136,7 +207,7 @@ pub(in crate::client) fn rof2(opcode: u16) -> Option<ServerMessage> {
         // The zone's, during the entry (6.501, 6.502), and its spawns
         // (6.510).
         0x1795 => sent("OP_NewZone", ROF2, Partly(&[Admission], DESCRIPTION)),
-        0x6506 => sent("OP_PlayerProfile", ROF2, Partly(&[Admission], PROFILE)),
+        0x6506 => profile(),
         0x5089 => sent("OP_ZoneEntry", ROF2, Partly(&[Admission, Zone], SPAWN)),
         0x5ae2 => sent("OP_WorldObjectsSent", ROF2, Read(&[Admission])),
         // Its spawns' movement and removal (6.514). The removal's last byte
@@ -228,6 +299,7 @@ pub(in crate::client) fn rof2(opcode: u16) -> Option<ServerMessage> {
         // Rolls, assists, yells for help and effects (6.541), unencoded for
         // both generations, the bytes Titanium gets. The spell effect's
         // unread field and bytes are Titanium's part.
+        0x578c => sent("OP_WhoAllResponse", ROF2, Read(&[Zone])),
         0x106b => sent("OP_RandomReply", ROF2, Read(&[Zone])),
         0x4478 => sent("OP_Assist", ROF2, Read(&[Zone])),
         0x4e56 => sent("OP_YellForHelp", ROF2, Read(&[Zone])),

@@ -297,11 +297,15 @@ fn rof2s_zone_decoder_reads_exactly_its_listed_numbers() {
     use crate::message::{rof2, Message, Part, ROF2_READS};
     // A one-byte body is too short for every RoF2 record but the loot
     // close's, so a read number says it is unreadable, the spells part's for a spell's beginning or
-    // interruption as on Titanium, and any other says nothing.
+    // interruption as on Titanium and the inventory part's for an item, and any
+    // other says nothing.
     for opcode in 0..=u16::MAX {
         let messages = rof2(opcode, &[0xa5]);
-        if opcode == crate::rof2_loot_titles::LOOT_COMPLETE_OPCODE {
-            // The loot close reads any body, as Titanium's does (6.552).
+        if opcode == crate::rof2_loot_titles::LOOT_COMPLETE_OPCODE
+            || opcode == crate::rof2_merchant::END_CONFIRM_OPCODE
+        {
+            // The loot close and the merchant's close read any body, as
+            // Titanium's do.
             assert!(
                 matches!(messages.as_slice(), [Message::Event(_)]),
                 "{opcode:#06x}"
@@ -311,7 +315,7 @@ fn rof2s_zone_decoder_reads_exactly_its_listed_numbers() {
                 matches!(
                     messages.as_slice(),
                     [Message::Unreadable {
-                        part: Part::World | Part::Spells,
+                        part: Part::World | Part::Spells | Part::Inventory,
                         ..
                     }]
                 ),

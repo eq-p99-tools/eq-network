@@ -218,22 +218,97 @@ fn no_generations_number_reads_under_the_other() {
     }
 }
 
+/// What the server reads from a `RoF2` client's channel message: the sender
+/// and the target, each ended by a NUL, a skipped word, the language, the
+/// channel, a skipped word and byte, the skill, and the text ended by a NUL.
+fn sent_body(
+    sender: &[u8],
+    target: &[u8],
+    language: u32,
+    channel: u32,
+    skill: u32,
+    text: &[u8],
+) -> Vec<u8> {
+    let mut body = channel_body(sender, target, language, channel, skill, text);
+    body.truncate(body.len() - 15);
+    body
+}
+
 #[test]
-fn every_outbound_form_still_refuses_rof2() {
-    for message in [
-        OutboundChat::Guild("x".into()),
-        OutboundChat::Group("x".into()),
-        OutboundChat::Shout("x".into()),
-        OutboundChat::Auction("x".into()),
-        OutboundChat::Ooc("x".into()),
-        OutboundChat::Tell {
-            recipient: "Hearer".into(),
-            message: "x".into(),
-        },
-        OutboundChat::Say("x".into()),
-        OutboundChat::Raid("x".into()),
+fn a_rof2_say_is_written_with_the_names_first_and_the_text_last() {
+    let body = encode_outbound_for(RO, &OutboundChat::Say("Hail".into()), "Tester").unwrap();
+    assert_eq!(body, sent_body(b"Tester", b"", 0, 8, 100, b"Hail"));
+}
+
+#[test]
+fn a_rof2_tell_names_its_recipient_and_each_channel_its_number() {
+    let tell = OutboundChat::Tell {
+        recipient: "Friend".into(),
+        message: "hi".into(),
+    };
+    assert_eq!(
+        encode_outbound_for(RO, &tell, "Tester").unwrap(),
+        sent_body(b"Tester", b"Friend", 0, 7, 100, b"hi")
+    );
+    for (message, channel) in [
+        (OutboundChat::Guild("x".into()), 0),
+        (OutboundChat::Group("x".into()), 2),
+        (OutboundChat::Shout("x".into()), 3),
+        (OutboundChat::Auction("x".into()), 4),
+        (OutboundChat::Ooc("x".into()), 5),
+        (OutboundChat::Raid("x".into()), 15),
     ] {
-        assert!(encode_outbound_for(RO, &message, "Speaker").is_err());
-        assert!(encode_outbound_in(RO, &message, "Speaker", Tongue::COMMON).is_err());
+        assert_eq!(
+            encode_outbound_for(RO, &message, "Tester").unwrap(),
+            sent_body(b"Tester", b"", 0, channel, 100, b"x"),
+            "{message:?}"
+        );
     }
+}
+
+#[test]
+fn a_rof2_tongue_sets_the_language_and_its_skill() {
+    let tongue = Tongue {
+        language: 3,
+        skill: 77,
+    };
+    let body = encode_outbound_in(RO, &OutboundChat::Say("x".into()), "Tester", tongue).unwrap();
+    assert_eq!(body, sent_body(b"Tester", b"", 3, 8, 77, b"x"));
+}
+
+#[test]
+fn a_rof2_message_the_wire_cannot_carry_is_refused_not_cut() {
+    let long = "x".repeat(outbound_text_limit(RO) + 1);
+    for message in [
+        OutboundChat::Say(String::new()),
+        OutboundChat::Say("a\0b".into()),
+        OutboundChat::Say(long),
+        // Links are written another way on this wire, and not built yet.
+        OutboundChat::Say("see \u{12}0001Item\u{12}".into()),
+        OutboundChat::Tell {
+            recipient: String::new(),
+            message: "hi".into(),
+        },
+        OutboundChat::Tell {
+            recipient: "r".repeat(64),
+            message: "hi".into(),
+        },
+    ] {
+        assert!(
+            encode_outbound_for(RO, &message, "Tester").is_err(),
+            "{message:?}"
+        );
+    }
+    for sender in ["", &"s".repeat(64)] {
+        assert!(encode_outbound_for(RO, &OutboundChat::Say("x".into()), sender).is_err());
+    }
+}
+
+#[test]
+fn what_a_rof2_client_sends_is_not_what_titanium_sends() {
+    let message = OutboundChat::Say("Hail".into());
+    assert_ne!(
+        encode_outbound_for(RO, &message, "Tester").unwrap(),
+        encode_outbound_for(TI, &message, "Tester").unwrap()
+    );
 }

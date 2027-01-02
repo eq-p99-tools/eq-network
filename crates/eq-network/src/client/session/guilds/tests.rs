@@ -642,3 +642,55 @@ fn only_the_leader_disbands_their_own_guild() {
         Ok(Request::GuildDelete { guild_id: 3 })
     );
 }
+
+#[cfg(feature = "rof2")]
+#[test]
+fn a_rof2_player_invites_answers_and_disbands_in_the_longer_records_with_its_own_ranks() {
+    use eq_network_game::rof2_guild::{self, DISBAND_OPCODE};
+    let wire = &super::super::wire::Rof2;
+    let mut feature = Guilds::new(RosterTransfer::default());
+    let mut world = guild_world(Some(3));
+    let send = |feature: &mut Guilds, world: &mut World, command: GuildCommand| {
+        let command = ClientCommand::Guild(Stamp::now(5).on(command));
+        testing::run_on(wire, |out| feature.handle(&command, world, out))
+    };
+    // A member's invitation is offered at RoF2's member rank, in the record
+    // RoF2's server sizes at 136 bytes.
+    let invite = GuildCommand::Invite {
+        name: "Friend".into(),
+        officer: false,
+    };
+    let outcome = send(&mut feature, &mut world, invite.clone());
+    outcome.result.unwrap();
+    assert_eq!(
+        outcome.sent,
+        [rof2_guild::invite("Friend", "Tester", 3, GuildRank::Member).unwrap()]
+    );
+    assert_eq!(outcome.sent[0].body.len(), 136);
+    // An officer's rank goes out as RoF2's number for it (the server checks
+    // who may offer it).
+    let officer = GuildCommand::Invite {
+        name: "Friend".into(),
+        officer: true,
+    };
+    let mut leader = world.player.as_ref().unwrap().clone();
+    leader.listing.guild_rank = Some(GuildRank::Leader);
+    world.player.admit(leader);
+    let outcome = send(&mut feature, &mut world, officer);
+    outcome.result.unwrap();
+    assert_eq!(
+        outcome.sent,
+        [rof2_guild::invite("Friend", "Tester", 3, GuildRank::Officer).unwrap()]
+    );
+    assert_ne!(
+        outcome.sent[0].body,
+        rof2_guild::invite("Friend", "Tester", 3, GuildRank::Member)
+            .unwrap()
+            .body
+    );
+    // The leader disbands; the encoder keeps the guild's number.
+    let outcome = send(&mut feature, &mut world, GuildCommand::Disband);
+    outcome.result.unwrap();
+    assert_eq!(outcome.sent, [rof2_guild::delete(3, "Tester").unwrap()]);
+    assert_ne!(outcome.sent[0].opcode, DISBAND_OPCODE);
+}

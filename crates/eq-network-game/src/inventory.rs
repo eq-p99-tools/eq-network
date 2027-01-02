@@ -81,6 +81,80 @@ impl InventorySlot {
         }
     }
 
+    /// The address of a `RoF2` slot, which names a place by its kind of
+    /// inventory, its slot and, inside a bag, its place in it, with -1 for
+    /// none (`InventorySlot_Struct`, `common/patches/rof2_structs.h`; kinds
+    /// and slot numbers from `rof2_limits.h`; inferred). `RoF2` numbers the
+    /// worn slots as Titanium does up to the waist, then has a power source
+    /// at 21, the ammo slot at 22, ten carried packs at 23 to 32 and the
+    /// cursor at 33. None for a place Titanium's vocabulary has no address for: the power
+    /// source, the ninth and tenth pack, the bank beyond its sixteenth place,
+    /// and the kinds that are not the player's own possessions.
+    #[must_use]
+    pub fn from_rof2(kind: i16, slot: i16, place: i16) -> Option<Self> {
+        let (kind, slot, place) = (i32::from(kind), i32::from(slot), i32::from(place));
+        let inside = (0..i32::from(BAG_SLOT_COUNT)).contains(&place);
+        let contents = |first: i32, roots: i32| {
+            (inside && (0..roots).contains(&slot)).then(|| Self(first + slot * 10 + place))
+        };
+        let root = |first: i32, roots: i32| {
+            (place == -1 && (0..roots).contains(&slot)).then(|| Self(first + slot))
+        };
+        match kind {
+            0 if place == -1 => match slot {
+                0..=20 | 23..=30 => Some(Self(if slot >= 23 { slot - 1 } else { slot })),
+                22 => Some(Self(21)),
+                33 => Some(Self::CURSOR),
+                _ => None,
+            },
+            0 if inside => match slot {
+                23..=30 => Some(Self(251 + (slot - 23) * 10 + place)),
+                33 => Some(Self(331 + place)),
+                _ => None,
+            },
+            1 => root(2000, 16).or_else(|| contents(2031, 16)),
+            2 => root(2500, 2).or_else(|| contents(2531, 2)),
+            3 => root(3000, 8).or_else(|| contents(3031, 8)),
+            4 => root(4000, 10),
+            _ => None,
+        }
+    }
+
+    /// The `RoF2` kind, slot and place of this slot, the inverse of
+    /// [`InventorySlot::from_rof2`]; None where `RoF2` has no such slot.
+    #[must_use]
+    pub fn to_rof2(self) -> Option<(i16, i16, i16)> {
+        let n = self.0;
+        let inside = |first: i32, kind: i32| {
+            let index = n - first;
+            (kind, index / 10, index % 10)
+        };
+        let (kind, slot, place) = match n {
+            0..=20 => (0, n, -1),
+            21 => (0, 22, -1),
+            22..=29 => (0, n + 1, -1),
+            30 => (0, 33, -1),
+            251..=330 => {
+                let (kind, pack, place) = inside(251, 0);
+                (kind, pack + 23, place)
+            }
+            331..=340 => (0, 33, n - 331),
+            2000..=2015 => (1, n - 2000, -1),
+            2031..=2190 => inside(2031, 1),
+            2500..=2501 => (2, n - 2500, -1),
+            2531..=2550 => inside(2531, 2),
+            3000..=3007 => (3, n - 3000, -1),
+            3031..=3110 => inside(3031, 3),
+            4000..=4009 => (4, n - 4000, -1),
+            _ => return None,
+        };
+        Some((
+            i16::try_from(kind).ok()?,
+            i16::try_from(slot).ok()?,
+            i16::try_from(place).ok()?,
+        ))
+    }
+
     /// Where the player's own items lie, which a server's item update may
     /// name: worn, carried, on the cursor, in the bank or the shared bank,
     /// and in a bag in any of them. Not the trade slots, nor the world

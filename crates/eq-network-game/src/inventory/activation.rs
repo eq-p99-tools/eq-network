@@ -73,7 +73,7 @@ pub enum ClickKind {
 
 impl ClickKind {
     /// The category an item effect's type number names.
-    pub(super) const fn of(value: u8) -> Self {
+    pub(crate) const fn of(value: u8) -> Self {
         match value {
             1 => Self::Click,
             3 => Self::Expendable,

@@ -423,3 +423,35 @@ fn mac_servers_send_every_order_they_know_on_their_own_opcode() {
         }
     }
 }
+
+/// A `RoF2` session sends every order that names no target on its own
+/// opcode with the server's numbers, the expanded ones too, and an order
+/// for a pet that has changed is refused as on every server.
+#[cfg(feature = "rof2")]
+#[test]
+fn a_rof2_session_sends_every_order_with_the_servers_numbers() {
+    let mut zone = Session::new(ServerProtocol::EqEmuRof2, 5);
+    let pet = zone
+        .hear(WorldEvent::Spawns(vec![npc(8, Some(7))]))
+        .identity();
+    assert!(pet.is_some());
+    for order in PetCommand::ALL
+        .into_iter()
+        .filter(|order| !order.names_target())
+    {
+        let command = zone.order(order, pet);
+        let outcome = testing::run_on(&super::super::wire::Rof2, |out| {
+            apply_commands_now(&[command], &mut zone.features, &mut zone.world, out, true)
+        });
+        assert!(outcome.result.unwrap().is_none(), "{order:?}");
+        assert_eq!(
+            outcome.sent,
+            [eq_network_game::rof2_pets::command(order, None)],
+            "{order:?}"
+        );
+    }
+    refused(
+        zone.send(zone.order(PetCommand::BackOff, None)),
+        "Your pet has changed",
+    );
+}

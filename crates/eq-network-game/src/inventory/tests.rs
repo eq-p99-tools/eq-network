@@ -1739,3 +1739,63 @@ fn an_inventory_with_augments_reads_but_never_reads_lighter() {
         Err(WeightUnavailable::Augments)
     );
 }
+
+#[test]
+fn rof2_places_turn_into_the_one_vocabulary_and_back() {
+    // (kind, slot, place) as `InventorySlot_Struct` names them.
+    for (rof2, titanium) in [
+        ((0, 0, -1), 0),
+        ((0, 20, -1), 20),
+        ((0, 22, -1), 21),
+        ((0, 23, -1), 22),
+        ((0, 30, -1), 29),
+        ((0, 33, -1), 30),
+        ((0, 23, 0), 251),
+        ((0, 30, 9), 330),
+        ((0, 33, 4), 335),
+        ((1, 0, -1), 2000),
+        ((1, 15, -1), 2015),
+        ((1, 0, 0), 2031),
+        ((1, 15, 9), 2190),
+        ((2, 1, -1), 2501),
+        ((2, 1, 9), 2550),
+        ((3, 7, -1), 3007),
+        ((3, 7, 9), 3110),
+        ((4, 9, -1), 4009),
+    ] {
+        let slot = InventorySlot::from_rof2(rof2.0, rof2.1, rof2.2);
+        assert_eq!(slot, Some(InventorySlot(titanium)), "{rof2:?}");
+        assert_eq!(InventorySlot(titanium).to_rof2(), Some(rof2), "{titanium}");
+    }
+}
+
+#[test]
+fn rof2_places_titanium_has_no_address_for_are_refused() {
+    for rof2 in [
+        (0, 21, -1), // the power source
+        (0, 31, -1), // the ninth pack
+        (0, 32, 0),  // what the tenth pack holds
+        (0, 34, -1), // past the cursor
+        (0, 33, 10), // past a bag's last place
+        (1, 16, -1), // the bank beyond its sixteenth place
+        (1, 16, 0),  // what that place's bag holds
+        (2, 2, -1),  // a third shared bank place
+        (3, 8, -1),  // a ninth trade slot
+        (4, 10, -1), // an eleventh world place
+        (4, 0, 0),   // the world holds no bags
+        (5, 0, -1),  // limbo is not the player's own
+        (6, 0, -1),  // tribute
+        (9, 0, -1),  // a merchant's stock
+        (0, -1, -1),
+        (0, 0, 0), // a worn slot holds no bag
+    ] {
+        assert_eq!(
+            InventorySlot::from_rof2(rof2.0, rof2.1, rof2.2),
+            None,
+            "{rof2:?}"
+        );
+    }
+    for slot in [31, 250, 341, 2016, 2030, 2191, 2502, 3008, 3111, 4010, -1] {
+        assert_eq!(InventorySlot(slot).to_rof2(), None, "{slot}");
+    }
+}

@@ -1,7 +1,14 @@
 //! The `RoF2` client's zone entry and what an admitted session hands the host.
 
 use super::*;
-use eq_network_game::{command::PostureCommand, zoning::LeaveCommand};
+use eq_network_game::{
+    combat::CombatCommand,
+    command::PostureCommand,
+    spells::CastCommand,
+    stamp::Admitted,
+    targets::{TargetAnswer, TargetCommand},
+    zoning::LeaveCommand,
+};
 
 impl Script {
     /// Stock `EQEmu`'s zone entry for a `RoF2` client: with `player`, the
@@ -485,11 +492,89 @@ fn rof2_loot_titles() -> Vec<(u16, Vec<u8>)> {
 /// update or timer a feature would wake for in the first seconds.
 const IDLE: Duration = Duration::from_millis(1500);
 
+/// What an admitted `RoF2` player sends on entry, in order: the entry, the
+/// spawn request, the ready, and the player's own position where it stands.
+const ENTRY: [u16; 5] = [0x5089, 0x35fa, 0x345d, 0x0971, 0x7dfc];
+
+/// What an admitted `RoF2` player is offered: what is built.
+const OFFERED: [Capability; 19] = [
+    Capability::Casting,
+    Capability::Spellbook,
+    Capability::Inventory,
+    Capability::Trading,
+    Capability::Moving,
+    Capability::Targeting,
+    Capability::Combat,
+    Capability::Looting,
+    Capability::Talking,
+    Capability::Camping,
+    Capability::Doors,
+    Capability::Who,
+    Capability::Pets,
+    Capability::MovingSpells,
+    Capability::Grouping,
+    Capability::Raiding,
+    Capability::Posture,
+    Capability::GuildRoster,
+    Capability::GuildManagement,
+];
+
+/// The commands the controls test gives once the session is admitted.
+fn controls(session_id: u64, event: &WorldEvent) -> Vec<ClientCommand> {
+    if !matches!(event, WorldEvent::Entered { .. }) {
+        return Vec::new();
+    }
+    vec![
+        ClientCommand::Leave(
+            Stamp {
+                session_id,
+                created: Instant::now(),
+            }
+            .on(LeaveCommand::Camp),
+        ),
+        ClientCommand::Posture(
+            Stamp {
+                session_id,
+                created: Instant::now(),
+            }
+            .on(PostureCommand::Set {
+                spawn_id: 4321,
+                posture: eq_network_game::command::Posture::Sitting,
+            }),
+        ),
+        ClientCommand::Posture(
+            Stamp {
+                session_id,
+                created: Instant::now(),
+            }
+            .on(PostureCommand::Set {
+                spawn_id: 99,
+                posture: eq_network_game::command::Posture::Sitting,
+            }),
+        ),
+    ]
+}
+
 /// Runs a `RoF2` session through its entry and idle time: what it sent, the
 /// diagnostics, the events, and whether it was admitted.
 fn rof2_session(
     player: bool,
     commands: Option<(&mpsc::Sender<ClientCommand>, &Receiver<ClientCommand>)>,
+) -> (
+    Vec<u16>,
+    Vec<String>,
+    Vec<WorldEvent>,
+    Vec<serde_json::Value>,
+) {
+    rof2_session_with(player, commands, &controls)
+}
+
+/// [`rof2_session`], giving the commands `commands_for` builds from the
+/// admission's session and each event once there is an admission.
+fn rof2_session_with(
+    player: bool,
+    commands: Option<(&mpsc::Sender<ClientCommand>, &Receiver<ClientCommand>)>,
+    commands_for: &dyn Fn(u64, &WorldEvent) -> Vec<ClientCommand>,
 ) -> (
     Vec<u16>,
     Vec<String>,
@@ -512,34 +597,18 @@ fn rof2_session(
     let mut diagnostics = Vec::new();
     let mut events = Vec::new();
     let mut records = Vec::new();
+    let mut session = None;
     let mut handler = |event| {
         match event {
             ClientEvent::Diagnostic(line) => diagnostics.push(line),
             ClientEvent::Record(record) => records.push(serde_json::to_value(record).unwrap()),
             ClientEvent::World(event) => {
-                if let (WorldEvent::Entered { session_id, .. }, Some((sender, _))) =
-                    (&event, commands)
-                {
+                if let WorldEvent::Entered { session_id, .. } = &event {
+                    session = Some(*session_id);
+                }
+                if let (Some(session_id), Some((sender, _))) = (session, commands) {
                     // Commands that need an admission, given once there is one.
-                    for command in [
-                        ClientCommand::Leave(
-                            Stamp {
-                                session_id: *session_id,
-                                created: Instant::now(),
-                            }
-                            .on(LeaveCommand::Camp),
-                        ),
-                        ClientCommand::Posture(
-                            Stamp {
-                                session_id: *session_id,
-                                created: Instant::now(),
-                            }
-                            .on(PostureCommand::Set {
-                                spawn_id: 4321,
-                                posture: eq_network_game::command::Posture::Sitting,
-                            }),
-                        ),
-                    ] {
+                    for command in commands_for(session_id, &event) {
                         sender.send(command).unwrap();
                     }
                 }
@@ -560,10 +629,8 @@ fn rof2_session(
 #[test]
 fn an_admitted_rof2_session_sends_nothing_past_its_entry_and_reads_no_other_generations_layout() {
     let (sent, diagnostics, events, _) = rof2_session(true, None);
-    // The entry, the spawn request and the ready, and nothing in the zone
-    // through the idle time.
-    assert_eq!(sent, [0x5089, 0x35fa, 0x345d]);
-    // The player is admitted, and offered nothing.
+    // Only the entry and the player's own position go out.
+    assert_eq!(sent, ENTRY);
     let entered = events.iter().find_map(|event| match event {
         WorldEvent::Entered {
             capabilities,
@@ -573,7 +640,10 @@ fn an_admitted_rof2_session_sends_nothing_past_its_entry_and_reads_no_other_gene
         } => Some((capabilities.clone(), choices.clone(), zone.clone())),
         _ => None,
     });
-    assert_eq!(entered, Some((Vec::new(), Vec::new(), "example".into())));
+    assert_eq!(
+        entered,
+        Some((OFFERED.to_vec(), Vec::new(), "example".into()))
+    );
     // A message numbered as Titanium's spawn is told by number and length,
     // not read as one, and as unlisted, since no RoF2 stage reads it.
     assert!(
@@ -593,8 +663,8 @@ fn an_admitted_rof2_session_sends_nothing_past_its_entry_and_reads_no_other_gene
     }
     // The zone's spawns are read (6.510), and the other player's after the
     // entry reaches the host. The creature that came during the entry is
-    // read too, but nothing stages it for the admission: `EqEmuRof2` offers
-    // no feature yet, the spawn table among them, so it is told as dropped.
+    // staged for the admission by the spawn table; the repeat of the player's
+    // own spawn is not, and is told as dropped.
     assert!(
         diagnostics
             .iter()
@@ -612,7 +682,9 @@ fn an_admitted_rof2_session_sends_nothing_past_its_entry_and_reads_no_other_gene
             _ => None,
         })
         .collect();
-    assert_eq!(spawns, [vec![77]]);
+    // The creature that came during the entry is staged for the admission, and
+    // the other player's arrives after it.
+    assert_eq!(spawns, [vec![55], vec![77]]);
     let length = eq_network_game::rof2_player::samples::record_body(
         &eq_network_game::rof2_player::samples::Record::creature(),
     )
@@ -669,7 +741,7 @@ fn an_admitted_rof2_session_sends_nothing_past_its_entry_and_reads_no_other_gene
 #[test]
 fn an_admitted_rof2_session_hands_the_host_each_look_and_health_message() {
     let (sent, _, events, _) = rof2_session(true, None);
-    assert_eq!(sent, [0x5089, 0x35fa, 0x345d]);
+    assert_eq!(sent, ENTRY);
     // Each look and health message reaches the host as one event (6.518).
     let looks: Vec<String> = events
         .iter()
@@ -725,7 +797,7 @@ fn an_admitted_rof2_session_hands_the_host_its_news_and_combat_and_dies_in_place
     let (sent, diagnostics, events, _) = rof2_session(true, None);
     // Nothing is sent in answer, the death included: no feature is offered
     // and the handoff still refuses, so no zone change starts.
-    assert_eq!(sent, [0x5089, 0x35fa, 0x345d]);
+    assert_eq!(sent, ENTRY);
     let news: Vec<&str> = events
         .iter()
         .filter_map(|event| match event {
@@ -765,6 +837,13 @@ fn an_admitted_rof2_session_hands_the_host_its_news_and_combat_and_dies_in_place
             "spell",
             "resources",
             "death",
+            // The inventory feature tells the host the purse again as each
+            // coin message settles it; the corpse money no corpse asked for
+            // is dropped by the loot feature and settles nothing.
+            "coins",
+            "coins",
+            "coins",
+            "coins",
         ]
     );
     for opcode in [
@@ -781,7 +860,7 @@ fn an_admitted_rof2_session_hands_the_host_its_news_and_combat_and_dies_in_place
 #[test]
 fn an_admitted_rof2_session_records_its_chat_and_the_servers_lines() {
     let (sent, diagnostics, _, records) = rof2_session(true, None);
-    assert_eq!(sent, [0x5089, 0x35fa, 0x345d]);
+    assert_eq!(sent, ENTRY);
     let chat: Vec<(String, String, String)> = records
         .iter()
         .map(|record| {
@@ -814,7 +893,7 @@ fn an_admitted_rof2_session_records_its_chat_and_the_servers_lines() {
 fn an_admitted_rof2_session_hands_the_host_its_casting_stun_and_illusions() {
     let (sent, diagnostics, events, _) = rof2_session(true, None);
     // The stun of the player sends nothing either.
-    assert_eq!(sent, [0x5089, 0x35fa, 0x345d]);
+    assert_eq!(sent, ENTRY);
     let casting: Vec<&str> = events
         .iter()
         .filter_map(|event| match event {
@@ -861,7 +940,7 @@ fn an_admitted_rof2_session_hands_the_host_its_casting_stun_and_illusions() {
 #[test]
 fn an_admitted_rof2_session_hands_the_host_its_buffs() {
     let (sent, diagnostics, events, _) = rof2_session(true, None);
-    assert_eq!(sent, [0x5089, 0x35fa, 0x345d]);
+    assert_eq!(sent, ENTRY);
     let buffs: Vec<&str> = events
         .iter()
         .filter_map(|event| match event {
@@ -894,7 +973,7 @@ fn an_admitted_rof2_session_hands_the_host_its_buffs() {
 fn an_admitted_rof2_session_hands_the_host_its_spell_book_and_gems() {
     use eq_network_game::spells::SpellUpdate;
     let (sent, diagnostics, events, _) = rof2_session(true, None);
-    assert_eq!(sent, [0x5089, 0x35fa, 0x345d]);
+    assert_eq!(sent, ENTRY);
     let book: Vec<&str> = events
         .iter()
         .filter_map(|event| match event {
@@ -917,11 +996,22 @@ fn an_admitted_rof2_session_hands_the_host_its_spell_book_and_gems() {
         })
         .collect();
     assert_eq!(book, ["memorized", "bar", "swap", "deleted"]);
-    // The session's spell book is Titanium's and `EQMac`'s alone: an
-    // admitted RoF2 session keeps no book and answers nothing (6.532).
-    assert!(!events
+    // The player's book comes from the profile: its 720 slots, the spells
+    // written there and the rest empty, handed over once at the entry.
+    let books: Vec<_> = events
         .iter()
-        .any(|event| matches!(event, WorldEvent::SpellBook(_) | WorldEvent::BookAction(_))));
+        .filter_map(|event| match event {
+            WorldEvent::SpellBook(book) => Some(book),
+            _ => None,
+        })
+        .collect();
+    let [book] = books.as_slice() else {
+        panic!("{books:?}");
+    };
+    assert_eq!(book.slots().len(), 720);
+    assert_eq!(book.slots().get(..2), Some(&[Some(200), Some(201)][..]));
+    assert_eq!(book.slots().get(719), Some(&Some(9000)));
+    assert_eq!(book.slots().get(2), Some(&None));
     for opcode in ["0x217c", "0x0efa", "0x3358"] {
         assert!(
             !diagnostics.iter().any(|line| line.contains(opcode)),
@@ -934,7 +1024,7 @@ fn an_admitted_rof2_session_hands_the_host_its_spell_book_and_gems() {
 fn an_admitted_rof2_session_hands_the_host_its_mana_and_endurance_pools() {
     use eq_network_game::world::Pool;
     let (sent, diagnostics, events, _) = rof2_session(true, None);
-    assert_eq!(sent, [0x5089, 0x35fa, 0x345d]);
+    assert_eq!(sent, ENTRY);
     let pools: Vec<&str> = events
         .iter()
         .filter_map(|event| match event {
@@ -1006,7 +1096,7 @@ fn an_admitted_rof2_session_hands_the_host_its_mana_and_endurance_pools() {
 fn an_admitted_rof2_session_hands_the_host_its_doors_objects_and_weather() {
     use eq_network_game::{clock::Weather, doors::DoorUpdate, objects::ObjectUpdate};
     let (sent, diagnostics, events, _) = rof2_session(true, None);
-    assert_eq!(sent, [0x5089, 0x35fa, 0x345d]);
+    assert_eq!(sent, ENTRY);
     let world: Vec<&str> = events
         .iter()
         .filter_map(|event| match event {
@@ -1060,7 +1150,7 @@ fn an_admitted_rof2_session_hands_the_host_its_rolls_assists_and_effects() {
         socials::{Assisted, Roll},
     };
     let (sent, diagnostics, events, _) = rof2_session(true, None);
-    assert_eq!(sent, [0x5089, 0x35fa, 0x345d]);
+    assert_eq!(sent, ENTRY);
     let read: Vec<&str> = events
         .iter()
         .filter_map(|event| match event {
@@ -1124,7 +1214,7 @@ fn an_admitted_rof2_session_hands_the_host_its_targets_rewards_and_answers() {
         bind_wound::{BindWoundEnd, BindWoundUpdate},
     };
     let (sent, diagnostics, events, _) = rof2_session(true, None);
-    assert_eq!(sent, [0x5089, 0x35fa, 0x345d]);
+    assert_eq!(sent, ENTRY);
     let read: Vec<&str> = events
         .iter()
         .filter_map(|event| match event {
@@ -1177,7 +1267,7 @@ fn an_admitted_rof2_session_hands_the_host_its_targets_rewards_and_answers() {
 #[test]
 fn an_admitted_rof2_session_hands_the_host_its_rewards_renames_titles_and_change() {
     let (sent, diagnostics, events, _) = rof2_session(true, None);
-    assert_eq!(sent, [0x5089, 0x35fa, 0x345d]);
+    assert_eq!(sent, ENTRY);
     let read: Vec<&str> = events
         .iter()
         .filter_map(|event| match event {
@@ -1221,7 +1311,7 @@ fn an_admitted_rof2_session_hands_the_host_its_loot_titles_and_surname() {
         names::TitleChange,
     };
     let (sent, diagnostics, events, _) = rof2_session(true, None);
-    assert_eq!(sent, [0x5089, 0x35fa, 0x345d]);
+    assert_eq!(sent, ENTRY);
     let read: Vec<&str> = events
         .iter()
         .filter_map(|event| match event {
@@ -1247,8 +1337,10 @@ fn an_admitted_rof2_session_hands_the_host_its_loot_titles_and_surname() {
             _ => None,
         })
         .collect();
-    // The Loot All marker gives no event.
-    assert_eq!(read, ["money", "close", "surname", "titles", "title"]);
+    // The corpse money and the close came with no corpse open, so the loot
+    // feature drops them as it does for any generation; the Loot All marker
+    // gives no event.
+    assert_eq!(read, ["surname", "titles", "title"]);
     for opcode in ["0x55c4", "0x0423", "0x2d08", "0x4c21"] {
         assert!(
             !diagnostics.iter().any(|line| line.contains(opcode)),
@@ -1286,17 +1378,188 @@ fn a_rof2_session_with_a_player_at_the_controls_refuses_rather_than_sends() {
         .send(ClientCommand::SendChat(OutboundChat::Say("Hail".into())))
         .unwrap();
     let (sent, diagnostics, events, _) = rof2_session(true, Some((&sender, &receiver)));
-    // No command was sent: only the entry went out, through the idle time.
-    assert_eq!(sent, [0x5089, 0x35fa, 0x345d]);
-    for command in ["SendChat", "Camp", "SetPosture"] {
-        assert!(
-            diagnostics.contains(&format!(
-                "Rejected {command} command: Not available on this server"
-            )),
-            "{diagnostics:?}"
-        );
-    }
+    // The entry went out with the stand the zone setup gives a player recorded
+    // sitting (`OP_SpawnAppearance`), then the chat line as
+    // `OP_ChannelMessage`, `OP_Camp`, the posture asked for and the stand the
+    // camp gives it, then the player's position as `OP_ClientUpdate`: all are
+    // built for it. The posture of a spawn that is not the player's is refused
+    // by the posture feature, and nothing is sent for it.
+    assert_eq!(
+        sent,
+        [&ENTRY[..4], &[0x2b2d, 0x28ec, 0x0971, 0x0971], &ENTRY[4..]].concat()
+    );
+    assert!(
+        diagnostics.contains(&"Rejected a posture for another spawn".to_owned()),
+        "{diagnostics:?}"
+    );
     assert!(events
         .iter()
         .any(|event| matches!(event, WorldEvent::Entered { .. })));
+}
+
+/// A target and a consider of the invisible creature, then of the other
+/// player, auto-attack on, and the target cleared, as a host gives them.
+fn fight(session_id: u64, event: &WorldEvent) -> Vec<ClientCommand> {
+    // The other player arrives after the entry.
+    let arrived = matches!(event, WorldEvent::Spawns(spawns) if spawns.iter().any(|spawn| spawn.spawn_id == 77));
+    if !arrived {
+        return Vec::new();
+    }
+    let stamp = || Stamp {
+        session_id,
+        created: Instant::now(),
+    };
+    // Each choice is numbered above the last, or it is stale.
+    let select = |request_id, spawn_id| {
+        ClientCommand::Target(stamp().on(TargetCommand::Select {
+            request_id,
+            spawn_id,
+            expected_pet: None,
+        }))
+    };
+    let consider = |target_id| {
+        ClientCommand::Combat(stamp().on(CombatCommand::Consider {
+            own_id: 4321,
+            target_id,
+        }))
+    };
+    vec![
+        select(1, Some(55)),
+        consider(55),
+        select(2, Some(77)),
+        consider(77),
+        ClientCommand::Combat(stamp().on(CombatCommand::AutoAttack { enabled: true })),
+        select(3, None),
+    ]
+}
+
+/// Casts of the given gems at the other player, with the spell the profile
+/// memorizes in the first gem (11), as a host gives them.
+fn casts(gems: &'static [u8]) -> impl Fn(u64, &WorldEvent) -> Vec<ClientCommand> {
+    move |session_id, event| {
+        let arrived = matches!(event, WorldEvent::Spawns(spawns) if spawns.iter().any(|spawn| spawn.spawn_id == 77));
+        if !arrived {
+            return Vec::new();
+        }
+        gems.iter()
+            .zip(1..)
+            .map(|(&gem, request_id)| {
+                ClientCommand::Casting(
+                    Stamp {
+                        session_id,
+                        created: Instant::now(),
+                    }
+                    .on(CastCommand::Spell {
+                        request_id,
+                        gem,
+                        spell_id: 11,
+                        target_id: 77,
+                    }),
+                )
+            })
+            .collect()
+    }
+}
+
+#[test]
+fn a_rof2_session_sends_a_cast_as_the_hosts_command() {
+    let (sender, receiver) = mpsc::channel();
+    let (sent, diagnostics, _, _) =
+        rof2_session_with(true, Some((&sender, &receiver)), &casts(&[0, 1]));
+    // The cast of gem 0 (`OP_CastSpell`) goes out before the player's
+    // position. A second cast waits for the first to end, so only one goes.
+    assert_eq!(
+        sent,
+        [&ENTRY[..4], &[0x1287], &ENTRY[4..]].concat(),
+        "{diagnostics:?}"
+    );
+    assert!(
+        diagnostics
+            .iter()
+            .any(|line| line.contains("Wait for the current cast to finish")),
+        "{diagnostics:?}"
+    );
+}
+
+#[test]
+fn a_rof2_session_refuses_a_cast_from_a_gem_with_no_spell() {
+    let (sender, receiver) = mpsc::channel();
+    let (sent, diagnostics, _, _) =
+        rof2_session_with(true, Some((&sender, &receiver)), &casts(&[1]));
+    // The second gem holds no spell, so nothing goes out for it.
+    assert_eq!(sent, ENTRY.to_vec(), "{diagnostics:?}");
+    assert!(
+        diagnostics
+            .iter()
+            .any(|line| line == "Rejected an unavailable spell or target"),
+        "{diagnostics:?}"
+    );
+}
+
+#[test]
+fn a_rof2_session_sends_a_target_a_consider_and_auto_attack_as_the_hosts_commands() {
+    let (sender, receiver) = mpsc::channel();
+    let (sent, diagnostics, events, _) =
+        rof2_session_with(true, Some((&sender, &receiver)), &fight);
+    // The invisible creature is neither targeted nor considered, so nothing
+    // goes out for it. The other player's target (`OP_TargetMouse`), consider
+    // (`OP_Consider`), auto-attack (`OP_AutoAttack`) and the cleared target
+    // go out in the order given, before the player's position.
+    assert_eq!(
+        sent,
+        [&ENTRY[..4], &[0x075d, 0x742b, 0x109d, 0x075d], &ENTRY[4..]].concat(),
+        "{diagnostics:?}"
+    );
+    assert!(
+        diagnostics
+            .iter()
+            .any(|line| line == "Rejected an unavailable target"),
+        "{diagnostics:?}"
+    );
+    // The host is told the invisible creature was refused and the other two
+    // choices were sent.
+    let answers: Vec<(u64, bool)> = events
+        .iter()
+        .filter_map(|event| match event {
+            WorldEvent::TargetAnswer(Admitted {
+                event: TargetAnswer::Sent { request_id, .. },
+                ..
+            }) => Some((*request_id, true)),
+            WorldEvent::TargetAnswer(Admitted {
+                event: TargetAnswer::Rejected { request_id, .. },
+                ..
+            }) => Some((*request_id, false)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(answers, [(1, false), (2, true), (3, true)]);
+}
+
+/// A `/who all` the host gives once the other player has arrived.
+fn asks_who(session_id: u64, event: &WorldEvent) -> Vec<ClientCommand> {
+    if !matches!(event, WorldEvent::Spawns(spawns) if spawns.iter().any(|spawn| spawn.spawn_id == 77))
+    {
+        return Vec::new();
+    }
+    vec![ClientCommand::Who(
+        Stamp {
+            session_id,
+            created: Instant::now(),
+        }
+        .on(eq_network_game::who::WhoCommand::All {
+            filter: eq_network_game::who::WhoFilter::default(),
+        }),
+    )]
+}
+
+#[test]
+fn a_rof2_session_sends_a_who_all_as_the_hosts_command() {
+    let (sender, receiver) = mpsc::channel();
+    let (sent, diagnostics, _, _) = rof2_session_with(true, Some((&sender, &receiver)), &asks_who);
+    // `OP_WhoAllRequest` goes out before the player's position.
+    assert_eq!(
+        sent,
+        [&ENTRY[..4], &[0x674b], &ENTRY[4..]].concat(),
+        "{diagnostics:?}"
+    );
 }

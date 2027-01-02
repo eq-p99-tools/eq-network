@@ -121,6 +121,16 @@ fn local_loot_refusals_retain_every_original_action_field() {
 
 #[test]
 fn shared_loot_validation_and_unoffered_policy_report_original_admission() {
+    /// A server type that implements nothing but the wire it speaks.
+    struct NoLooting;
+    impl servers::ServerType for NoLooting {
+        fn rules(&self) -> &'static eq_network_game::server_rules::ServerRules {
+            ServerProtocol::EqEmu.rules()
+        }
+        fn wire(&self) -> &'static dyn crate::client::session::wire::Wire {
+            &EqMac
+        }
+    }
     for request in [open(), take(), close()] {
         for case in 0..5 {
             let (mut features, mut world) = setup(SpawnKind::NpcCorpse);
@@ -129,13 +139,9 @@ fn shared_loot_validation_and_unoffered_policy_report_original_admission() {
                 1 => *world.admitted = None,
                 2 => world.lifecycle.mark_dead(),
                 3 => {
-                    // A server type that offers no looting: TAKP offers it
-                    // since 6.577, RoF2 doesn't yet.
-                    features = Features::new(
-                        servers::server_type(ServerProtocol::EqEmuRof2),
-                        "Tester",
-                        AutoEat::default(),
-                    );
+                    // A server type that offers no looting: every real one
+                    // does now, so the stand-in offers nothing.
+                    features = Features::new(&NoLooting, "Tester", AutoEat::default());
                 }
                 4 => {
                     world
@@ -441,4 +447,59 @@ fn a_loot_transport_failure_is_not_reported_as_local_refusal_or_submission() {
     assert!(output.result.is_err());
     assert!(output.events.is_empty());
     assert!(world.inventory.items().is_empty());
+}
+
+/// A `RoF2` session opens, takes from and closes a corpse on its own wire:
+/// the corpse's entity on the open and the close, and the item request with
+/// the first place as the server's slot 23 (inferred from `EQEmu`'s source).
+#[cfg(feature = "rof2")]
+#[test]
+fn a_rof2_session_opens_takes_and_closes_a_corpse_on_its_own_wire() {
+    use crate::client::session::wire::Rof2;
+    use eq_network_game::loot::{LootResponse, LootUpdate};
+    let (mut features, mut world) = setup_for(ServerProtocol::EqEmuRof2, SpawnKind::NpcCorpse);
+    let request = open();
+    let output = testing::run_on(&Rof2, |out| {
+        command(&mut features, &mut world, &request, out)
+    });
+    output.result.unwrap();
+    assert_eq!(result(&output.events, &request).1, &LootRequestStatus::Sent);
+    assert_eq!(output.sent.len(), 1);
+    assert_eq!(output.sent[0].opcode, 0x0adf);
+    assert_eq!(output.sent[0].body, [9, 0, 0, 0]);
+    // The listing the server sends back lets a take go out.
+    let listing = vec![
+        LootUpdate::Opened {
+            response: LootResponse::Normal,
+            coins: Coins::default(),
+        },
+        LootUpdate::Item {
+            place: 0,
+            item: Box::new(testing::item(0)),
+        },
+        LootUpdate::Listed { corpse_id: 9 },
+    ]
+    .into_iter()
+    .map(|update| Message::Event(WorldEvent::Loot(update)))
+    .collect();
+    testing::run_on(&Rof2, |out| {
+        hear(listing, &mut features, &mut world, out, true)
+    })
+    .result
+    .unwrap();
+    let request = take();
+    let output = testing::run_on(&Rof2, |out| {
+        command(&mut features, &mut world, &request, out)
+    });
+    output.result.unwrap();
+    assert_eq!(output.sent[0].opcode, 0x4dc9);
+    assert_eq!(output.sent[0].body.len(), 20);
+    assert_eq!(output.sent[0].body[8], 23);
+    let request = close();
+    let output = testing::run_on(&Rof2, |out| {
+        command(&mut features, &mut world, &request, out)
+    });
+    output.result.unwrap();
+    assert_eq!(output.sent[0].opcode, 0x30f7);
+    assert_eq!(output.sent[0].body, [9, 0, 0, 0]);
 }

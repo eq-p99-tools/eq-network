@@ -16,7 +16,11 @@ use eq_network_game::{
 use eq_network_game::{loot::LootCommand, stamp::Stamp, stamp::Stamped};
 
 fn setup(kind: SpawnKind) -> (Features, World) {
-    let server = servers::server_type(ServerProtocol::Quarm);
+    setup_for(ServerProtocol::Quarm, kind)
+}
+
+fn setup_for(protocol: ServerProtocol, kind: SpawnKind) -> (Features, World) {
+    let server = servers::server_type(protocol);
     let mut features = Features::new(server, "Tester", AutoEat::default());
     let mut world = World::new(5);
     *world.own_spawn = Some(7);

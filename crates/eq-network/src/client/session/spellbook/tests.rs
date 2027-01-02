@@ -1408,3 +1408,71 @@ fn an_edit_the_server_never_answered_can_go_again_without_zoning() {
     assert_eq!(sent.len(), 2);
     assert_eq!(sent[0], sent[1]);
 }
+
+#[cfg(feature = "rof2")]
+#[test]
+fn a_rof2_player_memorizes_from_a_720_slot_book_in_rof2s_packet() {
+    use eq_network_game::rof2_player::samples::{profile_body, Sample};
+    use eq_network_game::rof2_spellbook;
+    let rof2 = &super::super::wire::Rof2;
+    let book =
+        eq_network_game::rof2_player::spell_book(&profile_body(&Sample::default()).bytes).unwrap();
+    assert_eq!(book.slots().len(), 720);
+    let mut spellbook = Spellbook::new(Edits::default());
+    let mut world = World::new(5);
+    spellbook
+        .admit(
+            &Message::Event(WorldEvent::SpellBook(book)),
+            &mut world,
+            Instant::now(),
+        )
+        .unwrap();
+    *world.own_spawn = Some(7);
+    world.player.admit(testing::player(7));
+    // The sample book holds spell 200 in its first slot.
+    let command = ClientCommand::Spellbook(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(SpellbookCommand::Memorize {
+            preparation: None,
+            gem: 2,
+            spell_id: 200,
+        }),
+    );
+    let outcome = testing::run_on(rof2, |out| spellbook.handle(&command, &mut world, out));
+    outcome.result.unwrap();
+    let sat = Instant::now();
+    let outcome = testing::run_on(rof2, |out| spellbook.tick(sat + SITTING, &mut world, out));
+    outcome.result.unwrap();
+    assert_eq!(outcome.sent, [rof2_spellbook::memorize(2, 200)]);
+    assert_eq!(outcome.sent[0].opcode, rof2_spellbook::MEMORIZE_OPCODE);
+    // A spell the book does not hold is refused before anything is sent.
+    let missing = ClientCommand::Spellbook(
+        Stamp {
+            session_id: 5,
+            created: Instant::now(),
+        }
+        .on(SpellbookCommand::Memorize {
+            preparation: None,
+            gem: 3,
+            spell_id: 4242,
+        }),
+    );
+    let mut idle = Spellbook::new(Edits::default());
+    let mut other = World::new(5);
+    idle.admit(
+        &Message::Event(WorldEvent::SpellBook(
+            eq_network_game::rof2_player::spell_book(&profile_body(&Sample::default()).bytes)
+                .unwrap(),
+        )),
+        &mut other,
+        Instant::now(),
+    )
+    .unwrap();
+    *other.own_spawn = Some(7);
+    other.player.admit(testing::player(7));
+    let outcome = testing::run_on(rof2, |out| idle.handle(&missing, &mut other, out));
+    assert_eq!(outcome.sent.len(), 0);
+}

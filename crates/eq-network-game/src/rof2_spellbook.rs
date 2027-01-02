@@ -10,6 +10,7 @@
 //! What the `RoF2` program does with a bar refresh's casting slot and
 //! reduction, and whether it reads the deletion's padding, is not read
 //! (6.532).
+use crate::command::EncodedCommand;
 use crate::spells::SpellUpdate;
 use anyhow::Result;
 
@@ -22,6 +23,49 @@ pub const DELETE_OPCODE: u16 = 0x3358;
 
 /// `RoF2`'s spell book: 720 slots.
 const BOOK: u32 = crate::spells::book_size(crate::GameDialect::Rof2);
+
+/// A spell book request moved to `RoF2`'s opcode. The bodies are the same
+/// structs, which `RoF2` has no decoder for (`MemorizeSpell_Struct` and
+/// `SwapSpell_Struct` in `common/patches/rof2_structs.h`; inferred).
+fn retarget(command: EncodedCommand, opcode: u16) -> EncodedCommand {
+    EncodedCommand {
+        opcode,
+        body: command.body,
+    }
+}
+
+/// Memorizes a scribed spell into a gem (mode 1).
+#[must_use]
+pub fn memorize(gem: u8, spell_id: u32) -> EncodedCommand {
+    retarget(
+        crate::spells::titanium_memorize(gem, spell_id),
+        MEMORIZE_OPCODE,
+    )
+}
+
+/// Forgets a gem's spell, keeping it in the book (mode 2).
+#[must_use]
+pub fn forget(gem: u8, spell_id: u32) -> EncodedCommand {
+    retarget(
+        crate::spells::titanium_forget(gem, spell_id),
+        MEMORIZE_OPCODE,
+    )
+}
+
+/// Scribes the cursor's scroll into a book slot (mode 0).
+#[must_use]
+pub fn scribe(slot: u16, spell_id: u32) -> EncodedCommand {
+    retarget(
+        crate::spells::titanium_scribe(slot, spell_id),
+        MEMORIZE_OPCODE,
+    )
+}
+
+/// Exchanges two book slots.
+#[must_use]
+pub fn swap(from: u16, to: u16) -> EncodedCommand {
+    retarget(crate::spells::titanium_swap(from, to), SWAP_OPCODE)
+}
 
 /// What one of this module's messages says; None for another opcode.
 ///

@@ -23,7 +23,7 @@ structured, with item-link data, for consumers that only talk.
 | `EqEmu` | Titanium | A stock EQEmu server |
 | `Quarm` | Windows TAKP/`EQMac` | Project Quarm |
 | `Takp` | Windows TAKP/`EQMac` | A stock TAKP server |
-| `EqEmuRof2` | RoF2 (placeholder) | Nothing yet: a configuration naming it is refused before anything is sent, and it has no name to choose it by. Its unfinished code is behind the `rof2` build feature, off by default |
+| `EqEmuRof2` | RoF2 (placeholder) | In a build with the `rof2` feature (off by default) a session logs in, chooses a character and enters its zone, then camps, sits, talks, walks, targets, considers, toggles auto-attack, casts memorized spells, clicks doors and lists who is online; the rest of its commands are refused. Without the feature a configuration naming it is refused before anything is sent |
 
 Each server type names the client generation's wire it speaks and provides the
 features it offers. Every session reports the `Capability` values it offers,

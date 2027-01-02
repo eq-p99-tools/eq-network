@@ -46,9 +46,23 @@ fn a_rule_p99_only_borrows_is_marked_so() {
 }
 
 #[test]
-fn the_placeholder_answers_nothing() {
+fn the_placeholder_answers_only_what_a_built_feature_asks() {
+    // Each rule a built `RoF2` feature reads is answered here, and no
+    // other: the rest stay unused until their feature is built.
+    const ANSWERED: [&str; 5] = [
+        "inventory_moves",
+        "loot_empty_cursor",
+        "loot_item_pace",
+        "group_requests",
+        "pet_orders",
+    ];
     for rule in Server::EqEmuRof2.rules().listed() {
-        assert!(matches!(rule.basis, Basis::Unused(_)), "{}", rule.name);
+        assert_eq!(
+            matches!(rule.basis, Basis::Unused(_)),
+            !ANSWERED.contains(&rule.name),
+            "{}",
+            rule.name
+        );
     }
 }
 
